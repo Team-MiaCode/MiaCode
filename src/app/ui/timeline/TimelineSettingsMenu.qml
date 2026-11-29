@@ -147,6 +147,69 @@ AppStickyPopup {
         }
     }
 
+    component SpectrogramHelpLine: Row {
+        property string title
+        property string detail
+        spacing: 0
+
+        Text {
+            text: title
+            color: Theme.colors.text.primary
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.uiFontSize
+        }
+        Text {
+            text: detail
+            color: Theme.colors.text.secondary
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.uiFontSize
+        }
+    }
+
+    Component {
+        id: spectrogramHelpBody
+        Column {
+            spacing: 8
+
+            Column {
+                spacing: 2
+                Text {
+                    text: qsTrId("shell.timeline_spectrogram_help_drums")
+                    color: Theme.colors.text.secondary
+                    font.family: Theme.uiFont
+                    font.pixelSize: Theme.uiFontSize
+                }
+                SpectrogramHelpLine {
+                    title: qsTrId("shell.timeline_spectrogram_help_kick")
+                    detail: qsTrId("shell.timeline_spectrogram_help_kick_detail")
+                }
+                SpectrogramHelpLine {
+                    title: qsTrId("shell.timeline_spectrogram_help_snare")
+                    detail: qsTrId("shell.timeline_spectrogram_help_snare_detail")
+                }
+            }
+
+            Column {
+                spacing: 2
+                Text {
+                    text: qsTrId("shell.timeline_spectrogram_help_melody")
+                    color: Theme.colors.text.secondary
+                    font.family: Theme.uiFont
+                    font.pixelSize: Theme.uiFontSize
+                }
+                SpectrogramHelpLine {
+                    title: qsTrId("shell.timeline_spectrogram_help_instruments")
+                    detail: qsTrId("shell.timeline_spectrogram_help_instruments_detail")
+                }
+            }
+
+            SpectrogramHelpLine {
+                title: qsTrId("shell.timeline_spectrogram_help_loudness")
+                detail: qsTrId("shell.timeline_spectrogram_help_loudness_detail")
+            }
+        }
+    }
+
     component ModeButton: Item {
         id: modeButton
         property string label
@@ -273,7 +336,8 @@ AppStickyPopup {
                         Tooltip {
                             visible: spectrogramHelpMouse.containsMouse
                             timeout: -1
-                            text: qsTrId("shell.timeline_spectrogram_reading_help")
+                            padding: 8
+                            body: spectrogramHelpBody
                         }
                     }
                 }

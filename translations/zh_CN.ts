@@ -4130,18 +4130,48 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>响度范围</translation>
     </message>
     <message id="shell.timeline_spectrogram_reading_help">
-        <source>Bright vertical lines are usually drums.
-A short bright mark along the bottom is the kick.
-A line running up from the bottom is the snare.
-Horizontal lines are pitch.
-Voice, piano, guitar and strings show up there; higher notes sit higher.
-Brighter means louder.</source>
-        <translation>竖着的亮线一般是鼓。
-贴着最下面、又短又亮的是底鼓。
-从下往上拉通一条的是军鼓。
-横着的亮线是音高。
-人声、钢琴、吉他、提琴都看这个，音越高，线越靠上。
-越亮越响。</translation>
+        <source>Kick: a short bright mark at the bottom. Snare: one line from bottom to top. Melody: a horizontal line, higher notes sit higher. Brighter is louder.</source>
+        <translation>底鼓：最底下的短亮线。军鼓：从下到上的一条。旋律：横线，越高越靠上。越亮越响。</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_drums">
+        <source>Drums</source>
+        <translation>鼓</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_kick">
+        <source>Kick:</source>
+        <translation>底鼓：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_kick_detail">
+        <source>short bright mark at the bottom</source>
+        <translation>最底下的短亮线</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_snare">
+        <source>Snare:</source>
+        <translation>军鼓：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_snare_detail">
+        <source>one line from bottom to top</source>
+        <translation>从下到上的一条</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_melody">
+        <source>Melody</source>
+        <translation>旋律</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_instruments">
+        <source>Voice, piano, guitar, strings:</source>
+        <translation>人声、钢琴、吉他、提琴：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_instruments_detail">
+        <source>horizontal line, higher notes sit higher</source>
+        <translation>横线，越高越靠上</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_loudness">
+        <source>Loudness:</source>
+        <translation>响度：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_loudness_detail">
+        <source>brighter is louder</source>
+        <translation>越亮越响</translation>
     </message>
     <message id="shell.timeline_spectrogram_updating">
         <source>Recalculating spectrogram</source>

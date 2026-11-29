@@ -27,15 +27,25 @@ ToolTip {
         initialOpacity: root.opacity
     }
 
+    // Optional rich body. The plain text tip stays the default.
+    property Component body: null
+
     delay: 550
     timeout: 3500
     padding: 6
 
-    contentItem: Text {
-        text: root.text
-        color: Theme.colors.text.primary
-        font.family: Theme.uiFont
-        font.pixelSize: Theme.uiFontSize
+    contentItem: Loader {
+        sourceComponent: root.body !== null ? root.body : plainText
+    }
+
+    Component {
+        id: plainText
+        Text {
+            text: root.text
+            color: Theme.colors.text.primary
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.uiFontSize
+        }
     }
 
     background: FloatingCard {

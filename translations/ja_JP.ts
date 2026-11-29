@@ -4130,18 +4130,48 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>ラウドネス範囲</translation>
     </message>
     <message id="shell.timeline_spectrogram_reading_help">
-        <source>Bright vertical lines are usually drums.
-A short bright mark along the bottom is the kick.
-A line running up from the bottom is the snare.
-Horizontal lines are pitch.
-Voice, piano, guitar and strings show up there; higher notes sit higher.
-Brighter means louder.</source>
-        <translation>縦の明るい線は、たいていドラムです。
-一番下にくっついた短い線はキック。
-下から上まで一本つながるのはスネア。
-横に伸びる線は音の高さです。
-声、ピアノ、ギター、弦はこの線で、高い音ほど上に出ます。
-明るいほど大きい音です。</translation>
+        <source>Kick: a short bright mark at the bottom. Snare: one line from bottom to top. Melody: a horizontal line, higher notes sit higher. Brighter is louder.</source>
+        <translation>キック：一番下の短い明るい線。スネア：下から上まで一本。メロディ：横線、高い音ほど上。明るいほど大きい。</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_drums">
+        <source>Drums</source>
+        <translation>ドラム</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_kick">
+        <source>Kick:</source>
+        <translation>キック：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_kick_detail">
+        <source>short bright mark at the bottom</source>
+        <translation>一番下の短い明るい線</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_snare">
+        <source>Snare:</source>
+        <translation>スネア：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_snare_detail">
+        <source>one line from bottom to top</source>
+        <translation>下から上まで一本</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_melody">
+        <source>Melody</source>
+        <translation>メロディ</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_instruments">
+        <source>Voice, piano, guitar, strings:</source>
+        <translation>声、ピアノ、ギター、弦：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_instruments_detail">
+        <source>horizontal line, higher notes sit higher</source>
+        <translation>横線、高い音ほど上</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_loudness">
+        <source>Loudness:</source>
+        <translation>大きさ：</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_loudness_detail">
+        <source>brighter is louder</source>
+        <translation>明るいほど大きい</translation>
     </message>
     <message id="shell.timeline_spectrogram_updating">
         <source>Recalculating spectrogram</source>
