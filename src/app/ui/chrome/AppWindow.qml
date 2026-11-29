@@ -77,7 +77,7 @@ ApplicationWindow {
             && root.windowChrome !== null
         value: root.visible && root.topMaterialThickness > 0
             && Theme.blurMaterialsEnabled && !Theme.backgroundActive
-            ? [{ edge: "top", thickness: Math.round(root.topMaterialThickness * Theme.uiScale) }]
+            ? [{ rect: Qt.rect(0, 0, root.width, Math.round(root.topMaterialThickness * Theme.uiScale)) }]
             : []
         restoreMode: Binding.RestoreNone
     }

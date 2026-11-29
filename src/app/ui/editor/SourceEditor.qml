@@ -459,11 +459,18 @@ Rectangle {
             required property Item viewport
             property bool caretInitialized: false
             readonly property bool animating: xAnim.running || yAnim.running
+            readonly property bool motionEnabled: visible && root.Window.active && Theme.animationsEnabled
+            onMotionEnabledChanged: {
+                if (!motionEnabled)
+                    resetMotion()
+            }
 
             function syncTo(targetX, targetY, targetHeight, scrollDeltaX, scrollDeltaY, allowAnimate) {
-                if (targetHeight <= 0)
+                if (targetHeight <= 0) {
+                    resetMotion()
                     return
-                if (!Theme.animationsEnabled || !allowAnimate || !caretInitialized) {
+                }
+                if (!motionEnabled || !allowAnimate || !caretInitialized) {
                     xAnim.stop()
                     yAnim.stop()
                     x = targetX
@@ -548,7 +555,8 @@ Rectangle {
                 }
 
                 onVisibleChanged: {
-                    if (visible && !caretInitialized)
+                    resetMotion()
+                    if (visible)
                         sync(0, 0, false)
                 }
             }
@@ -559,12 +567,17 @@ Rectangle {
 
                 readonly property bool caretShown: !sourceArea.readonly
                     && !(root.syncController && root.syncController.followPlaybackActive && sourceArea.followCaretVisible)
-                    && (sourceArea.activeFocus || editorContextMenu.visible || findReplaceBar.open)
+                    && ((root.Window.active && sourceArea.activeFocus)
+                        || editorContextMenu.visible || findReplaceBar.open)
                 readonly property bool overwriteBlock: sourceArea.overwriteMode
                     && sourceArea.selectionStart === sourceArea.selectionEnd
-                readonly property bool caretSolid: !Theme.animationsEnabled || editorContextMenu.visible
+                readonly property bool caretSolid: !Theme.animationsEnabled || !root.Window.active || editorContextMenu.visible
                     || findReplaceBar.open || animating || sourceArea.imeComposing
                 property bool blinkOn: true
+                onCaretSolidChanged: {
+                    if (caretSolid)
+                        caretOpacityAnimation.stop()
+                }
 
                 function sync(scrollDeltaX, scrollDeltaY, allowAnimate) {
                     blinkOn = true
@@ -588,8 +601,12 @@ Rectangle {
                 opacity: (caretSolid || blinkOn) ? 1.0 : 0.0
 
                 Behavior on opacity {
-                    enabled: Theme.animationsEnabled && !editCaret.caretSolid
-                    NumberAnimation { duration: Theme.animDuration(75); easing.type: Easing.OutQuad }
+                    enabled: Theme.animationsEnabled && editCaret.visible && !editCaret.caretSolid
+                    NumberAnimation {
+                        id: caretOpacityAnimation
+                        duration: Theme.animDuration(75)
+                        easing.type: Easing.OutQuad
+                    }
                 }
 
                 Timer {
@@ -606,6 +623,8 @@ Rectangle {
                         caretBlinkTimer.restart()
                         if (!caretInitialized)
                             sync(0, 0, false)
+                    } else {
+                        resetMotion()
                     }
                 }
             }

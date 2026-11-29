@@ -341,6 +341,7 @@ void WindowChrome::refreshNativeMaterial()
     quickWindow->update();
 #elif defined(Q_OS_MACOS)
     refreshMacOsMaterial(window_.data());
+    updateMacOsTitleBarMetrics(window_.data());
 #endif
 }
 

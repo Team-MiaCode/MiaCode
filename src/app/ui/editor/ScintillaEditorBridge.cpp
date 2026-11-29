@@ -242,7 +242,9 @@ void ScintillaEditorBridge::publishLayout()
     const bool followPosChanged = (lastFollowCaretPos_ >= 0 && followPos >= 0 && followPos != lastFollowCaretPos_);
     const bool animateCaret = !snapCaretPending_ && !metricsChanged && !mouseDragging_
         && !imeComposing_ && !(scrollChanged && !posChanged);
-    const bool animateFollow = !snapCaretPending_ && !metricsChanged
+    // Playback follows the sampled audio position; interpolation belongs to manual moves.
+    const bool playbackFollow = syncController_ != nullptr && syncController_->followPlaybackActive();
+    const bool animateFollow = !playbackFollow && !snapCaretPending_ && !metricsChanged
         && !(scrollChanged && !followPosChanged);
     snapCaretPending_ = false;
     lastFirstVisibleLine_ = firstVisibleLine;
