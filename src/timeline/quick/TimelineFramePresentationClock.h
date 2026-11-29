@@ -66,7 +66,6 @@ public:
             samplesGeneration_ = sample.generation;
             sampleCount_ = nextSample_ = 0;
             lastPresentedSampleNs_ = -1;
-            leadInitialized_ = false;
             smoothedLeadSeconds_ = 0.0;
         }
         if (sample.sampledAtNs <= lastPresentedSampleNs_) return;
@@ -82,13 +81,9 @@ public:
             ? (ordered[middle - 1] + ordered[middle]) * 0.5 : ordered[middle];
         // Slew gently toward median so crossing a vsync bucket boundary cannot inject
         // a sudden multi-millisecond jump into the scrolling timeline.
-        if (!leadInitialized_) {
-            smoothedLeadSeconds_ = median;
-            leadInitialized_ = true;
-        } else {
-            const double delta = median - smoothedLeadSeconds_;
-            smoothedLeadSeconds_ += std::clamp(delta * 0.1, -0.0003, 0.0003);
-        }
+        // Acquire the initial lead through the same slew used during playback.
+        const double delta = median - smoothedLeadSeconds_;
+        smoothedLeadSeconds_ += std::clamp(delta * 0.1, -0.0003, 0.0003);
         leadSeconds_.store(smoothedLeadSeconds_, std::memory_order_release);
     }
 
@@ -114,6 +109,5 @@ private:
     std::array<double, 8> samples_{};
     std::size_t sampleCount_ = 0;
     std::size_t nextSample_ = 0;
-    bool leadInitialized_ = false;
     double smoothedLeadSeconds_ = 0.0;
 };

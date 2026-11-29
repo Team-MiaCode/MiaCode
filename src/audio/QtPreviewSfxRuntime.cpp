@@ -610,7 +610,8 @@ double QtPreviewSfxRuntime::audiblePlaybackSecond(double fallbackSecond, double 
         audibleOffsetState_.generation = expectedGeneration;
         audibleOffsetState_.assetGeneration = expectedAssetGeneration;
         audibleOffsetState_.transactionId = expectedTransactionId;
-        audibleOffsetState_.offsetSeconds = rawOffsetSeconds;
+        // Start each playback identity at its requested coordinate, then acquire audio offset.
+        audibleOffsetState_.offsetSeconds = 0.0;
     } else {
         // Bound correction speed by elapsed time so every frame rate follows the same
         // curve. Sample loss and large offsets converge through this path as well.

@@ -740,7 +740,8 @@ void miacode::runtime::PlaybackCoordinator::finalizeQtPreviewPlaybackStart(doubl
     }
 }
 
-void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(PauseSecondSource pauseSecondSource)
+void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
+    PauseSecondSource pauseSecondSource, bool centerTimeline)
 {
     const bool wasPlaying = state_.playing_;
     const quint64 playbackTxn = state_.activePreviewPlaybackTransactionId_;
@@ -804,15 +805,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(PauseSec
                      ? QStringLiteral("native_device_cutoff")
                      : (deviceChangePause ? QStringLiteral("device") : QStringLiteral("manual"))));
     state_.qtPreviewPendingTimelineSecond_ = state_.pauseSecond_;
-    // Per docs/specs/timeline/TIMELINE_COORDINATE_FOCUS_SPEC.md §5: 播放中 → 点击暂停 → 暂停-R,
-    // Timeline 聚焦 R. The next paused-flush must call
-    // setPlayheadSeconds(s, /*centerView=*/true) so centerOnSecond
-    // recomputes horizontalScrollValue around the freeze point. Was
-    // false here, which left scroll wherever it was at the moment of
-    // pause (often 0 if a startup race kept the playback timer's
-    // ticks blocked) — visible symptom: timeline body locked at
-    // chart start with playhead off-screen to the right.
-    state_.qtPreviewPendingTimelineCenterView_ = true;
+    // Scroll gestures retain their viewport; their target is applied by the same input event.
+    state_.qtPreviewPendingTimelineCenterView_ = centerTimeline && state_.previewProgressFollowEnabled_;
     state_.qtPreviewTimelineDirty_ = true;
     if (state_.scene_ != nullptr) {
         state_.scene_->setActivePlaybackProfilingEnabled(false);

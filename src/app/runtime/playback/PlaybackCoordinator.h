@@ -237,7 +237,9 @@ public:
     // measurably — the divergence is logged as pause_audio_stall_observed and acted on by
     // nobody, because at a device switch the stalled audio is lost rather than deferred.
     enum class PauseSecondSource { WallClock, AudioPosition, NativeDeviceCutoff };
-    void pauseQtPreviewPlaybackExact(PauseSecondSource pauseSecondSource = PauseSecondSource::WallClock);
+    void pauseQtPreviewPlaybackExact(
+        PauseSecondSource pauseSecondSource = PauseSecondSource::WallClock,
+        bool centerTimeline = true);
     void pausePreviewForAudioDeviceChange(miacode::preview_audio::device_change::Change change);
     void applyPreviewAudioDeviceCutoff(
         const miacode::preview_audio::PreviewAudioDeviceCutoff& cutoff);
@@ -253,7 +255,7 @@ public:
     void stopQtPreviewPlayback(bool keepPosition = true);
     void applyQtPreviewPosition(double second, bool centerView);
     void syncPausedPreviewMediaTimestamps(double second);
-    void flushQtPreviewTimelinePosition(bool usePresentationLead = false);
+    void flushQtPreviewTimelinePosition();
     // Phase-locked sampling entry point: driven by TimelineQuickItem's afterAnimating hook
     // (once per timeline frame, GUI thread, just before that frame's scene-graph sync).
     void onTimelineRenderCadenceTick();

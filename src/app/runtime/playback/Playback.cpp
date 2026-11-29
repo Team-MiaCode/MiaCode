@@ -482,7 +482,7 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
             playbackState_.pauseSecond_, initialSecond, playbackState_.playing_, "start_qt_preview_playback");
         state_.qtPreviewLastTimelineSecond_ = initialSecond;
         state_.qtPreviewPendingTimelineSecond_ = initialSecond;
-        state_.qtPreviewPendingTimelineCenterView_ = true;
+        state_.qtPreviewPendingTimelineCenterView_ = state_.previewProgressFollowEnabled_;
         state_.qtPreviewTimelineDirty_ = false;
         state_.qtPreviewTimelineStartSecond_ = initialSecond;
         state_.qtPreviewFramePacingDiagLastTickNs_ = -1;
@@ -608,13 +608,14 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
     applyPlaybackClockState(visualStartSecond);
     state_.pausedPreviewMediaSeekPending_ = false;
     state_.qtPreviewPendingTimelineSecond_ = visualStartSecond;
-    state_.qtPreviewPendingTimelineCenterView_ = true;
+    state_.qtPreviewPendingTimelineCenterView_ = state_.previewProgressFollowEnabled_;
     state_.qtPreviewTimelineDirty_ = true;
     state_.qtPreviewLastTimelineSecond_ = -1.0;
     if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
         state_.timeline_.timelineQuickStateBridge_->setPlaybackEntrySeconds(state_.qtPreviewPlaybackReturnSecond_);
         state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(state_.qtPreviewPlaybackEndSecond_);
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(visualStartSecond, false);
+        state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(
+            visualStartSecond, state_.previewProgressFollowEnabled_);
     }
     if (state_.scene_ != nullptr) {
         if (!resumeFromPause) {

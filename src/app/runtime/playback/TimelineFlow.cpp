@@ -132,7 +132,7 @@ void miacode::runtime::PlaybackCoordinator::flushDeferredTimelineBridgeState()
 
     state_.timeline_.timelineQuickStateBridge_->setCursorSeconds(
         state_.timeline_.pendingQuickTimelineCursorSecond_,
-        state_.timeline_.pendingQuickTimelineCursorCenterView_);
+        state_.timeline_.pendingQuickTimelineCursorCenterView_ && !state_.playing_);
     state_.timeline_.pendingQuickTimelineCursorSync_ = false;
     state_.timeline_.pendingQuickTimelineCursorSecond_ = 0.0;
     state_.timeline_.pendingQuickTimelineCursorCenterView_ = false;
@@ -680,11 +680,15 @@ void miacode::runtime::PlaybackCoordinator::onTimelineUserInteractionStarted()
         return;
     }
     if (state_.playing_) {
-        pauseQtPreviewPlaybackExact();
+        pauseQtPreviewPlaybackExact(PauseSecondSource::WallClock, false);
         updatePauseButtonAppearance();
         if (pauseForViewportLock) {
             const double second = qMax(0.0, state_.pauseSecond_);
-            QTimer::singleShot(0, &owner_, [this, second]() {
+            const quint64 generation = state_.deferredPreviewUiTailGeneration_;
+            QTimer::singleShot(0, &owner_, [this, second, generation]() {
+                if (generation != state_.deferredPreviewUiTailGeneration_ || state_.playing_) {
+                    return;
+                }
                 if (state_.previewFollowEnabled_ && state_.previewViewportLockEnabled_) {
                     syncEditorCursorToPreviewSecond(second, true, false);
                 }

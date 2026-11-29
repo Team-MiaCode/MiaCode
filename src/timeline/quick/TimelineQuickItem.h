@@ -202,7 +202,7 @@ private:
     mutable qint64 updatePaintNodeLastLogMs_ = 0;
     mutable qint64 renderMapLastLogMs_ = 0;
     bool dragActive_ = false;
-    int dragStartX_ = 0;
+    qreal dragStartX_ = 0.0;
     double dragStartScrollValue_ = 0.0;
     double lastPaintedHorizontalScrollValue_ = -1.0;
     int heldHorizontalKeyScrollDirection_ = 0;

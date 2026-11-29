@@ -1103,7 +1103,7 @@ void TimelineQuickItem::cycleZoomPreset()
     }
     const miacode::timeline::TimelineSceneState state = currentSceneState();
     stateBridge_->cycleZoomPreset(
-        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, width() / 2.0));
+        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, state.viewportSize.width() / 2.0));
 }
 
 void TimelineQuickItem::stepZoomPreset(int deltaSteps)
@@ -1114,7 +1114,7 @@ void TimelineQuickItem::stepZoomPreset(int deltaSteps)
     const miacode::timeline::TimelineSceneState state = currentSceneState();
     stateBridge_->stepZoomPreset(
         deltaSteps,
-        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, width() / 2.0));
+        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, state.viewportSize.width() / 2.0));
 }
 
 void TimelineQuickItem::setZoomScale(qreal scale)
@@ -1125,7 +1125,7 @@ void TimelineQuickItem::setZoomScale(qreal scale)
     const miacode::timeline::TimelineSceneState state = currentSceneState();
     stateBridge_->setZoomScaleAnchored(
         static_cast<double>(scale),
-        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, width() / 2.0));
+        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, state.viewportSize.width() / 2.0));
 }
 
 void TimelineQuickItem::refreshTheme()
@@ -1364,7 +1364,7 @@ double TimelineQuickItem::viewportCenterSecondForScroll(double horizontalScrollV
     miacode::timeline::TimelineSceneState state = currentSceneState();
     state.horizontalScrollValue = qMax(0.0, horizontalScrollValue);
     return clampSceneSecond(
-        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, width() / 2.0));
+        miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, state.viewportSize.width() / 2.0));
 }
 
 bool TimelineQuickItem::playheadNearViewportCenter() const
@@ -1372,7 +1372,7 @@ bool TimelineQuickItem::playheadNearViewportCenter() const
     const miacode::timeline::TimelineSceneState state = currentSceneState();
     return qAbs(
                (stateBridge_ != nullptr ? stateBridge_->playheadSeconds() : 0.0)
-               - miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, width() / 2.0))
+               - miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, state.viewportSize.width() / 2.0))
         <= (0.5 / qMax(1.0, state.pixelsPerSecond));
 }
 
@@ -1759,7 +1759,7 @@ void TimelineQuickItem::mousePressEvent(QMouseEvent* event)
         emit centerNavigateRequested(centerSecond);
     }
     dragActive_ = true;
-    dragStartX_ = qRound(event->position().x());
+    dragStartX_ = event->position().x();
     dragStartScrollValue_ = stateBridge_ != nullptr ? stateBridge_->horizontalScrollValue() : 0.0;
     appendTimelineQuickInteractionLog(
         QStringLiteral("drag_begin"),
@@ -1783,10 +1783,8 @@ void TimelineQuickItem::mouseMoveEvent(QMouseEvent* event)
         QQuickItem::mouseMoveEvent(event);
         return;
     }
-    // double, not int: dragStartScrollValue_ carries a fraction now, and narrowing here would
-    // truncate it — snapping the view by up to a pixel the instant a drag begins.
     const double newScroll =
-        dragStartScrollValue_ - static_cast<double>(qRound(event->position().x()) - dragStartX_);
+        dragStartScrollValue_ - (event->position().x() - dragStartX_);
     stateBridge_->setHorizontalScrollValue(newScroll);
     const double centerSecond = viewportCenterSecondForScroll(stateBridge_->horizontalScrollValue());
     if (followProgressEnabled()) {
@@ -1835,9 +1833,6 @@ void TimelineQuickItem::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event != nullptr && event->button() == Qt::LeftButton && dragActive_) {
         dragActive_ = false;
-        if (stateBridge_ != nullptr && followProgressEnabled()) {
-            stateBridge_->restorePlayheadIndicator(true);
-        }
         const double centerSecond = viewportCenterSecondForScroll(stateBridge_ != nullptr ? stateBridge_->horizontalScrollValue() : 0.0);
         appendTimelineQuickInteractionLog(
             QStringLiteral("drag_end"),
@@ -1845,6 +1840,10 @@ void TimelineQuickItem::mouseReleaseEvent(QMouseEvent* event)
                 .arg(stateBridge_ != nullptr ? stateBridge_->horizontalScrollValue() : 0.0, 0, 'f', 3)
                 .arg(centerSecond, 0, 'f', 6));
         emit timelineDragFinished(centerSecond);
+        // Publish the final seek before replacing the fixed drag indicator with the playhead.
+        if (stateBridge_ != nullptr && followProgressEnabled()) {
+            stateBridge_->restorePlayheadIndicator(true);
+        }
         update();
         event->accept();
         return;
@@ -1888,7 +1887,7 @@ void TimelineQuickItem::wheelEvent(QWheelEvent* event)
             * (zoomInWheel ? 1 : -1);
         stateBridge_->stepZoomPreset(
             steps,
-            miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, width() / 2.0));
+            miacode::timeline::TimelineSceneStateBuilder::sceneXToSecond(state, state.viewportSize.width() / 2.0));
         event->accept();
         return;
     }
@@ -1919,6 +1918,9 @@ void TimelineQuickItem::keyPressEvent(QKeyEvent* event)
         const int direction = event->key() == Qt::Key_Left ? -1 : 1;
         if (!event->isAutoRepeat()) {
             emit timelineUserInteractionStarted();
+            if (followProgressEnabled() && !playheadNearViewportCenter()) {
+                emit centerNavigateRequested(viewportCenterSecondForScroll(stateBridge_->horizontalScrollValue()));
+            }
             beginHeldHorizontalKeyScroll(direction, event->key());
             heldHorizontalKeyScrollLastElapsedMs_ = 0;
             heldHorizontalKeyScrollElapsed_.restart();
@@ -1967,6 +1969,9 @@ void TimelineQuickItem::applyHeldHorizontalKeyScrollTick()
     heldHorizontalKeyScrollRemainderPixels_ = totalPixelDelta - static_cast<double>(pixelDelta);
     if (pixelDelta != 0) {
         stateBridge_->setHorizontalScrollValue(stateBridge_->horizontalScrollValue() + pixelDelta);
+        if (followProgressEnabled()) {
+            emit centerNavigateRequested(viewportCenterSecondForScroll(stateBridge_->horizontalScrollValue()));
+        }
         appendTimelineQuickInteractionLog(
             QStringLiteral("held_key_scroll"),
             QString("direction=%1 pixel_delta=%2 scroll=%3")
