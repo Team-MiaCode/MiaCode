@@ -475,7 +475,7 @@ add_executable(MiaCode WIN32 MACOSX_BUNDLE
     src/app/runtime/playback/SessionForwarding.TimelineFlow.cpp
     src/app/runtime/playback/FollowSync.cpp
     src/app/runtime/playback/AnalysisFlow.cpp
-    src/app/runtime/playback/QuickParse.cpp
+    src/app/runtime/playback/TimelineParse.cpp
     src/app/runtime/playback/Layout.cpp
     src/app/runtime/playback/FramePacing.cpp
     src/app/runtime/playback/SessionForwarding.FramePacing.cpp
@@ -969,8 +969,8 @@ target_link_libraries(MiaCode PRIVATE
     miacode_audio
     miacode_audio_bass
     miacode_timeline
-    miacode_timeline_quick
-    miacode_timeline_quickplugin
+    miacode_timeline_view
+    miacode_timeline_viewplugin
     miacode_preview_quick
     miacode_preview_quickplugin
     miacode_stage_media

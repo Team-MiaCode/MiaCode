@@ -10,9 +10,9 @@
 #include "core/chart/parser/SimaiParser.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "core/chart/model/TimelineMarkerOffset.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 
 #include <QtMath>
 
@@ -128,10 +128,10 @@ void LatencySandboxController::installSandboxScene()
     // the user's normal mix (see the dispatch calls in install/teardown below).
     cachedNoteMarkers_ = owner_->state_.timeline_.latestTimelineNoteMarkers_;
     cachedNoteMarkerSignature_ = owner_->state_.timeline_.latestTimelineNoteMarkerSignature_;
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        cachedSnapshot_ = owner_->state_.timeline_.timelineQuickStateBridge_->renderSnapshot();
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        cachedSnapshot_ = owner_->state_.timeline_.stateBridge_->renderSnapshot();
     } else {
-        cachedSnapshot_ = TimelineRenderSnapshot();
+        cachedSnapshot_ = miacode::timeline::model::Snapshot();
     }
     hasCachedTimeline_ = true;
 
@@ -219,8 +219,8 @@ void LatencySandboxController::applyPlayheadToScene(double seconds)
     if (auto* authority = owner_->applicationServices_.playbackStateAuthority(); authority != nullptr) {
         authority->repositionSilently(clamped, "latency_sandbox_apply_playhead");
     }
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        owner_->state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(clamped, false);
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        owner_->state_.timeline_.stateBridge_->setPlayheadSeconds(clamped, false);
     }
     if (owner_->state_.scene_ != nullptr) {
         owner_->state_.scene_->setPlayheadSeconds(clamped, true);
@@ -259,10 +259,10 @@ void LatencySandboxController::setupSandboxPreviewState()
 
     // Bottom timeline — reuse the real timeline model so the test chart's notes
     // (and beat/measure grid) render exactly like a difficulty's timeline.
-    owner_->state_.timeline_.timelineQuickModel_.rebuildFromText(chartText, offsetSeconds_);
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        owner_->state_.timeline_.timelineQuickStateBridge_->setTimelineData(
-            owner_->state_.timeline_.timelineQuickModel_.snapshot());
+    owner_->state_.timeline_.model_.rebuildFromText(chartText, offsetSeconds_);
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        owner_->state_.timeline_.stateBridge_->setTimelineData(
+            owner_->state_.timeline_.model_.snapshot());
     }
 
     // SFX timeline for the test taps.
@@ -295,8 +295,8 @@ void LatencySandboxController::restoreOriginalTimeline()
     if (owner_->state_.scene_ != nullptr) {
         owner_->state_.scene_->setNoteMarkers(cachedNoteMarkers_);
     }
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        owner_->state_.timeline_.timelineQuickStateBridge_->setTimelineData(cachedSnapshot_);
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        owner_->state_.timeline_.stateBridge_->setTimelineData(cachedSnapshot_);
     }
     if (owner_->state_.previewSfxRuntime_ != nullptr) {
         owner_->state_.previewSfxRuntime_->configureTimeline(
@@ -306,7 +306,7 @@ void LatencySandboxController::restoreOriginalTimeline()
     }
     cachedNoteMarkers_.clear();
     cachedNoteMarkerSignature_.clear();
-    cachedSnapshot_ = TimelineRenderSnapshot();
+    cachedSnapshot_ = miacode::timeline::model::Snapshot();
     hasCachedTimeline_ = false;
 }
 

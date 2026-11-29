@@ -417,7 +417,7 @@ struct miacode::runtime::VideoExportHost::PreparedSeed {
     SimaiParseResult parseResult;
     TimelinePreviewRefreshState previewState;
     MuriAnalysisReport muriReport;
-    TimelineQuickModel timeline;
+    miacode::timeline::model::Model timeline;
     bool timelineUpdated = false;
     double trackDuration = 0.0;
 };
@@ -501,7 +501,7 @@ void miacode::runtime::VideoExportHost::publishPreparedSeed(const PreparedSeed& 
     timeline.latestTimelineNoteMarkerSignature_ = prepared.previewState.noteMarkerSignature;
     timeline.latestTimelinePreviewSnapshotReady_ = true;
     if (prepared.timelineUpdated) {
-        timeline.timelineQuickModel_ = prepared.timeline;
+        timeline.model_ = prepared.timeline;
     }
     session_.muriAnalysisReport_ = prepared.muriReport;
     session_.previewTrackDurationSeconds_ = prepared.trackDuration;

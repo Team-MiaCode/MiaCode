@@ -280,7 +280,7 @@ Item {
     }
 
     // Theme owns timeline surfaces; the palette's timeline group only supplies
-    // content colors. The bridge exists before TimelineQuickItem so both sets
+    // content colors. The bridge exists before TimelineView so both sets
     // reach the C++ scene snapshot before its first frame.
     TimelineThemeBridge {
         id: timelineTheme
@@ -358,7 +358,7 @@ Item {
             onCloseRequested: root.closeRequested()
         }
 
-        TimelineQuickItem {
+        TimelineView {
             id: timelineItem
 
             anchors.left: parent.left

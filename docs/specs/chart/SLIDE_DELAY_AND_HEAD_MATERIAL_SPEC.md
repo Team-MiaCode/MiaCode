@@ -135,10 +135,10 @@
 
 quick timeline 需要同步的 flag:
 
-- `TimelineRenderFlagTapUsesStarMaterial`
-- `TimelineRenderFlagTapStarDouble`
-- `TimelineRenderFlagSlideHeadUsesTapMaterial`
-- `TimelineRenderFlagHeadlessImmediate`
+- `miacode::timeline::model::TapUsesStarMaterial`
+- `miacode::timeline::model::TapStarDouble`
+- `miacode::timeline::model::SlideHeadUsesTapMaterial`
+- `miacode::timeline::model::HeadlessImmediate`
 
 预览层对应关系:
 

@@ -79,9 +79,9 @@ public:
     QString editorText() const;
     void scheduleTimelineRefresh();
     void refreshTimelineMetadata();
-    bool refreshTimelineQuickModelFromCurrentText();
+    bool refreshTimelineModel();
     bool timelineTabIsForeground() const;
-    bool quickTimelineBridgeReady() const;
+    bool timelineReady() const;
     void flushDeferredTimelineBridgeState();
     void onTimelineHeaderNavigateRequested(double second);
     void onTimelineUserInteractionStarted();
@@ -124,7 +124,7 @@ public:
         bool ensureVisible = false,
         qint64* resolveElapsedNs = nullptr,
         qint64* followOverlayElapsedNs = nullptr,
-        TimelineQuickModel::PreviewFollowSpan* spanOut = nullptr);
+        miacode::timeline::model::Model::FollowSpan* spanOut = nullptr);
     void syncEditorCursorToPreviewSecond(
         double second,
         bool centerView = true,
@@ -256,7 +256,7 @@ public:
     void applyQtPreviewPosition(double second, bool centerView);
     void syncPausedPreviewMediaTimestamps(double second);
     void flushQtPreviewTimelinePosition();
-    // Phase-locked sampling entry point: driven by TimelineQuickItem's afterAnimating hook
+    // Phase-locked sampling entry point: driven by miacode::timeline::view::TimelineItem's afterAnimating hook
     // (once per timeline frame, GUI thread, just before that frame's scene-graph sync).
     void onTimelineRenderCadenceTick();
     // Fallback entry point for qtPreviewTimelineTimer_, which is now a watchdog: it flushes
@@ -369,7 +369,7 @@ private:
     void scheduleDeferredTimelineBridgeFlush();
     void invalidatePreviewFollowBindingCache();
     bool cachedPreviewFollowBindingContainsSecond(double second) const;
-    void cachePreviewFollowBinding(const TimelineQuickModel::PreviewFollowBinding& binding);
+    void cachePreviewFollowBinding(const miacode::timeline::model::Model::FollowBinding& binding);
     void cancelPreviewStartupSync(const char* cause);
     void clearPreviewPlayingRetainedSeek();
     void tryCommitPreviewStartupSync();

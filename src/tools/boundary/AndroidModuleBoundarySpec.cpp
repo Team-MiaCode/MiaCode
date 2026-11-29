@@ -8,8 +8,8 @@
 #include "audio/bass/OfflineAudioDecoder.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "preview/runtime/PreviewRuntime.h"
-#include "timeline/TimelineQuickModel.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/model/Model.h"
+#include "timeline/view/State.h"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -58,17 +58,17 @@ int main(int argc, char** argv)
     expect(parsed.ok && parsed.noteMarkers.size() == 4, "chart: the parser produces the note model", out);
 
     // timeline: the model builds from chart text.
-    TimelineQuickModel model;
+    miacode::timeline::model::Model model;
     expect(model.rebuildFromText(chart, 0.0), "timeline: the timeline model builds from chart text", out);
 
-    // timeline_quick: state bridge and the MiaCode.Timeline QML module.
+    // timeline_view: state bridge and the MiaCode.Timeline QML module.
     {
-        TimelineQuickStateBridge bridge;
+        miacode::timeline::view::State bridge;
         Q_UNUSED(bridge);
     }
     QQmlEngine engine;
-    expect(qmlTypeLoads(engine, "import QtQuick\nimport MiaCode.Timeline\nTimelineQuickItem {}\n"),
-           "timeline_quick: MiaCode.Timeline 1.0 provides TimelineQuickItem", out);
+    expect(qmlTypeLoads(engine, "import QtQuick\nimport MiaCode.Timeline\nTimelineView {}\n"),
+           "timeline_view: MiaCode.Timeline 1.0 provides TimelineView", out);
     expect(qmlTypeLoads(engine, "import QtQuick\nimport MiaCode.Preview\nPreviewQuickSceneRoot {}\n"),
            "preview_quick: MiaCode.Preview 1.0 provides PreviewQuickSceneRoot", out);
     {

@@ -21,7 +21,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -611,10 +611,10 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
     state_.qtPreviewPendingTimelineCenterView_ = state_.previewProgressFollowEnabled_;
     state_.qtPreviewTimelineDirty_ = true;
     state_.qtPreviewLastTimelineSecond_ = -1.0;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlaybackEntrySeconds(state_.qtPreviewPlaybackReturnSecond_);
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(state_.qtPreviewPlaybackEndSecond_);
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlaybackEntrySeconds(state_.qtPreviewPlaybackReturnSecond_);
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(state_.qtPreviewPlaybackEndSecond_);
+        state_.timeline_.stateBridge_->setPlayheadSeconds(
             visualStartSecond, state_.previewProgressFollowEnabled_);
     }
     if (state_.scene_ != nullptr) {

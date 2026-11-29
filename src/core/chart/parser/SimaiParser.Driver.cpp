@@ -920,7 +920,7 @@ SimaiParseResult parseInternal(
                     warnMissingExplicitSubdivision(&state);
                     // Any (bpm) directive restarts the measure phase, even when the
                     // value is unchanged (变BPM 一律重启小节相位). Kept in lockstep
-                    // with TimelineQuickModel + ChartNormalization.
+                    // with miacode::timeline::model::Model + ChartNormalization.
                     state.currentMeasureStartSecond = state.second;
                     appendDistinctSecond(&state.result.measureLineSeconds, state.currentMeasureStartSecond);
                     state.bpm = bpm;

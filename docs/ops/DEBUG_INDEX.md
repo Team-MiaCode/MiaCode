@@ -299,7 +299,7 @@ Preview diagnostics now split these timing sources instead of reporting a single
   - `layout/export_page`, `layout/rehosted_widget`, `export_page/embedded_video_panel`, `video_export/embedded_layout`, and `quick_shell/layout` are runtime-debug-only slow-path layout diagnostics for QuickShell/native-surface and embedded export-panel relayout work
   - `timeline/interaction` records quick timeline drag, wheel-scroll, and held-key horizontal scroll inputs
   - `timeline/bridge` records quick timeline hot-path state pushes such as `action=set_horizontal_scroll_value` only when `MIACODE_TIMELINE_HOTPATH_DIAG=1`
-  - `timeline/quick_scene` aggregates ordinary `<2 ms` rebuilds for one second into
+  - `timeline/scene` aggregates ordinary `<2 ms` rebuilds for one second into
     `action=scene_state_rebuild_summary` (`window_start_ms`, `rebuild_count`,
     `total_elapsed_ms`, `max_elapsed_ms`, `last_lines`). Slow/error rebuild boundaries and
     `action=update_paint_node_stats` remain individual; scroll-only `action=content_transform_update`

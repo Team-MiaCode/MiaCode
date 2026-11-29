@@ -27,7 +27,7 @@
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
 #include "core/chart/model/TimelineMarkerOffset.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -84,20 +84,20 @@ bool miacode::runtime::PlaybackCoordinator::timelineTabIsForeground() const
         && state_.currentBottomTabsTabId_ == RuntimeContext::BottomTabsTabId::Timeline;
 }
 
-bool miacode::runtime::PlaybackCoordinator::quickTimelineBridgeReady() const
+bool miacode::runtime::PlaybackCoordinator::timelineReady() const
 {
     return !state_.uiFocusBridgeMode_ || state_.timeline_.timelineReady_;
 }
 
 void miacode::runtime::PlaybackCoordinator::queueTimelineCursorBridgeUpdate(double second, bool centerView)
 {
-    if (state_.timeline_.timelineQuickStateBridge_ == nullptr) {
+    if (state_.timeline_.stateBridge_ == nullptr) {
         return;
     }
-    state_.timeline_.pendingQuickTimelineCursorSync_ = true;
-    state_.timeline_.pendingQuickTimelineCursorSecond_ = second;
-    state_.timeline_.pendingQuickTimelineCursorCenterView_ =
-        state_.timeline_.pendingQuickTimelineCursorCenterView_ || centerView;
+    state_.timeline_.cursorSyncPending_ = true;
+    state_.timeline_.cursorTarget_ = second;
+    state_.timeline_.centerCursor_ =
+        state_.timeline_.centerCursor_ || centerView;
 }
 
 void miacode::runtime::PlaybackCoordinator::scheduleDeferredTimelineBridgeFlush()
@@ -119,23 +119,23 @@ void miacode::runtime::PlaybackCoordinator::deferTimelineCursorBridgeUpdate(doub
 
 void miacode::runtime::PlaybackCoordinator::flushDeferredTimelineBridgeState()
 {
-    if (state_.timeline_.timelineQuickStateBridge_ == nullptr
-        || !quickTimelineBridgeReady()
+    if (state_.timeline_.stateBridge_ == nullptr
+        || !timelineReady()
         || !timelineTabIsForeground()) {
         return;
     }
 
     flushQtPreviewTimelinePosition();
-    if (!state_.timeline_.pendingQuickTimelineCursorSync_) {
+    if (!state_.timeline_.cursorSyncPending_) {
         return;
     }
 
-    state_.timeline_.timelineQuickStateBridge_->setCursorSeconds(
-        state_.timeline_.pendingQuickTimelineCursorSecond_,
-        state_.timeline_.pendingQuickTimelineCursorCenterView_ && !state_.playing_);
-    state_.timeline_.pendingQuickTimelineCursorSync_ = false;
-    state_.timeline_.pendingQuickTimelineCursorSecond_ = 0.0;
-    state_.timeline_.pendingQuickTimelineCursorCenterView_ = false;
+    state_.timeline_.stateBridge_->setCursorSeconds(
+        state_.timeline_.cursorTarget_,
+        state_.timeline_.centerCursor_ && !state_.playing_);
+    state_.timeline_.cursorSyncPending_ = false;
+    state_.timeline_.cursorTarget_ = 0.0;
+    state_.timeline_.centerCursor_ = false;
 }
 
 namespace {
@@ -214,7 +214,7 @@ bool upsertMetadataField(QVector<SimaiRawField>* fields, const QString& key, con
 void miacode::runtime::PlaybackCoordinator::invalidatePreviewFollowBindingCache()
 {
     state_.previewFollowBindingCacheValid_ = false;
-    state_.previewFollowBindingCache_ = TimelineQuickModel::PreviewFollowBinding();
+    state_.previewFollowBindingCache_ = miacode::timeline::model::Model::FollowBinding();
 }
 
 bool miacode::runtime::PlaybackCoordinator::cachedPreviewFollowBindingContainsSecond(double second) const
@@ -224,7 +224,7 @@ bool miacode::runtime::PlaybackCoordinator::cachedPreviewFollowBindingContainsSe
     }
 
     const double targetSecond = qMax(0.0, second);
-    const TimelineQuickModel::PreviewFollowBinding& binding = state_.previewFollowBindingCache_;
+    const miacode::timeline::model::Model::FollowBinding& binding = state_.previewFollowBindingCache_;
     if (targetSecond + kTimelineZeroSecondTolerance < binding.startSecond) {
         return false;
     }
@@ -236,7 +236,7 @@ bool miacode::runtime::PlaybackCoordinator::cachedPreviewFollowBindingContainsSe
 }
 
 void miacode::runtime::PlaybackCoordinator::cachePreviewFollowBinding(
-    const TimelineQuickModel::PreviewFollowBinding& binding)
+    const miacode::timeline::model::Model::FollowBinding& binding)
 {
     if (!binding.resolved) {
         invalidatePreviewFollowBindingCache();
@@ -259,11 +259,11 @@ void miacode::runtime::PlaybackCoordinator::applyWaveformData(
 {
     const double previousTrackDurationSeconds = state_.previewTrackDurationSeconds_;
     state_.previewTrackDurationSeconds_ = waveformData ? qMax(0.0, waveformData->durationSeconds) : 0.0;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setWaveformData(waveformData);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setWaveformData(waveformData);
     }
-    const double chartDurationSeconds = state_.timeline_.timelineQuickStateBridge_ != nullptr
-        ? state_.timeline_.timelineQuickStateBridge_->durationSeconds()
+    const double chartDurationSeconds = state_.timeline_.stateBridge_ != nullptr
+        ? state_.timeline_.stateBridge_->durationSeconds()
         : 0.0;
     if (state_.playing_ && state_.qtPreviewPlaybackEndSecond_ > 0.0
         && state_.previewTrackDurationSeconds_ > 0.0) {
@@ -287,7 +287,7 @@ void miacode::runtime::PlaybackCoordinator::applyWaveformData(
             .arg(state_.previewTrackDurationSeconds_, 0, 'f', 6)
             .arg(chartDurationSeconds, 0, 'f', 6)
             .arg(previewDurationSeconds(), 0, 'f', 6)
-            .arg(state_.timeline_.timelineQuickStateBridge_ != nullptr ? 1 : 0)
+            .arg(state_.timeline_.stateBridge_ != nullptr ? 1 : 0)
             .arg(summary));
     if (previousTrackDurationSeconds != state_.previewTrackDurationSeconds_) {
         // Audio length is a discrete transport-state change. Notify the QML
@@ -304,7 +304,7 @@ void miacode::runtime::PlaybackCoordinator::refreshWaveformCache()
 void miacode::runtime::PlaybackCoordinator::refreshWaveformCache(double knownDurationSeconds)
 {
     resetPreviewTrackTimelineOffsets();
-    if (state_.timeline_.timelineQuickStateBridge_ == nullptr) {
+    if (state_.timeline_.stateBridge_ == nullptr) {
         return;
     }
 
@@ -656,7 +656,7 @@ void miacode::runtime::PlaybackCoordinator::scheduleTimelineRefresh()
     if (!hasActiveDifficulty() || state_.latencySandboxAuditionActive_) {
         return;
     }
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr && !refreshTimelineQuickModelFromCurrentText()) return;
+    if (state_.timeline_.stateBridge_ != nullptr && !refreshTimelineModel()) return;
     ++state_.timeline_.timelineRevision_;
     requestTimelineSlowRefresh();
 }
@@ -771,8 +771,8 @@ void miacode::runtime::PlaybackCoordinator::onTimelineDragFinished(double second
 void miacode::runtime::PlaybackCoordinator::onTimelineFollowPreviewToggled(bool enabled)
 {
     state_.previewFollowEnabled_ = enabled;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setFollowPreviewEnabled(enabled);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setFollowPreviewEnabled(enabled);
     }
     invalidatePreviewFollowBindingCache();
     preferences_.savePortableState();
@@ -790,8 +790,8 @@ void miacode::runtime::PlaybackCoordinator::onTimelineFollowPreviewToggled(bool 
 void miacode::runtime::PlaybackCoordinator::onTimelineViewportLockToggled(bool enabled)
 {
     state_.previewViewportLockEnabled_ = enabled;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setViewportLockEnabled(enabled);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setViewportLockEnabled(enabled);
     }
     preferences_.savePortableState();
     if (!enabled || !hasActiveDifficulty()) {
@@ -806,8 +806,8 @@ void miacode::runtime::PlaybackCoordinator::onTimelineViewportLockToggled(bool e
 void miacode::runtime::PlaybackCoordinator::onTimelineFollowProgressToggled(bool enabled)
 {
     state_.previewProgressFollowEnabled_ = enabled;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setFollowProgressEnabled(enabled);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setFollowProgressEnabled(enabled);
     }
     preferences_.savePortableState();
 }
@@ -815,8 +815,8 @@ void miacode::runtime::PlaybackCoordinator::onTimelineFollowProgressToggled(bool
 void miacode::runtime::PlaybackCoordinator::onTimelineSyncToggled(bool enabled)
 {
     state_.timeline_.timelineSyncEnabled_ = enabled;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setTimelineSyncEnabled(enabled);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setTimelineSyncEnabled(enabled);
     }
     preferences_.savePortableState();
 }
@@ -953,7 +953,7 @@ double miacode::runtime::PlaybackCoordinator::timelineSecondForCursor(int line, 
 {
     QElapsedTimer timer;
     timer.start();
-    const double second = state_.timeline_.timelineQuickModel_.timelineSecondForCursor(line, col);
+    const double second = state_.timeline_.model_.timelineSecondForCursor(line, col);
     if (state_.runtimeDebugOutputEnabled_) {
         miacode::debug_log::appendLine(
             miacode::debug_log::Channel::Runtime,
@@ -970,23 +970,23 @@ double miacode::runtime::PlaybackCoordinator::timelineSecondForCursor(int line, 
 
 bool miacode::runtime::PlaybackCoordinator::resolveTimelineSecondForCursor(int line, int col, double* second) const
 {
-    return state_.timeline_.timelineQuickModel_.resolveTimelineSecondForCursor(line, col, second);
+    return state_.timeline_.model_.resolveTimelineSecondForCursor(line, col, second);
 }
 
 void miacode::runtime::PlaybackCoordinator::updateTimelineCursorFromEditorLocation(
     int line, int col, bool centerView)
 {
-    if (state_.timeline_.timelineQuickStateBridge_ == nullptr) {
+    if (state_.timeline_.stateBridge_ == nullptr) {
         return;
     }
     const double second = timelineSecondForCursor(line, col);
     const bool bridgeCenterView = !state_.playing_ && centerView;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        if (quickTimelineBridgeReady() && timelineTabIsForeground()) {
-            state_.timeline_.pendingQuickTimelineCursorSync_ = false;
-            state_.timeline_.pendingQuickTimelineCursorSecond_ = 0.0;
-            state_.timeline_.pendingQuickTimelineCursorCenterView_ = false;
-            state_.timeline_.timelineQuickStateBridge_->setCursorSeconds(second, bridgeCenterView);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        if (timelineReady() && timelineTabIsForeground()) {
+            state_.timeline_.cursorSyncPending_ = false;
+            state_.timeline_.cursorTarget_ = 0.0;
+            state_.timeline_.centerCursor_ = false;
+            state_.timeline_.stateBridge_->setCursorSeconds(second, bridgeCenterView);
         } else {
             queueTimelineCursorBridgeUpdate(second, bridgeCenterView);
         }
@@ -995,7 +995,7 @@ void miacode::runtime::PlaybackCoordinator::updateTimelineCursorFromEditorLocati
 
 void miacode::runtime::PlaybackCoordinator::navigateTimelineToSecond(double second, bool focusEditor)
 {
-    if (state_.timeline_.timelineQuickStateBridge_ == nullptr) {
+    if (state_.timeline_.stateBridge_ == nullptr) {
         return;
     }
 
@@ -1003,7 +1003,7 @@ void miacode::runtime::PlaybackCoordinator::navigateTimelineToSecond(double seco
     int line = 1;
     int col = 1;
     double cursorSecond = 0.0;
-    state_.timeline_.timelineQuickModel_.resolveTimelineNavigateCursor(clampedSecond, &line, &col, &cursorSecond);
+    state_.timeline_.model_.resolveTimelineNavigateCursor(clampedSecond, &line, &col, &cursorSecond);
     const bool previousSuppressState = state_.suppressTimelineCursorSync_;
     state_.suppressTimelineCursorSync_ = true;
 
@@ -1013,7 +1013,7 @@ void miacode::runtime::PlaybackCoordinator::navigateTimelineToSecond(double seco
         ui_.previewSeekDebounceTimer_->stop();
     }
     seekPreviewDiscreteToSecond(clampedSecond, true);
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
+    if (state_.timeline_.stateBridge_ != nullptr) {
         deferTimelineCursorBridgeUpdate(cursorSecond, false);
     }
 
@@ -1024,13 +1024,13 @@ void miacode::runtime::PlaybackCoordinator::navigateTimelineToSecond(double seco
 
 bool miacode::runtime::PlaybackCoordinator::resolveNearestTimelineNote(double second, int lane, int* line, int* col, double* noteSecond) const
 {
-    return state_.timeline_.timelineQuickModel_.resolveNearestTimelineNote(second, lane, line, col, noteSecond);
+    return state_.timeline_.model_.resolveNearestTimelineNote(second, lane, line, col, noteSecond);
 }
 
 bool miacode::runtime::PlaybackCoordinator::resolveExportRangeForSelection(
     int selectionStart, int selectionEnd, double* startSecond, double* endSecond) const
 {
-    const TimelineExportRange range = state_.timeline_.timelineQuickModel_.resolveExportRangeForSelection(
+    const miacode::timeline::model::ExportRange range = state_.timeline_.model_.resolveExportRangeForSelection(
         activeChartText(),
         selectionStart,
         selectionEnd,
@@ -1070,7 +1070,7 @@ bool miacode::runtime::PlaybackCoordinator::moveEditorCursorToTimelineLocation(
     int startColumn = col;
     int endColumn = col;
     if (selectToken) {
-        state_.timeline_.timelineQuickModel_.resolvePreviewFollowSelectionRange(
+        state_.timeline_.model_.resolvePreviewFollowSelectionRange(
             line, col, &startColumn, &endColumn);
     }
     return documents_.requestEditorNavigation(

@@ -14,7 +14,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 
 using namespace miacode::runtime::shared;
 using namespace miacode::runtime::playback_detail;
@@ -113,8 +113,8 @@ void miacode::runtime::PlaybackCoordinator::setPlaybackRangeEnabled(
     }
     rangePlaybackStartSeconds_ = enabled ? qMax(0.0, startSecond) : 0.0;
     rangePlaybackEndSeconds_ = enabled ? endSecond : 0.0;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(
             enabled ? endSecond : previewContentDurationSeconds());
     }
     if (state_.playing_) {
@@ -568,7 +568,7 @@ void miacode::runtime::PlaybackCoordinator::setPreferredAudioOutputDeviceId(cons
 
 QObject* miacode::runtime::PlaybackCoordinator::timelineStateBridge() const
 {
-    return static_cast<QObject*>(state_.timeline_.timelineQuickStateBridge_);
+    return static_cast<QObject*>(state_.timeline_.stateBridge_);
 }
 
 void miacode::runtime::PlaybackCoordinator::navigateToSecond(double second)
@@ -720,9 +720,9 @@ void miacode::runtime::PlaybackCoordinator::noteTimelineSurfaceReady()
             miacode::debug_log::Channel::Runtime,
             QStringLiteral("quick_shell/backend"),
             QStringLiteral("action=quick_timeline_ready pending_cursor_sync=%1 second=%2 center=%3")
-                .arg(state_.timeline_.pendingQuickTimelineCursorSync_ ? 1 : 0)
-                .arg(state_.timeline_.pendingQuickTimelineCursorSecond_, 0, 'f', 6)
-                .arg(state_.timeline_.pendingQuickTimelineCursorCenterView_ ? 1 : 0)
+                .arg(state_.timeline_.cursorSyncPending_ ? 1 : 0)
+                .arg(state_.timeline_.cursorTarget_, 0, 'f', 6)
+                .arg(state_.timeline_.centerCursor_ ? 1 : 0)
         );
     }
     flushDeferredTimelineBridgeState();

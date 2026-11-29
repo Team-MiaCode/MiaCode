@@ -1,5 +1,5 @@
-#include "timeline/TimelineQuickModel.h"
-#include "timeline/TimelineQuickModelPrivate.h"
+#include "timeline/model/Model.h"
+#include "timeline/model/Internals.h"
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/chart/parser/SimaiParser.h"
 
@@ -25,7 +25,7 @@ struct ComparableNote {
     double slideTraceSecond = -1.0;
     int lane = 1;
     int endLane = 1;
-    TimelineRenderNoteKind kind = TimelineRenderNoteKind::Unknown;
+    miacode::timeline::model::NoteKind kind = miacode::timeline::model::NoteKind::Unknown;
     quint32 flags = 0u;
 };
 
@@ -41,7 +41,7 @@ QString describeSecond(double second)
     return QStringLiteral("second=%1").arg(second, 0, 'f', 6);
 }
 
-QString describeFollowBinding(const TimelineQuickModel::PreviewFollowBinding& binding)
+QString describeFollowBinding(const miacode::timeline::model::Model::FollowBinding& binding)
 {
     return QStringLiteral(
                "resolved=%1 start=%2 end=%3 anchor=%4 L%5C%6 span=[%7:%8-%9:%10] cursor=%11:%12 body=%13")
@@ -63,8 +63,8 @@ QString describeFollowBinding(const TimelineQuickModel::PreviewFollowBinding& bi
 }
 
 bool bindingsEquivalent(
-    const TimelineQuickModel::PreviewFollowBinding& left,
-    const TimelineQuickModel::PreviewFollowBinding& right)
+    const miacode::timeline::model::Model::FollowBinding& left,
+    const miacode::timeline::model::Model::FollowBinding& right)
 {
     const bool endEquivalent = (qIsInf(left.endSecondExclusive) && qIsInf(right.endSecondExclusive))
         || nearlyEqual(left.endSecondExclusive, right.endSecondExclusive);
@@ -86,20 +86,20 @@ bool bindingsEquivalent(
         && left.span.hasVisibleBody == right.span.hasVisibleBody;
 }
 
-QString kindLabel(TimelineRenderNoteKind kind)
+QString kindLabel(miacode::timeline::model::NoteKind kind)
 {
     switch (kind) {
-    case TimelineRenderNoteKind::Tap:
+    case miacode::timeline::model::NoteKind::Tap:
         return QStringLiteral("tap");
-    case TimelineRenderNoteKind::Hold:
+    case miacode::timeline::model::NoteKind::Hold:
         return QStringLiteral("hold");
-    case TimelineRenderNoteKind::Slide:
+    case miacode::timeline::model::NoteKind::Slide:
         return QStringLiteral("slide");
-    case TimelineRenderNoteKind::Wifi:
+    case miacode::timeline::model::NoteKind::Wifi:
         return QStringLiteral("wifi");
-    case TimelineRenderNoteKind::Touch:
+    case miacode::timeline::model::NoteKind::Touch:
         return QStringLiteral("touch");
-    case TimelineRenderNoteKind::TouchHold:
+    case miacode::timeline::model::NoteKind::TouchHold:
         return QStringLiteral("touch_hold");
     default:
         return QStringLiteral("unknown");
@@ -109,28 +109,28 @@ QString kindLabel(TimelineRenderNoteKind kind)
 QString flagsLabel(quint32 flags)
 {
     QStringList parts;
-    const auto appendIf = [&parts, flags](TimelineRenderNoteFlag flag, const QString& label) {
+    const auto appendIf = [&parts, flags](miacode::timeline::model::NoteFlag flag, const QString& label) {
         if ((flags & static_cast<quint32>(flag)) != 0u) {
             parts.append(label);
         }
     };
-    appendIf(TimelineRenderFlagIsEach, QStringLiteral("is_each"));
-    appendIf(TimelineRenderFlagIsBreak, QStringLiteral("is_break"));
-    appendIf(TimelineRenderFlagIsEx, QStringLiteral("is_ex"));
-    appendIf(TimelineRenderFlagIsFirework, QStringLiteral("is_firework"));
-    appendIf(TimelineRenderFlagSlideEach, QStringLiteral("slide_each"));
-    appendIf(TimelineRenderFlagSameHeadSlide, QStringLiteral("same_head"));
-    appendIf(TimelineRenderFlagHeadEach, QStringLiteral("head_each"));
-    appendIf(TimelineRenderFlagHeadBreak, QStringLiteral("head_break"));
-    appendIf(TimelineRenderFlagHeadEx, QStringLiteral("head_ex"));
-    appendIf(TimelineRenderFlagTrackBreak, QStringLiteral("track_break"));
-    appendIf(TimelineRenderFlagHasHeadStar, QStringLiteral("has_head_star"));
-    appendIf(TimelineRenderFlagTapUsesStarMaterial, QStringLiteral("tap_star_material"));
-    appendIf(TimelineRenderFlagTapStarDouble, QStringLiteral("tap_star_double"));
-    appendIf(TimelineRenderFlagSlideHeadUsesTapMaterial, QStringLiteral("slide_head_tap_material"));
-    appendIf(TimelineRenderFlagHeadlessImmediate, QStringLiteral("headless_immediate"));
-    appendIf(TimelineRenderFlagIsMine, QStringLiteral("is_mine"));
-    appendIf(TimelineRenderFlagTrackMine, QStringLiteral("track_mine"));
+    appendIf(miacode::timeline::model::IsEach, QStringLiteral("is_each"));
+    appendIf(miacode::timeline::model::IsBreak, QStringLiteral("is_break"));
+    appendIf(miacode::timeline::model::IsEx, QStringLiteral("is_ex"));
+    appendIf(miacode::timeline::model::IsFirework, QStringLiteral("is_firework"));
+    appendIf(miacode::timeline::model::SlideEach, QStringLiteral("slide_each"));
+    appendIf(miacode::timeline::model::SameHeadSlide, QStringLiteral("same_head"));
+    appendIf(miacode::timeline::model::HeadEach, QStringLiteral("head_each"));
+    appendIf(miacode::timeline::model::HeadBreak, QStringLiteral("head_break"));
+    appendIf(miacode::timeline::model::HeadEx, QStringLiteral("head_ex"));
+    appendIf(miacode::timeline::model::TrackBreak, QStringLiteral("track_break"));
+    appendIf(miacode::timeline::model::HasHeadStar, QStringLiteral("has_head_star"));
+    appendIf(miacode::timeline::model::TapUsesStarMaterial, QStringLiteral("tap_star_material"));
+    appendIf(miacode::timeline::model::TapStarDouble, QStringLiteral("tap_star_double"));
+    appendIf(miacode::timeline::model::SlideHeadUsesTapMaterial, QStringLiteral("slide_head_tap_material"));
+    appendIf(miacode::timeline::model::HeadlessImmediate, QStringLiteral("headless_immediate"));
+    appendIf(miacode::timeline::model::IsMine, QStringLiteral("is_mine"));
+    appendIf(miacode::timeline::model::TrackMine, QStringLiteral("track_mine"));
     return parts.join(QLatin1Char('|'));
 }
 
@@ -158,100 +158,100 @@ QString describeComparableBeat(const ComparableBeat& beat)
         .arg(beat.major ? QStringLiteral("true") : QStringLiteral("false"));
 }
 
-TimelineRenderNoteKind kindForMarkerType(const QString& type)
+miacode::timeline::model::NoteKind kindForMarkerType(const QString& type)
 {
     if (type == QLatin1String("tap")) {
-        return TimelineRenderNoteKind::Tap;
+        return miacode::timeline::model::NoteKind::Tap;
     }
     if (type == QLatin1String("hold")) {
-        return TimelineRenderNoteKind::Hold;
+        return miacode::timeline::model::NoteKind::Hold;
     }
     if (type == QLatin1String("slide")) {
-        return TimelineRenderNoteKind::Slide;
+        return miacode::timeline::model::NoteKind::Slide;
     }
     if (type == QLatin1String("wifi")) {
-        return TimelineRenderNoteKind::Wifi;
+        return miacode::timeline::model::NoteKind::Wifi;
     }
     if (type == QLatin1String("touch")) {
-        return TimelineRenderNoteKind::Touch;
+        return miacode::timeline::model::NoteKind::Touch;
     }
     if (type == QLatin1String("touch_hold")) {
-        return TimelineRenderNoteKind::TouchHold;
+        return miacode::timeline::model::NoteKind::TouchHold;
     }
-    return TimelineRenderNoteKind::Unknown;
+    return miacode::timeline::model::NoteKind::Unknown;
 }
 
 quint32 flagsForMarker(const TimelineNoteMarker& marker)
 {
     quint32 flags = 0u;
     if (marker.isEach) {
-        flags |= TimelineRenderFlagIsEach;
+        flags |= miacode::timeline::model::IsEach;
     }
     if (marker.isBreak) {
-        flags |= TimelineRenderFlagIsBreak;
+        flags |= miacode::timeline::model::IsBreak;
     }
     if (marker.isEx) {
-        flags |= TimelineRenderFlagIsEx;
+        flags |= miacode::timeline::model::IsEx;
     }
     if (marker.isFirework) {
-        flags |= TimelineRenderFlagIsFirework;
+        flags |= miacode::timeline::model::IsFirework;
     }
     if (marker.slideEach) {
-        flags |= TimelineRenderFlagSlideEach;
+        flags |= miacode::timeline::model::SlideEach;
     }
     if (marker.sameHeadSlide) {
-        flags |= TimelineRenderFlagSameHeadSlide;
+        flags |= miacode::timeline::model::SameHeadSlide;
     }
     if (marker.headEach) {
-        flags |= TimelineRenderFlagHeadEach;
+        flags |= miacode::timeline::model::HeadEach;
     }
     if (marker.headBreak) {
-        flags |= TimelineRenderFlagHeadBreak;
+        flags |= miacode::timeline::model::HeadBreak;
     }
     if (marker.headEx) {
-        flags |= TimelineRenderFlagHeadEx;
+        flags |= miacode::timeline::model::HeadEx;
     }
     if (marker.trackBreak) {
-        flags |= TimelineRenderFlagTrackBreak;
+        flags |= miacode::timeline::model::TrackBreak;
     }
     if (marker.hasHeadStar && (marker.type == QLatin1String("slide") || marker.type == QLatin1String("wifi"))) {
-        flags |= TimelineRenderFlagHasHeadStar;
+        flags |= miacode::timeline::model::HasHeadStar;
     }
     if (marker.tapUsesStarMaterial) {
-        flags |= TimelineRenderFlagTapUsesStarMaterial;
+        flags |= miacode::timeline::model::TapUsesStarMaterial;
     }
     if (marker.tapStarDouble) {
-        flags |= TimelineRenderFlagTapStarDouble;
+        flags |= miacode::timeline::model::TapStarDouble;
     }
     if (marker.slideHeadUsesTapMaterial) {
-        flags |= TimelineRenderFlagSlideHeadUsesTapMaterial;
+        flags |= miacode::timeline::model::SlideHeadUsesTapMaterial;
     }
     if (marker.headlessImmediate) {
-        flags |= TimelineRenderFlagHeadlessImmediate;
+        flags |= miacode::timeline::model::HeadlessImmediate;
     }
     if (marker.isMine || marker.headMine) {
-        flags |= TimelineRenderFlagIsMine;
+        flags |= miacode::timeline::model::IsMine;
     }
     if (marker.trackMine) {
-        flags |= TimelineRenderFlagTrackMine;
+        flags |= miacode::timeline::model::TrackMine;
     }
     return flags;
 }
 
-QVector<ComparableNote> flattenSnapshotNotes(const TimelineRenderSnapshot& snapshot)
+QVector<ComparableNote> flattenSnapshotNotes(const miacode::timeline::model::Snapshot& snapshot)
 {
     QVector<ComparableNote> notes;
-    for (const TimelineRenderLine& line : snapshot.lines) {
-        for (const TimelineRenderNote& note : line.notes) {
+    for (const miacode::timeline::model::Line& line : snapshot.lines) {
+        for (const miacode::timeline::model::Note& note : line.notes) {
             ComparableNote item;
             item.line = line.lineNumber;
             item.col = note.sourceCol;
-            item.second = timelineRenderAbsoluteSecond(line, note.secondOffset);
+            item.second = miacode::timeline::model::absoluteSecond(line, note.secondOffset);
             item.endSecond = note.endSecondOffset >= 0.0
-                ? timelineRenderAbsoluteSecond(line, note.endSecondOffset)
+                ? miacode::timeline::model::absoluteSecond(line, note.endSecondOffset)
                 : -1.0;
             item.slideTraceSecond = note.slideTraceSecondOffset >= 0.0
-                ? timelineRenderAbsoluteSecond(line, note.slideTraceSecondOffset)
+                ? miacode::timeline::model::absoluteSecond(line, note.slideTraceSecondOffset)
                 : -1.0;
             item.lane = note.lane;
             item.endLane = note.endLane;
@@ -268,8 +268,8 @@ QVector<ComparableNote> flattenParserNotes(const SimaiParseResult& parsed)
     QVector<ComparableNote> notes;
     notes.reserve(parsed.noteMarkers.size());
     for (const TimelineNoteMarker& marker : parsed.noteMarkers) {
-        const TimelineRenderNoteKind kind = kindForMarkerType(marker.type);
-        if (kind == TimelineRenderNoteKind::Unknown) {
+        const miacode::timeline::model::NoteKind kind = kindForMarkerType(marker.type);
+        if (kind == miacode::timeline::model::NoteKind::Unknown) {
             continue;
         }
         ComparableNote item;
@@ -287,15 +287,15 @@ QVector<ComparableNote> flattenParserNotes(const SimaiParseResult& parsed)
     return notes;
 }
 
-QVector<ComparableBeat> flattenSnapshotBeats(const TimelineRenderSnapshot& snapshot)
+QVector<ComparableBeat> flattenSnapshotBeats(const miacode::timeline::model::Snapshot& snapshot)
 {
     QVector<ComparableBeat> beats;
-    for (const TimelineRenderLine& line : snapshot.lines) {
-        for (const TimelineRenderBeat& beat : line.beats) {
+    for (const miacode::timeline::model::Line& line : snapshot.lines) {
+        for (const miacode::timeline::model::Beat& beat : line.beats) {
             ComparableBeat item;
             item.line = line.lineNumber;
             item.col = beat.sourceCol;
-            item.second = timelineRenderAbsoluteSecond(line, beat.secondOffset);
+            item.second = miacode::timeline::model::absoluteSecond(line, beat.secondOffset);
             item.major = beat.major;
             beats.append(item);
         }
@@ -318,16 +318,16 @@ QVector<ComparableBeat> flattenParserBeats(const SimaiParseResult& parsed)
     return beats;
 }
 
-QVector<double> flattenSnapshotMeasureLines(const TimelineRenderSnapshot& snapshot)
+QVector<double> flattenSnapshotMeasureLines(const miacode::timeline::model::Snapshot& snapshot)
 {
     return snapshot.measureLineSeconds;
 }
 
-QVector<double> flattenSnapshotLineStarts(const TimelineRenderSnapshot& snapshot)
+QVector<double> flattenSnapshotLineStarts(const miacode::timeline::model::Snapshot& snapshot)
 {
     QVector<double> starts;
     starts.reserve(snapshot.lines.size());
-    for (const TimelineRenderLine& line : snapshot.lines) {
+    for (const miacode::timeline::model::Line& line : snapshot.lines) {
         starts.append(line.startSecond);
     }
     return starts;
@@ -492,7 +492,7 @@ bool snapshotMatchesParser(
         return false;
     }
 
-    TimelineQuickModel model;
+    miacode::timeline::model::Model model;
     if (!model.rebuildFromText(chartText, 0.0, timingMetadata)) {
         if (diff != nullptr) {
             *diff = QStringLiteral("quick model rebuild failed");
@@ -587,26 +587,26 @@ bool snapshotMatchesParser(
     return true;
 }
 
-QVector<double> buildNoteVisualEndPrefixMax(const QVector<TimelineRenderLine>& lines, bool includeSlideTracks)
+QVector<double> buildNoteVisualEndPrefixMax(const QVector<miacode::timeline::model::Line>& lines, bool includeSlideTracks)
 {
     QVector<double> prefix;
     prefix.reserve(lines.size());
     double current = -std::numeric_limits<double>::infinity();
-    for (const TimelineRenderLine& line : lines) {
-        current = qMax(current, timelineRenderLineVisualEndSecond(line, includeSlideTracks));
+    for (const miacode::timeline::model::Line& line : lines) {
+        current = qMax(current, miacode::timeline::model::lineVisualEndSecond(line, includeSlideTracks));
         prefix.append(current);
     }
     return prefix;
 }
 
-bool sameBeat(const TimelineRenderBeat& left, const TimelineRenderBeat& right)
+bool sameBeat(const miacode::timeline::model::Beat& left, const miacode::timeline::model::Beat& right)
 {
     return nearlyEqual(left.secondOffset, right.secondOffset)
         && left.sourceCol == right.sourceCol
         && left.major == right.major;
 }
 
-bool sameNote(const TimelineRenderNote& left, const TimelineRenderNote& right)
+bool sameNote(const miacode::timeline::model::Note& left, const miacode::timeline::model::Note& right)
 {
     return nearlyEqual(left.secondOffset, right.secondOffset)
         && nearlyEqual(left.endSecondOffset, right.endSecondOffset)
@@ -622,7 +622,7 @@ bool sameNote(const TimelineRenderNote& left, const TimelineRenderNote& right)
 bool sameDoubleVector(const QVector<double>& left, const QVector<double>& right);
 bool sameIntVector(const QVector<int>& left, const QVector<int>& right);
 
-bool sameLine(const TimelineRenderLine& left, const TimelineRenderLine& right)
+bool sameLine(const miacode::timeline::model::Line& left, const miacode::timeline::model::Line& right)
 {
     if (left.lineNumber != right.lineNumber
         || left.startPosition != right.startPosition
@@ -673,7 +673,7 @@ bool sameIntVector(const QVector<int>& left, const QVector<int>& right)
     return left == right;
 }
 
-bool sameSnapshot(const TimelineRenderSnapshot& left, const TimelineRenderSnapshot& right)
+bool sameSnapshot(const miacode::timeline::model::Snapshot& left, const miacode::timeline::model::Snapshot& right)
 {
     if (!nearlyEqual(left.durationSeconds, right.durationSeconds)
         || !nearlyEqual(left.minimumSecond, right.minimumSecond)
@@ -719,8 +719,8 @@ bool incrementalMatchesRebuild(
     const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata())
 {
     QTextDocument document(originalText);
-    TimelineQuickModel incremental;
-    TimelineQuickModel rebuilt;
+    miacode::timeline::model::Model incremental;
+    miacode::timeline::model::Model rebuilt;
     incremental.rebuildFromText(document.toPlainText(), firstSeconds, timingMetadata);
     applyDocumentChange(&document, position, charsRemoved, insertedText);
     incremental.applyTextChange(document.toPlainText(), position, charsRemoved, insertedText.size(), firstSeconds, timingMetadata);
@@ -753,46 +753,46 @@ int main(int argc, char** argv)
         int leading = 0;
         int trailing = hsDirective.size();
         expect(
-            miacode::timeline::tqm_detail::tryConsumeLeadingFollowControlToken(
+            miacode::timeline::model::detail::tryConsumeLeadingFollowControlToken(
                 hsDirective, hsDirective.size(), &leading)
                 && leading == hsDirective.size()
-                && miacode::timeline::tqm_detail::tryConsumeTrailingFollowControlToken(
+                && miacode::timeline::model::detail::tryConsumeTrailingFollowControlToken(
                     hsDirective, 0, &trailing)
                 && trailing == 0,
             QStringLiteral("follow control trimming recognizes leading and trailing HS directives"));
     }
 
     {
-        TimelineRenderLine longSlide;
+        miacode::timeline::model::Line longSlide;
         longSlide.startSecond = 0.0;
-        TimelineRenderNote slide;
-        slide.kind = TimelineRenderNoteKind::Slide;
+        miacode::timeline::model::Note slide;
+        slide.kind = miacode::timeline::model::NoteKind::Slide;
         slide.secondOffset = 0.0;
         slide.endSecondOffset = 5.0;
         longSlide.notes.append(slide);
 
-        TimelineRenderLine gapLine;
+        miacode::timeline::model::Line gapLine;
         gapLine.startSecond = 1.0;
-        TimelineRenderNote tapA;
-        tapA.kind = TimelineRenderNoteKind::Tap;
+        miacode::timeline::model::Note tapA;
+        tapA.kind = miacode::timeline::model::NoteKind::Tap;
         tapA.secondOffset = 0.0;
         gapLine.notes.append(tapA);
 
-        TimelineRenderLine visibleLine;
+        miacode::timeline::model::Line visibleLine;
         visibleLine.startSecond = 4.0;
-        TimelineRenderNote tapB;
-        tapB.kind = TimelineRenderNoteKind::Tap;
+        miacode::timeline::model::Note tapB;
+        tapB.kind = miacode::timeline::model::NoteKind::Tap;
         tapB.secondOffset = 0.0;
         visibleLine.notes.append(tapB);
 
-        const QVector<TimelineRenderLine> lines{longSlide, gapLine, visibleLine};
-        const TimelineVisibleLineRange withSlideTracks = timelineRenderVisibleNoteLineRange(
+        const QVector<miacode::timeline::model::Line> lines{longSlide, gapLine, visibleLine};
+        const miacode::timeline::model::VisibleLineRange withSlideTracks = miacode::timeline::model::visibleNoteLineRange(
             lines,
             buildNoteVisualEndPrefixMax(lines, true),
             4.0,
             4.5
         );
-        const TimelineVisibleLineRange withoutSlideTracks = timelineRenderVisibleNoteLineRange(
+        const miacode::timeline::model::VisibleLineRange withoutSlideTracks = miacode::timeline::model::visibleNoteLineRange(
             lines,
             buildNoteVisualEndPrefixMax(lines, false),
             4.0,
@@ -805,63 +805,63 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineRenderLine fireworkLine;
+        miacode::timeline::model::Line fireworkLine;
         fireworkLine.startSecond = 0.0;
-        TimelineRenderNote firework;
-        firework.kind = TimelineRenderNoteKind::Touch;
-        firework.flags = TimelineRenderFlagIsFirework;
+        miacode::timeline::model::Note firework;
+        firework.kind = miacode::timeline::model::NoteKind::Touch;
+        firework.flags = miacode::timeline::model::IsFirework;
         fireworkLine.notes.append(firework);
-        const QVector<TimelineRenderLine> lines{fireworkLine};
+        const QVector<miacode::timeline::model::Line> lines{fireworkLine};
         // The editor timeline keeps its original visibility semantics. The
         // export-only helper is tested separately below.
-        const TimelineVisibleLineRange inTail = timelineRenderVisibleNoteLineRange(
+        const miacode::timeline::model::VisibleLineRange inTail = miacode::timeline::model::visibleNoteLineRange(
             lines,
             buildNoteVisualEndPrefixMax(lines, false),
-            kTimelineFireworkDurationSeconds * 0.6,
-            kTimelineFireworkDurationSeconds * 0.7
+            miacode::timeline::model::kFireworkDuration * 0.6,
+            miacode::timeline::model::kFireworkDuration * 0.7
         );
-        const TimelineVisibleLineRange afterTail = timelineRenderVisibleNoteLineRange(
+        const miacode::timeline::model::VisibleLineRange afterTail = miacode::timeline::model::visibleNoteLineRange(
             lines,
             buildNoteVisualEndPrefixMax(lines, false),
-            kTimelineFireworkDurationSeconds * 1.1,
-            kTimelineFireworkDurationSeconds * 1.2
+            miacode::timeline::model::kFireworkDuration * 1.1,
+            miacode::timeline::model::kFireworkDuration * 1.2
         );
         expect(inTail.begin == 0 && inTail.end == 1,
                QStringLiteral("visible note range keeps firework tail alive inside its rendered duration"));
         expect(afterTail.begin == 1 && afterTail.end == 1,
                QStringLiteral("visible note range drops firework line after tail ends"));
-        expect(timelineRenderNoteExportVisualEndSecond(fireworkLine, firework, false)
-                   >= kTimelineFireworkDurationSeconds,
+        expect(miacode::timeline::model::noteExportVisualEndSecond(fireworkLine, firework, false)
+                   >= miacode::timeline::model::kFireworkDuration,
                QStringLiteral("export visual-end helper retains the firework tail"));
     }
 
     {
-        TimelineRenderLine earlyLine;
+        miacode::timeline::model::Line earlyLine;
         earlyLine.startSecond = 0.0;
-        TimelineRenderNote earlySlide;
-        earlySlide.kind = TimelineRenderNoteKind::Slide;
+        miacode::timeline::model::Note earlySlide;
+        earlySlide.kind = miacode::timeline::model::NoteKind::Slide;
         earlySlide.secondOffset = 0.0;
         earlySlide.slideTraceSecondOffset = 0.2;
         earlySlide.endSecondOffset = 2.0;
         earlyLine.notes.append(earlySlide);
 
-        TimelineRenderLine laterLine;
+        miacode::timeline::model::Line laterLine;
         laterLine.startSecond = 1.0;
-        TimelineRenderNote laterSlide;
-        laterSlide.kind = TimelineRenderNoteKind::Slide;
+        miacode::timeline::model::Note laterSlide;
+        laterSlide.kind = miacode::timeline::model::NoteKind::Slide;
         laterSlide.secondOffset = 0.0;
         laterSlide.slideTraceSecondOffset = 0.1;
         laterSlide.endSecondOffset = 0.6;
         laterLine.notes.append(laterSlide);
 
-        const QVector<TimelineRenderLine> lines{earlyLine, laterLine};
-        const TimelineVisibleLineRange range = timelineRenderVisibleNoteLineRange(
+        const QVector<miacode::timeline::model::Line> lines{earlyLine, laterLine};
+        const miacode::timeline::model::VisibleLineRange range = miacode::timeline::model::visibleNoteLineRange(
             lines,
             buildNoteVisualEndPrefixMax(lines, true),
             1.1,
             1.2
         );
-        const QVector<TimelineVisibleNoteRef> order = timelineRenderVisibleNotePaintOrder(lines, range);
+        const QVector<miacode::timeline::model::VisibleNoteRef> order = miacode::timeline::model::visibleNotePaintOrder(lines, range);
         expect(order.size() == 2, QStringLiteral("paint-order helper returns both overlapping visible notes"));
         if (order.size() == 2) {
             expect(order.at(0).lineIndex == 0 && order.at(1).lineIndex == 1,
@@ -895,7 +895,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("E"), 0.0);
         double resolvedSecond = -1.0;
         expect(!model.resolveTimelineSecondForCursor(1, 1, &resolvedSecond),
@@ -909,7 +909,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("(120){4}1,12,\nE"), 0.0);
         double resolvedSecond = -1.0;
         expect(model.resolveTimelineSecondForCursor(1, 1, &resolvedSecond) && nearlyEqual(resolvedSecond, 0.0),
@@ -937,9 +937,9 @@ int main(int argc, char** argv)
         expect(secondResolved && line == 1 && col == 11 && nearlyEqual(second, 0.5),
                QStringLiteral("follow cursor advances to the next segment-start anchor while playback progresses"));
 
-        TimelineQuickModel::PreviewFollowBinding firstBinding;
-        TimelineQuickModel::PreviewFollowBinding secondBinding;
-        TimelineQuickModel::PreviewFollowBinding thirdBinding;
+        miacode::timeline::model::Model::FollowBinding firstBinding;
+        miacode::timeline::model::Model::FollowBinding secondBinding;
+        miacode::timeline::model::Model::FollowBinding thirdBinding;
         const bool firstBindingResolved = model.resolvePreviewFollowBinding(0.1, &firstBinding);
         const bool secondBindingResolved = model.resolvePreviewFollowBinding(0.4, &secondBinding);
         const bool thirdBindingResolved = model.resolvePreviewFollowBinding(0.6, &thirdBinding);
@@ -961,7 +961,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1,1-4[8:1],\nE"), 0.0);
         int line = 0;
         int startCol = 0;
@@ -973,7 +973,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("{16} 8b (160){4},\n{16} (160),\nE"), 0.0);
         int startCol = 0;
         int endCol = 0;
@@ -986,9 +986,9 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1\n2,\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowSpan span;
+        miacode::timeline::model::Model::FollowSpan span;
         double second = -1.0;
         const bool resolved = model.resolvePreviewFollowSpan(0.1, &span, &second);
         expect(resolved
@@ -1002,7 +1002,7 @@ int main(int argc, char** argv)
                    && nearlyEqual(second, 0.0),
                QStringLiteral("follow span can continuously cross lines and moves the caret to the span end"));
 
-        TimelineQuickModel::PreviewFollowBinding binding;
+        miacode::timeline::model::Model::FollowBinding binding;
         const bool bindingResolved = model.resolvePreviewFollowBinding(0.1, &binding);
         expect(bindingResolved
                    && binding.anchorLine == 2
@@ -1020,9 +1020,9 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("{16} (160)\n8b,\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowSpan span;
+        miacode::timeline::model::Model::FollowSpan span;
         const bool resolved = model.resolvePreviewFollowSpan(0.01, &span);
         expect(resolved
                    && span.hasVisibleBody
@@ -1036,9 +1036,9 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1\n2 (160){4},\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowSpan span;
+        miacode::timeline::model::Model::FollowSpan span;
         const bool resolved = model.resolvePreviewFollowSpan(0.1, &span);
         expect(resolved
                    && span.hasVisibleBody
@@ -1052,9 +1052,9 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("{16} (160),\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowSpan span;
+        miacode::timeline::model::Model::FollowSpan span;
         const bool resolved = model.resolvePreviewFollowSpan(0.01, &span);
         expect(resolved
                    && !span.hasVisibleBody
@@ -1068,7 +1068,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1/2,\n1,,\nE"), 0.0);
         int startCol = 0;
         int endCol = 0;
@@ -1084,7 +1084,7 @@ int main(int argc, char** argv)
         // Preview-follow highlight must drop general `||` comments, not only inline
         // time-signature hints. Trimming runs at rebuild time, so the per-tick lookup stays
         // comment-free with no added playback cost.
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("(120){4}1,2-4[4:1] ||note comment\nE"), 0.0);
         int startCol = 0;
         int endCol = 0;
@@ -1099,9 +1099,9 @@ int main(int argc, char** argv)
         // Span path (the one that actually drives the editor decoration): a trailing comment
         // after a beat, before the next beat, must be excluded from the highlighted span while
         // the active note body (here a slide `2-5[4:1]`, cols 3..10) is kept intact.
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1,2-5[4:1], ||measure tag\n3,\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowBinding binding;
+        miacode::timeline::model::Model::FollowBinding binding;
         const bool resolved = model.resolvePreviewFollowBinding(0.6, &binding);
         expect(resolved
                    && binding.span.hasVisibleBody
@@ -1115,9 +1115,9 @@ int main(int argc, char** argv)
 
     {
         // A standalone comment line between two beats must not leak into the span either.
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1,\n|| section\n2,\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowBinding binding;
+        miacode::timeline::model::Model::FollowBinding binding;
         const bool resolved = model.resolvePreviewFollowBinding(0.1, &binding);
         expect(resolved
                    && binding.span.hasVisibleBody
@@ -1134,9 +1134,9 @@ int main(int argc, char** argv)
         // first anchor shares second 0.0 with the empty/comment lines, so the span starts at
         // the document top — the leading trim has to skip blank lines, `||` comments and
         // control tokens to reach the note `1` on line 3.
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("\n|| lead-in\n{16} 1,2,\nE"), 0.0);
-        TimelineQuickModel::PreviewFollowBinding binding;
+        miacode::timeline::model::Model::FollowBinding binding;
         const bool resolved = model.resolvePreviewFollowBinding(0.05, &binding);
         expect(resolved
                    && binding.span.hasVisibleBody
@@ -1153,10 +1153,10 @@ int main(int argc, char** argv)
         // (which shares the trailing comma's second) must not leak into that note's span.
         const QString chartText = QStringLiteral(
             "{16}8s4[8:4],,,, ,,,, 5-1b[8:1],,,, ,,,,\n\n|| end here\n\n{32}4x,3x,2x");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         const double fourthSecond = model.timelineSecondForCursor(5, 5);
-        TimelineQuickModel::PreviewFollowBinding binding;
+        miacode::timeline::model::Model::FollowBinding binding;
         const bool resolved = model.resolvePreviewFollowBinding(fourthSecond, &binding);
         expect(resolved
                    && binding.span.hasVisibleBody
@@ -1170,8 +1170,8 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel incremental;
-        TimelineQuickModel rebuilt;
+        miacode::timeline::model::Model incremental;
+        miacode::timeline::model::Model rebuilt;
         const QString original = QStringLiteral("1/2,\n1,,\nE");
         QTextDocument document(original);
         incremental.rebuildFromText(original, 0.0);
@@ -1210,8 +1210,8 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel incremental;
-        TimelineQuickModel rebuilt;
+        miacode::timeline::model::Model incremental;
+        miacode::timeline::model::Model rebuilt;
         const QString original = QStringLiteral("1,\nE");
         QTextDocument document(original);
         incremental.rebuildFromText(original, 0.0);
@@ -1249,8 +1249,8 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel incremental;
-        TimelineQuickModel rebuilt;
+        miacode::timeline::model::Model incremental;
+        miacode::timeline::model::Model rebuilt;
         const QString original = QStringLiteral("1,\nE");
         QTextDocument document(original);
         incremental.rebuildFromText(original, 0.0);
@@ -1269,8 +1269,8 @@ int main(int argc, char** argv)
             0.0);
         rebuilt.rebuildFromText(updated, 0.0);
 
-        TimelineQuickModel::PreviewFollowSpan incrementalSpan;
-        TimelineQuickModel::PreviewFollowSpan rebuiltSpan;
+        miacode::timeline::model::Model::FollowSpan incrementalSpan;
+        miacode::timeline::model::Model::FollowSpan rebuiltSpan;
         const bool incrementalResolved = incremental.resolvePreviewFollowSpan(0.01, &incrementalSpan);
         const bool rebuiltResolved = rebuilt.resolvePreviewFollowSpan(0.01, &rebuiltSpan);
         expect(incrementalApplied
@@ -1292,8 +1292,8 @@ int main(int argc, char** argv)
                    && incrementalSpan.hasVisibleBody,
                QStringLiteral("incremental edits rebuild cached follow spans the same way as full rebuild"));
 
-        TimelineQuickModel::PreviewFollowBinding incrementalBinding;
-        TimelineQuickModel::PreviewFollowBinding rebuiltBinding;
+        miacode::timeline::model::Model::FollowBinding incrementalBinding;
+        miacode::timeline::model::Model::FollowBinding rebuiltBinding;
         const bool incrementalBindingResolved = incremental.resolvePreviewFollowBinding(0.01, &incrementalBinding);
         const bool rebuiltBindingResolved = rebuilt.resolvePreviewFollowBinding(0.01, &rebuiltBinding);
         expect(incrementalBindingResolved
@@ -1304,7 +1304,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1,,\nE"), 0.0);
         int line = 0;
         int col = 0;
@@ -1318,14 +1318,14 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("(120){4}12\nE"), 0.0);
         expect(nearlyEqual(model.timelineSecondForCursor(1, 11), 0.0),
                QStringLiteral("line end does not extrapolate when the chart has no comma anchors"));
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("(120){4}1,12,"), 0.0);
         QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
         sortComparableBeats(&quickBeats);
@@ -1339,7 +1339,7 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("(120){4}1,12,E || terminal comment"), 0.0);
         QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
         sortComparableBeats(&quickBeats);
@@ -1350,7 +1350,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("(150)\n\n|| 3 / 4\n1,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         const QVector<double> starts = flattenSnapshotLineStarts(model.snapshot());
         expect(starts.size() == 5, QStringLiteral("quick model keeps line-start timing for empty/control-only lines"));
@@ -1368,7 +1368,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("(240),\n,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         const QVector<double> starts = flattenSnapshotLineStarts(model.snapshot());
         expect(lineStartsNondecreasing(starts),
@@ -1385,7 +1385,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("{8},\n,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         const QVector<double> starts = flattenSnapshotLineStarts(model.snapshot());
         expect(lineStartsNondecreasing(starts),
@@ -1403,8 +1403,8 @@ int main(int argc, char** argv)
     {
         const QString originalText = QStringLiteral(",\n,\n,\nE");
         QTextDocument document(originalText);
-        TimelineQuickModel incremental;
-        TimelineQuickModel rebuilt;
+        miacode::timeline::model::Model incremental;
+        miacode::timeline::model::Model rebuilt;
         incremental.rebuildFromText(document.toPlainText(), 0.0);
         applyDocumentChange(&document, 0, 0, QStringLiteral("(240){8}"));
         incremental.applyTextChange(document.toPlainText(), 0, 0, QStringLiteral("(240){8}").size(), 0.0);
@@ -1428,7 +1428,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("1,\n2,\n3,\n4,\n5,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
@@ -1454,7 +1454,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("{4},,{8},,,,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
@@ -1485,7 +1485,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("{3},,,,,,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
@@ -1517,13 +1517,13 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("{48},,,,,,\n,,,,,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(snapshot.lines.size() >= 2, QStringLiteral("quick model builds dense subdivision beat metadata across line breaks"));
         if (snapshot.lines.size() >= 2) {
-            const QVector<TimelineRenderBeat>& firstLineBeats = snapshot.lines.at(0).beats;
-            const QVector<TimelineRenderBeat>& secondLineBeats = snapshot.lines.at(1).beats;
+            const QVector<miacode::timeline::model::Beat>& firstLineBeats = snapshot.lines.at(0).beats;
+            const QVector<miacode::timeline::model::Beat>& secondLineBeats = snapshot.lines.at(1).beats;
             expect(firstLineBeats.size() == 6 && secondLineBeats.size() == 6,
                    QStringLiteral("dense subdivision chart keeps all comma markers on both source lines"));
             if (firstLineBeats.size() == 6 && secondLineBeats.size() == 6) {
@@ -1546,13 +1546,13 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral("{48},,,\n{48},,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(snapshot.lines.size() >= 2, QStringLiteral("quick model keeps subdivision reset metadata when {beats} restarts"));
         if (snapshot.lines.size() >= 2) {
-            const QVector<TimelineRenderBeat>& firstLineBeats = snapshot.lines.at(0).beats;
-            const QVector<TimelineRenderBeat>& secondLineBeats = snapshot.lines.at(1).beats;
+            const QVector<miacode::timeline::model::Beat>& firstLineBeats = snapshot.lines.at(0).beats;
+            const QVector<miacode::timeline::model::Beat>& secondLineBeats = snapshot.lines.at(1).beats;
             expect(firstLineBeats.size() == 3 && secondLineBeats.size() == 3,
                    QStringLiteral("explicit dense {beats} restarts still keep comma markers on each line"));
             if (firstLineBeats.size() == 3 && secondLineBeats.size() == 3) {
@@ -1575,7 +1575,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral(",,(150),\n,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
@@ -1613,9 +1613,9 @@ int main(int argc, char** argv)
             "{1},|| 3/4\n"
             "{16}2h[16:3],,,4h[16:3],,,5h[8:1],,6,,47,,\n"
             "{16}7h[16:3],,,5h[16:3],,,4h[8:1],,3,,52,,");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         const double step126q = 10.0 / 21.0;  // noteStepSeconds(126, 4)
         expect(snapshot.measureLineSeconds.size() == 5,
                QStringLiteral("变拍fixture: 4 real measure lines plus one trailing extrapolation"));
@@ -1649,9 +1649,9 @@ int main(int argc, char** argv)
         // truncated span keeps the OLD 4/4 meter and the real 0.5s beat step (NOT
         // span/numerator = 0.25), so the drawing clips subdivisions to the 变拍.
         const QString chartText = QStringLiteral(",,|| 3/4\n,,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(snapshot.measureLineSeconds.size() >= 2
                    && nearlyEqual(snapshot.measureLineSeconds.at(0), 0.0)
                    && nearlyEqual(snapshot.measureLineSeconds.at(1), 1.0),
@@ -1680,7 +1680,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral(",\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
         std::sort(quickMeasures.begin(), quickMeasures.end());
@@ -1698,7 +1698,7 @@ int main(int argc, char** argv)
         const miacode::simai::SimaiTimingMetadata timingMetadata =
             miacode::simai::buildTimingMetadataFromRawText(QStringLiteral("&whole_time_signature=3/4"), true);
         const QString chartText = QStringLiteral(",,,\n,,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0, timingMetadata);
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
         std::sort(quickMeasures.begin(), quickMeasures.end());
@@ -1718,7 +1718,7 @@ int main(int argc, char** argv)
 
     {
         const QString chartText = QStringLiteral(",,|| 3 / 4\n,,,\nE");
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chartText, 0.0);
         QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
         std::sort(quickMeasures.begin(), quickMeasures.end());
@@ -1760,40 +1760,40 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1$$bx/1@bx-4[0.5##8:1]/1!-4[0.5##8:1],\nE"), 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for material/delay syntax"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             expect(notes.size() == 3, QStringLiteral("quick model keeps tap and both slides"));
             if (notes.size() == 3) {
-                const TimelineRenderNote& tap = notes.at(0);
-                const TimelineRenderNote& headTapSlide = notes.at(1);
-                const TimelineRenderNote& headlessSlide = notes.at(2);
+                const miacode::timeline::model::Note& tap = notes.at(0);
+                const miacode::timeline::model::Note& headTapSlide = notes.at(1);
+                const miacode::timeline::model::Note& headlessSlide = notes.at(2);
 
-                expect(timelineRenderFlagSet(tap, TimelineRenderFlagTapUsesStarMaterial),
+                expect(miacode::timeline::model::flagSet(tap, miacode::timeline::model::TapUsesStarMaterial),
                        QStringLiteral("quick model preserves tap star-material flag"));
-                expect(timelineRenderFlagSet(tap, TimelineRenderFlagTapStarDouble),
+                expect(miacode::timeline::model::flagSet(tap, miacode::timeline::model::TapStarDouble),
                        QStringLiteral("quick model preserves tap $$ flag"));
-                expect(timelineRenderFlagSet(tap, TimelineRenderFlagIsBreak)
-                           && timelineRenderFlagSet(tap, TimelineRenderFlagIsEx),
+                expect(miacode::timeline::model::flagSet(tap, miacode::timeline::model::IsBreak)
+                           && miacode::timeline::model::flagSet(tap, miacode::timeline::model::IsEx),
                        QStringLiteral("quick model preserves tap b/x flags on star-material tap"));
 
-                expect(timelineRenderFlagSet(headTapSlide, TimelineRenderFlagHasHeadStar),
+                expect(miacode::timeline::model::flagSet(headTapSlide, miacode::timeline::model::HasHeadStar),
                        QStringLiteral("quick model keeps @ slide head visible"));
-                expect(timelineRenderFlagSet(headTapSlide, TimelineRenderFlagSlideHeadUsesTapMaterial),
+                expect(miacode::timeline::model::flagSet(headTapSlide, miacode::timeline::model::SlideHeadUsesTapMaterial),
                        QStringLiteral("quick model preserves @ head tap-material flag"));
-                expect(timelineRenderFlagSet(headTapSlide, TimelineRenderFlagHeadBreak)
-                           && timelineRenderFlagSet(headTapSlide, TimelineRenderFlagHeadEx),
+                expect(miacode::timeline::model::flagSet(headTapSlide, miacode::timeline::model::HeadBreak)
+                           && miacode::timeline::model::flagSet(headTapSlide, miacode::timeline::model::HeadEx),
                        QStringLiteral("quick model preserves @ slide head b/x flags"));
                 expect(nearlyEqual(headTapSlide.slideTraceSecondOffset, 0.5)
                            && nearlyEqual(headTapSlide.endSecondOffset, 0.75),
                        QStringLiteral("quick model parses [wait##fraction] timing on @ slide"));
 
-                expect(!timelineRenderFlagSet(headlessSlide, TimelineRenderFlagHasHeadStar),
+                expect(!miacode::timeline::model::flagSet(headlessSlide, miacode::timeline::model::HasHeadStar),
                        QStringLiteral("quick model clears head icon flag for headless slide"));
-                expect(timelineRenderFlagSet(headlessSlide, TimelineRenderFlagHeadlessImmediate),
+                expect(miacode::timeline::model::flagSet(headlessSlide, miacode::timeline::model::HeadlessImmediate),
                        QStringLiteral("quick model preserves ! immediate wait-visual flag"));
                 expect(nearlyEqual(headlessSlide.slideTraceSecondOffset, 0.5)
                            && nearlyEqual(headlessSlide.endSecondOffset, 0.75),
@@ -1803,28 +1803,28 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(
             QStringLiteral("1m/A1m/8m-4[4:1]/8-4m[4:1]/8m-4m[4:1],\n1M/A1M/1-3[2:1]M,\nE"),
             0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(snapshot.lines.size() >= 2, QStringLiteral("quick model builds snapshot for mine case-sensitivity repro"));
         if (snapshot.lines.size() >= 2) {
-            const QVector<TimelineRenderNote>& lowerNotes = snapshot.lines.at(0).notes;
+            const QVector<miacode::timeline::model::Note>& lowerNotes = snapshot.lines.at(0).notes;
             expect(lowerNotes.size() == 5, QStringLiteral("quick model keeps lowercase mine notes and slide variants"));
             if (lowerNotes.size() == 5) {
-                expect(timelineRenderFlagSet(lowerNotes.at(0), TimelineRenderFlagIsMine),
+                expect(miacode::timeline::model::flagSet(lowerNotes.at(0), miacode::timeline::model::IsMine),
                        QStringLiteral("quick model marks lowercase tap mine"));
-                expect(timelineRenderFlagSet(lowerNotes.at(1), TimelineRenderFlagIsMine),
+                expect(miacode::timeline::model::flagSet(lowerNotes.at(1), miacode::timeline::model::IsMine),
                        QStringLiteral("quick model marks lowercase touch mine"));
-                expect(timelineRenderFlagSet(lowerNotes.at(2), TimelineRenderFlagIsMine)
-                           && !timelineRenderFlagSet(lowerNotes.at(2), TimelineRenderFlagTrackMine),
+                expect(miacode::timeline::model::flagSet(lowerNotes.at(2), miacode::timeline::model::IsMine)
+                           && !miacode::timeline::model::flagSet(lowerNotes.at(2), miacode::timeline::model::TrackMine),
                        QStringLiteral("quick model marks only the slide head mine"));
-                expect(!timelineRenderFlagSet(lowerNotes.at(3), TimelineRenderFlagIsMine)
-                           && timelineRenderFlagSet(lowerNotes.at(3), TimelineRenderFlagTrackMine),
+                expect(!miacode::timeline::model::flagSet(lowerNotes.at(3), miacode::timeline::model::IsMine)
+                           && miacode::timeline::model::flagSet(lowerNotes.at(3), miacode::timeline::model::TrackMine),
                        QStringLiteral("quick model marks only the slide track mine"));
-                expect(timelineRenderFlagSet(lowerNotes.at(4), TimelineRenderFlagIsMine)
-                           && timelineRenderFlagSet(lowerNotes.at(4), TimelineRenderFlagTrackMine),
+                expect(miacode::timeline::model::flagSet(lowerNotes.at(4), miacode::timeline::model::IsMine)
+                           && miacode::timeline::model::flagSet(lowerNotes.at(4), miacode::timeline::model::TrackMine),
                        QStringLiteral("quick model marks both slide mine components"));
             }
             expect(snapshot.lines.at(1).notes.isEmpty(),
@@ -1846,20 +1846,20 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1h,1h[8:0],\nE"), 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for zero-duration holds"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             expect(notes.size() == 2, QStringLiteral("quick model keeps both bare and bracketed zero-duration holds"));
             if (notes.size() == 2) {
-                const TimelineRenderNote& bareHold = notes.at(0);
-                const TimelineRenderNote& bracketedHold = notes.at(1);
-                expect(bareHold.kind == TimelineRenderNoteKind::Hold
+                const miacode::timeline::model::Note& bareHold = notes.at(0);
+                const miacode::timeline::model::Note& bracketedHold = notes.at(1);
+                expect(bareHold.kind == miacode::timeline::model::NoteKind::Hold
                            && nearlyEqual(bareHold.endSecondOffset, bareHold.secondOffset),
                        QStringLiteral("quick model treats bare h as a zero-duration hold"));
-                expect(bracketedHold.kind == TimelineRenderNoteKind::Hold
+                expect(bracketedHold.kind == miacode::timeline::model::NoteKind::Hold
                            && nearlyEqual(bracketedHold.endSecondOffset, bracketedHold.secondOffset),
                        QStringLiteral("quick model keeps explicit [8:0] hold at zero duration"));
             }
@@ -1876,22 +1876,22 @@ int main(int argc, char** argv)
         expect(matches,
                QStringLiteral("quick model matches parser for bare and empty-bracket zero-duration touch-holds"));
 
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chart, 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for zero-duration touch-holds"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             expect(notes.size() == 4, QStringLiteral("quick model keeps Ch, A1h, Ch[], and 1h"));
             if (notes.size() == 4) {
                 int touchHoldCount = 0;
                 int tapHoldCount = 0;
-                for (const TimelineRenderNote& note : notes) {
-                    if (note.kind == TimelineRenderNoteKind::TouchHold) {
+                for (const miacode::timeline::model::Note& note : notes) {
+                    if (note.kind == miacode::timeline::model::NoteKind::TouchHold) {
                         ++touchHoldCount;
                         expect(nearlyEqual(note.endSecondOffset, note.secondOffset),
                                QStringLiteral("zero-duration touch-hold ends on its head timing"));
-                    } else if (note.kind == TimelineRenderNoteKind::Hold) {
+                    } else if (note.kind == miacode::timeline::model::NoteKind::Hold) {
                         ++tapHoldCount;
                         expect(nearlyEqual(note.endSecondOffset, note.secondOffset),
                                QStringLiteral("bare tap hold remains zero-duration"));
@@ -1904,9 +1904,9 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("C[],\nE"), 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for invalid ordinary touch bracket"));
         if (!snapshot.lines.isEmpty()) {
             expect(snapshot.lines.constFirst().notes.isEmpty(),
@@ -1923,12 +1923,12 @@ int main(int argc, char** argv)
         }
         expect(matches,
                QStringLiteral("quick model treats repeated backticks as a single backtick separator"));
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(chart, 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for repeated backticks"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             expect(notes.size() == 4, QStringLiteral("quick model emits repeated-backtick notes"));
             if (notes.size() == 4) {
                 expect(nearlyEqual(notes.at(0).secondOffset, notes.at(1).secondOffset),
@@ -1940,68 +1940,68 @@ int main(int argc, char** argv)
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("1<5[4:1],8-3[8:1],\nE"), 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for bracketed slides"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             expect(notes.size() == 2, QStringLiteral("quick model keeps both bracketed slides"));
             if (notes.size() == 2) {
-                expect(notes.at(0).kind == TimelineRenderNoteKind::Slide && notes.at(0).endLane == 5,
+                expect(notes.at(0).kind == miacode::timeline::model::NoteKind::Slide && notes.at(0).endLane == 5,
                        QStringLiteral("quick model ignores slide timing digits when inferring < slide end lane"));
-                expect(notes.at(1).kind == TimelineRenderNoteKind::Slide && notes.at(1).endLane == 3,
+                expect(notes.at(1).kind == miacode::timeline::model::NoteKind::Slide && notes.at(1).endLane == 3,
                        QStringLiteral("quick model ignores slide timing digits when inferring - slide end lane"));
             }
         }
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("8-3[8:1]*-5[8:1],\nE"), 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for same-head slide branches"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             expect(notes.size() == 2, QStringLiteral("quick model splits same-head slide token into two branches"));
             if (notes.size() == 2) {
-                const TimelineRenderNote& left = notes.at(0);
-                const TimelineRenderNote& right = notes.at(1);
-                expect(left.kind == TimelineRenderNoteKind::Slide && right.kind == TimelineRenderNoteKind::Slide,
+                const miacode::timeline::model::Note& left = notes.at(0);
+                const miacode::timeline::model::Note& right = notes.at(1);
+                expect(left.kind == miacode::timeline::model::NoteKind::Slide && right.kind == miacode::timeline::model::NoteKind::Slide,
                        QStringLiteral("quick model keeps same-head branches as slides"));
                 expect(left.endLane == 3 && right.endLane == 5,
                        QStringLiteral("quick model preserves per-branch end lanes for same-head slides"));
                 expect(nearlyEqual(left.slideTraceSecondOffset, right.slideTraceSecondOffset)
                            && nearlyEqual(left.endSecondOffset, right.endSecondOffset),
                        QStringLiteral("quick model keeps same-head branch timing independent instead of stacking durations"));
-                expect(timelineRenderFlagSet(left, TimelineRenderFlagSameHeadSlide)
-                           && timelineRenderFlagSet(right, TimelineRenderFlagSameHeadSlide),
+                expect(miacode::timeline::model::flagSet(left, miacode::timeline::model::SameHeadSlide)
+                           && miacode::timeline::model::flagSet(right, miacode::timeline::model::SameHeadSlide),
                        QStringLiteral("quick model marks same-head slide branches with same-head flag"));
-                expect(timelineRenderFlagSet(left, TimelineRenderFlagSlideEach)
-                           && timelineRenderFlagSet(right, TimelineRenderFlagSlideEach),
+                expect(miacode::timeline::model::flagSet(left, miacode::timeline::model::SlideEach)
+                           && miacode::timeline::model::flagSet(right, miacode::timeline::model::SlideEach),
                        QStringLiteral("quick model marks same-head slide branches as shared-track slides"));
-                expect(!timelineRenderFlagSet(left, TimelineRenderFlagHeadEach)
-                           && !timelineRenderFlagSet(right, TimelineRenderFlagHeadEach),
+                expect(!miacode::timeline::model::flagSet(left, miacode::timeline::model::HeadEach)
+                           && !miacode::timeline::model::flagSet(right, miacode::timeline::model::HeadEach),
                        QStringLiteral("quick model does not mistake same-head-only groups for head-each groups"));
             }
         }
     }
 
     {
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("6<8[160#16:1]/2>4[16:1],\nE"), 0.0);
-        const TimelineRenderSnapshot snapshot = model.snapshot();
+        const miacode::timeline::model::Snapshot snapshot = model.snapshot();
         expect(!snapshot.lines.isEmpty(), QStringLiteral("quick model builds snapshot for hashed-duration slash slide each repro"));
         if (!snapshot.lines.isEmpty()) {
-            const QVector<TimelineRenderNote>& notes = snapshot.lines.constFirst().notes;
+            const QVector<miacode::timeline::model::Note>& notes = snapshot.lines.constFirst().notes;
             int slideCount = 0;
             int slideEachCount = 0;
-            for (const TimelineRenderNote& note : notes) {
-                if (note.kind != TimelineRenderNoteKind::Slide) {
+            for (const miacode::timeline::model::Note& note : notes) {
+                if (note.kind != miacode::timeline::model::NoteKind::Slide) {
                     continue;
                 }
                 ++slideCount;
-                if (timelineRenderFlagSet(note, TimelineRenderFlagSlideEach)) {
+                if (miacode::timeline::model::flagSet(note, miacode::timeline::model::SlideEach)) {
                     ++slideEachCount;
                 }
             }
@@ -2047,13 +2047,13 @@ int main(int argc, char** argv)
             expect(matches,
                    QStringLiteral("quick model matches parser hold duration for %1").arg(dc.name));
 
-            TimelineQuickModel model;
+            miacode::timeline::model::Model model;
             model.rebuildFromText(dc.chart, 0.0);
             double holdSeconds = -1.0;
-            for (const TimelineRenderLine& line : model.snapshot().lines) {
-                for (const TimelineRenderNote& note : line.notes) {
-                    if (note.kind == TimelineRenderNoteKind::Hold
-                        || note.kind == TimelineRenderNoteKind::TouchHold) {
+            for (const miacode::timeline::model::Line& line : model.snapshot().lines) {
+                for (const miacode::timeline::model::Note& note : line.notes) {
+                    if (note.kind == miacode::timeline::model::NoteKind::Hold
+                        || note.kind == miacode::timeline::model::NoteKind::TouchHold) {
                         holdSeconds = note.endSecondOffset - note.secondOffset;
                     }
                 }
@@ -2087,22 +2087,22 @@ int main(int argc, char** argv)
             { threeIndex + 1, 0, QStringLiteral("]"), QStringLiteral("retype ] -> [4:3]") },
         };
         QTextDocument document(original);
-        TimelineQuickModel incremental;
+        miacode::timeline::model::Model incremental;
         incremental.rebuildFromText(document.toPlainText(), 0.0);
         for (const EditStep& step : steps) {
             applyDocumentChange(&document, step.pos, step.charsRemoved, step.inserted);
             incremental.applyTextChange(
                 document.toPlainText(), step.pos, step.charsRemoved, step.inserted.size(), 0.0);
-            TimelineQuickModel rebuilt;
+            miacode::timeline::model::Model rebuilt;
             rebuilt.rebuildFromText(document.toPlainText(), 0.0);
             expect(sameSnapshot(incremental.snapshot(), rebuilt.snapshot()),
                    QStringLiteral("incremental hold edit matches rebuild after: %1").arg(step.note));
         }
 
         double finalHoldSeconds = -1.0;
-        for (const TimelineRenderLine& line : incremental.snapshot().lines) {
-            for (const TimelineRenderNote& note : line.notes) {
-                if (note.kind == TimelineRenderNoteKind::Hold) {
+        for (const miacode::timeline::model::Line& line : incremental.snapshot().lines) {
+            for (const miacode::timeline::model::Note& note : line.notes) {
+                if (note.kind == miacode::timeline::model::NoteKind::Hold) {
                     finalHoldSeconds = note.endSecondOffset - note.secondOffset;
                 }
             }
@@ -2114,16 +2114,16 @@ int main(int argc, char** argv)
     {
         const QString chart = QStringLiteral("1,1h[4:3],1-5-3-8[8:1],\nE");
         QTextDocument document(chart);
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromDocument(&document, 0.0);
 
-        const TimelineExportRange tapRange = model.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange tapRange = model.resolveExportRangeForSelection(
             &document, 0, 1);
         double tapVisualEnd = -1.0;
-        for (const TimelineRenderLine& line : model.snapshot().lines) {
-            for (const TimelineRenderNote& note : line.notes) {
-                if (note.kind == TimelineRenderNoteKind::Tap && note.sourceCol == 1) {
-                    tapVisualEnd = timelineRenderNoteExportVisualEndSecond(line, note, true);
+        for (const miacode::timeline::model::Line& line : model.snapshot().lines) {
+            for (const miacode::timeline::model::Note& note : line.notes) {
+                if (note.kind == miacode::timeline::model::NoteKind::Tap && note.sourceCol == 1) {
+                    tapVisualEnd = miacode::timeline::model::noteExportVisualEndSecond(line, note, true);
                 }
             }
         }
@@ -2133,13 +2133,13 @@ int main(int argc, char** argv)
                QStringLiteral("selection export ends a tap after its visual effect tail"));
 
         const int holdPosition = chart.indexOf(QStringLiteral("1h[4:3]")) + 2;
-        const TimelineExportRange holdRange = model.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange holdRange = model.resolveExportRangeForSelection(
             &document, holdPosition, holdPosition + 1);
         double holdVisualEnd = -1.0;
-        for (const TimelineRenderLine& line : model.snapshot().lines) {
-            for (const TimelineRenderNote& note : line.notes) {
-                if (note.kind == TimelineRenderNoteKind::Hold) {
-                    holdVisualEnd = timelineRenderNoteExportVisualEndSecond(line, note, true);
+        for (const miacode::timeline::model::Line& line : model.snapshot().lines) {
+            for (const miacode::timeline::model::Note& note : line.notes) {
+                if (note.kind == miacode::timeline::model::NoteKind::Hold) {
+                    holdVisualEnd = miacode::timeline::model::noteExportVisualEndSecond(line, note, true);
                 }
             }
         }
@@ -2152,15 +2152,15 @@ int main(int argc, char** argv)
 
         const QString emptyBeatChart = QStringLiteral("1,,,,\nE");
         QTextDocument emptyBeatDocument(emptyBeatChart);
-        TimelineQuickModel emptyBeatModel;
+        miacode::timeline::model::Model emptyBeatModel;
         emptyBeatModel.rebuildFromDocument(&emptyBeatDocument, 0.0);
-        const TimelineExportRange emptyBeatRange = emptyBeatModel.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange emptyBeatRange = emptyBeatModel.resolveExportRangeForSelection(
             &emptyBeatDocument, 2, 3);
         expect(emptyBeatRange.resolved && emptyBeatRange.endSecond > 0.0,
                QStringLiteral("selection export still resolves an explicitly selected empty comma beat"));
 
         const int slidePosition = chart.indexOf(QStringLiteral("5-3")) + 1;
-        const TimelineExportRange slideRange = model.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange slideRange = model.resolveExportRangeForSelection(
             &document, slidePosition, slidePosition + 1);
         expect(slideRange.resolved
                    && slideRange.startPosition == chart.indexOf(QStringLiteral("1-5-3-8[8:1]"))
@@ -2177,32 +2177,32 @@ int main(int argc, char** argv)
             "{16}8bx<5s1^4b[16:25]/A6/B6/Cf/B2/A2,,,, ,,,, ,,,, ,,,,\n"
             "{16},,,, ,,,, ,,,, ,,,,\nE");
         QTextDocument document(chart);
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromDocument(&document, 0.0);
 
         const int selectionStart = chart.indexOf(QStringLiteral("{16}1h[16:12]/7"));
         const int selectionEnd = chart.indexOf(QStringLiteral("{16}8bx<5s"))
             + QStringLiteral("{16}8bx<5s").size();
-        const TimelineExportRange range = model.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange range = model.resolveExportRangeForSelection(
             &document, selectionStart, selectionEnd);
 
         double previousVisualEnd = -std::numeric_limits<double>::infinity();
         double selectedFirstSecond = std::numeric_limits<double>::infinity();
         double selectedLastVisualEnd = 0.0;
-        for (const TimelineRenderLine& line : model.snapshot().lines) {
-            for (const TimelineRenderNote& note : line.notes) {
+        for (const miacode::timeline::model::Line& line : model.snapshot().lines) {
+            for (const miacode::timeline::model::Note& note : line.notes) {
                 const int position = line.startPosition + qMax(0, note.sourceCol - 1);
-                const double startSecond = timelineRenderAbsoluteSecond(line, note.secondOffset);
-                const double visualEnd = timelineRenderNoteBodyEndSecond(line, note, true);
+                const double startSecond = miacode::timeline::model::absoluteSecond(line, note.secondOffset);
+                const double visualEnd = miacode::timeline::model::noteBodyEndSecond(line, note, true);
                 if (position < range.startPosition) {
                     previousVisualEnd = qMax(
                         previousVisualEnd,
-                        timelineRenderNoteBodyEndSecond(line, note, false));
+                        miacode::timeline::model::noteBodyEndSecond(line, note, false));
                 } else if (position < range.endPositionExclusive) {
                     selectedFirstSecond = qMin(selectedFirstSecond, startSecond);
                     selectedLastVisualEnd = qMax(
                         selectedLastVisualEnd,
-                        timelineRenderNoteExportVisualEndSecond(line, note, true));
+                        miacode::timeline::model::noteExportVisualEndSecond(line, note, true));
                 }
             }
         }
@@ -2220,10 +2220,10 @@ int main(int argc, char** argv)
     {
         const QString chart = QStringLiteral("1-5[8:1],1-5[8:1],,,,,,,,,\nE");
         QTextDocument document(chart);
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromDocument(&document, 0.0);
         const int slidePosition = chart.indexOf(QStringLiteral("1-5[8:1]"));
-        const TimelineExportRange range = model.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange range = model.resolveExportRangeForSelection(
             &document, slidePosition, slidePosition + 1);
         expect(range.resolved && range.startSecond < 0.5,
                QStringLiteral("selection export ignores a preceding slide track but keeps the slide-head boundary"));
@@ -2232,11 +2232,11 @@ int main(int argc, char** argv)
     {
         const QString chart = QStringLiteral("1,1,<HS*2>1\nE");
         QTextDocument document(chart);
-        TimelineQuickModel model;
+        miacode::timeline::model::Model model;
         model.rebuildFromDocument(&document, 0.0);
         const int fastNotePosition = chart.indexOf(QStringLiteral("<HS*2>1"))
             + QStringLiteral("<HS*2>").size();
-        const TimelineExportRange range = model.resolveExportRangeForSelection(
+        const miacode::timeline::model::ExportRange range = model.resolveExportRangeForSelection(
             &document, fastNotePosition, fastNotePosition + 1);
         expect(range.resolved && range.startSecond > 0.6,
                QStringLiteral("selection export uses each note's HS multiplier for its lead-in"));

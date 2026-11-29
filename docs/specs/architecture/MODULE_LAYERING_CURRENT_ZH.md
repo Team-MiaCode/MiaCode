@@ -16,8 +16,9 @@
 | `miacode_scene` | `src/core/scene`、`src/core/video` | 场景数学、Preview*Config、SFX 时间线语义、`AssetPaths`；字体资源 | analysis |
 | `miacode_audio` | `src/audio` | 音频后端接口与提供者、worker、协议、设置、`QtPreviewSfxRuntime`、`WaveformCache` 与解码器接口 `AudioFileDecoder` | scene |
 | `miacode_audio_bass` | `src/audio/bass` | BASS 后端、设备租约、紧急暂停、离线解码 | audio |
-| `miacode_timeline` | `src/timeline` | 时间轴模型 | analysis、audio |
-| `miacode_timeline_quick` | `src/timeline/quick` | QSG 图层；QML 模块 `MiaCode.Timeline 1.0` | timeline |
+| `miacode_timeline` | `src/timeline/model`、`src/timeline/scene` | 时间轴模型与场景数据 | analysis、audio |
+| `miacode_timeline_render` | `src/timeline/render` | QSG 图层与纹理资源 | timeline |
+| `miacode_timeline_view` | `src/timeline/view` | 视图、输入与帧呈现；QML 模块 `MiaCode.Timeline 1.0` | timeline_render |
 | `miacode_preview_quick` | `src/preview/quick_scene`、`src/preview/runtime` | QSG 场景、`PreviewRuntime`、素材与纹理仓库；shader 与判定特效资源；QML 模块 `MiaCode.Preview 1.0` | scene |
 | `miacode_stage_media` | `src/preview/stage_media` | `PreviewStageMediaHost`、`PreviewSharedD3D11Device`、`PvMemoryDiagnostics`、QtAVPlayer；`qrc:/preview/runtime/qml` | scene、preview_quick |
 | `miacode_export` | `src/export` | 视频导出（`video_export`）、封面导出（`cover_export`）、QSG/D3D11 导出会话（`session`）、导出音频；片头资源与 shader | 除 `MiaCode` 外任意库 |

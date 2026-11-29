@@ -22,7 +22,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -644,8 +644,8 @@ void miacode::runtime::PlaybackCoordinator::stopQtPreviewTimers()
     // Dropping the cadence flag also lets the timeline window go idle again when paused.
     state_.qtPreviewLastTimelineCadenceMs_ = -1;
     state_.qtPreviewLastTimelineCadenceFlushNs_ = -1;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlaybackCadenceActive(false);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlaybackCadenceActive(false);
     }
     setPreviewFixedTimerHighResolutionActive(state_, false);
 }
@@ -705,8 +705,8 @@ void miacode::runtime::PlaybackCoordinator::finalizeQtPreviewPlaybackStart(doubl
     // Start on the watchdog: the first afterAnimating tick claims the sampling phase.
     state_.qtPreviewLastTimelineCadenceMs_ = -1;
     state_.qtPreviewLastTimelineCadenceFlushNs_ = -1;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlaybackCadenceActive(true);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlaybackCadenceActive(true);
     }
     if (ui_.qtPreviewTimelineTimer_ != nullptr && !ui_.qtPreviewTimelineTimer_->isActive()) {
         ui_.qtPreviewTimelineTimer_->start();
@@ -827,9 +827,9 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
     state_.qtPreviewFixedTickOriginNs_ = -1;
     resetVisualClockSmoothing();
     flushQtPreviewTimelinePosition();
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->focusPlayhead(false);
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->focusPlayhead(false);
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
     }
     publishPreviewPlayhead();
     // beta4 leak gauge (LOW-FREQUENCY — once per user pause, never per frame): sample
@@ -1230,8 +1230,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackForReanchor()
     state_.qtPreviewLastVisualTickNs_ = -1;
     state_.qtPreviewNextFixedTickDueNs_ = -1;
     state_.qtPreviewFixedTickOriginNs_ = -1;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
     }
     appendPreviewPlaybackLog(
         QStringLiteral("pause_for_reanchor"),

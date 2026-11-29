@@ -282,7 +282,7 @@
         qint64 qtPreviewLastTimelineCadenceMs_ = -1;
         qint64 qtPreviewLastTimelineCadenceFlushNs_ = -1;
         bool previewFollowBindingCacheValid_ = false;
-        TimelineQuickModel::PreviewFollowBinding previewFollowBindingCache_;
+        miacode::timeline::model::Model::FollowBinding previewFollowBindingCache_;
         bool pendingPreviewPlaybackStart_ = false;
         bool pendingPreviewPlaybackResumeFromPause_ = false;
         quint64 pendingPreviewPlaybackRevision_ = 0;
@@ -634,7 +634,7 @@
     qint64& qtPreviewLastTimelineCadenceMs_ = state_.qtPreviewLastTimelineCadenceMs_;
     qint64& qtPreviewLastTimelineCadenceFlushNs_ = state_.qtPreviewLastTimelineCadenceFlushNs_;
     bool& previewFollowBindingCacheValid_ = state_.previewFollowBindingCacheValid_;
-    TimelineQuickModel::PreviewFollowBinding& previewFollowBindingCache_ = state_.previewFollowBindingCache_;
+    miacode::timeline::model::Model::FollowBinding& previewFollowBindingCache_ = state_.previewFollowBindingCache_;
     const bool& previewStartupSyncPending_ = state_.previewStartupSyncPending_;
     const bool& previewLateVideoStartPending_ = state_.previewLateVideoStartPending_;
     const double& previewStartupPreparedSecond_ = state_.previewStartupPreparedSecond_;

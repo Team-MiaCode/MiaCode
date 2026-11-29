@@ -17,7 +17,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "app/runtime/latency/LatencySandboxController.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
@@ -1081,8 +1081,8 @@ void Session::applyPreviewSkinDirectoryToSurfaces()
     if (scene_ != nullptr) {
         scene_->setSkinDirectory(skinDir);
     }
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setSkinDirectory(skinDir);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setSkinDirectory(skinDir);
     }
     emit previewSkinDirectoryChanged();
 }

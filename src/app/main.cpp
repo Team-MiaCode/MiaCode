@@ -132,7 +132,7 @@ QString summarizeTopLevelWindows()
 using namespace miacode::app::entry;
 
 // MiaCode.Preview and MiaCode.Timeline are static QML modules linked from
-// miacode_preview_quick and miacode_timeline_quick; every engine in this
+// miacode_preview_quick and miacode_timeline_view; every engine in this
 // process (UI, preview composite, cover composer, export) resolves them here.
 Q_IMPORT_QML_PLUGIN(MiaCode_PreviewPlugin)
 Q_IMPORT_QML_PLUGIN(MiaCode_TimelinePlugin)
@@ -406,7 +406,7 @@ int main(int argc, char* argv[])
 
     QSurfaceFormat format = QSurfaceFormat::defaultFormat();
     // Triple-buffer + vsync keeps two windows at full display refresh without
-    // swapchain stalls; TimelineFramePresentationClock measures real scanout latency.
+    // swapchain stalls; miacode::timeline::view::PresentationClock measures real scanout latency.
     format.setSwapBehavior(QSurfaceFormat::TripleBuffer);
     format.setSwapInterval(1);
     QSurfaceFormat::setDefaultFormat(format);

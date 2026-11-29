@@ -7,9 +7,9 @@
 
 #include "audio/QtPreviewSfxRuntime.h"
 #include "core/chart/parser/SimaiParser.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/chart/document/ChartClockCount.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "app/runtime/ContentDurationConfig.h"
@@ -314,15 +314,15 @@ void miacode::runtime::VideoExportHost::installExportPreviewAuditionScene(int di
     TimelinePreviewRefreshState previewState;
     if (!alreadyCovered) {
         parseAndPublishTimelineForDifficulty(difficultyId);
-        session_.state_.timeline_.timelineQuickModel_.updateFromText(difficulty->chart, effectiveFirst, timingMetadata);
+        session_.state_.timeline_.model_.updateFromText(difficulty->chart, effectiveFirst, timingMetadata);
     }
     previewState.shiftedNoteMarkers = session_.state_.timeline_.latestTimelineNoteMarkers_;
     previewState.noteMarkerSignature = session_.state_.timeline_.latestTimelineNoteMarkerSignature_;
     const bool sameSceneMarkers = !previewState.noteMarkerSignature.isEmpty()
         && session_.lastPreviewNoteMarkerSignature_ == previewState.noteMarkerSignature;
-    if (!sameSceneMarkers && session_.state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        session_.state_.timeline_.timelineQuickStateBridge_->setTimelineData(
-            session_.state_.timeline_.timelineQuickModel_.snapshot());
+    if (!sameSceneMarkers && session_.state_.timeline_.stateBridge_ != nullptr) {
+        session_.state_.timeline_.stateBridge_->setTimelineData(
+            session_.state_.timeline_.model_.snapshot());
     }
     session_.state_.timeline_.latestTimelinePreviewRevision_ = session_.state_.timeline_.timelineRevision_;
     session_.state_.timeline_.latestTimelinePreviewSnapshotReady_ = true;
@@ -332,8 +332,8 @@ void miacode::runtime::VideoExportHost::installExportPreviewAuditionScene(int di
     }
 
     const double durationSeconds = session_.previewPlaybackEndSeconds();
-    if (session_.state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        session_.state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(durationSeconds);
+    if (session_.state_.timeline_.stateBridge_ != nullptr) {
+        session_.state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(durationSeconds);
     }
     const auto clampToDuration = [durationSeconds](double second) {
         return durationSeconds > 0.0 ? qBound(0.0, second, durationSeconds) : qMax(0.0, second);
@@ -357,8 +357,8 @@ void miacode::runtime::VideoExportHost::installExportPreviewAuditionScene(int di
     if (auto* authority = session_.applicationServices_.playbackStateAuthority(); authority != nullptr) {
         authority->repositionSilently(startSecond, "install_export_preview_audition_scene");
     }
-    if (session_.state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        session_.state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(startSecond, false);
+    if (session_.state_.timeline_.stateBridge_ != nullptr) {
+        session_.state_.timeline_.stateBridge_->setPlayheadSeconds(startSecond, false);
     }
     session_.scene_->setPlayheadSeconds(startSecond, true);
     if (!sameSceneMarkers || session_.previewProgressStatsCache_ == nullptr) {

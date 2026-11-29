@@ -26,7 +26,7 @@
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "core/chart/model/TimelineData.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
 #include "core/analysis/MuriRenderOptions.h"
 #include "core/analysis/MuriTypes.h"
@@ -71,7 +71,7 @@ class QWheelEvent;
 class QWindow;
 class PreviewAudioDeviceWatcher;
 class QtPreviewSfxRuntime;
-class TimelineQuickStateBridge;
+namespace miacode::timeline::view { class State; }
 class QuickShellPreviewCompositeSurface;
 
 namespace miacode::waveform {
