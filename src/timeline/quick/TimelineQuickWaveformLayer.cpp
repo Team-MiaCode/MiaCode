@@ -1,18 +1,22 @@
 #include "timeline/quick/TimelineQuickWaveformLayer.h"
 
+#include <QHash>
+#include <QImage>
 #include <QMatrix4x4>
+#include <QPainter>
+#include <QPainterPath>
 #include <QQuickWindow>
+#include <QSGClipNode>
+#include <QSGNode>
+#include <QSGSimpleTextureNode>
+#include <QSGTexture>
+#include <QSGTransformNode>
+#include <QVector>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
-#include <QSGClipNode>
-#include <QSGGeometry>
-#include <QSGGeometryNode>
-#include <QSGMaterial>
-#include <QSGNode>
-#include <QSGTransformNode>
-#include <QSGVertexColorMaterial>
-#include <QVector>
+#include <utility>
 
 namespace {
 
@@ -20,52 +24,14 @@ struct WaveformEnvelopeSample {
     qreal x = 0.0;
     qreal top = 0.0;
     qreal bottom = 0.0;
-    QColor color;
     bool valid = false;
 };
 
-struct PremultipliedVertexColor {
-    uchar r = 0;
-    uchar g = 0;
-    uchar b = 0;
-    uchar a = 0;
-};
-
-PremultipliedVertexColor waveformVertexColor(const QColor& color, qreal alphaScale)
+QVector<WaveformEnvelopeSample> waveformEnvelopeSamples(
+    const miacode::timeline::TimelineSceneState& state)
 {
-    const qreal alpha = qBound<qreal>(0.0, color.alphaF() * alphaScale, 1.0);
-    return {
-        static_cast<uchar>(qBound(0, qRound(color.redF() * alpha * 255.0), 255)),
-        static_cast<uchar>(qBound(0, qRound(color.greenF() * alpha * 255.0), 255)),
-        static_cast<uchar>(qBound(0, qRound(color.blueF() * alpha * 255.0), 255)),
-        static_cast<uchar>(qBound(0, qRound(alpha * 255.0), 255)),
-    };
-}
-
-void setWaveformVertex(
-    QSGGeometry::ColoredPoint2D* vertices,
-    int index,
-    qreal x,
-    qreal y,
-    const PremultipliedVertexColor& color)
-{
-    vertices[index].set(
-        static_cast<float>(x),
-        static_cast<float>(y),
-        color.r,
-        color.g,
-        color.b,
-        color.a);
-}
-
-QSGGeometryNode* buildWaveformEnvelopeNode(
-    const miacode::timeline::TimelineSceneState& state,
-    qreal devicePixelRatio)
-{
-    constexpr int kVerticesPerSample = 4;
-    constexpr int kIndicesPerSegment = 18;
     if (state.waveformBars.isEmpty()) {
-        return nullptr;
+        return {};
     }
 
     qreal firstX = state.waveformBars.constFirst().rect.left();
@@ -75,127 +41,180 @@ QSGGeometryNode* buildWaveformEnvelopeNode(
         lastX = qMax(lastX, bar.rect.right());
     }
 
-    // One envelope sample per logical pixel preserves the visible extrema. Scaling the
-    // geometry count by DPR duplicates silhouette data on the shared render thread.
     const qint64 firstPixel = static_cast<qint64>(std::floor(firstX));
     const qint64 lastPixel = static_cast<qint64>(std::ceil(lastX)) - 1;
-    const qint64 sampleCount64 = lastPixel - firstPixel + 1;
-    const qint64 maximumSampleCount = qMin<qint64>(
-        std::numeric_limits<int>::max() / kVerticesPerSample,
-        std::numeric_limits<int>::max() / kIndicesPerSegment);
-    if (sampleCount64 <= 0 || sampleCount64 > maximumSampleCount) {
-        return nullptr;
+    const qint64 sampleCount = lastPixel - firstPixel + 1;
+    if (sampleCount <= 0 || sampleCount > std::numeric_limits<int>::max()) {
+        return {};
     }
 
     const qreal centerY = state.timelineTop + state.timelineHeight * 0.5;
-    const int displaySampleCount = static_cast<int>(sampleCount64);
-    // Anchor reduction to content pixels so overlapping cache windows produce
-    // the same envelope, including windows that contain silence or sparse data.
-    QVector<WaveformEnvelopeSample> samples(displaySampleCount);
-    for (int sampleIndex = 0; sampleIndex < displaySampleCount; ++sampleIndex) {
-        samples[sampleIndex].x = static_cast<qreal>(firstPixel + sampleIndex) + 0.5;
-        samples[sampleIndex].top = centerY;
-        samples[sampleIndex].bottom = centerY;
+    // Content-space columns keep the envelope stable across scroll-cache rebuilds.
+    QVector<WaveformEnvelopeSample> samples(static_cast<int>(sampleCount));
+    for (qsizetype index = 0; index < samples.size(); ++index) {
+        samples[index].x = static_cast<qreal>(firstPixel + index) + 0.5;
+        samples[index].top = centerY;
+        samples[index].bottom = centerY;
     }
 
-    // Retain every source extremum that overlaps each content pixel.
     for (const auto& bar : state.waveformBars) {
         const qint64 barFirstPixel = static_cast<qint64>(std::floor(bar.rect.left()));
         const qint64 barLastPixel = static_cast<qint64>(std::ceil(bar.rect.right())) - 1;
         const int begin = static_cast<int>(qMax<qint64>(0, barFirstPixel - firstPixel));
-        const int end = static_cast<int>(qMin<qint64>(displaySampleCount - 1, barLastPixel - firstPixel));
-        for (int sampleIndex = begin; sampleIndex <= end; ++sampleIndex) {
-            WaveformEnvelopeSample& sample = samples[sampleIndex];
+        const int end = static_cast<int>(qMin<qint64>(sampleCount - 1, barLastPixel - firstPixel));
+        for (int index = begin; index <= end; ++index) {
+            auto& sample = samples[index];
             if (sample.valid) {
                 sample.top = qMin(sample.top, bar.rect.top());
                 sample.bottom = qMax(sample.bottom, bar.rect.bottom());
             } else {
                 sample.top = bar.rect.top();
                 sample.bottom = bar.rect.bottom();
-                sample.color = bar.color;
                 sample.valid = true;
             }
         }
     }
 
     if (samples.size() == 1) {
-        WaveformEnvelopeSample duplicate = samples.constFirst();
+        auto duplicate = samples.constFirst();
         samples[0].x -= 0.5;
         duplicate.x += 0.5;
         samples.append(duplicate);
     }
+    return samples;
+}
 
-    int activeSegmentCount = 0;
-    for (int sampleIndex = 0; sampleIndex + 1 < samples.size(); ++sampleIndex) {
-        if (samples.at(sampleIndex).valid || samples.at(sampleIndex + 1).valid) {
-            ++activeSegmentCount;
-        }
+struct WaveformTileNode : QSGSimpleTextureNode {
+    qint64 tileIndex = 0;
+    qreal devicePixelRatio = 0.0;
+    qreal topPixel = 0.0;
+    QSize textureSize;
+    QColor color;
+    QVector<WaveformEnvelopeSample> samples;
+};
+
+void clearChildren(QSGNode* node);
+
+void updateWaveformTiles(
+    QSGNode* parent,
+    const miacode::timeline::TimelineSceneState& state,
+    QQuickWindow* window,
+    qreal devicePixelRatio)
+{
+    if (window == nullptr || state.timelineHeight <= 0.0) {
+        clearChildren(parent);
+        return;
     }
-    if (activeSegmentCount == 0) {
-        return nullptr;
-    }
-
-    auto* geometry = new QSGGeometry(
-        QSGGeometry::defaultAttributes_ColoredPoint2D(),
-        samples.size() * kVerticesPerSample,
-        activeSegmentCount * kIndicesPerSegment,
-        QSGGeometry::UnsignedIntType);
-    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
-    geometry->setVertexDataPattern(QSGGeometry::StaticPattern);
-    geometry->setIndexDataPattern(QSGGeometry::StaticPattern);
-
-    auto* vertices = geometry->vertexDataAsColoredPoint2D();
-    const qreal halfPixel = 0.5 / devicePixelRatio;
-    for (int sampleIndex = 0; sampleIndex < samples.size(); ++sampleIndex) {
-        const WaveformEnvelopeSample& sample = samples.at(sampleIndex);
-        QColor color = sample.color;
-        if (!color.isValid()) {
-            if (sampleIndex > 0 && samples.at(sampleIndex - 1).color.isValid()) {
-                color = samples.at(sampleIndex - 1).color;
-            } else if (sampleIndex + 1 < samples.size()
-                       && samples.at(sampleIndex + 1).color.isValid()) {
-                color = samples.at(sampleIndex + 1).color;
-            }
-        }
-        const PremultipliedVertexColor vertexColor =
-            sample.valid ? waveformVertexColor(color, 1.0) : PremultipliedVertexColor{};
-        const PremultipliedVertexColor transparentColor = waveformVertexColor(color, 0.0);
-        const qreal middle = (sample.top + sample.bottom) * 0.5;
-        const int base = sampleIndex * kVerticesPerSample;
-        // A one-device-pixel fringe makes sub-pixel scrolling vary edge coverage
-        // continuously while the extrema and the solid interior stay in place.
-        setWaveformVertex(vertices, base + 0, sample.x, sample.top - halfPixel, transparentColor);
-        setWaveformVertex(vertices, base + 1, sample.x, qMin(sample.top + halfPixel, middle), vertexColor);
-        setWaveformVertex(vertices, base + 2, sample.x, qMax(sample.bottom - halfPixel, middle), vertexColor);
-        setWaveformVertex(vertices, base + 3, sample.x, sample.bottom + halfPixel, transparentColor);
+    const auto samples = waveformEnvelopeSamples(state);
+    if (samples.isEmpty()) {
+        clearChildren(parent);
+        return;
     }
 
-    auto* indices = geometry->indexDataAsUInt();
-    int indexOffset = 0;
-    for (int sampleIndex = 0; sampleIndex + 1 < samples.size(); ++sampleIndex) {
-        if (!samples.at(sampleIndex).valid && !samples.at(sampleIndex + 1).valid) {
+    QHash<qint64, WaveformTileNode*> oldTiles;
+    for (QSGNode* child = parent->firstChild(); child != nullptr; child = child->nextSibling()) {
+        auto* tile = static_cast<WaveformTileNode*>(child);
+        oldTiles.insert(tile->tileIndex, tile);
+    }
+
+    constexpr int tileWidth = 256;
+    constexpr int guardPixels = 2;
+    constexpr int supersampling = 4;
+    const qint64 firstTile = static_cast<qint64>(
+        std::floor(samples.constFirst().x * devicePixelRatio / tileWidth));
+    const qint64 lastTile = static_cast<qint64>(
+        std::floor(samples.constLast().x * devicePixelRatio / tileWidth));
+    const qreal topPixel = std::floor(state.timelineTop * devicePixelRatio);
+    const int heightPixels = static_cast<int>(
+        std::ceil((state.timelineTop + state.timelineHeight) * devicePixelRatio) - topPixel);
+    const QSize textureSize(tileWidth + guardPixels * 2, heightPixels + guardPixels * 2);
+    const qreal imageTop = (topPixel - guardPixels) / devicePixelRatio;
+    const QColor color = state.waveformBars.constFirst().color;
+
+    for (qint64 tile = firstTile; tile <= lastTile; ++tile) {
+        const qreal leftPixel = static_cast<qreal>(tile * tileWidth);
+        const qreal imageLeft = (leftPixel - guardPixels) / devicePixelRatio;
+        const qreal imageRight = (leftPixel + tileWidth + guardPixels) / devicePixelRatio;
+        auto begin = std::lower_bound(samples.cbegin(), samples.cend(), imageLeft,
+            [](const auto& sample, qreal x) { return sample.x < x; });
+        auto end = std::upper_bound(samples.cbegin(), samples.cend(), imageRight,
+            [](qreal x, const auto& sample) { return x < sample.x; });
+        // Include crossing segments and the filter footprint on both tile edges.
+        if (begin != samples.cbegin()) --begin;
+        if (end != samples.cend()) ++end;
+        if (begin == end || !std::any_of(begin, end, [](const auto& sample) { return sample.valid; })) {
             continue;
         }
-        const quint32 left = static_cast<quint32>(sampleIndex * kVerticesPerSample);
-        const quint32 right = static_cast<quint32>((sampleIndex + 1) * kVerticesPerSample);
-        for (quint32 band = 0; band < 3; ++band) {
-            indices[indexOffset++] = left + band;
-            indices[indexOffset++] = right + band;
-            indices[indexOffset++] = left + band + 1;
-            indices[indexOffset++] = right + band;
-            indices[indexOffset++] = right + band + 1;
-            indices[indexOffset++] = left + band + 1;
-        }
-    }
 
-    auto* material = new QSGVertexColorMaterial();
-    material->setFlag(QSGMaterial::Blending, true);
-    auto* node = new QSGGeometryNode();
-    node->setGeometry(geometry);
-    node->setMaterial(material);
-    node->setFlag(QSGNode::OwnsGeometry, true);
-    node->setFlag(QSGNode::OwnsMaterial, true);
-    return node;
+        WaveformTileNode* oldTile = oldTiles.take(tile);
+        const bool sameSamples = oldTile != nullptr
+            && std::equal(begin, end, oldTile->samples.cbegin(), oldTile->samples.cend(),
+                [](const auto& left, const auto& right) {
+                    return left.x == right.x && left.top == right.top
+                        && left.bottom == right.bottom && left.valid == right.valid;
+                });
+        if (sameSamples && oldTile->color == color && oldTile->textureSize == textureSize
+            && oldTile->topPixel == topPixel
+            && oldTile->devicePixelRatio == devicePixelRatio) {
+            continue;
+        }
+        if (oldTile != nullptr) {
+            parent->removeChildNode(oldTile);
+            delete oldTile;
+        }
+
+        QPainterPath silhouette;
+        silhouette.moveTo(begin->x - imageLeft, begin->top - imageTop);
+        for (auto sample = begin + 1; sample != end; ++sample) {
+            silhouette.lineTo(sample->x - imageLeft, sample->top - imageTop);
+        }
+        auto sample = end;
+        do {
+            --sample;
+            silhouette.lineTo(sample->x - imageLeft, sample->bottom - imageTop);
+        } while (sample != begin);
+        silhouette.closeSubpath();
+
+        // Area coverage in both axes handles steep spikes as well as shallow edges.
+        // Rasterize only when the content cache changes; scrolling moves filtered textures.
+        QImage coverage(textureSize * supersampling, QImage::Format_ARGB32_Premultiplied);
+        coverage.fill(Qt::transparent);
+        {
+            QPainter painter(&coverage);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.scale(devicePixelRatio * supersampling, devicePixelRatio * supersampling);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            painter.drawPath(silhouette);
+        }
+        const QImage image = coverage.scaled(textureSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        QSGTexture* texture = window->createTextureFromImage(image);
+        if (texture == nullptr) {
+            continue;
+        }
+        auto* node = new WaveformTileNode();
+        node->tileIndex = tile;
+        node->devicePixelRatio = devicePixelRatio;
+        node->topPixel = topPixel;
+        node->textureSize = textureSize;
+        node->color = color;
+        node->samples.reserve(end - begin);
+        for (auto sample = begin; sample != end; ++sample) {
+            node->samples.append(*sample);
+        }
+        node->setTexture(texture);
+        node->setOwnsTexture(true);
+        node->setFiltering(QSGTexture::Linear);
+        node->setRect(QRectF(leftPixel / devicePixelRatio, topPixel / devicePixelRatio,
+            tileWidth / devicePixelRatio, heightPixels / devicePixelRatio));
+        // The gutter supplies identical neighboring texels across tile boundaries.
+        node->setSourceRect(QRectF(guardPixels, guardPixels, tileWidth, heightPixels));
+        parent->appendChildNode(node);
+    }
+    for (auto* tile : std::as_const(oldTiles)) {
+        parent->removeChildNode(tile);
+        delete tile;
+    }
 }
 
 struct TimelineQuickWaveformRootNode : public QSGNode {
@@ -303,10 +322,7 @@ QSGNode* TimelineQuickWaveformLayer::updateNode(
         && qFuzzyCompare(root->devicePixelRatio, devicePixelRatio)) {
         return root;
     }
-    clearChildren(contentRoot);
-    if (QSGGeometryNode* envelope = buildWaveformEnvelopeNode(state, devicePixelRatio)) {
-        contentRoot->appendChildNode(envelope);
-    }
+    updateWaveformTiles(contentRoot, state, window, devicePixelRatio);
     root->revision = state.waveformRevision;
     root->layoutRevision = state.layoutRevision;
     root->appearanceRevision = state.appearanceRevision;
