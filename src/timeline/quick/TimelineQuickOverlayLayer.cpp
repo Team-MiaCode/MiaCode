@@ -1,5 +1,6 @@
 #include "timeline/quick/TimelineQuickOverlayLayer.h"
 
+#include <QHash>
 #include <QMatrix4x4>
 #include <QQuickWindow>
 #include <QSGClipNode>
@@ -214,7 +215,7 @@ QSGNode* TimelineQuickOverlayLayer::updateNode(
         || root->transformedStaticRevision != state.overlayRevision) {
         clearChildren(transformedStaticRoot);
         if (textures != nullptr) {
-            TimelineQuickSpriteBatchBuilder batch(transformedStaticRoot, false);
+            TimelineQuickSpriteBatchBuilder batch(transformedStaticRoot);
             QHash<QString, QSGTexture*> glyphTextures;
             for (const auto& glyph : state.muriDots) {
                 const QString key = QStringLiteral("muri_dot|%1|%2|%3")

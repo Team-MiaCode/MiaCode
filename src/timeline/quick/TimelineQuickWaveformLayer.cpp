@@ -89,59 +89,31 @@ QSGGeometryNode* buildWaveformEnvelopeNode(
 
     const qreal centerY = state.timelineTop + state.timelineHeight * 0.5;
     const int displaySampleCount = static_cast<int>(sampleCount64);
-    bool hasSourceGap = false;
-    for (int barIndex = 1; barIndex < state.waveformBars.size(); ++barIndex) {
-        if (state.waveformBars.at(barIndex).rect.left()
-            > state.waveformBars.at(barIndex - 1).rect.right() + 1.0) {
-            hasSourceGap = true;
-            break;
-        }
+    // Anchor reduction to content pixels so overlapping cache windows produce
+    // the same envelope, including windows that contain silence or sparse data.
+    QVector<WaveformEnvelopeSample> samples(displaySampleCount);
+    for (int sampleIndex = 0; sampleIndex < displaySampleCount; ++sampleIndex) {
+        samples[sampleIndex].x = static_cast<qreal>(firstPixel + sampleIndex) + 0.5;
+        samples[sampleIndex].top = centerY;
+        samples[sampleIndex].bottom = centerY;
     }
 
-    QVector<WaveformEnvelopeSample> samples;
-    if (!hasSourceGap && state.waveformBars.size() + 2 < displaySampleCount) {
-        samples.reserve(state.waveformBars.size() + 2);
-        const auto appendBarSample = [&samples](qreal x, const miacode::timeline::TimelineSceneRect& bar) {
-            samples.append(WaveformEnvelopeSample{
-                x,
-                bar.rect.top(),
-                bar.rect.bottom(),
-                bar.color,
-                true,
-            });
-        };
-        appendBarSample(state.waveformBars.constFirst().rect.left(), state.waveformBars.constFirst());
-        for (const auto& bar : state.waveformBars) {
-            appendBarSample(bar.rect.center().x(), bar);
-        }
-        appendBarSample(state.waveformBars.constLast().rect.right(), state.waveformBars.constLast());
-    } else {
-        samples.resize(displaySampleCount);
-        for (int sampleIndex = 0; sampleIndex < displaySampleCount; ++sampleIndex) {
-            samples[sampleIndex].x = static_cast<qreal>(firstPixel + sampleIndex) + 0.5;
-            samples[sampleIndex].top = centerY;
-            samples[sampleIndex].bottom = centerY;
-        }
-
-        // Match Mixxx's display-space reduction: every display column receives
-        // the extrema of every visual frame that overlaps it. Narrow transients survive
-        // zooming out, while the vertex count stays proportional to the viewport.
-        for (const auto& bar : state.waveformBars) {
-            const qint64 barFirstPixel = static_cast<qint64>(std::floor(bar.rect.left()));
-            const qint64 barLastPixel = static_cast<qint64>(std::ceil(bar.rect.right())) - 1;
-            const int begin = static_cast<int>(qMax<qint64>(0, barFirstPixel - firstPixel));
-            const int end = static_cast<int>(qMin<qint64>(displaySampleCount - 1, barLastPixel - firstPixel));
-            for (int sampleIndex = begin; sampleIndex <= end; ++sampleIndex) {
-                WaveformEnvelopeSample& sample = samples[sampleIndex];
-                if (sample.valid) {
-                    sample.top = qMin(sample.top, bar.rect.top());
-                    sample.bottom = qMax(sample.bottom, bar.rect.bottom());
-                } else {
-                    sample.top = bar.rect.top();
-                    sample.bottom = bar.rect.bottom();
-                    sample.color = bar.color;
-                    sample.valid = true;
-                }
+    // Retain every source extremum that overlaps each content pixel.
+    for (const auto& bar : state.waveformBars) {
+        const qint64 barFirstPixel = static_cast<qint64>(std::floor(bar.rect.left()));
+        const qint64 barLastPixel = static_cast<qint64>(std::ceil(bar.rect.right())) - 1;
+        const int begin = static_cast<int>(qMax<qint64>(0, barFirstPixel - firstPixel));
+        const int end = static_cast<int>(qMin<qint64>(displaySampleCount - 1, barLastPixel - firstPixel));
+        for (int sampleIndex = begin; sampleIndex <= end; ++sampleIndex) {
+            WaveformEnvelopeSample& sample = samples[sampleIndex];
+            if (sample.valid) {
+                sample.top = qMin(sample.top, bar.rect.top());
+                sample.bottom = qMax(sample.bottom, bar.rect.bottom());
+            } else {
+                sample.top = bar.rect.top();
+                sample.bottom = bar.rect.bottom();
+                sample.color = bar.color;
+                sample.valid = true;
             }
         }
     }

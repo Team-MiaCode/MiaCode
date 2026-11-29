@@ -1,5 +1,6 @@
 #include "timeline/quick/TimelineQuickNotesLayer.h"
 
+#include <QHash>
 #include <QMatrix4x4>
 #include <QQuickWindow>
 #include <QSGClipNode>
@@ -257,27 +258,12 @@ QSGNode* TimelineQuickNotesLayer::updateNode(
         batch.flush();
     }
 
-    // Track sprites + hold spans + touch-hold lines + note sprites.
-    //
-    // Optimization B — track and note sprites use the texture-grouped
-    // builder (one node per UNIQUE texture instead of one per
-    // texture-RUN). Both collections are populated with sprites at
-    // distinct (x, y) positions; reordering them within their group
-    // doesn't affect visual output because they don't share pixels
-    // with siblings of the same group. Hold spans keep the ordered
-    // builder because, within each span, the body must render BEFORE
-    // its caps (the caps overlay the body at the seams).
-    //
-    // Z-order between groups is preserved by flushing the prior
-    // builder before starting the next emit phase. Tree order remains
-    // trackSprites → holdSpans → touchHoldLines → noteSprites.
-    //
-    // Geometry nodes are fresh per rebuild. Batching still limits node
-    // count to texture groups instead of per-note nodes.
+    // Preserve source-over order for overlapping tracks and dense note heads.
+    // Consecutive sprites sharing a texture still form one geometry batch.
     if (textures != nullptr) {
-        // Phase 1: track sprites — reorderable.
+        // Tracks retain their chart paint order.
         {
-            TimelineQuickGroupedSpriteBatchBuilder trackBatch(bodyRoot);
+            TimelineQuickSpriteBatchBuilder trackBatch(bodyRoot);
             for (const auto& sprite : state.trackSprites) {
                 const QSize targetSize = textures->noteTargetSize(sprite.spriteType, sprite.scale);
                 if (!targetSize.isValid()) continue;
@@ -304,10 +290,9 @@ QSGNode* TimelineQuickNotesLayer::updateNode(
             bodyRoot->appendChildNode(buildTimelineLineNode(line));
         }
 
-        // Phase 4: note sprites — reorderable, same rationale as
-        // Phase 1.
+        // Note heads retain their chart paint order.
         {
-            TimelineQuickGroupedSpriteBatchBuilder noteBatch(bodyRoot);
+            TimelineQuickSpriteBatchBuilder noteBatch(bodyRoot);
             for (const auto& sprite : state.noteSprites) {
                 const QSize targetSize = textures->noteTargetSize(sprite.spriteType, sprite.scale);
                 if (!targetSize.isValid()) continue;

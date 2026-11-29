@@ -196,6 +196,7 @@ private:
         quint64 assetGeneration = 0;
         quint64 transactionId = 0;
         double offsetSeconds = 0.0;
+        qint64 updatedAtNs = 0;
     };
 
     std::unique_ptr<miacode::preview_audio::PreviewAudioWorker> worker_;

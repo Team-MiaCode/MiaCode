@@ -1,12 +1,15 @@
 #include "timeline/quick/TimelineQuickGridLinesLayer.h"
 
 #include <QMatrix4x4>
+#include <QQuickWindow>
 
 #include <QSGClipNode>
+#include <QSGGeometry>
+#include <QSGGeometryNode>
+#include <QSGMaterial>
 #include <QSGNode>
 #include <QSGTransformNode>
-
-#include "timeline/quick/TimelineQuickLayerUtils.h"
+#include <QSGVertexColorMaterial>
 
 namespace {
 
@@ -14,7 +17,78 @@ struct TimelineQuickGridLinesRootNode : public QSGNode {
     quint64 gridRevision = 0;
     quint64 layoutRevision = 0;
     quint64 appearanceRevision = 0;
+    qreal devicePixelRatio = 0.0;
 };
+
+QSGGeometryNode* buildGridLinesNode(
+    const QVector<miacode::timeline::TimelineSceneLine>& lines,
+    qreal devicePixelRatio)
+{
+    if (lines.isEmpty()) {
+        return nullptr;
+    }
+
+    constexpr int verticesPerLine = 8;
+    constexpr int indicesPerLine = 18;
+    auto* geometry = new QSGGeometry(
+        QSGGeometry::defaultAttributes_ColoredPoint2D(),
+        lines.size() * verticesPerLine,
+        lines.size() * indicesPerLine,
+        QSGGeometry::UnsignedIntType);
+    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+    auto* vertices = geometry->vertexDataAsColoredPoint2D();
+    auto* indices = geometry->indexDataAsUInt();
+    const qreal halfPixel = 0.5 / devicePixelRatio;
+
+    for (qsizetype lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+        const auto& line = lines.at(lineIndex);
+        const qreal center = line.start.x();
+        const qreal halfWidth = qMax<qreal>(1.0, line.width) * 0.5;
+        const qreal top = qMin(line.start.y(), line.end.y());
+        const qreal bottom = qMax(line.start.y(), line.end.y());
+        // The fringe integrates horizontal coverage over one device pixel.
+        // Its width stays fixed while the entire stroke scrolls by a fraction.
+        const qreal columns[]{
+            center - halfWidth - halfPixel,
+            qMin(center, center - halfWidth + halfPixel),
+            qMax(center, center + halfWidth - halfPixel),
+            center + halfWidth + halfPixel,
+        };
+        const int base = static_cast<int>(lineIndex) * verticesPerLine;
+        for (int column = 0; column < 4; ++column) {
+            const qreal alpha = column == 0 || column == 3 ? 0.0 : line.color.alphaF();
+            const auto red = static_cast<uchar>(qRound(line.color.redF() * alpha * 255.0));
+            const auto green = static_cast<uchar>(qRound(line.color.greenF() * alpha * 255.0));
+            const auto blue = static_cast<uchar>(qRound(line.color.blueF() * alpha * 255.0));
+            const auto opacity = static_cast<uchar>(qRound(alpha * 255.0));
+            vertices[base + column * 2].set(
+                static_cast<float>(columns[column]), static_cast<float>(top),
+                red, green, blue, opacity);
+            vertices[base + column * 2 + 1].set(
+                static_cast<float>(columns[column]), static_cast<float>(bottom),
+                red, green, blue, opacity);
+        }
+        int index = static_cast<int>(lineIndex) * indicesPerLine;
+        for (quint32 band = 0; band < 3; ++band) {
+            const quint32 left = static_cast<quint32>(base) + band * 2;
+            indices[index++] = left;
+            indices[index++] = left + 2;
+            indices[index++] = left + 1;
+            indices[index++] = left + 1;
+            indices[index++] = left + 2;
+            indices[index++] = left + 3;
+        }
+    }
+
+    auto* material = new QSGVertexColorMaterial();
+    material->setFlag(QSGMaterial::Blending, true);
+    auto* node = new QSGGeometryNode();
+    node->setGeometry(geometry);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsGeometry);
+    node->setFlag(QSGNode::OwnsMaterial);
+    return node;
+}
 
 void clearChildren(QSGNode* node)
 {
@@ -85,7 +159,8 @@ QSGNode* TimelineQuickGridLinesLayer::updateNode(
     const miacode::timeline::TimelineSceneState& state,
     QQuickWindow* window) const
 {
-    Q_UNUSED(window);
+    const qreal devicePixelRatio = window != nullptr
+        ? qMax<qreal>(1.0, window->effectiveDevicePixelRatio()) : 1.0;
     auto* root = dynamic_cast<TimelineQuickGridLinesRootNode*>(oldNode);
     if (root == nullptr) {
         delete oldNode;
@@ -119,21 +194,14 @@ QSGNode* TimelineQuickGridLinesLayer::updateNode(
     const bool appearanceChanged = root->appearanceRevision != state.appearanceRevision;
     if (appearanceChanged
         || root->layoutRevision != state.layoutRevision
-        || root->gridRevision != state.gridRevision) {
+        || root->gridRevision != state.gridRevision
+        || !qFuzzyCompare(root->devicePixelRatio, devicePixelRatio)) {
         clearChildren(contentRoot);
-        // Same per-color batching as the previous in-headerLayer path.
-        // The Blending=true override in TimelineQuickFlatColorBatchBuilder
-        // applies here too, ensuring even alpha-255 bar lines stay on
-        // the translucent draw path.
-        TimelineQuickFlatColorBatchBuilder gridBatch(contentRoot);
-        for (const auto& line : state.gridLines) {
-            if (!gridBatch.tryAppendOrthogonalLine(line)) {
-                gridBatch.flush();
-                contentRoot->appendChildNode(buildTimelineLineNode(line));
-            }
+        if (QSGGeometryNode* lines = buildGridLinesNode(state.gridLines, devicePixelRatio)) {
+            contentRoot->appendChildNode(lines);
         }
-        gridBatch.flush();
         root->gridRevision = state.gridRevision;
+        root->devicePixelRatio = devicePixelRatio;
     }
     root->layoutRevision = state.layoutRevision;
     root->appearanceRevision = state.appearanceRevision;

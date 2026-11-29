@@ -2,8 +2,9 @@
 
 #include <QMetaObject>
 
-#include <utility>
+#include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace miacode::preview_audio;
 
@@ -583,42 +584,45 @@ double QtPreviewSfxRuntime::audiblePlaybackSecond(double fallbackSecond, double 
     const quint64 expectedGeneration = playbackGeneration_.load(std::memory_order_acquire);
     const quint64 expectedAssetGeneration = assetGeneration_.load(std::memory_order_acquire);
     const quint64 expectedTransactionId = transactionId_.load(std::memory_order_acquire);
-    if (!snapshot.backgroundTrackRunning || !std::isfinite(snapshot.backgroundPlaybackSecond)
-        || snapshot.backgroundSampledAtNs <= 0
-        || snapshot.identity.generation != expectedGeneration
-        || snapshot.identity.assetGeneration != expectedAssetGeneration
-        || snapshot.identity.transactionId != expectedTransactionId) {
-        std::lock_guard<std::mutex> guard(audibleOffsetMutex_);
-        audibleOffsetState_.initialized = false;
-        return fallbackSecond;
-    }
+    const bool hasAudibleSample = snapshot.backgroundTrackRunning
+        && std::isfinite(snapshot.backgroundPlaybackSecond)
+        && snapshot.backgroundSampledAtNs > 0
+        && snapshot.identity.generation == expectedGeneration
+        && snapshot.identity.assetGeneration == expectedAssetGeneration
+        && snapshot.identity.transactionId == expectedTransactionId;
     const auto nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     const double clampedRate = qMax(0.0, playbackRate);
     const double elapsed = qMax<qint64>(0, nowNs - snapshot.backgroundSampledAtNs) / 1000000000.0;
     const double rawAudibleSecond = snapshot.backgroundPlaybackSecond + elapsed * clampedRate;
     if (!std::isfinite(fallbackSecond)) {
-        return rawAudibleSecond;
+        return hasAudibleSample ? rawAudibleSecond : fallbackSecond;
     }
-    const double rawOffsetSeconds = rawAudibleSecond - fallbackSecond;
+    const double rawOffsetSeconds = hasAudibleSample ? rawAudibleSecond - fallbackSecond : 0.0;
 
     std::lock_guard<std::mutex> guard(audibleOffsetMutex_);
     const bool identityChanged = !audibleOffsetState_.initialized
         || audibleOffsetState_.generation != expectedGeneration
         || audibleOffsetState_.assetGeneration != expectedAssetGeneration
         || audibleOffsetState_.transactionId != expectedTransactionId;
-    if (identityChanged || std::abs(rawOffsetSeconds - audibleOffsetState_.offsetSeconds) > 0.080) {
+    if (identityChanged) {
         audibleOffsetState_.initialized = true;
         audibleOffsetState_.generation = expectedGeneration;
         audibleOffsetState_.assetGeneration = expectedAssetGeneration;
         audibleOffsetState_.transactionId = expectedTransactionId;
         audibleOffsetState_.offsetSeconds = rawOffsetSeconds;
     } else {
-        // Slew slowly toward the quantized BASS position so audio-wall offset stays
-        // aligned without injecting the mixer buffer's ~10ms staircase into every frame.
+        // Bound correction speed by elapsed time so every frame rate follows the same
+        // curve. Sample loss and large offsets converge through this path as well.
+        const double updateSeconds = qBound(0.0,
+            static_cast<double>(nowNs - audibleOffsetState_.updatedAtNs) / 1000000000.0, 0.1);
+        const double response = -std::expm1(-3.0 * updateSeconds);
+        const double maximumCorrection = 0.015 * clampedRate * updateSeconds;
         const double error = rawOffsetSeconds - audibleOffsetState_.offsetSeconds;
-        audibleOffsetState_.offsetSeconds += std::clamp(error * 0.05, -0.00025, 0.00025);
+        audibleOffsetState_.offsetSeconds +=
+            std::clamp(error * response, -maximumCorrection, maximumCorrection);
     }
+    audibleOffsetState_.updatedAtNs = nowNs;
     return qMax(0.0, fallbackSecond + audibleOffsetState_.offsetSeconds);
 }
 

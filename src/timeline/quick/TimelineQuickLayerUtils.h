@@ -2,7 +2,6 @@
 
 #include <QColor>
 #include <QFont>
-#include <QHash>
 #include <QImage>
 #include <QRectF>
 #include <QSGGeometry>
@@ -71,11 +70,8 @@ private:
 // in; each transition between
 // textures starts a new batch. flush() emits one QSGGeometryNode per
 // batch as a child of `parent`, with one QSGTextureMaterial pointing at
-// the run's shared texture. For chart data with N sprites and K distinct
-// textures, the result is K nodes + K draw calls instead of N nodes +
-// N draw calls. With ~200k objects/frame and a typical chart's ~20-30
-// distinct textures, that's a 4 orders-of-magnitude reduction in QSG
-// node count.
+// the run's shared texture. Each consecutive texture run becomes one
+// geometry node, preserving the paint order of overlapping sprites.
 //
 // Usage: instantiate per layer pass, append sprites in z-order, call
 // flush() at the end (or before emitting a non-sprite node that has to
@@ -113,57 +109,6 @@ private:
     QSGTexture* currentTexture_ = nullptr;
     bool smooth_ = true;
     QVector<QSGGeometry::TexturedPoint2D> pendingVertices_;
-    int totalBatches_ = 0;
-    int totalQuads_ = 0;
-};
-
-// ---------------------------------------------------------------------
-// Optimization B — texture-grouped sprite builder.
-//
-// The ordered builder above emits a new node every time the texture
-// transitions in append order: with input stream tex_A, tex_B, tex_A,
-// tex_B you get 4 nodes (one per run) even though there are only 2
-// distinct textures. That works when sprites in the stream visually
-// overlap (the on-top sprite must come last); for chart sprites at
-// distinct logical positions (track sprites, note sprites — each
-// lives at its own (x, y) and doesn't share pixels with siblings of
-// the same group), the visual result is identical regardless of
-// intra-group order.
-//
-// This builder buckets all appended quads by texture and emits one
-// geometry node per UNIQUE texture on flush(). Same input would
-// produce 2 nodes instead of 4.
-//
-// Z-order policy: nodes are appended to `parent` in the order
-// textures are first seen. Caller MUST only use this builder for
-// sprite collections where intra-group reordering is visually safe.
-// For collections with stacking semantics (hold body must render
-// before its caps), use the ordered builder above.
-class TimelineQuickGroupedSpriteBatchBuilder
-{
-public:
-    explicit TimelineQuickGroupedSpriteBatchBuilder(QSGNode* parent);
-
-    void appendQuad(QSGTexture* texture, const QRectF& rect);
-    void appendQuad(QSGTexture* texture,
-                    const QRectF& rect,
-                    const QRectF& uvRect);
-
-    // Emit one QSGGeometryNode per unique texture as children of
-    // `parent`, in first-seen order. Buckets are cleared after emit.
-    void flush();
-
-    int batchCount() const { return totalBatches_ + buckets_.size(); }
-    int totalQuads() const { return totalQuads_; }
-
-private:
-    QSGNode* parent_ = nullptr;
-    // First-seen order of textures, used so the emitted nodes
-    // preserve a deterministic z-position (insertion order matches
-    // QHash iteration only by accident, so we track explicit order
-    // here).
-    QVector<QSGTexture*> textureOrder_;
-    QHash<QSGTexture*, QVector<QSGGeometry::TexturedPoint2D>> buckets_;
     int totalBatches_ = 0;
     int totalQuads_ = 0;
 };
