@@ -119,7 +119,6 @@ void updateWaveformTiles(
 
     constexpr int tileWidth = 256;
     constexpr int guardPixels = 2;
-    constexpr int supersampling = 4;
     const qint64 firstTile = static_cast<qint64>(
         std::floor(samples.constFirst().x * devicePixelRatio / tileWidth));
     const qint64 lastTile = static_cast<qint64>(
@@ -164,6 +163,7 @@ void updateWaveformTiles(
         }
 
         QPainterPath silhouette;
+        silhouette.reserve(static_cast<int>((end - begin) * 2 + 1));
         silhouette.moveTo(begin->x - imageLeft, begin->top - imageTop);
         for (auto sample = begin + 1; sample != end; ++sample) {
             silhouette.lineTo(sample->x - imageLeft, sample->top - imageTop);
@@ -175,19 +175,18 @@ void updateWaveformTiles(
         } while (sample != begin);
         silhouette.closeSubpath();
 
-        // Area coverage in both axes handles steep spikes as well as shallow edges.
-        // Rasterize only when the content cache changes; scrolling moves filtered textures.
-        QImage coverage(textureSize * supersampling, QImage::Format_ARGB32_Premultiplied);
-        coverage.fill(Qt::transparent);
+        // QPainter's area rasterizer computes coverage in both axes at device resolution.
+        // Keep tile generation at this size so scroll-cache paging has bounded pixel work.
+        QImage image(textureSize, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
         {
-            QPainter painter(&coverage);
+            QPainter painter(&image);
             painter.setRenderHint(QPainter::Antialiasing);
-            painter.scale(devicePixelRatio * supersampling, devicePixelRatio * supersampling);
+            painter.scale(devicePixelRatio, devicePixelRatio);
             painter.setPen(Qt::NoPen);
             painter.setBrush(color);
             painter.drawPath(silhouette);
         }
-        const QImage image = coverage.scaled(textureSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         QSGTexture* texture = window->createTextureFromImage(image);
         if (texture == nullptr) {
             continue;
