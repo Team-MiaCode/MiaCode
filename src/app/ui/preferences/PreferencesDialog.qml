@@ -278,6 +278,34 @@ AppDialog {
         wrapMode: TextEdit.Wrap
     }
 
+    component AboutLinkText: AbstractButton {
+        id: linkButton
+        required property string linkLabel
+        required property string displayUrl
+        required property string linkUrl
+
+        Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+        padding: 0
+        hoverEnabled: true
+        focusPolicy: Qt.TabFocus
+        Accessible.role: Accessible.Link
+        Accessible.name: linkButton.linkLabel + " " + linkButton.displayUrl
+        onClicked: Qt.openUrlExternally(linkButton.linkUrl)
+
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+        background: null
+
+        contentItem: Text {
+            text: linkButton.displayUrl
+            color: Theme.colors.accent.primary
+            opacity: linkButton.down ? 0.72 : 1.0
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.uiFontSize
+            font.underline: linkButton.hovered || linkButton.visualFocus
+        }
+    }
+
     background: FloatingCard {
         id: dialogSurface
         popup: root
@@ -1197,6 +1225,50 @@ AppDialog {
                                 if (outcome === "available") {
                                     root.updateRequested()
                                     return
+                                }
+                            }
+                        }
+                    }
+
+                    PreferenceGroup {
+                        title: qsTrId("about.links_group")
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: Theme.settingsLabelSpacing
+                            rowSpacing: 12
+
+                            Repeater {
+                                model: root.aboutInfo.links
+                                delegate: AboutInfoLabel {
+                                    required property var modelData
+                                    required property int index
+                                    Layout.row: index
+                                    Layout.column: 0
+                                    text: modelData.label
+                                }
+                            }
+                            Repeater {
+                                model: root.aboutInfo.links
+                                delegate: Item {
+                                    required property var modelData
+                                    required property int index
+                                    Layout.row: index
+                                    Layout.column: 1
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitHeight: linkItem.implicitHeight
+
+                                    AboutLinkText {
+                                        id: linkItem
+                                        objectName: "aboutLink_" + parent.modelData.id
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        linkLabel: parent.modelData.label
+                                        displayUrl: parent.modelData.displayUrl
+                                        linkUrl: parent.modelData.url
+                                    }
                                 }
                             }
                         }

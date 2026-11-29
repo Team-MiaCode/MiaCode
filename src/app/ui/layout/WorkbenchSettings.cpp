@@ -251,6 +251,35 @@ QVariantMap WorkbenchSettings::aboutInfo() const
     if (version.isEmpty()) {
         version = QStringLiteral("0.0.0");
     }
+    const bool chineseLocale = PreferenceDocument::resolvedLanguageToken() == QStringLiteral("zh");
+    const QVariantList links{
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("website")},
+            {QStringLiteral("label"), qtTrId("about.link.website")},
+            {QStringLiteral("displayUrl"), chineseLocale
+                ? QStringLiteral("miacode.net")
+                : QStringLiteral("miacode.net/en")},
+            {QStringLiteral("url"), chineseLocale
+                ? QStringLiteral("https://miacode.net/")
+                : QStringLiteral("https://miacode.net/en/")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("docs")},
+            {QStringLiteral("label"), qtTrId("about.link.docs")},
+            {QStringLiteral("displayUrl"), chineseLocale
+                ? QStringLiteral("miacode.net/miacode/quick-start")
+                : QStringLiteral("miacode.net/en/miacode/quick-start")},
+            {QStringLiteral("url"), chineseLocale
+                ? QStringLiteral("https://miacode.net/miacode/quick-start")
+                : QStringLiteral("https://miacode.net/en/miacode/quick-start")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("github")},
+            {QStringLiteral("label"), qtTrId("about.link.github")},
+            {QStringLiteral("displayUrl"), QStringLiteral("github.com/Team-MiaCode/MiaCode")},
+            {QStringLiteral("url"), QStringLiteral("https://github.com/Team-MiaCode/MiaCode")},
+        },
+    };
     return QVariantMap{
         {QStringLiteral("version"), version},
         {QStringLiteral("platform"), releasePlatformDisplay()},
@@ -258,6 +287,7 @@ QVariantMap WorkbenchSettings::aboutInfo() const
         {QStringLiteral("platformLabel"), qtTrId("about.platform")},
         {QStringLiteral("buildTypeLabel"), qtTrId("about.build_type")},
         {QStringLiteral("title"), qtTrId("action.about")},
+        {QStringLiteral("links"), links},
     };
 }
 

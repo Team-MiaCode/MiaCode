@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>リリースチャンネル</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>ドキュメント</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>公式サイト</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>リンク</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>リリース環境</translation>
