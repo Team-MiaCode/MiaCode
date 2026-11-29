@@ -615,6 +615,14 @@ void WorkbenchSettings::setEditorAppearance(int pointSize, double lineSpacingFac
     emit editorSettingsChanged();
 }
 
+void WorkbenchSettings::setEditorOverwriteModeEnabled(bool enabled)
+{
+    if (editorOverwriteModeEnabled_ == enabled) return;
+    editorOverwriteModeEnabled_ = enabled;
+    storeUiValue("editor_overwrite_mode", enabled);
+    emit editorSettingsChanged();
+}
+
 void WorkbenchSettings::setEditorAutoWrap(bool enabled)
 {
     if (editorAutoWrap_ == enabled) return;

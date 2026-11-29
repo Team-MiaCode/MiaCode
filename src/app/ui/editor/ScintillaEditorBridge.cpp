@@ -24,6 +24,8 @@ ScintillaEditorBridge::ScintillaEditorBridge(QQuickItem* parent)
 {
     send(SCI_SETCODEPAGE, SC_CP_UTF8);
     send(SCI_USEPOPUP, SC_POPUP_NEVER);
+    // Overwrite mode is owned by the configurable command and persisted settings.
+    send(SCI_CLEARCMDKEY, SCK_INSERT);
     send(SCI_SETHSCROLLBAR, false);
     send(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
     for (int key : {SCK_ADD, SCK_SUBTRACT, SCK_DIVIDE})
@@ -960,44 +962,6 @@ void ScintillaEditorBridge::beginUserInteraction()
     }
     if (syncController_ && documentSession_)
         syncController_->beginPointerInteraction(documentSession_->currentDifficultyId(), documentSession_->documentRevision());
-}
-void ScintillaEditorBridge::keyPressEvent(QKeyEvent* event)
-{
-    if (event->matches(QKeySequence::Find)) { emit findRequested(); event->accept(); return; }
-    if (event->key() == Qt::Key_H && event->modifiers().testFlag(Qt::ControlModifier)
-        && !event->modifiers().testFlag(Qt::AltModifier)) {
-        // Suppress ScintillaQuick's built-in find/replace shortcut.
-        event->accept();
-        return;
-    }
-    if (event->key() == Qt::Key_Menu || (event->key() == Qt::Key_F10 && event->modifiers().testFlag(Qt::ShiftModifier))) {
-        updatePolish();
-        const auto rect = cursorRectangle(); emit contextMenuRequested(rect.x(), rect.bottom()); event->accept(); return;
-    }
-    if (event->matches(QKeySequence::Undo)) { undo(); event->accept(); return; }
-    if (event->matches(QKeySequence::Redo)) { redo(); event->accept(); return; }
-    if (event->matches(QKeySequence::Cut)) { cut(); event->accept(); return; }
-    if (event->matches(QKeySequence::Copy)) { copy(); event->accept(); return; }
-    if (event->matches(QKeySequence::Paste)) { paste(); event->accept(); return; }
-    if (event->matches(QKeySequence::SelectAll)) { selectAll(); event->accept(); return; }
-    if (event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown) beginUserInteraction();
-    if (controller_) {
-        const QString input = event->text();
-        // Only DSL pairing, completion and half-width conversion intercept
-        // typing. Scintilla executes ordinary editing and clipboard commands.
-        const bool smartGlyph = controller_->autoCompletionEnabled() &&
-            (QStringLiteral("(){}[]h").contains(input) && input.size() == 1);
-        const bool convert = controller_->halfWidthInputEnabled() && normalizeSimaiInput(input) != input;
-        const bool completionKey = controller_->completionActive() &&
-            (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down || event->key() == Qt::Key_Escape
-             || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab);
-        if (completionKey || smartGlyph || convert || event->key() == Qt::Key_Backspace) {
-            const auto tx = controller_->processKey(document_.text(), document_.utf16Position(send(SCI_GETANCHOR)), cursorPosition(), input, event->key(), int(event->modifiers()));
-            if (applyEditorTransaction(tx) || tx.suppressFallbackInsert) { event->accept(); return; }
-        }
-    }
-    ScintillaQuick_item::keyPressEvent(event);
-    refreshSelection(true);
 }
 void ScintillaEditorBridge::mousePressEvent(QMouseEvent* event)
 {

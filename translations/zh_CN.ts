@@ -4175,11 +4175,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="shortcut.timeline.zoom_in">
         <source>Timeline Zoom In</source>
-        <translation>Timeline 放大</translation>
+        <translation>时间轴放大</translation>
     </message>
     <message id="shortcut.timeline.zoom_out">
         <source>Timeline Zoom Out</source>
-        <translation>Timeline 缩小</translation>
+        <translation>时间轴缩小</translation>
     </message>
     <message id="shortcut.transform.clear_complete_elements">
         <source>Clear Complete Elements</source>
@@ -4188,6 +4188,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="shortcut.transform.reset_tap_notes">
         <source>Reset Tap Notes</source>
         <translation>重置摆键</translation>
+    </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>滚轮向下</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>滚轮向上</translation>
     </message>
     <message id="sidebar.add_difficulty">
         <source>+ Add Diff.</source>
@@ -5414,6 +5422,10 @@ Error: %1</source>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>选择一首歌曲查看详情</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>清除快捷键</translation>
     </message>
 </context>
 <context>

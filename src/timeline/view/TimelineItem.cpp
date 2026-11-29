@@ -774,6 +774,10 @@ TimelineItem::TimelineItem(QQuickItem* parent)
     , notesLayer_(std::make_unique<miacode::timeline::render::NotesLayer>())
     , overlayLayer_(std::make_unique<miacode::timeline::render::OverlayLayer>())
 {
+    connect(this, &QQuickItem::activeFocusChanged, this, [this] {
+        if (!hasActiveFocus()) stopKeyScroll();
+    });
+
     setFlag(ItemHasContents, true);
     setAcceptedMouseButtons(Qt::LeftButton);
     setAcceptHoverEvents(true);

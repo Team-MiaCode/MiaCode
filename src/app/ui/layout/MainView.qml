@@ -377,7 +377,7 @@ Item {
                 editorCommandsEnabled: root.editMenuEnabled
                 chartCommandsEnabled: root.chartEditorActive && root.hostWindow.workbenchCommandsAllowed
                 playbackCommandsEnabled: root.hostWindow.playbackCommandsEnabled
-                    && root.hostWindow.workbenchCommandsAllowed
+                    && root.hostWindow.windowCommandsEnabled
                 toolCommandsEnabled: root.documentSession.hasDocument
                 leadingToolAreaWidth: root.platform.nativeMenuBar
                     ? mainToolBar.leadingActionsRight : 0
@@ -520,6 +520,7 @@ Item {
     Shortcut {
         sequences: [StandardKey.Close]
         enabled: root.editorActive && !root.platform.nativeMenuBar
+            && root.editingCommandsAllowed && !root.shortcutModel.captureActive
         onActivated: splitView.requestCloseActiveEditor()
     }
 

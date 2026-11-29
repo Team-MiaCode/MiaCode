@@ -260,9 +260,8 @@ void TimelineItem::keyPressEvent(QKeyEvent* event)
 void TimelineItem::keyReleaseEvent(QKeyEvent* event)
 {
     if (event != nullptr
-        && event->modifiers() == Qt::NoModifier
         && !event->isAutoRepeat()
-        && (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right)) {
+        && event->key() == heldKey_) {
         stopKeyScroll(event->key());
         event->accept();
         return;
@@ -272,6 +271,10 @@ void TimelineItem::keyReleaseEvent(QKeyEvent* event)
 
 void TimelineItem::tickKeyScroll()
 {
+    if (!hasActiveFocus() || !window() || !window()->isActive()) {
+        stopKeyScroll();
+        return;
+    }
     if (stateBridge_ == nullptr
         || keyDirection_ == 0
         || heldKey_ == 0

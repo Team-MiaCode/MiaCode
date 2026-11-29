@@ -39,7 +39,7 @@ AppWindow {
         documentAvailable: mainView.documentSession.hasDocument
         editorCommandsEnabled: mainView.editMenuEnabled
         chartCommandsEnabled: mainView.chartEditorActive && window.workbenchCommandsAllowed
-        playbackCommandsEnabled: window.playbackCommandsEnabled && window.workbenchCommandsAllowed
+        playbackCommandsEnabled: window.playbackCommandsEnabled && window.windowCommandsEnabled
         toolCommandsEnabled: mainView.documentSession.hasDocument
     }
 
@@ -159,9 +159,9 @@ AppWindow {
         previewSession: window.applicationContext.preview
         timelineStateBridge: window.applicationContext.timeline.stateBridge
         inputContext: window.inputContext
-        commandsEnabled: window.windowCommandsEnabled && window.workbenchCommandsAllowed
+        commandsEnabled: window.windowCommandsEnabled
         chartCommandsEnabled: mainView.chartEditorActive && window.workbenchCommandsAllowed
-        chartNormalizationEnabled: mainView.chartNormalizationAvailable
+        chartNormalizationEnabled: mainView.chartNormalizationAvailable && window.workbenchCommandsAllowed
         playbackCommandsEnabled: window.playbackCommandsEnabled
         menuOwnsChartTransformShortcuts: window.platform.nativeMenuBar
         menuOwnsPreviewRateShortcuts: window.platform.nativeMenuBar

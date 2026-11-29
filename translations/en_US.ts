@@ -4189,6 +4189,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Reset Tap Notes</source>
         <translation>Reset Tap Notes</translation>
     </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>Wheel Down</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>Wheel Up</translation>
+    </message>
     <message id="sidebar.add_difficulty">
         <source>+ Add Diff.</source>
         <translation>+ Add Diff.</translation>
@@ -5414,6 +5422,10 @@ Error: %1</translation>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>Select a song to see its details</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>Clear Shortcut</translation>
     </message>
 </context>
 <context>

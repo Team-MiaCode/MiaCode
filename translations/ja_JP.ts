@@ -4175,11 +4175,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="shortcut.timeline.zoom_in">
         <source>Timeline Zoom In</source>
-        <translation>Timeline を拡大</translation>
+        <translation>タイムラインを拡大</translation>
     </message>
     <message id="shortcut.timeline.zoom_out">
         <source>Timeline Zoom Out</source>
-        <translation>Timeline を縮小</translation>
+        <translation>タイムラインを縮小</translation>
     </message>
     <message id="shortcut.transform.clear_complete_elements">
         <source>Clear Complete Elements</source>
@@ -4188,6 +4188,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="shortcut.transform.reset_tap_notes">
         <source>Reset Tap Notes</source>
         <translation>タップノーツをリセット</translation>
+    </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>ホイール下</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>ホイール上</translation>
     </message>
     <message id="sidebar.add_difficulty">
         <source>+ Add Diff.</source>
@@ -5414,6 +5422,10 @@ Error: %1</source>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>曲を選択すると詳細が表示されます</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>ショートカットを解除</translation>
     </message>
 </context>
 <context>

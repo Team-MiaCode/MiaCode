@@ -20,30 +20,31 @@
 
 namespace {
 
-struct PauseDisplayHoldKey {
-    int key = Qt::Key_Alt;
-    Qt::KeyboardModifiers pressModifiers = Qt::AltModifier;
+struct HoldKey {
+    int key = 0;
+    Qt::KeyboardModifiers pressModifiers = Qt::NoModifier;
 };
 
-PauseDisplayHoldKey pauseDisplayHoldKey()
+HoldKey holdKey(const QString& id, Qt::Key fallback)
 {
     const QKeySequence sequence = miacode::ui::ShortcutRegistry::instance().sequence(
-        QStringLiteral("preview.pause_display_hold"), QKeySequence(Qt::Key_Alt));
+        id, QKeySequence(fallback));
+    if (sequence.count() != 1) return {};
     const QKeyCombination combination = sequence[0];
-    PauseDisplayHoldKey hold;
+    HoldKey hold;
     hold.key = combination.key();
     switch (hold.key) {
     case Qt::Key_Alt:
-        hold.pressModifiers = Qt::AltModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::AltModifier;
         break;
     case Qt::Key_Control:
-        hold.pressModifiers = Qt::ControlModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::ControlModifier;
         break;
     case Qt::Key_Shift:
-        hold.pressModifiers = Qt::ShiftModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::ShiftModifier;
         break;
     case Qt::Key_Meta:
-        hold.pressModifiers = Qt::MetaModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::MetaModifier;
         break;
     default:
         hold.pressModifiers = combination.keyboardModifiers();
@@ -115,18 +116,32 @@ bool Session::eventFilter(QObject*, QEvent* event)
             }
         }
 
-        const PauseDisplayHoldKey hold = pauseDisplayHoldKey();
-        // A Ctrl pause-display hold key yields to touch authoring, which owns
-        // Ctrl whenever it can author.
-        // An unbound hold key resolves to key 0, which some IME events also carry.
+        const auto modifiers = keyEvent->modifiers()
+            & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+        const auto hold = holdKey(QStringLiteral("preview.pause_display_hold"), Qt::Key_Alt);
+        if (!workbenchAllowed || !focusOnWorkbench
+            || (event->type() == QEvent::KeyRelease
+                && (keyEvent->key() == hold.key || modifiers != hold.pressModifiers))) {
+            setPauseDisplayAltHoldActive(false);
+        }
         if (hold.key != 0 && keyEvent->key() == hold.key && !controlArmsTouchAuthoring) {
+            const bool matches = focusOnWorkbench && workbenchAllowed
+                && modifiers == hold.pressModifiers;
+            if (event->type() == QEvent::ShortcutOverride && matches && !playing_ && !exportPreviewActive_) {
+                event->accept();
+                return true;
+            }
             if (event->type() == QEvent::KeyPress
                 && !keyEvent->isAutoRepeat()
                 && focusOnWorkbench && workbenchAllowed
-                && keyEvent->modifiers() == hold.pressModifiers) {
+                && modifiers == hold.pressModifiers) {
                 setPauseDisplayAltHoldActive(true);
             } else if (event->type() == QEvent::KeyRelease && !keyEvent->isAutoRepeat()) {
                 setPauseDisplayAltHoldActive(false);
+            }
+            if (matches && !playing_ && !exportPreviewActive_) {
+                event->accept();
+                return true;
             }
         }
     }

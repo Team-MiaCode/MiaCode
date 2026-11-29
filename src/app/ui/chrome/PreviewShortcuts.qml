@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import MiaCode.UI
 
 // Install in each workbench window; each instance uses the shared registry.
 Item {
@@ -15,65 +16,53 @@ Item {
     // Preview commands bind straight to the preview session instead of going
     // through the backend command table.
     // Runtime owns the stop/start decision, including pending startup.
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("preview.stop_or_play", "Ctrl+Shift+C")
-            : ""
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "preview.stop_or_play"
         enabled: root.commandsEnabled && root.playbackCommandsEnabled
-                 && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+                 && !root.shortcuts.captureActive
         autoRepeat: false
         onActivated: root.previewSession.stopOrPlay()
     }
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("preview.play_pause_global", "Ctrl+Shift+X")
-            : ""
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "preview.play_pause_global"
         enabled: root.commandsEnabled && root.playbackCommandsEnabled
-                 && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+                 && !root.shortcuts.captureActive
         autoRepeat: false
         onActivated: root.previewSession.togglePlayback()
     }
 
     // Defaults to plain Space, so it must stay out of typing, menus and dialogs.
     // Another command on the same keys wins instead of making Qt drop both.
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("preview.play_pause_non_text")
-            : ""
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "preview.play_pause_non_text"
         enabled: root.commandsEnabled && root.playbackCommandsEnabled
-                 && !root.shortcuts.captureActive && sequence !== ""
+                 && !root.shortcuts.captureActive
                  && (!root.inputContext || root.inputContext.nonTextCommandsAllowed)
                  && root.shortcuts.revision >= 0
                  && !root.shortcuts.overlapsOtherShortcut("preview.play_pause_non_text")
-        context: Qt.WindowShortcut
         autoRepeat: false
         onActivated: root.previewSession.togglePlayback()
     }
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("preview.speed_down", "Ctrl+O")
-            : ""
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "preview.speed_down"
         enabled: root.commandsEnabled && root.playbackCommandsEnabled
                  && !root.shortcuts.captureActive
-                 && !root.menuOwnsPreviewRateShortcuts
-                 && sequence !== ""
-        context: Qt.WindowShortcut
+        keyboardEnabled: !root.menuOwnsPreviewRateShortcuts
         onActivated: root.previewSession.adjustRate(-1)
     }
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("preview.speed_up", "Ctrl+P")
-            : ""
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "preview.speed_up"
         enabled: root.commandsEnabled && root.playbackCommandsEnabled
                  && !root.shortcuts.captureActive
-                 && !root.menuOwnsPreviewRateShortcuts
-                 && sequence !== ""
-        context: Qt.WindowShortcut
+        keyboardEnabled: !root.menuOwnsPreviewRateShortcuts
         onActivated: root.previewSession.adjustRate(1)
     }
 }

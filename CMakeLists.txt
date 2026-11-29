@@ -713,6 +713,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/export/CoverLayerList.qml
     src/app/ui/export/CoverExportWindow.qml
     src/app/ui/editor/EditorPane.qml
+    src/app/ui/editor/ChartOverviewPage.qml
     src/app/ui/editor/MetadataDifficultyCard.qml
     src/app/ui/editor/EditorTabBar.qml
     src/app/ui/editor/SourceEditor.qml
@@ -903,6 +904,7 @@ qt_add_qml_module(MiaCode
         src/app/ui/layout/PageHost.h
         src/app/ui/layout/ChartLibraryModel.cpp
         src/app/ui/layout/ChartLibraryModel.h
+        src/app/ui/editor/EditorKeyInput.cpp
         src/app/ui/editor/EditorController.cpp
         src/app/ui/editor/EditorController.h
         src/app/ui/editor/ScintillaEditorBridge.cpp
@@ -911,6 +913,8 @@ qt_add_qml_module(MiaCode
         src/app/ui/editor/ScintillaDocumentAdapter.h
         src/app/ui/editor/ScintillaDslStyler.cpp
         src/app/ui/editor/ScintillaDslStyler.h
+        src/app/ui/chrome/ShortcutBinding.cpp
+        src/app/ui/chrome/ShortcutBinding.h
         src/app/ui/chrome/ShortcutModel.cpp
         src/app/ui/chrome/ShortcutModel.h
         src/app/ui/chrome/EditorInputContext.cpp

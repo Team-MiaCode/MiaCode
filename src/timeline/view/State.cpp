@@ -425,14 +425,8 @@ void State::setZoomWheelShortcuts(
     const QStringList& zoomInShortcuts,
     const QStringList& zoomOutShortcuts)
 {
-    const QStringList normalizedZoomIn = miacode::input_shortcut::normalizeGestureTexts(zoomInShortcuts);
-    const QStringList normalizedZoomOut = miacode::input_shortcut::normalizeGestureTexts(zoomOutShortcuts);
-    zoomInWheelShortcuts_ = normalizedZoomIn.isEmpty()
-        ? QStringList{QStringLiteral("Ctrl+WheelUp")}
-        : normalizedZoomIn;
-    zoomOutWheelShortcuts_ = normalizedZoomOut.isEmpty()
-        ? QStringList{QStringLiteral("Ctrl+WheelDown")}
-        : normalizedZoomOut;
+    zoomInWheelShortcuts_ = miacode::input_shortcut::normalizeGestureTexts(zoomInShortcuts);
+    zoomOutWheelShortcuts_ = miacode::input_shortcut::normalizeGestureTexts(zoomOutShortcuts);
 }
 
 double State::viewportCenterSecond()

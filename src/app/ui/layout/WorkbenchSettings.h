@@ -56,7 +56,7 @@ class WorkbenchSettings final : public QObject
     Q_PROPERTY(int editorBlockSpacing READ editorBlockSpacing NOTIFY editorSettingsChanged)
     Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY fontSizeChanged)
     Q_PROPERTY(bool editorHalfWidthInputEnabled READ editorHalfWidthInputEnabled NOTIFY editorSettingsChanged)
-    Q_PROPERTY(bool editorOverwriteModeEnabled READ editorOverwriteModeEnabled NOTIFY editorSettingsChanged)
+    Q_PROPERTY(bool editorOverwriteModeEnabled READ editorOverwriteModeEnabled WRITE setEditorOverwriteModeEnabled NOTIFY editorSettingsChanged)
     Q_PROPERTY(bool editorAutoCompletionEnabled READ editorAutoCompletionEnabled NOTIFY editorSettingsChanged)
     Q_PROPERTY(bool editorImeInputDisabled READ editorImeInputDisabled NOTIFY editorSettingsChanged)
     Q_PROPERTY(bool editorAutoWrap READ editorAutoWrap WRITE setEditorAutoWrap NOTIFY editorSettingsChanged)
@@ -114,6 +114,7 @@ public:
     int fontSize() const;
     bool editorHalfWidthInputEnabled() const;
     bool editorOverwriteModeEnabled() const;
+    void setEditorOverwriteModeEnabled(bool enabled);
     bool editorAutoCompletionEnabled() const;
     const miacode::editor::SimaiCompletionConfig& editorCompletionConfig() const;
     bool editorImeInputDisabled() const;

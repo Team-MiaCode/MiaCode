@@ -55,6 +55,15 @@ Rectangle {
         }
     }
 
+    ShortcutBinding {
+        shortcuts: root.Window.window.applicationContext.shortcuts
+        command: "editor.overwrite_mode"
+        enabled: root.navigationVisible && root.preferences && !sourceArea.readonly
+            && root.Window.window.workbenchCommandsAllowed
+        autoRepeat: false
+        onActivated: root.preferences.editorOverwriteModeEnabled = !root.preferences.editorOverwriteModeEnabled
+    }
+
     signal normalizeChartRequested()
     signal completionSettingsRequested(string group)
     function focusEditor() { sourceArea.forceActiveFocus() }
