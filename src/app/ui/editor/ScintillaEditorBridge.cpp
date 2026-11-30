@@ -735,6 +735,36 @@ void ScintillaEditorBridge::touchAuthoring(const QString& pad, QChar separator, 
         publishTouchAnchor(tx.transaction.touchTokenStart);
     }
 }
+void ScintillaEditorBridge::setVisualChartController(VisualChartEditorController* value)
+{
+    if (visualChartController_ == value) return;
+    if (visualChartController_) disconnect(visualChartController_, nullptr, this, nullptr);
+    visualChartController_ = value;
+    if (value) {
+        connect(value, &VisualChartEditorController::transactionRequested, this,
+            [this](const simai::ChartEditVersion& version, const editor::SimaiTextEditTransaction& transaction) {
+                if (!ready_ || !navigationVisible_ || !documentSession_ || synchronizing_ || imeComposing_
+                    || send(SCI_GETREADONLY) || version.documentOpenGeneration != generation_
+                    || generation_ != documentSession_->documentOpenGeneration()
+                    || version.difficultyId != documentSession_->currentDifficultyId()
+                    || version.revision != synchronizedRevision_ || version.revision != documentSession_->documentRevision()
+                    || document_.text() != documentSession_->chartText()) return;
+                QScopedValueRollback guard(programmatic_, true);
+                editor::SimaiTextEditResult result;
+                result.consumed = true;
+                result.transaction = transaction;
+                applyEditorTransaction(result);
+            });
+        connect(value, &VisualChartEditorController::historyRequested, this, [this](bool forward) {
+            if (!ready_ || !navigationVisible_ || !documentSession_ || imeComposing_ || send(SCI_GETREADONLY)
+                || generation_ != documentSession_->documentOpenGeneration()
+                || synchronizedRevision_ != documentSession_->documentRevision()) return;
+            if (forward) redo(); else undo();
+        });
+    }
+    emit bindingsChanged();
+}
+
 void ScintillaEditorBridge::undo()
 {
     QGuiApplication::inputMethod()->commit();

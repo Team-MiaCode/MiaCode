@@ -9,6 +9,7 @@ Item {
     property var runtime: null
     property var mediaHost: null
     property var logger: null
+    property Component editorOverlay: null
     property string surfaceRole: "unknown"
     property color backgroundColor: "#191A1B"
     property color hudTextColor: "#FFFFFF"
@@ -188,6 +189,13 @@ Item {
         opacity: root.runtime && root.runtime.introHidesChart ? 0 : 1
         runtime: root.runtime
         backgroundColor: root.backgroundColor
+    }
+
+    Loader {
+        anchors.fill: parent
+        z: 4
+        active: root.editorOverlay !== null && !introOverlayLayer.visible
+        sourceComponent: root.editorOverlay
     }
 
     PreviewQuickHudLayer {

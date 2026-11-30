@@ -795,7 +795,11 @@ void PreviewRuntime::setBackgroundBrightnessInner(double brightness)
 
 void PreviewRuntime::setLayoutSquareScale(double scale)
 {
-    frameState_.render.layoutSquareScale = miacode::preview_video::normalizedLayoutSquareScale(scale);
+    const double normalized = miacode::preview_video::normalizedLayoutSquareScale(scale);
+    if (normalized != layoutSquareScale()) {
+        frameState_.render.layoutSquareScale = normalized;
+        emit layoutSquareScaleChanged();
+    }
     update();
 }
 

@@ -3833,6 +3833,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Open playback-speed presets</source>
         <translation>打开播放速度预设</translation>
     </message>
+    <message id="editor.visual_chart.mode">
+        <source>Visual editor</source>
+        <translation>可视化制谱</translation>
+    </message>
+    <message id="editor.visual_chart.hint">
+        <source>Click to add or select. Drag to move. Delete removes, B toggles Break, X toggles Ex.</source>
+        <translation>点击加键或选中，拖动换键。Delete 删除，B 切换 Break，X 切换 Ex。</translation>
+    </message>
+    <message id="editor.visual_chart.readonly">
+        <source>Read only</source>
+        <translation>只读</translation>
+    </message>
     <message id="qml.preview_rendering_mode">
         <source>Preview rendering mode</source>
         <translation>预览渲染模式</translation>

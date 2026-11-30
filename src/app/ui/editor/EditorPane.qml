@@ -5,6 +5,7 @@ import MiaCode.UI
 
 Item {
     id: root
+    property var visualChartEditor: null
 
     required property var viewState
     required property var documentSession
@@ -407,6 +408,7 @@ Item {
         navigationVisible: root.visible && root.viewState.difficultyEditorActive
         viewState: root.viewState
         documentSession: root.documentSession
+        visualChartEditor: root.visualChartEditor
         editorController: root.editorController
         syncController: root.editorSync
         analysisSession: root.analysisSession

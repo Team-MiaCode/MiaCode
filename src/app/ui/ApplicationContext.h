@@ -5,6 +5,7 @@
 #include "app/ui/document/AnalysisModel.h"
 #include "app/ui/layout/PageHost.h"
 #include "app/ui/editor/EditorController.h"
+#include "app/ui/editor/VisualChartEditorController.h"
 #include "app/ui/chrome/ShortcutModel.h"
 #include "app/ui/preview/PreviewModel.h"
 #include "app/ui/shell/ShellLifecycle.h"
@@ -44,6 +45,7 @@ class ApplicationContext final : public QObject
     Q_PROPERTY(QObject* timeline READ timeline CONSTANT)
     Q_PROPERTY(QObject* pages READ pages CONSTANT)
     Q_PROPERTY(QObject* editor READ editor CONSTANT)
+    Q_PROPERTY(QObject* visualChartEditor READ visualChartEditor CONSTANT)
     Q_PROPERTY(QObject* editorSync READ editorSync CONSTANT)
     Q_PROPERTY(QObject* shortcuts READ shortcuts CONSTANT)
     Q_PROPERTY(QObject* windowChrome READ windowChrome CONSTANT)
@@ -77,6 +79,7 @@ public:
     QObject* timeline();
     QObject* pages();
     QObject* editor();
+    QObject* visualChartEditor() { return &visualChartEditor_; }
     QObject* editorSync();
     QObject* shortcuts();
     QObject* windowChrome() const;
@@ -112,6 +115,7 @@ private:
     CommandService commands_;
     PageHost pages_;
     miacode::ui::EditorController editor_;
+    VisualChartEditorController visualChartEditor_;
     miacode::ui::ShortcutModel shortcuts_;
     PlatformChrome platform_;
     miacode::ui::MediaToolsModel mediaTools_;

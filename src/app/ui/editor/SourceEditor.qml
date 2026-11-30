@@ -6,6 +6,7 @@ import MiaCode.UI
 
 Rectangle {
     id: root
+    property var visualChartEditor: null
     required property var viewState
     required property var documentSession
     required property var editorController
@@ -426,6 +427,7 @@ Rectangle {
         anchors.top: findReplaceBar.bottom
         anchors.bottom: horizontalBar.top
         documentSession: root.documentSession
+        visualChartController: root.visualChartEditor
         controller: root.editorController
         syncController: root.syncController
         analysisSession: root.analysisSession

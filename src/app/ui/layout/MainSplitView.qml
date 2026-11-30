@@ -7,6 +7,9 @@ import MiaCode.UI
 
 Item {
     id: root
+    property var visualChartEditor: null
+    readonly property bool visualChartAvailable: editorPane.visible && editorPane.sourceVisible
+    onVisualChartAvailableChanged: if (!visualChartAvailable) visualChartEditor?.cancelGesture()
 
     required property Item backgroundSource
     required property Item compactLibraryHost
@@ -291,6 +294,7 @@ Item {
 
     component WorkbenchPreviewPane: PreviewPane {
         anchors.fill: parent
+        visualChartEditor: root.visualChartAvailable ? root.visualChartEditor : null
         documentAvailable: root.documentSession.hasDocument
         surfaceActive: !root.previewSurfaceMoving && detached === root.previewDetached
         transportMirrored: root.previewOnLeft
@@ -604,6 +608,7 @@ Item {
                         id: editorPane
                         anchors.fill: parent
                         visible: !root.pages.overlayActive && !root.exportVideoActive
+                        visualChartEditor: root.visualChartEditor
                         editorController: root.editorController
                         editorSync: root.editorSync
                         analysisSession: root.analysisSession

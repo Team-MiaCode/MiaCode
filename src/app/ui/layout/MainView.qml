@@ -459,6 +459,7 @@ Item {
                 timelineSession: root.timelineSession
                 preferencesModel: root.preferencesModel
                 pages: root.pages
+                visualChartEditor: root.applicationContext.visualChartEditor ?? null
                 editorController: root.editorController
                 editorSync: root.editorSync
                 latency: root.latency

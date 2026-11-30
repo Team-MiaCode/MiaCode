@@ -6,6 +6,7 @@ import "qrc:/preview/runtime/qml" as Preview
 
 Rectangle {
     id: root
+    property var visualChartEditor: null
 
     required property var previewSession
     required property var preferences
@@ -80,6 +81,21 @@ Rectangle {
         sidebarTitle: true
 
         ChromeRow {
+            id: visualModeButton
+            objectName: "visualChartModeButton"
+            visible: !!root.visualChartEditor && root.documentAvailable
+            selected: root.visualChartEditor?.enabled ?? false
+            text: qsTrId("editor.visual_chart.mode")
+            Accessible.checkable: true
+            Accessible.checked: selected
+            onClicked: root.visualChartEditor.enabled = !root.visualChartEditor.enabled
+            Tooltip {
+                visible: visualModeButton.hovered
+                text: qsTrId("editor.visual_chart.hint")
+            }
+        }
+
+        ChromeRow {
             id: renderModeButton
             enabled: root.documentAvailable
             implicitWidth: renderModeLabelText.implicitWidth + leftPadding + rightPadding
@@ -145,6 +161,8 @@ Rectangle {
 
             sourceComponent: Preview.PreviewSurface {
                 anchors.fill: parent
+                editorOverlay: root.visualChartEditor?.enabled && previewSurfaceLoader.presenting
+                               ? visualEditorComponent : null
                 runtime: previewSurfaceLoader.presenting ? root.previewSession.runtime : null
                 mediaHost: previewSurfaceLoader.presenting ? root.previewSession.mediaHost : null
                 logger: root.previewSession
@@ -155,6 +173,14 @@ Rectangle {
             }
         }
 
+    }
+
+    Component {
+        id: visualEditorComponent
+        VisualChartOverlay {
+            controller: root.visualChartEditor
+            layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
+        }
     }
 
     PreviewTransport {
