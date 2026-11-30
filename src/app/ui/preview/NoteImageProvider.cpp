@@ -82,8 +82,12 @@ public:
         const QString type = spriteTypeForKind(kind);
         if (!icons_.contains(type)) {
             const bool strip = type.startsWith("strip/");
-            const QString icon = strip ? type.mid(6) : type;
-            icons_.insert(type, visibleNoteImage(assets_.noteIcons.value(icon).toImage(), strip));
+            const bool upright = type.startsWith("track/");
+            const QString icon = strip || upright ? type.mid(6) : type;
+            auto sprite = visibleNoteImage(assets_.noteIcons.value(icon).toImage(), strip);
+            // Gameplay's native arrow points left. On the vertical editor time runs upward.
+            if (upright) sprite = sprite.transformed(QTransform().rotate(90));
+            icons_.insert(type, sprite);
         }
         QImage image = icons_.value(type);
         if (image.isNull()) {

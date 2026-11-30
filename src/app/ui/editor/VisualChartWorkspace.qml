@@ -87,6 +87,23 @@ FocusScope {
         Layout.maximumWidth: 60
         Layout.alignment: Qt.AlignVCenter
     }
+    component IntegerField: AppTextField {
+        id: integer
+        required property string modelText
+        property int maximum: 2147483647
+        Layout.fillWidth: true
+        Layout.preferredWidth: 62
+        Layout.minimumWidth: 0
+        color: root.panelColors.text.primary
+        backgroundColor: root.panelColors.background.control
+        inputMethodHints: Qt.ImhDigitsOnly
+        validator: IntValidator { bottom: 1; top: integer.maximum; locale: "C" }
+        horizontalAlignment: TextInput.AlignHCenter
+        text: modelText
+        placeholderText: "—"
+        function resetValue() { text = Qt.binding(() => modelText) }
+        onModelTextChanged: resetValue()
+    }
     component RhythmField: AppTextField {
         id: field
         property real modelValue
@@ -224,35 +241,29 @@ FocusScope {
                             }
                         }
                     }
-                    PanelCaption {
-                        font.weight: Font.Normal
-                        text: root.position?.bpm ? qsTrId("visual.position")
-                            .arg(root.position.measure).arg(Number(root.position.beat.toFixed(2)))
-                            .arg(Number(root.position.bpm.toFixed(2))) : "—"
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        PanelButton {
-                            text: qsTrId("visual.previous")
-                            Layout.fillWidth: true
-                            objectName: "visualPrevious"
-                            enabled: tracks.canStepBack
-                            onClicked: tracks.stepGrid(-1)
-                        }
-                        PanelButton {
-                            text: qsTrId("visual.next")
-                            Layout.fillWidth: true
-                            objectName: "visualNext"
-                            enabled: tracks.canStepForward
-                            onClicked: tracks.stepGrid(1)
-                        }
-                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        PanelCaption {
-                            text: qsTrId("visual.subdivision")
-                            font.pixelSize: Theme.compactFontSize
+                        RowLayout {
+                            Layout.fillWidth: true
+                            PanelCaption {
+                                text: qsTrId("visual.subdivision")
+                                font.pixelSize: Theme.compactFontSize
+                            }
+                            IntegerField {
+                                id: divisionInput
+                                objectName: "visualSubdivisionInput"
+                                Accessible.name: qsTrId("visual.subdivision")
+                                modelText: String(root.subdivision)
+                                maximum: 384
+                                Layout.maximumWidth: 75
+                                function apply() {
+                                    if (acceptableInput) root.subdivision = Number(text)
+                                    resetValue()
+                                }
+                                onAccepted: { apply(); tracks.forceActiveFocus() }
+                                onActiveFocusChanged: if (!activeFocus) apply()
+                            }
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -366,21 +377,40 @@ FocusScope {
                     }
                     ColumnLayout {
                         visible: root.slideProperties
-                        enabled: root.canEdit
+                        enabled: root.canEdit && (!root.selected || root.selected.editable)
                         Layout.fillWidth: true
                         RowLayout {
                             visible: !!root.selected?.editable && !!root.segment
                             Layout.fillWidth: true
-                            AppComboBox {
+                            ListView {
+                                id: branchList
                                 objectName: "visualBranchPicker"
+                                orientation: ListView.Horizontal
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: true
+                                spacing: 3
                                 Layout.fillWidth: true
-                                compact: true
-                                model: Array.from({length: root.selected?.branchCount ?? 0},
-                                    (_, i) => qsTrId("visual.branch").arg(i + 1))
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: 1
+                                Layout.preferredHeight: addBranch.implicitHeight + 9
+                                model: root.selected?.branchCount ?? 0
                                 currentIndex: root.selected ? root.selected.noteId - root.selected.groupFirst : -1
-                                onActivated: i => root.controller.selectBranch(root.selected.groupFirst + i)
+                                onCurrentIndexChanged: if (currentIndex >= 0) Qt.callLater(revealCurrent)
+                                onCountChanged: Qt.callLater(revealCurrent)
+                                function revealCurrent() {
+                                    if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
+                                }
+                                delegate: PanelButton {
+                                    required property int index
+                                    objectName: "visualBranch_" + index
+                                    text: qsTrId("visual.branch").arg(index + 1)
+                                    selected: branchList.currentIndex === index
+                                    onClicked: root.controller.selectBranch(root.selected.groupFirst + index)
+                                }
+                                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                             }
                             PanelButton {
+                                id: addBranch
                                 objectName: "visualAddBranch"
                                 text: qsTrId("visual.add_branch")
                                 onClicked: root.controller.addBranch()
@@ -489,43 +519,106 @@ FocusScope {
                         }
                     }
                     ColumnLayout {
-                        visible: !root.slideProperties && (root.controller?.tool === "hold" || root.controller?.tool === "touch_hold")
-                        enabled: root.canEdit
+                        id: fractionEditor
+                        readonly property bool sustain: root.selected ? ["hold", "touch_hold"].includes(root.selected.kind)
+                            : ["hold", "touch_hold"].includes(root.controller?.tool)
+                        visible: root.slideProperties || sustain
+                        enabled: root.canEdit && (!root.selected || root.selected.editable)
                         Layout.fillWidth: true
-                        PanelCaption { text: qsTrId("visual.duration") }
+                        readonly property string signature: root.slideProperties
+                            ? root.selected?.slideDuration ?? root.controller?.slidePreset ?? ""
+                            : (root.selected?.holdFraction ?? root.controller?.durationPreset ?? "").replace(/[\[\]]/g, "")
+                        readonly property var pair: /^\d+:\d+$/.test(signature) ? signature.split(":")
+                            : ["", ""]
+                        property int draftEpoch: -1
+                        property int draftNote: -1
+                        property string draftTool: ""
+                        function markEdited() {
+                            draftEpoch = root.controller.mapEpoch
+                            draftNote = root.controller.selectedNote
+                            draftTool = root.controller.tool
+                        }
+                        function apply() {
+                            const valid = enabled && visible && draftEpoch === root.controller?.mapEpoch
+                                && draftNote === root.controller.selectedNote && draftTool === root.controller.tool
+                                && denField.acceptableInput && numField.acceptableInput
+                            draftEpoch = -1
+                            if (valid) {
+                                if (root.slideProperties) root.controller.setSlideDuration(Number(denField.text), Number(numField.text))
+                                else root.controller.setSustainDuration(Number(denField.text), Number(numField.text))
+                            }
+                            denField.resetValue()
+                            numField.resetValue()
+                        }
+                        PanelCaption { visible: fractionEditor.sustain; text: qsTrId("visual.duration") }
+                        FocusScope {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: fractionFields.implicitHeight
+                            onActiveFocusChanged: if (!activeFocus && fractionEditor.draftEpoch >= 0) fractionEditor.apply()
+                            RowLayout {
+                                id: fractionFields
+                                anchors.fill: parent
+                                spacing: 4
+                                PanelCaption { Layout.fillWidth: false; text: "[" }
+                                IntegerField {
+                                    id: denField
+                                    objectName: "visualDurationDen"
+                                    Accessible.name: qsTrId("visual.duration_den")
+                                    modelText: String(fractionEditor.pair[0])
+                                    maximum: 384
+                                    onTextEdited: fractionEditor.markEdited()
+                                    onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
+                                }
+                                PanelCaption { Layout.fillWidth: false; text: ":" }
+                                IntegerField {
+                                    id: numField
+                                    objectName: "visualDurationNum"
+                                    Accessible.name: qsTrId("visual.duration_num")
+                                    modelText: String(fractionEditor.pair[1])
+                                    onTextEdited: fractionEditor.markEdited()
+                                    onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
+                                }
+                                PanelCaption { Layout.fillWidth: false; text: "]" }
+                            }
+                        }
                         RowLayout {
+                            visible: fractionEditor.sustain
                             Layout.fillWidth: true
                             spacing: 2
                             Repeater {
-                                model: ["", "[4:1]", "[8:1]", "[4:2]"]
+                                model: root.selected ? ["4:1", "8:1", "4:2"] : ["", "4:1", "8:1", "4:2"]
                                 delegate: PanelButton {
                                     required property string modelData
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
                                     leftPadding: 0
                                     rightPadding: 0
-                                    required property int index
-                                    text: [qsTrId("visual.one_grid"), "4:1", "8:1", "2:1"][index]
-                                    selected: root.controller?.durationPreset === modelData
-                                    onClicked: root.controller.durationPreset = modelData
+                                    text: modelData || qsTrId("visual.one_grid")
+                                    selected: fractionEditor.signature === modelData
+                                    onClicked: {
+                                        if (!modelData) root.controller.durationPreset = ""
+                                        else {
+                                            const pair = modelData.split(":")
+                                            root.controller.setSustainDuration(Number(pair[0]), Number(pair[1]))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                     Repeater {
-                        model: root.slideProperties ? ["b", "x", "?", "trackBreak"] : root.touchProperties ? ["f"] : ["b", "x"]
+                        model: root.slideProperties ? ["b", "x", "trackBreak"] : root.touchProperties ? ["f"] : ["b", "x"]
                         delegate: AppCheckBox {
                             colorScheme: root.panelColors
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
                             enabled: root.canEdit && (!root.selected || root.selected.editable)
-                            text: qsTrId(modelData === "?" ? "visual.slide_no_star" : modelData === "trackBreak" ? "visual.slide_break"
+                            text: qsTrId(modelData === "trackBreak" ? "visual.slide_break"
                                 : modelData === "b" && root.slideProperties ? "visual.slide_head_break"
                                 : modelData === "x" && root.slideProperties ? "visual.slide_head_ex"
                                 : modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
-                            checked: modelData === "?" ? (root.selected?.noStar ?? root.controller?.defaultNoStar ?? false)
-                                : modelData === "trackBreak" ? (root.selected?.slideBreak ?? root.controller?.defaultSlideBreak ?? false)
+                            checked: modelData === "trackBreak" ? (root.selected?.slideBreak ?? root.controller?.defaultSlideBreak ?? false)
                                 : modelData === "b" ? ((root.slideProperties ? root.selected?.headBreak : root.selected?.isBreak)
                                     ?? root.controller?.defaultBreak ?? false)
                                 : modelData === "f" ? (root.selected?.firework ?? root.controller?.defaultFirework ?? false)

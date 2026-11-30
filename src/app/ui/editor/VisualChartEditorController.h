@@ -37,7 +37,6 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(int segmentIndex READ segmentIndex NOTIFY selectionChanged)
     Q_PROPERTY(int slideStrokeStart READ slideStrokeStart NOTIFY selectionChanged)
-    Q_PROPERTY(bool defaultNoStar READ defaultNoStar NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultSlideBreak READ defaultSlideBreak NOTIFY defaultsChanged)
     Q_PROPERTY(QString slidePreset READ slidePreset NOTIFY defaultsChanged)
     Q_PROPERTY(int dragKey READ dragKey NOTIFY selectionChanged)
@@ -101,7 +100,6 @@ public:
     Q_INVOKABLE void shortenChain();
     int selectedNote() const { return selected_; }
     int slideStrokeStart() const { return press_ && press_->slideStroke ? press_->key : 0; }
-    bool defaultNoStar() const { return defaultNoStar_; }
     bool defaultSlideBreak() const { return defaultSlideBreak_; }
     QString slidePreset() const { return QString("%1:%2").arg(slideDen_).arg(slideNum_); }
     Q_INVOKABLE void beginSlideStroke(int key, int hitNote);
@@ -112,6 +110,7 @@ public:
     Q_INVOKABLE void setSlideShape(const QString& shape);
     Q_INVOKABLE bool slideEndpointsAllowed(int start, int end) const;
     Q_INVOKABLE void setSlideEndpoints(int start, int end);
+    Q_INVOKABLE void setSustainDuration(int den, int num);
     Q_INVOKABLE void setSlideDuration(int den, int num);
     int dragKey() const { return dragKey_; }
     Q_INVOKABLE void press(int noteId, int key, const QString& sensor = QStringLiteral("C"));
@@ -156,7 +155,6 @@ private:
     QString tool_ = QStringLiteral("tap");
     QString durationPreset_;
     bool defaultFirework_ = false;
-    bool defaultNoStar_ = false;
     bool defaultSlideBreak_ = false;
     int slideDen_ = 4;
     int slideNum_ = 1;
@@ -181,6 +179,7 @@ private:
     QList<int> boxNotes_;
     int dragKey_ = 0;
     bool enabled_ = false;
+    bool selectionPinned_ = false;
     bool gridParked_ = false;
     bool defaultBreak_ = false;
     bool defaultEx_ = false;
@@ -206,6 +205,7 @@ private:
         std::optional<simai::ChartBeat> appendedBeat;
         int segment;
         QList<int> box;
+        bool pinned;
     };
     std::optional<Selection> restore_;
 };

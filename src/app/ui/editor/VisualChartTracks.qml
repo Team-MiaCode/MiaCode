@@ -134,17 +134,21 @@ Item {
         const selected = m.members?.find(n => n.noteId === controller.selectedNote && n.kind === "touch_hold")
         return selected ? marker(m.row, selected, m.x, m.size, m.members) : m
     })
+    readonly property real hitSlop: 7
+    readonly property real dragThreshold: 5
     function hitAt(x, y) {
         let nearest = []
         let best = Infinity
         for (const m of markers) {
             const dy = Math.abs(yAt(m.note.second) - y)
             const halfWidth = m.members ? touchWidth / 2 : m.size / 2
-            if (Math.abs(m.x - x) > halfWidth || dy > m.size / 2) continue
-            if (dy < best) {
+            const dx = Math.abs(m.x - x)
+            if (dx > halfWidth + hitSlop || dy > m.size / 2 + hitSlop) continue
+            const distance = Math.hypot(dx, dy)
+            if (distance < best) {
                 nearest = [m]
-                best = dy
-            } else if (dy === best && nearest[0].row.slotId === m.row.slotId && nearest[0].x === m.x) {
+                best = distance
+            } else if (distance === best && nearest[0].row.slotId === m.row.slotId && nearest[0].x === m.x) {
                 nearest.push(m)
             }
         }
@@ -152,7 +156,7 @@ Item {
         if (nearest.length === 1) return nearest[0]
         // Coincident heads share the lane center; each keeps a slice of the hit area.
         const fraction = (x - nearest[0].x) / nearest[0].size + 0.5
-        return nearest[Math.min(nearest.length - 1, Math.floor(fraction * nearest.length))]
+        return nearest[Math.min(nearest.length - 1, Math.max(0, Math.floor(fraction * nearest.length)))]
     }
     function tailAt(x, y) {
         let best = null
@@ -162,7 +166,7 @@ Item {
             const dx = Math.abs(x - m.x)
             const dy = Math.abs(y - yAt(m.note.endSecond))
             const halfHeight = m.note.kind === "hold" ? Math.max(6, m.size * 0.3) : 6
-            if (dx <= Math.max(6, m.bodyWidth / 2) && dy <= halfHeight && dx + dy < distance) {
+            if (dx <= Math.max(6, m.bodyWidth / 2) + hitSlop && dy <= halfHeight + hitSlop && dx + dy < distance) {
                 best = m
                 distance = dx + dy
             }
@@ -172,8 +176,17 @@ Item {
     readonly property var hoverTail: pointer.containsMouse && !controller?.playbackReadOnly
         ? tailAt(pointer.mouseX, pointer.mouseY) : null
     function bodyAt(x, y) {
-        return markers.find(m => m.sustain && Math.abs(x - m.x) <= m.bodyWidth / 2
-            && y >= yAt(m.note.endSecond) && y <= yAt(m.note.second))
+        let nearest = null
+        let distance = Infinity
+        for (const m of markers) {
+            const dx = Math.abs(x - m.x)
+            if (m.sustain && dx <= m.bodyWidth / 2 + hitSlop && dx < distance
+                    && y >= yAt(m.note.endSecond) - hitSlop && y <= yAt(m.note.second) + hitSlop) {
+                nearest = m
+                distance = dx
+            }
+        }
+        return nearest
     }
     function placementAt(y) {
         const epoch = controller?.mapEpoch
@@ -361,27 +374,33 @@ Item {
             delegate: Item {
                 required property var modelData
                 readonly property var note: modelData.note
-                readonly property real traceY: root.yAt(note.traceSecond) - root.header
+                readonly property real headY: root.yAt(note.second) - root.header
                 readonly property real topY: root.yAt(root.holding && pointer.downId === note.noteId && Number.isFinite(pointer.draftEnd)
                     ? pointer.draftEnd : note.endSecond) - root.header
                 readonly property color tint: note.slideBreak ? "#ff8c64" : modelData.row.notes.length > 1 ? "#ffe15b" : "#77c9ff"
                 x: modelData.x
-                Rectangle {
-                    x: -1
-                    y: Math.max(-2, parent.traceY)
-                    width: 2
-                    height: Math.max(0, Math.min(root.height, root.yAt(parent.note.second) - root.header) - y)
-                    color: parent.tint
-                    opacity: 0.4
-                }
-                Rectangle {
+                Item {
+                    id: arrowColumn
+                    readonly property real tailY: parent.topY
                     x: -width / 2
-                    y: Math.max(-width, parent.topY)
                     width: parent.modelData.bodyWidth
-                    height: Math.max(0, Math.min(root.height, parent.traceY) - y)
-                    radius: width / 2
-                    color: parent.tint
-                    opacity: 0.82
+                    y: Math.max(0, tailY)
+                    height: Math.max(0, Math.min(root.height - root.header, parent.headY) - y)
+                    clip: true
+                    Image {
+                        objectName: "visualSlideTrack_" + arrowColumn.parent.note.noteId
+                        source: root.sprite("track/slide_track" + (arrowColumn.parent.note.slideBreak ? "_break"
+                            : arrowColumn.parent.modelData.row.notes.length > 1 ? "_each" : ""))
+                        transformOrigin: Item.TopLeft
+                        width: Math.max(1, sourceSize.width)
+                        scale: arrowColumn.width / width
+                        readonly property real pitch: Math.max(1, sourceSize.height * scale)
+                        y: -((arrowColumn.y - arrowColumn.tailY) % pitch)
+                        height: (arrowColumn.height - y) / Math.max(0.000001, scale)
+                        fillMode: Image.TileVertically
+                        verticalAlignment: Image.AlignTop
+                        smooth: true
+                    }
                 }
                 Text {
                     x: parent.modelData.bodyWidth / 2 + 2
@@ -560,7 +579,16 @@ Item {
         function finishBox(p) {
             boxing = false
             if (boxEpoch !== root.controller.mapEpoch || root.controller.playbackReadOnly) return
-            if (Math.hypot(down.x - p.x, down.y - p.y) < Qt.styleHints.startDragDistance) {
+            if (Math.hypot(down.x - p.x, down.y - p.y) <= root.dragThreshold) {
+                const hit = root.hitAt(p.x, p.y) || root.tailAt(p.x, p.y) || root.bodyAt(p.x, p.y)
+                if (hit) {
+                    if (hit.members) root.showTouches(hit, p.y, true)
+                    else {
+                        root.controller.pressSlot(hit.row.slotId, hit.note.noteId, hit.note.touchPad ? 9 : hit.note.key)
+                        root.controller.release(0)
+                    }
+                    return
+                }
                 const target = root.placementAt(p.y)
                 if (target) root.controller.seekGrid(target.second)
                 return
@@ -569,6 +597,7 @@ Item {
         }
         property int downId: -1
         property point down
+        property bool dragged: false
         property bool tailHandle: false
         property bool sharedHead: false
         property bool drawLength: false
@@ -578,7 +607,7 @@ Item {
         property real draftX: 0
         property real draftEnd: NaN
         function updateDraft(y) {
-            if (!(tailHandle || drawLength) || Math.abs(y - down.y) < Qt.styleHints.startDragDistance && !Number.isFinite(draftEnd)) return
+            if (!(tailHandle || drawLength) || Math.abs(y - down.y) <= root.dragThreshold && !Number.isFinite(draftEnd)) return
             snapDraft(root.anchor + (root.lockY - y) / root.pixelsPerSecond)
         }
         function snapDraft(second) {
@@ -613,6 +642,7 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             downId = -1
+            dragged = false
             draftEnd = NaN
             tailHandle = false
             sharedHead = false
@@ -644,10 +674,7 @@ Item {
                 && Math.abs(head.x - mouse.x) < Math.min(4, head.size / 4))
             const hit = preferHead ? head : tail || head || root.bodyAt(mouse.x, mouse.y)
             if (hit?.members && !(selectedTail && hit === tail && mouse.button === Qt.LeftButton)) {
-                const seek = mouse.button === Qt.LeftButton && root.controller.slotId !== hit.row.slotId
-                const epoch = root.controller.mapEpoch
-                if (seek) root.controller.seekSlot(hit.row.slotId)
-                if (epoch === root.controller.mapEpoch) root.showTouches(hit, seek ? root.yAt(hit.note.second) : mouse.y, true)
+                root.showTouches(hit, mouse.y, true)
                 return
             }
             root.closeTouches()
@@ -678,7 +705,7 @@ Item {
             downId = hit.note.noteId
             root.heldSecond = root.anchor
             root.holding = true
-            root.controller.pressSlot(hit.row.slotId, downId, root.laneAt(mouse.x))
+            root.controller.pressSlot(hit.row.slotId, downId, hit.note.touchPad ? 9 : hit.note.key)
         }
         onPositionChanged: mouse => {
             if (boxing) { boxEnd = Qt.point(mouse.x, mouse.y); return }
@@ -688,7 +715,9 @@ Item {
                 else if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
             }
             if (!root.holding || !(pressedButtons & Qt.LeftButton)) return
-            if (sharedHead && Math.abs(mouse.x - down.x) >= Qt.styleHints.startDragDistance
+            if (!dragged && Math.hypot(mouse.x - down.x, mouse.y - down.y) <= root.dragThreshold) return
+            dragged = true
+            if (sharedHead && Math.abs(mouse.x - down.x) > root.dragThreshold
                     && Math.abs(mouse.x - down.x) > Math.abs(mouse.y - down.y) && !Number.isFinite(draftEnd))
                 tailHandle = false
             if (tailHandle || drawLength) updateDraft(mouse.y)
@@ -703,9 +732,10 @@ Item {
                     root.controller.releaseDelete()
                 else root.controller.cancelGesture()
             } else {
+                dragged = dragged || Math.hypot(mouse.x - down.x, mouse.y - down.y) > root.dragThreshold
                 updateDraft(mouse.y)
                 if (Number.isFinite(draftEnd)) root.controller.releaseTail(draftEnd)
-                else root.controller.release(tailHandle ? 0 : root.laneAt(mouse.x))
+                else root.controller.release(tailHandle || (downId >= 0 && !dragged) ? 0 : root.laneAt(mouse.x))
             }
             root.holding = false
         }
@@ -1078,7 +1108,7 @@ Item {
                     property real pressY
                     property real tailTime
                     function previewLength(y) {
-                        if (Math.abs(y - pressY) >= Qt.styleHints.startDragDistance || Number.isFinite(pointer.draftEnd))
+                        if (Math.abs(y - pressY) > root.dragThreshold || Number.isFinite(pointer.draftEnd))
                             pointer.snapDraft(tailTime - (y - pressY) / root.pixelsPerSecond)
                     }
                     onPressed: mouse => {

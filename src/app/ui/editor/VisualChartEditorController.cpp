@@ -17,6 +17,8 @@
 #include <limits>
 
 namespace miacode::ui {
+namespace { constexpr int maxDivision = 384; }
+
 namespace scene = miacode::preview::scene;
 
 VisualChartEditorController::VisualChartEditorController(ChartWorkspace& workspace, AnalysisService& analysis,
@@ -70,6 +72,10 @@ void VisualChartEditorController::refreshSnapshot()
     segment_ = 0;
     dragKey_ = 0;
     map_ = available ? parsed.editMap : simai::ChartEditMap{};
+    // Headless syntax is preserved for text editing only, including every shared-head branch.
+    for (int i = 0; i < map_.notes.size(); ++i)
+        if (!map_.notes.at(i).headless.isNull()) map_.notes[i].editable = false;
+    selectionPinned_ = false;
     rowEndSeconds_.clear();
     latestEndSeconds_.clear();
     double latest = -std::numeric_limits<double>::infinity();
@@ -82,7 +88,13 @@ void VisualChartEditorController::refreshSnapshot()
         latestEndSeconds_.append(latest);
     }
     slot_ = nearestSlot();
-    if (restore_ && available && restore_->version == version) boxNotes_ = restore_->box;
+    if (restore_ && available && restore_->version == version) {
+        boxNotes_ = restore_->box;
+        if (restore_->pinned && restore_->slot >= 0 && restore_->slot < slotCount()) {
+            slot_ = restore_->slot;
+            selectionPinned_ = true;
+        }
+    }
     if (restore_ && available && restore_->version == version && slot_ >= 0) {
         const auto& slot = map_.beatSlots.at(slot_);
         if (restore_->appendedBeat == slot.beat && slot.noteCount > 0)
@@ -120,7 +132,11 @@ int VisualChartEditorController::nearestSlot() const
 void VisualChartEditorController::setPlayhead(double second)
 {
     if (!std::isfinite(second)) return;
-    if (std::abs(second - playhead_) > 1e-7) gridParked_ = false;
+    if (std::abs(second - playhead_) > 1e-7) {
+        gridParked_ = false;
+        selectionPinned_ = false;
+        if (restore_) restore_->pinned = false;
+    }
     const bool changed = second != playhead_;
     playhead_ = second;
     if (enabled_ && changed) emit playheadChanged();
@@ -129,6 +145,7 @@ void VisualChartEditorController::setPlayhead(double second)
 
 void VisualChartEditorController::followPlayhead()
 {
+    if (selectionPinned_) return;
     const int slot = nearestSlot();
     if (slot_ == slot) return;
     slot_ = slot;
@@ -176,6 +193,8 @@ void VisualChartEditorController::setTool(const QString& value)
     if (playbackReadOnly() || (value != "slide" && value != "tap" && value != "hold" && value != "touch" && value != "touch_hold")) return;
     cancelGesture();
     restore_.reset();
+    selectionPinned_ = false;
+    followPlayhead();
     tool_ = value;
     boxNotes_.clear();
     segment_ = 0;
@@ -186,8 +205,14 @@ void VisualChartEditorController::setTool(const QString& value)
 
 void VisualChartEditorController::setDurationPreset(const QString& value)
 {
-    if (playbackReadOnly() || value == durationPreset_
-        || (!value.isEmpty() && value != "[4:1]" && value != "[8:1]" && value != "[4:2]")) return;
+    if (playbackReadOnly() || value == durationPreset_) return;
+    if (!value.isEmpty()) {
+        if (!value.startsWith('[') || !value.endsWith(']')) return;
+        const auto pair = value.sliced(1, value.size() - 2).split(':');
+        if (pair.size() != 2) return;
+        const int den = pair.first().toInt(), num = pair.last().toInt();
+        if (den < 1 || den > maxDivision || num < 1 || value != QString("[%1:%2]").arg(den).arg(num)) return;
+    }
     cancelGesture();
     durationPreset_ = value;
     emit defaultsChanged();
@@ -210,7 +235,7 @@ QPoint VisualChartEditorController::rowRange(double start, double end) const
 
 void VisualChartEditorController::setDivision(int value)
 {
-    if (value < 1 || value > 32 || value == division_) return;
+    if (value < 1 || value > maxDivision || value == division_) return;
     cancelGesture();
     division_ = value;
     followPlayhead();
@@ -219,7 +244,7 @@ void VisualChartEditorController::setDivision(int value)
 
 VisualChartEditorController::GridIndex VisualChartEditorController::adjacent(double second, int div, bool forward) const
 {
-    if (!mapReady() || div <= 0 || div > 32 || !std::isfinite(second)) return {};
+    if (!mapReady() || div <= 0 || div > maxDivision || !std::isfinite(second)) return {};
     const double probe = second + (forward ? 1e-7 : -1e-7);
     const auto& sections = map_.sections;
     const auto next = std::upper_bound(sections.begin(), sections.end(), probe,
@@ -421,6 +446,7 @@ void VisualChartEditorController::seekGrid(double second)
 {
     if (!enabled_ || !map_.version.difficultyId || !std::isfinite(second) || map_.version != liveVersion()) return;
     cancelGesture();
+    selectionPinned_ = false;
     gridParked_ = true;
     const bool changed = playhead_ != second;
     playhead_ = second;
@@ -439,7 +465,17 @@ void VisualChartEditorController::pressSlot(int slot, int noteId, int key)
 {
     const auto version = map_.version;
     if (playbackReadOnly() || slot < 0 || slot >= slotCount()) return;
-    if (slot != slot_ || playhead_ != map_.beatSlots.at(slot).second) seekSlot(slot);
+    if (noteId >= 0) {
+        if (!enabled_ || version != liveVersion() || noteId >= map_.notes.size() || map_.notes.at(noteId).slotId != slot) return;
+        cancelGesture();
+        selectionPinned_ = true;
+        if (slot != slot_) {
+            slot_ = slot;
+            emit slotChanged();
+        }
+    } else if (slot != slot_ || playhead_ != map_.beatSlots.at(slot).second) {
+        seekSlot(slot);
+    }
     if (slot == slot_ && version == map_.version) press(noteId, key);
 }
 
@@ -524,8 +560,9 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
             segments.append(QVariantMap{{"start", segment.startKey}, {"end", segment.endKey}, {"shape", segment.shape}});
         result.append(QVariantMap{{"segments", segments}, {"groupFirst", note.groupFirst}, {"branchCount", note.branchCount},
             {"slideShape", note.slideShape}, {"endKey", note.endKey},
-            {"headBreak", note.headBreak}, {"slideBreak", note.trackBreak}, {"noStar", !note.headless.isNull()},
+            {"headBreak", note.headBreak}, {"slideBreak", note.trackBreak},
             {"slideDuration", note.slideShape.isEmpty() ? QString() : QString("%1:%2").arg(note.slideDen).arg(note.slideNum)},
+            {"holdFraction", sustain ? map_.source.mid(note.duration.start, note.duration.end - note.duration.start) : QString()},
             {"traceSecond", note.traceSecond}, {"durationLabel", sustain || !note.slideShape.isEmpty() ? durationText(map_, note, slot) : QString()}, {"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
             {"touchPad", note.touchPad}, {"sensorId", note.touchPad.isEmpty() ? QString()
                 : map_.source.mid(note.address.start, note.address.end - note.address.start)},
@@ -539,6 +576,10 @@ void VisualChartEditorController::press(int id, int key, const QString& sensor)
 {
     cancelGesture();
     if (playbackReadOnly() || !enabled_ || !mapReady() || map_.version != liveVersion()) return;
+    if (id < 0 && selectionPinned_) {
+        selectionPinned_ = false;
+        followPlayhead();
+    }
     if (!boxNotes_.isEmpty()) { boxNotes_.clear(); emit selectionChanged(); }
     if (id != selected_) segment_ = 0;
     if (slot_ < 0 || (id < 0 && std::abs(playhead_ - slotSecond()) > 1e-7)) {
@@ -628,7 +669,7 @@ void VisualChartEditorController::finishSlideStroke(int end, bool dragged)
         return;
     }
     submit(edit.addSlide(gesture.beat, gesture.division, gesture.key, shape, end, slideDen_, slideNum_,
-                         defaultBreak_, defaultEx_, defaultNoStar_, defaultSlideBreak_), -1, gesture.beat);
+                         defaultBreak_, defaultEx_, false, defaultSlideBreak_), -1, gesture.beat);
 }
 
 void VisualChartEditorController::selectBranch(int id)
@@ -691,9 +732,24 @@ void VisualChartEditorController::setSlideEndpoints(int start, int end)
     submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.updateSegmentEndpoints(selected_, segment_, start, end), selected_);
 }
 
+void VisualChartEditorController::setSustainDuration(int den, int num)
+{
+    if (press_ || !enabled_ || playbackReadOnly() || !mapReady() || map_.version != liveVersion()
+        || den < 1 || den > maxDivision || num < 1) return;
+    const QString value = QString("[%1:%2]").arg(den).arg(num);
+    if (!inSlot(selected_)) {
+        if (tool_ == "hold" || tool_ == "touch_hold") setDurationPreset(value);
+        return;
+    }
+    const auto& note = map_.notes.at(selected_);
+    const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
+    if (note.kind == "hold") submit(edit.resizeHold(selected_, value), selected_);
+    else if (note.kind == "touch_hold") submit(edit.resizeTouchHold(selected_, value), selected_);
+}
+
 void VisualChartEditorController::setSlideDuration(int den, int num)
 {
-    if (press_ || !enabled_ || playbackReadOnly() || !mapReady() || map_.version != liveVersion() || den < 1 || num < 1) return;
+    if (press_ || !enabled_ || playbackReadOnly() || !mapReady() || map_.version != liveVersion() || den < 1 || den > maxDivision || num < 1) return;
     if (inSlot(selected_)) {
         submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.resizeSlideDuration(selected_, den, num), selected_);
     } else if (tool_ == "slide") {
@@ -864,12 +920,11 @@ void VisualChartEditorController::removeSelected()
 void VisualChartEditorController::toggleModifier(const QString& modifier)
 {
     if (playbackReadOnly() || !enabled_ || press_ || !mapReady() || map_.version != liveVersion()
-        || (modifier != "b" && modifier != "x" && modifier != "f" && modifier != "?" && modifier != "trackBreak")) return;
+        || (modifier != "b" && modifier != "x" && modifier != "f" && modifier != "trackBreak")) return;
     if (!inSlot(selected_)) {
-        if (modifier == "?" || modifier == "trackBreak") {
+        if (modifier == "trackBreak") {
             if (tool_ != "slide") return;
-            bool& flag = modifier == "?" ? defaultNoStar_ : defaultSlideBreak_;
-            flag = !flag;
+            defaultSlideBreak_ = !defaultSlideBreak_;
             emit defaultsChanged();
             return;
         }
@@ -883,9 +938,7 @@ void VisualChartEditorController::toggleModifier(const QString& modifier)
     if (!difficulty) return;
     const editor::VisualChartEdit edit{map_, difficulty->chart, liveVersion()};
     if (!map_.notes.at(selected_).slideShape.isEmpty()) {
-        const auto& note = map_.notes.at(selected_);
-        const auto flag = modifier == "?" && !note.headless.isNull() ? QString(note.headless) : modifier;
-        submit(edit.toggleSlideModifiers(selected_, flag), selected_);
+        submit(edit.toggleSlideModifiers(selected_, modifier), selected_);
     } else if (modifier == "f") submit(edit.toggleTouchFireworks(selected_), selected_);
     else if (map_.notes.at(selected_).kind == "hold") submit(edit.toggleHoldModifier(selected_, modifier.front()), selected_);
     else submit(edit.toggleTapModifier(selected_, modifier.front()), selected_);
@@ -920,7 +973,7 @@ void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction&
     ++next.revision;
     if (nextSelection >= 0 || appendedBeat || restoreBox)
         restore_ = Selection{next, slot_, nextSelection, appendedBeat, nextSegment < 0 ? segment_ : nextSegment,
-                             restoreBox ? boxNotes_ : QList<int>{}};
+                             restoreBox ? boxNotes_ : QList<int>{}, selectionPinned_};
     emit transactionRequested(version, transaction);
     if (liveVersion() != next) restore_.reset();
 }

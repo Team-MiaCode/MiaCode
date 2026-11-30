@@ -24,7 +24,7 @@ editor::ChartClip decodeClip(const QByteArray& data)
         const simai::ChartBeat beat(num, den);
         const auto chord = fields[2].toString();
         if (!numOk || !denOk || !beat.d || (clip.isEmpty() ? beat.n != 0 : !(clip.last().beat < beat))
-            || chord.isEmpty() || chord.contains(',') || chord.contains('\n')) return {};
+            || chord.contains('?') || chord.contains('!') || chord.isEmpty() || chord.contains(',') || chord.contains('\n')) return {};
         clip.append({beat, chord});
     }
     return clip;
@@ -50,6 +50,8 @@ void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
     std::sort(valid.begin(), valid.end());
     valid.erase(std::unique(valid.begin(), valid.end()), valid.end());
     cancelGesture();
+    selectionPinned_ = false;
+    followPlayhead();
     selected_ = -1;
     boxNotes_ = std::move(valid);
     emit selectionChanged();

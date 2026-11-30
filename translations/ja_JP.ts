@@ -3922,8 +3922,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>新規ノーツの既定値</translation>
     </message>
     <message id="visual.duration">
-        <source>Default duration</source>
-        <translation>既定の長さ</translation>
+        <source>Duration</source>
+        <translation>長さ</translation>
     </message>
     <message id="visual.one_grid">
         <source>1 grid</source>
@@ -3989,9 +3989,13 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>End key</source>
         <translation>終点レーン</translation>
     </message>
-    <message id="visual.slide_no_star">
-        <source>No head star (?)</source>
-        <translation>始点の星なし (?)</translation>
+    <message id="visual.duration_den">
+        <source>Duration denominator</source>
+        <translation>長さの分母</translation>
+    </message>
+    <message id="visual.duration_num">
+        <source>Duration numerator</source>
+        <translation>長さの分子</translation>
     </message>
     <message id="visual.slide_break">
         <source>Slide Break</source>

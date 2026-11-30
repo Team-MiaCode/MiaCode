@@ -3922,8 +3922,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>New note defaults</translation>
     </message>
     <message id="visual.duration">
-        <source>Default duration</source>
-        <translation>Default duration</translation>
+        <source>Duration</source>
+        <translation>Duration</translation>
     </message>
     <message id="visual.one_grid">
         <source>1 grid</source>
@@ -3989,9 +3989,13 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>End key</source>
         <translation>End key</translation>
     </message>
-    <message id="visual.slide_no_star">
-        <source>No head star (?)</source>
-        <translation>No head star (?)</translation>
+    <message id="visual.duration_den">
+        <source>Duration denominator</source>
+        <translation>Duration denominator</translation>
+    </message>
+    <message id="visual.duration_num">
+        <source>Duration numerator</source>
+        <translation>Duration numerator</translation>
     </message>
     <message id="visual.slide_break">
         <source>Slide Break</source>

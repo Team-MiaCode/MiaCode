@@ -1183,14 +1183,14 @@ private slots:
         QVERIFY(duration);
         QVERIFY(QMetaObject::invokeMethod(duration, "click"));
         QTRY_VERIFY(controller.selectedNote() == 4 && document.chartText().contains("pp5[8:1]"));
-        for (const QString flag : {"?", "trackBreak", "x", "b"}) {
+        QVERIFY(!findItem(area.get(), "visualModifier_?"));
+        for (const QString flag : {"trackBreak", "x", "b"}) {
             auto* box = findItem(area.get(), "visualModifier_" + flag);
             QVERIFY(box && box->isEnabled());
             const int revision = document.documentRevision();
             QVERIFY(QMetaObject::invokeMethod(box, "click"));
             QTRY_VERIFY(document.documentRevision() == revision + 1 && controller.selectedNote() == 4);
         }
-        QCOMPARE(controller.notes().last().toMap()["noStar"].toBool(), true);
         QCOMPARE(controller.notes().last().toMap()["slideBreak"].toBool(), true);
         QCOMPARE(controller.notes().last().toMap()["isEx"].toBool(), !x);
         const auto solo = document.chartText();
@@ -1210,10 +1210,9 @@ private slots:
         QCOMPARE(controller.segmentIndex(), 0);
         invokeButton("visualShortenChain");
         QTRY_VERIFY(controller.mapReady() && document.chartText() == shared);
-        auto* branches = findItem(area.get(), "visualBranchPicker");
-        QVERIFY(branches && QMetaObject::invokeMethod(branches, "activated", Q_ARG(int, 0)));
+        invokeButton("visualBranch_0");
         QCOMPARE(controller.selectedNote(), 4);
-        QVERIFY(QMetaObject::invokeMethod(branches, "activated", Q_ARG(int, 1)));
+        invokeButton("visualBranch_1");
         invokeButton("visualRemoveNote");
         QTRY_VERIFY(controller.mapReady() && document.chartText() == solo);
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(hold));
@@ -1283,6 +1282,143 @@ private slots:
         QCOMPARE(controller.tempos().last().toMap().value("bpm").toDouble(), 180.0);
     }
 
+    void offCursorHitTargetsAndJitter()
+    {
+        document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1],");
+        QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 4);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 210},
+            {"width", 600}, {"height", 560}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(600, 560);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        const int headY = qRound(tracks->property("lockY").toReal()) - 105;
+        const double size = tracks->property("headSize").toReal();
+        const auto click = [&](int x, int y, int id) {
+            QTest::mousePress(&window, Qt::LeftButton, {}, {x, y});
+            QTest::mouseMove(&window, {x + 3, y + 2});
+            QTest::mouseRelease(&window, Qt::LeftButton, {}, {x + 3, y + 2});
+            QCOMPARE(controller.selectedNote(), id);
+            QCOMPARE(controller.playheadSecond(), 1.25);
+            QCOMPARE(seeks.size(), 0);
+            QCOMPARE(edits.size(), 0);
+        };
+        click(laneX(tracks.get(), 1) + int(size / 2) + 6, headY, 0);
+        click(laneX(tracks.get(), 3) + int(size / 2) + 6, headY - 50, 1);
+        click(qRound(tracks->width() - tracks->property("touchWidth").toReal() / 2), headY - 50, 2);
+        click(laneX(tracks.get(), 5) + int(std::max(8.0, size * 0.28) / 2) + 6, headY - 65, 3);
+        auto* arrows = findItem(tracks.get(), "visualSlideTrack_3");
+        QVERIFY(arrows);
+        QTRY_COMPARE(arrows->property("status").toInt(), 1);
+        QVERIFY(arrows->property("source").toUrl().path().contains("slide_track_each"));
+        QVERIFY(arrows->height() * arrows->scale() >= 209);
+        for (const QString skin : {"skinSD", "skinDX"}) {
+            QScopedValueRollback<QString> use(skinDirectory, QStringLiteral(MIACODE_SOURCE_ROOT "/assets/skin/") + skin);
+            auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("noteicon"));
+            for (const QString key : {"slide_track", "slide_track_each", "slide_track_break"}) {
+                const auto native = provider->requestImage(key, nullptr, {});
+                QVERIFY(native.width() > 1);
+                QCOMPARE(provider->requestImage("track/" + key, nullptr, {}), native.transformed(QTransform().rotate(90)));
+            }
+        }
+    }
+
+    void customFractionInputs()
+    {
+        const QString chart = "(120){4},1h[8:1]/Chf[8:1]/3-7[8:1],";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 3);
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 1120}, {"height", 900}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1120, 900);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto type = [&](const QString& name, const QString& digits) {
+            auto* field = findItem(area.get(), name);
+            QVERIFY(field && field->isVisible() && field->isEnabled());
+            field->forceActiveFocus();
+            QTest::keySequence(window.get(), QKeySequence::SelectAll);
+            for (QChar c : digits) QTest::keyClick(window.get(), Qt::Key(Qt::Key_0 + c.digitValue()));
+        };
+        type("visualSubdivisionInput", "37");
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QCOMPARE(controller.division(), 37);
+        type("visualSubdivisionInput", "384");
+        findItem(area.get(), "visualChartTracks")->forceActiveFocus();
+        QTRY_COMPARE(controller.division(), 384);
+        for (int id = 0; id < 3; ++id) {
+            controller.pressSlot(1, id, id == 0 ? 1 : id == 1 ? 9 : 3);
+            controller.release(0);
+            QCOMPARE(controller.selectedNote(), id);
+            const auto revision = document.documentRevision();
+            type("visualDurationDen", "37");
+            type("visualDurationNum", "13");
+            QCOMPARE(document.documentRevision(), revision);
+            if (id == 1) findItem(area.get(), "visualChartTracks")->forceActiveFocus();
+            else QTest::keyClick(window.get(), Qt::Key_Return);
+            const auto pieces = chart.split("[8:1]");
+            QString expected = pieces.first();
+            for (int i = 1; i < pieces.size(); ++i) expected += (i - 1 == id ? "[37:13]" : "[8:1]") + pieces[i];
+            QTRY_COMPARE(document.chartText(), expected);
+            QTRY_COMPARE(controller.selectedNote(), id);
+            QCOMPARE(document.documentRevision(), revision + 1);
+            QCOMPARE(controller.playheadSecond(), 1.25);
+            controller.requestHistory(false);
+            QTRY_VERIFY(controller.mapReady() && document.chartText() == chart);
+        }
+        controller.setTool("hold");
+        type("visualDurationDen", "53");
+        type("visualDurationNum", "9");
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QCOMPARE(controller.durationPreset(), "[53:9]");
+        controller.press(-1, 1);
+        controller.release(1);
+        QTRY_VERIFY(document.chartText().contains("h[53:9]"));
+    }
+
+    void manyBranchesStayWithinPanel()
+    {
+        const QString chain = "1-3[4:1]" + QString("*-5[8:1]").repeated(11);
+        document.setChartText("(120){4}" + chain + ",");
+        QTRY_COMPARE(controller.notes().size(), 12);
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 900}, {"height", 740}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(900, 740);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* list = findItem(area.get(), "visualBranchPicker");
+        auto* add = findItem(area.get(), "visualAddBranch");
+        QVERIFY(list && add && list->clip() && list->width() > 0);
+        const QPointF addAt = add->mapToScene(QPointF());
+        QVERIFY(list->mapToScene({list->width(), 0}).x() <= addAt.x());
+        QVERIFY(list->property("contentWidth").toReal() > list->width());
+        controller.selectBranch(11);
+        QTRY_VERIFY(list->property("contentX").toReal() > 0);
+        QCOMPARE(list->property("currentIndex").toInt(), 11);
+        QVERIFY(QMetaObject::invokeMethod(add, "click"));
+        QTRY_COMPARE(controller.selectedNote(), 12);
+        QTRY_COMPARE(list->property("count").toInt(), 13);
+        QCOMPARE(add->mapToScene(QPointF()), addAt);
+        controller.selectBranch(13);
+        QCOMPARE(controller.selectedNote(), 12);
+        controller.selectBranch(0);
+        QTRY_COMPARE(list->property("contentX").toReal(), 0.0);
+    }
+
     void scrollAndStep_data()
     {
         QTest::addColumn<int>("division");
@@ -1311,11 +1447,8 @@ private slots:
         auto* next = findItem(area.get(), "visualNext");
         auto* previous = findItem(area.get(), "visualPrevious");
         auto* zoom = findItem(area.get(), "visualZoom");
-        QVERIFY(tracks && next && previous && zoom);
+        QVERIFY(tracks && !next && !previous && zoom);
         const QPoint onTracks = tracks->mapToScene(tracks->boundingRect().center()).toPoint();
-        const auto click = [&](QQuickItem* button) {
-            QTest::mouseClick(&window, Qt::LeftButton, {}, button->mapToScene(button->boundingRect().center()).toPoint());
-        };
         const auto revision = document.documentRevision();
         const double step = 2.0 / division;
         QTest::wheelEvent(&window, onTracks, {0, 60});
@@ -1325,10 +1458,10 @@ private slots:
         QCOMPARE(controller.slotId(), division == 4 ? 1 : -1);
         QVERIFY(timeline.subdivisionGuides(1.25, 2.0, division).contains(controller.playheadSecond()));
         QCOMPARE(document.documentRevision(), revision);
-        click(previous);
+        QTest::wheelEvent(&window, onTracks, {0, -120});
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(controller.slotId(), 0);
-        click(next);
+        QTest::wheelEvent(&window, onTracks, {0, 120});
         QCOMPARE(controller.playheadSecond(), 1.25 + step);
         if (division > 4) QTest::wheelEvent(&window, onTracks, {0, (division / 4 - 1) * 120});
         QCOMPARE(controller.playheadSecond(), 1.75);
