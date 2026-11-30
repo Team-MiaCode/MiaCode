@@ -72,9 +72,41 @@ Item {
     // The provider caches the alpha-tight crop of each composed skin sprite.
     readonly property real headSize: laneWidth * 0.54
     function sprite(icon) { return "image://noteicon/" + icon + "?skin=" + iconSkinRevision }
+    component HoldStrip: Item {
+        id: strip
+        required property string icon
+        required property real centerX
+        required property real headY
+        required property real tailY
+        property int noteId: -1
+        x: centerX - width / 2
+        // Leave both cap cuts outside the clip when an endpoint is off screen.
+        y: Math.max(-2 * width, tailY)
+        height: Math.max(0, Math.min(root.height + 2 * width, headY) - y)
+        visible: headY >= -width && tailY <= root.height + width
+        BorderImage {
+            objectName: "visualHoldSkin_" + strip.noteId
+            source: root.sprite("strip/" + strip.icon)
+            border.top: Math.max(0, Math.floor((sourceSize.height - 1) / 2))
+            border.bottom: border.top
+            verticalTileMode: BorderImage.Stretch
+            horizontalTileMode: BorderImage.Stretch
+            // Uniformly scale the native caps. Between their centers only the middle row grows.
+            transformOrigin: Item.TopLeft
+            width: Math.max(1, sourceSize.width)
+            scale: strip.width / width
+            height: Math.max(2 * border.top + 1, strip.height / Math.max(scale, 0.000001) + border.top)
+            y: (strip.height - height * scale) / 2
+            smooth: true
+        }
+    }
+    function displayedX(m) {
+        return m.note.kind === "hold" && controller?.selectedNote === m.note.noteId && controller.dragKey > 0
+            ? laneX(controller.dragKey) : m.x
+    }
     function marker(row, note, x, size, members = null) {
         return {row, note, x, size, members, sustain: note.kind === "hold" || note.kind === "touch_hold",
-            bodyWidth: Math.max(note.touchPad ? 8 : 3, size * 0.43)}
+            bodyWidth: note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
     readonly property var markers: {
         const result = []
@@ -127,7 +159,8 @@ Item {
             if (!m.note.editable && !m.members) continue
             const dx = Math.abs(x - m.x)
             const dy = Math.abs(y - yAt(m.note.endSecond))
-            if (dx <= Math.max(6, m.bodyWidth / 2) && dy <= 6 && dx + dy < distance) {
+            const halfHeight = m.note.kind === "hold" ? Math.max(6, m.size * 0.3) : 6
+            if (dx <= Math.max(6, m.bodyWidth / 2) && dy <= halfHeight && dx + dy < distance) {
                 best = m
                 distance = dx + dy
             }
@@ -278,9 +311,19 @@ Item {
             color: root.accent
             opacity: 0.55
         }
+        HoldStrip {
+            visible: !!root.hoverGuide && root.hoverLane < 9 && root.controller?.tool === "hold"
+            icon: "hold" + (root.controller?.defaultBreak ? "_break" : root.hoverGuide?.notes?.length ? "_each" : "")
+                + (root.controller?.defaultEx ? "_ex" : "")
+            centerX: root.laneX(root.hoverLane)
+            headY: root.yAt(root.hoverGuide?.second ?? 0) - root.header
+            tailY: headY
+            width: root.headSize
+            opacity: 0.4
+        }
         Image {
             objectName: "visualHoverGhost"
-            visible: !!root.hoverGuide
+            visible: !!root.hoverGuide && root.controller?.tool !== "hold"
             width: root.hoverLane === 9 ? Math.min(root.touchWidth * 0.94, root.headSize) : root.headSize
             height: width
             x: root.laneX(root.hoverLane) - width / 2
@@ -297,7 +340,22 @@ Item {
             mipmap: true
         }
         Repeater {
-            model: root.markers.filter(m => m.sustain)
+            model: root.markers.filter(m => m.note.kind === "hold")
+            delegate: HoldStrip {
+                required property var modelData
+                objectName: "visualHoldBody_" + noteId
+                noteId: modelData.note.noteId
+                icon: modelData.note.icon
+                width: modelData.size
+                centerX: root.displayedX(modelData)
+                tailY: root.yAt(pointer.downId === noteId && root.holding && Number.isFinite(pointer.draftEnd)
+                    ? pointer.draftEnd : modelData.note.endSecond) - root.header
+                headY: root.yAt(modelData.note.second) - root.header
+                opacity: modelData.note.editable ? 1 : 0.62
+            }
+        }
+        Repeater {
+            model: root.markers.filter(m => m.note.kind === "touch_hold")
             delegate: Item {
                 id: lengthBar
                 required property var modelData
@@ -321,8 +379,18 @@ Item {
                 }
             }
         }
+        HoldStrip {
+            visible: root.holding && pointer.drawLength && pointer.ringHold && Number.isFinite(pointer.draftEnd)
+            icon: "hold" + (root.controller?.defaultBreak ? "_break" : pointer.draftEach ? "_each" : "")
+                + (root.controller?.defaultEx ? "_ex" : "")
+            width: root.headSize
+            headY: root.yAt(pointer.headTime) - root.header
+            tailY: root.yAt(Number.isFinite(pointer.draftEnd) ? pointer.draftEnd : pointer.headTime) - root.header
+            centerX: pointer.draftX
+            opacity: 0.65
+        }
         Rectangle {
-            visible: root.holding && Number.isFinite(pointer.draftEnd)
+            visible: root.holding && !pointer.ringHold && Number.isFinite(pointer.draftEnd)
             x: pointer.draftX - width / 2
             y: root.yAt(Number.isFinite(pointer.draftEnd) ? pointer.draftEnd : pointer.headTime) - root.header
             width: Math.max(5, root.headSize * 0.45)
@@ -338,14 +406,15 @@ Item {
                 required property var modelData
                 readonly property var note: modelData.note
                 readonly property string sprite: root.sprite(note.icon)
-                x: modelData.x - width / 2
+                x: root.displayedX(modelData) - width / 2
                 y: root.yAt(note.second) - root.header - height / 2
                 width: modelData.size
                 height: width
                 Image {
                     objectName: "visualNote_" + head.note.noteId
                     anchors.fill: parent
-                    source: head.note.icon ? head.sprite : ""
+                    visible: head.note.kind !== "hold"
+                    source: visible && head.note.icon ? head.sprite : ""
                     fillMode: Image.PreserveAspectFit
                     opacity: head.note.editable ? 1 : 0.62
                     mipmap: true
@@ -388,7 +457,7 @@ Item {
                     }
                 }
                 Image {
-                    visible: root.controller?.selectedNote === head.note.noteId && root.controller.dragKey > 0
+                    visible: head.note.kind !== "hold" && root.controller?.selectedNote === head.note.noteId && root.controller.dragKey > 0
                     x: root.gutter + (root.controller.dragKey - 0.5) * root.laneWidth - head.modelData.x
                     width: head.width
                     height: width
@@ -406,12 +475,14 @@ Item {
                 readonly property bool highlighted: modelData.note.editable && !root.controller?.playbackReadOnly
                     && (root.controller?.selectedNote === modelData.note.noteId
                         || root.hoverMarker?.note.noteId === modelData.note.noteId)
-                x: modelData.x - width / 2
-                y: root.yAt(modelData.note.endSecond) - root.header
+                x: root.displayedX(modelData) - width / 2
+                readonly property bool ring: modelData.note.kind === "hold"
+                y: root.yAt(ring && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
+                    ? pointer.draftEnd : modelData.note.endSecond) - root.header - (ring ? height / 2 : 0)
                 width: modelData.bodyWidth
-                height: Math.min(6, width / 2)
+                height: ring ? Math.max(8, width * 0.6) : Math.min(6, width / 2)
                 radius: height / 2
-                color: highlighted ? root.accent : "transparent"
+                color: highlighted && !ring ? root.accent : "transparent"
                 border.color: root.ink
                 border.width: highlighted ? 1 : 0
             }
@@ -428,6 +499,8 @@ Item {
         property bool tailHandle: false
         property bool sharedHead: false
         property bool drawLength: false
+        property bool ringHold: false
+        property bool draftEach: false
         property real headTime: 0
         property real draftX: 0
         property real draftEnd: NaN
@@ -471,6 +544,8 @@ Item {
             tailHandle = false
             sharedHead = false
             drawLength = false
+            ringHold = false
+            draftEach = false
             down = Qt.point(mouse.x, mouse.y)
             if (mouse.y < root.header) return
             if (root.controller.playbackReadOnly) {
@@ -505,6 +580,8 @@ Item {
                 if (!target) return
                 if (!key) root.controller.seekGrid(target.second)
                 else if (root.acceptsLane(key)) {
+                    ringHold = key < 9 && root.controller.tool === "hold"
+                    draftEach = (target.notes?.length ?? 0) > 0
                     headTime = target.second
                     draftX = root.laneX(key)
                     drawLength = root.controller.tool === "hold" || root.controller.tool === "touch_hold"
@@ -515,6 +592,7 @@ Item {
                 }
                 return
             }
+            ringHold = hit.note.kind === "hold"
             headTime = hit.note.second
             draftX = hit.x
             downId = hit.note.noteId
@@ -928,6 +1006,8 @@ Item {
                         root.heldSecond = root.anchor
                         root.holding = true
                         root.touchPinned = true
+                        pointer.ringHold = false
+                        pointer.downId = member.note.noteId
                         pointer.draftEnd = NaN
                         pointer.headTime = member.note.second
                         pointer.draftX = root.laneX(9)
@@ -946,7 +1026,7 @@ Item {
                     onCanceled: { root.controller.cancelGesture(); root.holding = false }
                     Text {
                         anchors.centerIn: parent
-                        text: "↕ " + Number((member.note.endSecond - member.note.second).toFixed(2)) + " s"
+                        text: "↕ " + member.note.durationLabel
                         color: root.ink
                         font.pixelSize: 11
                     }

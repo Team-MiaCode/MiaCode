@@ -294,7 +294,8 @@ FocusScope {
                         PanelCaption {
                             text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                 : root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
-                                                : qsTrId("visual.defaults")
+                                    + (root.selected.durationLabel ? " · " + root.selected.durationLabel : "")
+                                : qsTrId("visual.defaults")
                         }
                         PanelButton {
                             implicitWidth: contentItem.implicitWidth + 8
@@ -335,7 +336,8 @@ FocusScope {
                                     Layout.preferredWidth: 1
                                     leftPadding: 0
                                     rightPadding: 0
-                                    text: modelData || qsTrId("visual.one_grid")
+                                    required property int index
+                                    text: [qsTrId("visual.one_grid"), "4:1", "8:1", "2:1"][index]
                                     selected: root.controller?.durationPreset === modelData
                                     onClicked: root.controller.durationPreset = modelData
                                 }

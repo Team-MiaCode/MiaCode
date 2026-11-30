@@ -46,6 +46,24 @@ private slots:
         commits = 0;
     }
 
+    void showsReducedDurations()
+    {
+        const QString body = "(120){4}1h/2h[8:2]/C2hf[#0.625]/4h[#0.75],(240){4}B3h[#0.625]/8h[32:10],";
+        QVERIFY(workspace.replaceActiveDifficultyChart(body).accepted);
+        controller.setEnabled(true);
+        QTRY_COMPARE(controller.notes().size(), 4);
+        const auto label = [&](int i) { return controller.notes().at(i).toMap().value("durationLabel").toString(); };
+        QCOMPARE(label(0), "1:0");
+        QCOMPARE(label(1), "4:1");
+        QCOMPARE(label(2), "16:5");
+        QCOMPARE(label(3), "8:3");
+        controller.seekSlot(1);
+        QCOMPARE(label(0), "8:5");
+        QCOMPARE(label(1), "16:5");
+        QCOMPARE(chart(), body);
+        QCOMPARE(commits, 0);
+    }
+
     void followsAndCommitsOnce()
     {
         QVERIFY(!controller.enabled());

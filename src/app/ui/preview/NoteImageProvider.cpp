@@ -1,8 +1,10 @@
 #include "app/ui/preview/NoteImageProvider.h"
 
 #include "timeline/TimelineNoteAssets.h"
+#include "core/video/PreviewSkinConfig.h"
 
 #include <QImage>
+#include <cstring>
 #include <utility>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
@@ -19,7 +21,7 @@ QString spriteTypeForKind(const QString& kind)
     return kind;
 }
 
-QImage visibleNoteImage(const QImage& source)
+QImage visibleNoteImage(const QImage& source, bool holdStrip)
 {
     const QImage image = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     int left = image.width();
@@ -36,7 +38,22 @@ QImage visibleNoteImage(const QImage& source)
             bottom = qMax(bottom, y);
         }
     }
-    return right >= left ? image.copy(left, top, right - left + 1, bottom - top + 1) : QImage();
+    if (right < left) return {};
+    const QRect bounds(left, top, right - left + 1, bottom - top + 1);
+    if (!holdStrip || bounds.height() < 3) return image.copy(bounds);
+
+    // Use the gameplay skin's cap cuts, excluding the transparent margins. Equal-size
+    // caps around one straight source row let BorderImage recover both cuts from its sourceSize.
+    const int rawCap = qRound(image.height() * double(preview_skin::kHoldCapSliceRatioNumerator)
+                              / preview_skin::kHoldCapSliceRatioDenominator);
+    const int padding = qMin(top, image.height() - 1 - bottom);
+    const int cap = qBound(1, rawCap - padding, (bounds.height() - 1) / 2);
+    QImage strip = image.copy(left, top, bounds.width(), 2 * cap + 1);
+    for (int y = cap; y < strip.height(); ++y) {
+        const int srcY = y == cap ? bounds.center().y() : bottom - (2 * cap - y);
+        std::memcpy(strip.scanLine(y), image.constScanLine(srcY) + left * 4, strip.bytesPerLine());
+    }
+    return strip;
 }
 
 class NoteImageProvider final : public QQuickImageProvider
@@ -63,8 +80,11 @@ public:
             icons_.clear();
         }
         const QString type = spriteTypeForKind(kind);
-        if (!icons_.contains(type))
-            icons_.insert(type, visibleNoteImage(assets_.noteIcons.value(type).toImage()));
+        if (!icons_.contains(type)) {
+            const bool strip = type.startsWith("strip/");
+            const QString icon = strip ? type.mid(6) : type;
+            icons_.insert(type, visibleNoteImage(assets_.noteIcons.value(icon).toImage(), strip));
+        }
         QImage image = icons_.value(type);
         if (image.isNull()) {
             image = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);

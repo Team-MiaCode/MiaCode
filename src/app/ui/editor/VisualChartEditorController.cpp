@@ -426,6 +426,52 @@ void VisualChartEditorController::pressSlot(int slot, int noteId, int key)
     if (slot == slot_ && version == map_.version) press(noteId, key);
 }
 
+namespace {
+
+QString durationText(const simai::ChartEditMap& map, const simai::ChartEditNote& note, const simai::BeatSlot& slot)
+{
+    const auto signature = QStringView(map.source).sliced(note.duration.start, note.duration.end - note.duration.start);
+    const auto body = signature.size() >= 2 ? signature.sliced(1, signature.size() - 2) : QStringView{};
+    const auto colon = body.indexOf(u':');
+    if (colon >= 0) {
+        bool denOk, numOk;
+        const int den = body.first(colon).toInt(&denOk);
+        const int num = body.sliced(colon + 1).toInt(&numOk);
+        const simai::ChartBeat fraction(num, den);
+        if (denOk && numOk && fraction.d) return QStringLiteral("%1:%2").arg(fraction.d).arg(fraction.n);
+    }
+
+    // Absolute durations in simai are equivalent to a fraction at the head BPM,
+    // even if the tail lies in another tempo section.
+    const auto after = std::upper_bound(map.sections.cbegin(), map.sections.cend(), slot.beat,
+        [](auto beat, const auto& section) { return beat < section.beat; });
+    if (after == map.sections.cbegin()) return {};
+    bool explicitSeconds = false;
+    const double seconds = body.startsWith(u'#') ? body.sliced(1).toDouble(&explicitSeconds) : 0;
+    const double value = (explicitSeconds ? seconds : note.endSecond - note.second) * (after - 1)->bpm / 240.0;
+    if (value == 0) return QStringLiteral("1:0");
+    if (!(value > 0) || !std::isfinite(value)) return {};
+
+    // Continued fractions recover simple beat lengths from decimal BPM/seconds
+    // without printing binary floating-point noise as a long denominator.
+    qint64 prevN = 0, prevD = 1, n = 1, d = 0;
+    const auto limit = std::numeric_limits<int>::max();
+    double rest = value;
+    while (rest <= limit) {
+        const auto whole = qint64(rest);
+        const auto nextN = whole * n + prevN, nextD = whole * d + prevD;
+        if (nextN > limit || nextD > limit) break;
+        prevN = n; prevD = d;
+        n = nextN; d = nextD;
+        if (std::abs(double(n) / d - value) <= value * 1e-12)
+            return QStringLiteral("%1:%2").arg(d).arg(n);
+        rest = 1.0 / (rest - double(whole));
+    }
+    return d ? QStringLiteral("≈%1:%2").arg(d).arg(n) : QStringLiteral("—");
+}
+
+} // namespace
+
 QVariantList VisualChartEditorController::notesForSlot(int id) const
 {
     QVariantList result;
@@ -445,7 +491,8 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
             if (note.doubleStarTap) icon += "_double";
         }
         if (icon == "star") icon = "slide";
-        result.append(QVariantMap{{"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
+        const bool sustain = note.kind == "hold" || note.kind == "touch_hold";
+        result.append(QVariantMap{{"durationLabel", sustain ? durationText(map_, note, slot) : QString()}, {"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
             {"touchPad", note.touchPad}, {"sensorId", note.touchPad.isEmpty() ? QString()
                 : map_.source.mid(note.address.start, note.address.end - note.address.start)},
             {"second", note.second}, {"endSecond", note.endSecond}, {"firework", note.isFirework},

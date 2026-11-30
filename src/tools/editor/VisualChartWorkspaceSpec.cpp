@@ -324,6 +324,14 @@ private slots:
         const auto verifyHeads = [&] {
             const double laneWidth = tracks->property("laneWidth").toDouble();
             for (int i = 0; i < expected.size(); ++i) {
+                if (expected.at(i).startsWith("hold")) {
+                    auto* glyph = findItem(tracks.get(), "visualHoldSkin_" + QString::number(i));
+                    QVERIFY(glyph);
+                    QTRY_COMPARE(glyph->property("status").toInt(), 1);
+                    QCOMPARE(glyph->property("source").toUrl().path(), "/strip/" + expected.at(i));
+                    QVERIFY(!findItem(tracks.get(), "visualNote_" + QString::number(i))->isVisible());
+                    continue;
+                }
                 auto* icon = findItem(tracks.get(), "visualNote_" + QString::number(i));
                 QVERIFY(icon);
                 QCOMPARE(icon->property("source").toUrl().path(), "/" + expected.at(i));
@@ -567,36 +575,62 @@ private slots:
             const auto& notes = analysis.parsedSnapshot().editMap.notes;
             for (int i = 0; i < notes.size(); ++i) {
                 const auto id = QString::number(i);
-                auto* head = findItem(tracks.get(), "visualNote_" + id);
+                auto* glyph = findItem(tracks.get(), "visualHoldSkin_" + id);
                 auto* body = findItem(tracks.get(), "visualHoldBody_" + id);
                 auto* cap = findItem(tracks.get(), "visualHoldTail_" + id);
-                QVERIFY(head && body && cap);
+                QVERIFY(glyph && body && cap);
+                QTRY_COMPARE(glyph->property("status").toInt(), 1);
                 const qreal center = gutter + (notes[i].key - 0.5) * laneWidth;
                 const qreal end = start - (notes[i].endSecond - notes[i].second) * 150;
-                const auto imageCenter = head->mapToItem(tracks.get(), head->boundingRect().center());
                 const auto bar = body->mapRectToItem(tracks.get(), body->boundingRect());
                 const auto tip = cap->mapRectToItem(tracks.get(), cap->boundingRect());
-                QVERIFY(QLineF(imageCenter, QPointF(center, start)).length() < 0.001);
+                const auto painted = glyph->mapRectToItem(tracks.get(), glyph->boundingRect());
                 QVERIFY(qAbs(bar.center().x() - center) < 0.001 && qAbs(tip.center().x() - center) < 0.001);
                 QVERIFY(qAbs(bar.bottom() - start) < 0.001 && qAbs(bar.top() - end) < 0.001);
-                QVERIFY(qAbs(tip.top() - end) < 0.001 && qAbs(tip.width() - bar.width()) < 0.001);
+                QVERIFY(qAbs(tip.center().y() - end) < 0.001 && qAbs(tip.width() - bar.width()) < 0.001);
+                QVERIFY(qAbs(painted.center().x() - center) < 0.001 && qAbs(painted.width() - bar.width()) < 0.001);
+                const QSize native = glyph->property("sourceSize").toSize();
+                QVERIFY(native.height() > 2 && native.width() > 1);
+                const auto capHeight = (native.height() / 2) * painted.width() / native.width();
+                if (start - end > capHeight + glyph->scale()) {
+                    QVERIFY(qAbs(painted.top() + capHeight / 2 - end) < 0.001);
+                    QVERIFY(qAbs(painted.bottom() - capHeight / 2 - start) < 0.001);
+                } else {
+                    QVERIFY(qAbs(painted.center().y() - bar.center().y()) < 0.001);
+                    QVERIFY(qAbs(painted.height() - native.height() * glyph->scale()) < 0.001);
+                }
                 QVERIFY(!cap->property("highlighted").toBool());
             }
         }
-        // Measure the orange body as painted, including its parent transforms and device scale.
+        // The stretch band must show both colored rails with the chart visible between them.
         auto* bar = findItem(tracks.get(), "visualHoldBody_2");
         const auto middle = bar->mapToScene(bar->boundingRect().center());
-        QImage frame;
-        const auto isBreakPixel = [](QColor c) { return c.red() > 125 && c.red() > c.green() * 1.4; };
-        QTRY_VERIFY(!(frame = window.grabWindow()).isNull()
-            && isBreakPixel(frame.pixelColor((middle * frame.devicePixelRatio()).toPoint())));
-        const auto dpr = frame.devicePixelRatio();
-        const int scanY = qRound(middle.y() * dpr);
-        int left = qRound(middle.x() * dpr), right = left;
-        while (left > 0 && isBreakPixel(frame.pixelColor(left - 1, scanY))) --left;
-        while (right + 1 < frame.width() && isBreakPixel(frame.pixelColor(right + 1, scanY))) ++right;
-        QVERIFY(qAbs((left + right + 1) / (2 * dpr) - middle.x()) <= 1);
-        QVERIFY(qAbs((right - left + 1) / dpr - bar->width()) <= 2);
+        const auto hollow = [&](const QImage& frame) {
+            if (frame.isNull()) return false;
+            // Offscreen grabs can carry DPR 1 even when the buffer contains physical pixels.
+            const qreal sx = qreal(frame.width()) / window.width();
+            const qreal sy = qreal(frame.height()) / window.height();
+            const int center = qRound(middle.x() * sx), y = qRound(middle.y() * sy);
+            if (frame.pixelColor(center, y) != QColor(Qt::black)) return false;
+            bool left = false, right = false;
+            const int radius = qCeil(bar->width() * sx / 2);
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const QColor color = frame.pixelColor(center + dx, y);
+                if (color.red() > 125 && color.red() > color.green() * 1.4) {
+                    left |= dx < 0;
+                    right |= dx > 0;
+                }
+            }
+            return left && right;
+        };
+        QTRY_VERIFY(hollow(window.grabWindow()));
+        tracks->setProperty("pixelsPerSecond", 300);
+        auto* glyph = findItem(tracks.get(), "visualHoldSkin_2");
+        const auto painted = glyph->mapRectToItem(tracks.get(), glyph->boundingRect());
+        const auto native = glyph->property("sourceSize").toSize();
+        const double capHeight = (native.height() / 2) * glyph->scale();
+        QVERIFY(qAbs(painted.height() - 150 - capHeight) < 0.001);
+        tracks->setProperty("pixelsPerSecond", 150);
         auto* cap = findItem(tracks.get(), "visualHoldTail_2");
         const auto end = cap->mapToScene(cap->boundingRect().center()).toPoint();
         QTest::mouseMove(&window, end);
@@ -605,6 +639,27 @@ private slots:
         QTest::mouseMove(&window, {1,1});
         QCOMPARE(controller.selectedNote(), 2);
         QVERIFY(cap->property("highlighted").toBool());
+    }
+
+    void skinHoldSlices()
+    {
+        auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("noteicon"));
+        for (const QString directory : {QString("skinSD"), QString("skinDX")}) {
+            QScopedValueRollback<QString> skin(skinDirectory, QStringLiteral(MIACODE_SOURCE_ROOT "/assets/skin/") + directory);
+            for (const QString icon : {"hold", "hold_each", "hold_break", "hold_ex", "hold_each_ex", "hold_break_ex"}) {
+                const auto original = provider->requestImage(icon, nullptr, {});
+                const auto strip = provider->requestImage("strip/" + icon, nullptr, {});
+                QCOMPARE(strip.width(), original.width());
+                const int cap = strip.height() / 2;
+                QVERIFY(cap > 1 && strip.height() < original.height());
+                QCOMPARE(strip.copy(0, 0, strip.width(), cap), original.copy(0, 0, strip.width(), cap));
+                QCOMPARE(strip.copy(0, cap + 1, strip.width(), cap),
+                         original.copy(0, original.height() - cap, strip.width(), cap));
+                QCOMPARE(strip.copy(0, cap, strip.width(), 1),
+                         original.copy(0, (original.height() - 1) / 2, strip.width(), 1));
+                QCOMPARE(strip.pixelColor(strip.width() / 2, cap).alpha(), 0);
+            }
+        }
     }
 
     void groupedTouchTargets()
@@ -659,6 +714,7 @@ private slots:
         QTRY_VERIFY(item("visualTouchResize_3"));
         auto* grip = item("visualTouchResize_3");
         QVERIFY(grip && grip->isVisible());
+        QCOMPARE(grip->childItems().first()->property("text").toString(), "↕ 8:1");
         const auto from = center(grip);
         const auto to = from - QPoint(0,120);
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
