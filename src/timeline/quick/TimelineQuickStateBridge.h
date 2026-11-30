@@ -33,6 +33,7 @@ class TimelineQuickStateBridge : public QObject
                WRITE setFollowProgressEnabled NOTIFY followProgressEnabledChanged)
     Q_PROPERTY(bool timelineSyncEnabled READ timelineSyncEnabled
                WRITE setTimelineSyncEnabled NOTIFY timelineSyncEnabledChanged)
+    Q_PROPERTY(double waveformPeak READ waveformPeak NOTIFY waveformDataChanged)
     Q_PROPERTY(double waveformBrightness READ waveformBrightness
                WRITE setWaveformBrightness NOTIFY waveformBrightnessChanged)
     Q_PROPERTY(double measureLineBrightness READ measureLineBrightness
@@ -52,6 +53,8 @@ public:
     void replaceTimelineData(const TimelineRenderSnapshot& snapshot, double second, double durationSeconds);
     const TimelineRenderSnapshot& renderSnapshot() const;
     Q_INVOKABLE QVariantMap musicalPosition(double second) const;
+    double waveformPeak() const;
+    Q_INVOKABLE QVariantList subdivisionGuides(double start, double end, int division) const;
     Q_INVOKABLE QVariantList waveformPeaks(double start, double end, int samples) const;
     void setWaveformData(const std::shared_ptr<const miacode::waveform::WaveformData>& waveformData);
     std::shared_ptr<const miacode::waveform::WaveformData> waveformData() const;

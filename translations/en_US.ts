@@ -3849,6 +3849,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Key tracks</source>
         <translation>Key tracks</translation>
     </message>
+    <message id="visual.subdivision">
+        <source>Subdivision</source>
+        <translation>Subdivision</translation>
+    </message>
     <message id="visual.view">
         <source>Timeline</source>
         <translation>Timeline</translation>

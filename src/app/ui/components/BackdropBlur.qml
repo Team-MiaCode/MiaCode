@@ -19,6 +19,7 @@ Item {
     // A dropdown in a dialog also samples that dialog, which is a sibling of
     // the dropdown in Overlay. The current popup never enters its own source.
     readonly property Item overlaySource: {
+        if (!root.popup) return null
         const overlay = root.popup.Overlay.overlay
         let item = root.popup.parent
         while (item && item !== overlay) {

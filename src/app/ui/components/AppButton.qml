@@ -6,6 +6,7 @@ import MiaCode.UI
 // Shared push button — geometry mirrors v1 dialogPushButtonStyleSheet.
 Button {
     id: root
+    property var colorScheme: Theme.colors
 
     // Primary actions use an accent fill. High-risk actions use the danger fill.
     property bool emphasized: false
@@ -33,12 +34,12 @@ Button {
         font: root.font
         color: {
             if (!root.enabled)
-                return Theme.colors.text.disabled
+                return root.colorScheme.text.disabled
             if (root.destructive)
-                return Theme.colors.text.onDanger
+                return root.colorScheme.text.onDanger
             if (root.emphasized)
-                return Theme.colors.text.onAccent
-            return Theme.colors.text.primary
+                return root.colorScheme.text.onAccent
+            return root.colorScheme.text.primary
         }
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
@@ -47,13 +48,13 @@ Button {
 
     background: HoverChrome {
         id: chrome
-        baseColor: !root.enabled ? Theme.colors.background.elevated
-                   : root.destructive ? Theme.colors.danger.primary
-                   : root.emphasized ? Theme.colors.accent.primary
-                   : Theme.colors.background.elevated
-        stateColors: root.destructive ? Theme.colors.dangerState
-                   : root.emphasized ? Theme.colors.accentState
-                   : Theme.colors.buttonState
+        baseColor: !root.enabled ? root.colorScheme.background.elevated
+                   : root.destructive ? root.colorScheme.danger.primary
+                   : root.emphasized ? root.colorScheme.accent.primary
+                   : root.colorScheme.background.elevated
+        stateColors: root.destructive ? root.colorScheme.dangerState
+                   : root.emphasized ? root.colorScheme.accentState
+                   : root.colorScheme.buttonState
         selected: root.selected || root.checked
         hovered: root.hovered
         pressed: root.down

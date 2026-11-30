@@ -1,6 +1,7 @@
 #include "timeline/quick/TimelineQuickStateBridge.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QDir>
 
@@ -227,6 +228,39 @@ QVariantMap TimelineQuickStateBridge::musicalPosition(double second) const
     const double beat = 1.0 + (second - bars.at(index)) / step;
     return {{"measure", index + 1}, {"beat", beat}, {"bpm", 240.0 / (denominator * step)},
             {"downbeat", qAbs(second - bars.at(index)) < 1e-7}};
+}
+
+// Guide times are display-only. Restart their phase at each real measure or tempo change.
+QVariantList TimelineQuickStateBridge::subdivisionGuides(double start, double end, int division) const
+{
+    QVariantList guides;
+    const auto& bars = snapshot_.measureLineSeconds;
+    if (bars.isEmpty() || !(end > start) || division < 1 || division > 32) return guides;
+    constexpr double epsilon = 1e-7;
+    const auto next = std::upper_bound(bars.cbegin(), bars.cend(), start);
+    auto bar = next == bars.cbegin() ? next : next - 1;
+    for (; bar != bars.cend() && *bar < end - epsilon; ++bar) {
+        const auto index = bar - bars.cbegin();
+        const double step = snapshot_.measureLineBeatStepSeconds.value(index)
+            * snapshot_.measureLineMeterDenominators.value(index) / division;
+        if (!(step > epsilon)) continue;
+        const double limit = bar + 1 == bars.cend() ? end : qMin(end, *(bar + 1));
+        const double first = qMax(0.0, std::ceil((start - epsilon - *bar) / step));
+        for (double tick = first; *bar + tick * step < limit - epsilon; ++tick)
+            guides.append(*bar + tick * step);
+    }
+    return guides;
+}
+
+double TimelineQuickStateBridge::waveformPeak() const
+{
+    float peak = 0;
+    if (waveformData_ && !waveformData_->levels.isEmpty()) {
+        // The coarsest pyramid level already contains the extrema of the entire track.
+        for (const auto& column : waveformData_->levels.constLast().columns)
+            peak = qMax(peak, qMax(qAbs(column.min), qAbs(column.max)));
+    }
+    return peak;
 }
 
 QVariantList TimelineQuickStateBridge::waveformPeaks(double start, double end, int samples) const

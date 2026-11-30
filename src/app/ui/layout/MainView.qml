@@ -390,6 +390,7 @@ Item {
 
             MainToolBar {
                 id: mainToolBar
+                visualWorkspace: splitView.activeVisualWorkspace
                 color: chromeHost.sharedNativeMaterial || integratedInTitleBar ? "transparent"
                     : Theme.chromeSurfaceColor(Theme.colors.background.activityBar)
                 y: root.platform.nativeMenuBar

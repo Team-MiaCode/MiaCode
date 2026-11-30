@@ -13,10 +13,12 @@ Item {
     required property color lineColor
     required property color accent
     required property color panelColor
+    property int subdivision: 4
+    readonly property real waveformPeak: timeline?.waveformPeak ?? 0
     readonly property int gutter: 40
     readonly property int header: 27
     readonly property real laneWidth: Math.max(1, (width - gutter) / 8)
-    readonly property real lockY: header + (height - header) * 0.62
+    readonly property real lockY: header + (height - header) * 0.82
     property int heldAnchor: -1
     readonly property int anchorSlot: heldAnchor >= 0 ? heldAnchor : (controller?.slotId ?? -1)
     readonly property int firstSlot: Math.max(0, anchorSlot - Math.ceil((height - lockY) / rowGap) - 1)
@@ -67,24 +69,41 @@ Item {
         ctx.beginPath()
         ctx.rect(0, header, width, Math.max(0, height - header))
         ctx.clip()
+        // Draw the envelope and musical guides underneath every note and hit line.
+        for (let i = 0; timeline && i + 1 < rows.length; ++i) {
+            const start = rows[i].second
+            const end = rows[i + 1].second
+            const y = yAt(rows[i].slotId)
+            if (y < header || y - rowGap > height || end <= start) continue
+            if (waveformPeak > 0) {
+                const peaks = timeline.waveformPeaks(start, end, Math.ceil(rowGap / 3))
+                ctx.fillStyle = "#79b9b7"
+                ctx.globalAlpha = 0.32
+                const h = rowGap / peaks.length
+                for (let j = 0; j < peaks.length; ++j) {
+                    const w = (width - gutter) * Math.sqrt(Math.min(1, peaks[j] / waveformPeak))
+                    ctx.fillRect(gutter + (width - gutter - w) / 2, y - (j + 1) * h, w, h)
+                }
+            }
+            ctx.fillStyle = muted
+            ctx.globalAlpha = 0.32
+            for (const time of timeline.subdivisionGuides(start, end, subdivision)) {
+                const guideY = y - rowGap * (time - start) / (end - start)
+                ctx.fillRect(gutter, Math.round(guideY), width - gutter, 1)
+            }
+            ctx.globalAlpha = 1
+        }
         for (let i = 0; i < rows.length; ++i) {
             const row = rows[i]
             const y = yAt(row.slotId)
             if (y < header - rowGap || y > height + rowGap) continue
             const timing = timeline?.musicalPosition(row.second)
-            if (timeline && i + 1 < rows.length) {
-                const peaks = timeline.waveformPeaks(row.second, rows[i+1].second, Math.ceil(rowGap / 3))
-                ctx.fillStyle = muted
-                ctx.globalAlpha = 0.19
-                for (let j = 0; j < peaks.length; ++j) {
-                    const w = peaks[j] * (width - gutter)
-                    ctx.fillRect((width + gutter - w) / 2, y - (j + 1) * rowGap / peaks.length, w, 3)
-                }
-                ctx.globalAlpha = 1
-            }
             const locked = row.slotId === controller.slotId
-            ctx.fillStyle = locked ? accent : timing?.downbeat ? muted : lineColor
+            ctx.fillStyle = locked ? "#ef5364" : timing?.downbeat ? muted : lineColor
+            // Keep off-grid slot boundaries faint so changing division also reads on dense charts.
+            ctx.globalAlpha = locked || timing?.downbeat ? 1 : 0.22
             ctx.fillRect(gutter, y, width - gutter, locked ? 3 : 1)
+            ctx.globalAlpha = 1
             if (timing?.downbeat) {
                 ctx.fillStyle = muted
                 ctx.fillText(String(timing.measure), gutter / 2, y)
@@ -92,16 +111,16 @@ Item {
             for (const b of badges(row)) {
                 const n = b.note
                 const selected = controller.selectedNote === n.noteId
-                ctx.fillStyle = n.editable ? (n.isBreak ? "#e8a153" : accent) : muted
+                ctx.fillStyle = n.editable ? (n.isBreak ? "#ff7043" : row.notes.length >= 2 ? "#ffd640" : "#ff82af") : muted
                 ctx.globalAlpha = n.editable || selected ? 1 : 0.68
                 ctx.fillRect(b.x - b.width / 2, y - 7, b.width, 14)
                 ctx.globalAlpha = 1
                 if (selected || n.isEx) {
-                    ctx.strokeStyle = ink
-                    ctx.lineWidth = selected ? 3 : 1
+                    ctx.strokeStyle = n.isEx ? "#ffffff" : ink
+                    ctx.lineWidth = selected ? 3 : 2
                     ctx.strokeRect(b.x - b.width / 2, y - 8, b.width, 16)
                 }
-                ctx.fillStyle = panelColor
+                ctx.fillStyle = n.editable ? "#271c22" : panelColor
                 ctx.fillText(n.touchPad || (n.editable ? String(n.key) : n.kind.slice(0,1).toUpperCase()), b.x, y)
             }
             if (locked && controller.dragKey > 0) {
@@ -120,6 +139,7 @@ Item {
         onHeightChanged: requestPaint()
     }
     onRowsChanged: drawing.requestPaint()
+    onSubdivisionChanged: drawing.requestPaint()
     onRowGapChanged: drawing.requestPaint()
     onAnchorSlotChanged: drawing.requestPaint()
     onInkChanged: drawing.requestPaint()

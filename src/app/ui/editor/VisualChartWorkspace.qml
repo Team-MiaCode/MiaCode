@@ -13,6 +13,9 @@ FocusScope {
     readonly property alias codeHost: code
     property bool codeOpen: false
     property real zoom: 1
+    property int subdivision: 4
+    property Item backgroundSource
+    readonly property var panelColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property bool hasTaps: controller?.notes.some(n => n.editable) ?? false
     readonly property bool visualChartCanvas: true
@@ -59,6 +62,12 @@ FocusScope {
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }
+    component PanelCaption: Caption {
+        color: root.panelColors.text.heading
+    }
+    component PanelButton: AppButton {
+        colorScheme: root.panelColors
+    }
     component Rule: Rectangle {
         Layout.fillWidth: true
         implicitHeight: 1
@@ -68,23 +77,6 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.margins: Theme.panelPadding
-            Caption { text: qsTrId("editor.visual_chart.mode") }
-            AppButton {
-                objectName: "visualCodeToggle"
-                text: qsTrId(root.codeOpen ? "visual.code.hide" : "visual.code.show")
-                selected: root.codeOpen
-                onClicked: root.codeOpen = !root.codeOpen
-            }
-            AppButton {
-                objectName: "visualExit"
-                text: qsTrId("visual.exit")
-                onClicked: root.controller.enabled = false
-            }
-        }
-        Rule {}
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -102,6 +94,7 @@ FocusScope {
                     controller: root.controller
                     timeline: root.timeline
                     rowGap: 30 * root.zoom
+                    subdivision: root.subdivision
                     ink: Theme.colors.text.primary
                     muted: Theme.colors.text.secondary
                     lineColor: Theme.separatorColor
@@ -114,6 +107,18 @@ FocusScope {
                 id: tools
                 Layout.preferredWidth: Math.max(196, Math.min(270, root.width * 0.245))
                 Layout.fillHeight: true
+                background: Item {
+                    Loader {
+                        anchors.fill: parent
+                        active: root.visible && !!root.backgroundSource && Theme.backgroundActive && Theme.blurMaterialsEnabled
+                        sourceComponent: BackdropBlur {
+                            sourceItem: root.backgroundSource
+                            popup: null
+                            cornerRadius: 0
+                        }
+                    }
+                    Rectangle { anchors.fill: parent; color: "#df181c20" }
+                }
                 clip: true
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -121,11 +126,11 @@ FocusScope {
                     width: tools.availableWidth - 2 * Theme.panelPadding
                     x: Theme.panelPadding
                     spacing: 7
-                    Caption {
+                    PanelCaption {
                         Layout.topMargin: Theme.panelPadding
                         text: qsTrId("visual.view")
                     }
-                    Caption {
+                    PanelCaption {
                         font.weight: Font.Normal
                         text: root.position?.bpm ? qsTrId("visual.position")
                             .arg(root.position.measure).arg(Number(root.position.beat.toFixed(2)))
@@ -133,34 +138,72 @@ FocusScope {
                     }
                     RowLayout {
                         Layout.fillWidth: true
-                        AppButton {
+                        PanelButton {
                             text: qsTrId("visual.previous")
                             Layout.fillWidth: true
                             enabled: root.controller?.slotId > 0
                             onClicked: root.controller.seekSlot(root.controller.slotId - 1)
                         }
-                        AppButton {
+                        PanelButton {
                             text: qsTrId("visual.next")
                             Layout.fillWidth: true
                             enabled: root.controller?.slotId >= 0 && root.controller.slotId + 1 < root.controller.slotCount
                             onClicked: root.controller.seekSlot(root.controller.slotId + 1)
                         }
                     }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        PanelCaption {
+                            text: qsTrId("visual.subdivision")
+                            font.pixelSize: Theme.compactFontSize
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Repeater {
+                                model: [4, 8, 12, 16, 24, 32]
+                                delegate: PanelButton {
+                                    required property int modelData
+                                    objectName: "visualSubdivision_" + modelData
+                                    Layout.preferredWidth: 1
+                                    Layout.fillWidth: true
+                                    leftPadding: 0
+                                    rightPadding: 0
+                                    text: String(modelData)
+                                    selected: root.subdivision === modelData
+                                    Accessible.checkable: true
+                                    Accessible.checked: selected
+                                    Accessible.name: qsTrId("visual.subdivision") + " " + text
+                                    onClicked: root.subdivision = modelData
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: parent.width * 0.55
+                                        height: 2
+                                        color: root.panelColors.accent.soft
+                                        visible: parent.selected
+                                    }
+                                }
+                            }
+                        }
+                    }
                     LabeledSlider {
+                        colorScheme: root.panelColors
                         label: qsTrId("visual.zoom")
                         labelWidth: 42
                         from: 65; to: 200; stepSize: 5
                         value: root.zoom * 100
                         onMoved: value => root.zoom = value / 100
                     }
-                    Rule {}
-                    Caption { text: qsTrId("visual.tools") }
+                    Rule { color: root.panelColors.toggle.border }
+                    PanelCaption { text: qsTrId("visual.tools") }
                     GridLayout {
                         columns: 2
                         Layout.fillWidth: true
                         Repeater {
                             model: ["Tap", "Hold", "Slide", "Touch"]
-                            delegate: AppButton {
+                            delegate: PanelButton {
                                 id: tool
                                 required property int index
                                 required property string modelData
@@ -177,13 +220,13 @@ FocusScope {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         text: ["●", "▮", "↗", "◇"][tool.index]
-                                        color: tool.enabled ? Theme.colors.accent.focus : Theme.colors.text.disabled
+                                        color: tool.enabled ? root.panelColors.accent.soft : root.panelColors.text.secondary
                                         font.pixelSize: 21
                                     }
                                     Text {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
-                                        color: tool.enabled ? Theme.colors.text.primary : Theme.colors.text.disabled
+                                        color: tool.enabled ? root.panelColors.text.primary : root.panelColors.text.secondary
                                         text: tool.modelData + (tool.enabled ? "" : " · " + qsTrId("visual.pending"))
                                         font.pixelSize: Theme.compactFontSize
                                     }
@@ -191,14 +234,15 @@ FocusScope {
                             }
                         }
                     }
-                    Rule {}
+                    Rule { color: root.panelColors.toggle.border }
                     RowLayout {
                         Layout.fillWidth: true
-                        Caption {
+                        PanelCaption {
                             text: root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
                                                 : qsTrId("visual.defaults")
                         }
-                        ChromeRow {
+                        PanelButton {
+                            implicitWidth: contentItem.implicitWidth + 8
                             visible: !!root.selected
                             text: qsTrId("visual.deselect")
                             onClicked: root.controller.press(-1, 0)
@@ -207,6 +251,7 @@ FocusScope {
                     Repeater {
                         model: ["b", "x"]
                         delegate: AppCheckBox {
+                            colorScheme: root.panelColors
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
@@ -217,23 +262,35 @@ FocusScope {
                             onClicked: root.controller.toggleModifier(modelData)
                         }
                     }
-                    AppButton {
+                    PanelButton {
                         Layout.fillWidth: true
                         enabled: !!root.selected?.editable
                         text: qsTrId("visual.delete")
                         onClicked: root.controller.removeSelected()
                     }
-                    Rule {}
-                    Caption { text: qsTrId("visual.transform") }
-                    Repeater {
-                        model: ["mirror_lr", "mirror_ud", "rotate_cw_45", "rotate_ccw_45"]
-                        delegate: AppButton {
-                            required property string modelData
-                            Layout.fillWidth: true
-                            objectName: "visualTransform_" + modelData
-                            enabled: root.hasTaps
-                            text: qsTrId((modelData.startsWith("mirror_") ? "visual." : "action.transform.") + modelData)
-                            onClicked: root.controller.transformSlot(modelData)
+                    Rule { color: root.panelColors.toggle.border }
+                    PanelCaption { text: qsTrId("visual.transform") }
+                    GridLayout {
+                        columns: 2
+                        rowSpacing: 2
+                        columnSpacing: 4
+                        uniformCellWidths: true
+                        Layout.fillWidth: true
+                        Repeater {
+                            model: ["mirror_lr", "mirror_ud", "rotate_cw_45", "rotate_ccw_45"]
+                            delegate: PanelButton {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                font.pixelSize: Theme.compactFontSize
+                                leftPadding: 2
+                                rightPadding: 2
+                                Tooltip { visible: parent.hovered; text: parent.text }
+                                objectName: "visualTransform_" + modelData
+                                enabled: root.hasTaps
+                                text: qsTrId((modelData.startsWith("mirror_") ? "visual." : "action.transform.") + modelData)
+                                onClicked: root.controller.transformSlot(modelData)
+                            }
                         }
                     }
                     Item { implicitHeight: 4 }

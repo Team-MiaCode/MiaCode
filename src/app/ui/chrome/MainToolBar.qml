@@ -21,6 +21,7 @@ Rectangle {
     signal showDetachedPreviewRequested()
     signal unavailableFeatureRequested(string featureName)
 
+    property Item visualWorkspace
     property bool sidebarActive: false
     property bool bottomActive: false
     property bool saveEnabled: false
@@ -151,6 +152,7 @@ Rectangle {
         }
         ToolBarButton {
             objectName: "toggleSidebarButton"
+            visible: !root.visualWorkspace
             iconSource: Qt.resolvedUrl("icons/panel-left.svg")
             filledIconSource: Qt.resolvedUrl("icons/panel-left-fill.svg")
             tooltip: root.sidebarActive ? qsTrId("qml.close_sidebar") : qsTrId("qml.open_sidebar")
@@ -158,12 +160,31 @@ Rectangle {
             onClicked: root.toggleSidebarRequested()
         }
         ToolBarButton {
+            visible: !root.visualWorkspace
             iconSource: Qt.resolvedUrl("icons/panel-bottom.svg")
             filledIconSource: Qt.resolvedUrl("icons/panel-bottom-fill.svg")
             tooltip: root.bottomActive ? qsTrId("qml.close_bottom_panel") : qsTrId("qml.open_bottom_panel")
             enabled: root.bottomPanelEnabled
             active: root.bottomActive
             onClicked: root.toggleBottomRequested()
+        }
+        ToolBarButton {
+            objectName: "visualCodeToggle"
+            visible: !!root.visualWorkspace
+            active: root.visualWorkspace?.codeOpen ?? false
+            iconSource: Qt.resolvedUrl("icons/panel-bottom.svg")
+            filledIconSource: Qt.resolvedUrl("icons/panel-bottom-fill.svg")
+            label: active ? qsTrId("visual.code.hide") : qsTrId("visual.code.show")
+            tooltip: label
+            onClicked: root.visualWorkspace.codeOpen = !root.visualWorkspace.codeOpen
+        }
+        ToolBarButton {
+            objectName: "visualExit"
+            visible: !!root.visualWorkspace
+            iconSource: Qt.resolvedUrl("icons/chevron-left.svg")
+            label: qsTrId("visual.exit")
+            tooltip: label
+            onClicked: root.visualWorkspace.controller.enabled = false
         }
     }
 

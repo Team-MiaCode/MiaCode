@@ -10,6 +10,7 @@ Item {
     property var visualChartEditor: null
     readonly property bool visualChartAvailable: viewState.difficultyEditorActive && documentSession.hasDocument
                                                 && !pages.overlayActive && !exportVideoActive
+    readonly property Item activeVisualWorkspace: visualWorkspaceActive ? visualArea : null
     readonly property bool visualWorkspaceActive: visualChartAvailable && !!visualChartEditor?.enabled
     property int previousDetachedVisibility: Window.Hidden
     onVisualWorkspaceActiveChanged: {
@@ -546,6 +547,7 @@ Item {
 
     VisualChartWorkspace {
         id: visualArea
+        backgroundSource: root.backgroundSource
         anchors.fill: parent
         visible: root.visualWorkspaceActive
         controller: root.visualChartEditor
