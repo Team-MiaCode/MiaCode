@@ -1,4 +1,5 @@
 #include "app/ui/editor/ScintillaEditorBridge.h"
+#include "app/ui/preview/NoteImageProvider.h"
 #include "timeline/TimelineQuickModel.h"
 #include "timeline/quick/TimelineQuickStateBridge.h"
 #include "tools/ui/TestDocumentBridge.h"
@@ -7,8 +8,11 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QSignalSpy>
+#include <QScopedValueRollback>
 #include <QStandardPaths>
 #include <QTest>
+#include <QtTest/qtestwheel.h>
+#include <QQuickImageProvider>
 #include <memory>
 
 using namespace miacode;
@@ -27,8 +31,24 @@ class VisualChartWorkspaceSpec final : public QObject
     PreviewSurface* preview = nullptr;
     DocumentModel document{notifications, workspace, files, analysis, requests, port, preview};
     VisualChartEditorController controller{workspace, analysis};
+    QString skinDirectory = QStringLiteral(MIACODE_SOURCE_ROOT "/assets/skin/skinSD");
     QQmlEngine engine;
     std::unique_ptr<ScintillaEditorBridge> source;
+
+    std::unique_ptr<QQuickWindow> createWindow()
+    {
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nWindow {}", {});
+        return std::unique_ptr<QQuickWindow>(qobject_cast<QQuickWindow*>(component.create()));
+    }
+
+    static QQuickItem* findItem(QQuickItem* parent, const QString& name)
+    {
+        if (parent->objectName() == name) return parent;
+        for (auto* child : parent->childItems())
+            if (auto* item = findItem(child, name)) return item;
+        return nullptr;
+    }
 
     std::unique_ptr<QQuickItem> surface(const QString& name, QVariantMap properties)
     {
@@ -44,6 +64,7 @@ private slots:
     void initTestCase()
     {
         QStandardPaths::setTestModeEnabled(true);
+        registerNoteImageProvider(&engine, [this] { return skinDirectory; });
         engine.addImportPath(QStringLiteral(MIACODE_QML_SPEC_IMPORT_ROOT));
         qmlRegisterType<ScintillaEditorBridge>("WorkspaceSpec", 1, 0, "SourceEditor");
         QQmlComponent component(&engine);
@@ -96,7 +117,7 @@ private slots:
     void linkedMouseSurfaces()
     {
         TimelineQuickStateBridge bridge;
-        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"rowGap", 40},
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"pixelsPerSecond", 80},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"panelColor", "black"},
             {"lineColor", "gray"}, {"accent", "cyan"}});
         auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
@@ -159,7 +180,7 @@ private slots:
 
     void trackAppearance()
     {
-        const QString chart = "(120){4}1x/3h[4:1],2b/5,3,,";
+        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6[4:1],";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 2);
         TimelineQuickModel parser;
@@ -172,7 +193,7 @@ private slots:
         level.columns[26].max = 0.25f; // Strong transient near the end of the first slot.
         audio->levels.append(level);
         bridge.setWaveformData(audio);
-        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"rowGap", 40},
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"pixelsPerSecond", 80},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"panelColor", "black"},
             {"lineColor", "gray"}, {"accent", "cyan"}});
         QVERIFY(tracks);
@@ -187,14 +208,22 @@ private slots:
             return image.pixelColor(qRound(x * image.devicePixelRatio()), qRound(y * image.devicePixelRatio()));
         };
         QImage image;
-        QTRY_VERIFY(!(image = window.grabWindow()).isNull() && pixel(image, 53, y - 3) == QColor("#ffd640"));
-        // The subpixel-aligned white outline blends slightly with the underlying canvas.
-        const QColor exStroke = pixel(image, 53, y - 8);
-        QVERIFY(exStroke.lightness() > 210 && exStroke.saturation() < 20);
-        QCOMPARE(pixel(image, 93, y - 43), QColor("#ff7043"));
-        QCOMPARE(pixel(image, 133, y - 83), QColor("#ff82af"));
-        QCOMPARE(pixel(image, 195, y + 1), QColor("#ef5364"));
-        QCOMPARE(pixel(image, 45, y - 13), QColor(Qt::black));
+        // Verify the actual QML image provider and its composed EX sprites.
+        const QStringList expected{"tap_each_ex", "hold_each", "tap_break_ex", "tap_each", "tap", "slide"};
+        auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("noteicon"));
+        for (int i = 0; i < expected.size(); ++i) {
+            auto* icon = findItem(tracks.get(), "visualNote_" + QString::number(i));
+            QVERIFY(icon);
+            QCOMPARE(icon->property("source").toUrl().path(), "/" + expected.at(i));
+            QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready
+            const auto sprite = provider->requestImage(expected.at(i), nullptr, {});
+            QVERIFY(sprite.width() > 1 && sprite.height() > 1);
+            QCOMPARE(icon->opacity() < 1, i == 1 || i == 5);
+        }
+        QVERIFY(provider->requestImage("tap_each_ex", nullptr, {}) != provider->requestImage("tap_each", nullptr, {}));
+        QVERIFY(provider->requestImage("tap_break_ex", nullptr, {}) != provider->requestImage("tap_break", nullptr, {}));
+        QTRY_VERIFY(!(image = window.grabWindow()).isNull() && pixel(image, 195, y + 1) == QColor("#ef5364"));
+        QCOMPARE(pixel(image, 355, y - 13), QColor(Qt::black));
         const QColor pulse = pixel(image, 45, y - 29);
         QCOMPARE(pulse, pixel(image, 355, y - 29));
         QVERIFY(pulse.green() > pulse.red() && pulse.green() > 35 && pulse.green() < 110);
@@ -202,6 +231,13 @@ private slots:
         tracks->setProperty("subdivision", 8);
         const QColor oldGrid = pixel(image, 195, y - 20);
         QTRY_VERIFY(pixel(window.grabWindow(), 195, y - 20) != oldGrid);
+        const auto sd = provider->requestImage("tap", nullptr, {});
+        QScopedValueRollback<QString> skin(skinDirectory, QStringLiteral(MIACODE_SOURCE_ROOT "/assets/skin/skinDX"));
+        tracks->setProperty("iconSkinRevision", "dx");
+        auto* tap = findItem(tracks.get(), "visualNote_4");
+        QTRY_COMPARE(tap->property("source").toUrl().query(), "skin=dx");
+        QTRY_COMPARE(tap->property("status").toInt(), 1);
+        QVERIFY(sd != provider->requestImage("tap", nullptr, {}));
         QCOMPARE(document.documentRevision(), revision);
     }
 
@@ -211,10 +247,8 @@ private slots:
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1040}, {"height", 800}});
         QVERIFY(area);
-        QQmlComponent windowComponent(&engine);
-        windowComponent.setData("import QtQuick\nWindow {}", {});
-        std::unique_ptr<QQuickWindow> qmlWindow(qobject_cast<QQuickWindow*>(windowComponent.create()));
-        QVERIFY2(qmlWindow, qPrintable(windowComponent.errorString()));
+        auto qmlWindow = createWindow();
+        QVERIFY(qmlWindow);
         auto& window = *qmlWindow;
         QQmlComponent toolbarComponent(&engine);
         toolbarComponent.setData("import MiaCode.UI\nMainToolBar {}", {});
@@ -246,17 +280,10 @@ private slots:
         QSignalSpy frame(&window, &QQuickWindow::frameSwapped);
         window.update();
         QTRY_VERIFY(!frame.isEmpty());
-        // Repeater delegates are visual children of the layout.
-        auto findItem = [](auto&& self, QQuickItem* parent, const QString& name) -> QQuickItem* {
-            if (parent->objectName() == name) return parent;
-            for (auto* child : parent->childItems())
-                if (auto* match = self(self, child, name)) return match;
-            return nullptr;
-        };
-        auto* rotate = findItem(findItem, area.get(), "visualTransform_rotate_cw_45");
-        auto* left = findItem(findItem, area.get(), "visualTransform_mirror_lr");
-        auto* up = findItem(findItem, area.get(), "visualTransform_mirror_ud");
-        auto* counter = findItem(findItem, area.get(), "visualTransform_rotate_ccw_45");
+        auto* rotate = findItem(area.get(), "visualTransform_rotate_cw_45");
+        auto* left = findItem(area.get(), "visualTransform_mirror_lr");
+        auto* up = findItem(area.get(), "visualTransform_mirror_ud");
+        auto* counter = findItem(area.get(), "visualTransform_rotate_ccw_45");
         QVERIFY(rotate && left && up && counter);
         QCOMPARE(center(left).y(), center(up).y());
         QCOMPARE(center(rotate).y(), center(counter).y());
@@ -267,7 +294,7 @@ private slots:
         const int slotCount = controller.slotCount();
         const auto revision = document.documentRevision();
         for (int division : {4, 8, 12, 16, 24, 32}) {
-            auto* button = findItem(findItem, area.get(), "visualSubdivision_" + QString::number(division));
+            auto* button = findItem(area.get(), "visualSubdivision_" + QString::number(division));
             QVERIFY(button);
             QTest::mouseClick(&window, Qt::LeftButton, {}, center(button));
             QCOMPARE(tracks->property("subdivision").toInt(), division);
@@ -281,13 +308,102 @@ private slots:
         QTest::keySequence(&window, QKeySequence::Undo);
         QTRY_COMPARE(document.chartText(), original);
         QTRY_COMPARE(controller.slotId(), 0);
-        auto* check = findItem(findItem, area.get(), "visualModifier_b");
+        auto* check = findItem(area.get(), "visualModifier_b");
         QVERIFY(check);
         const bool previous = controller.defaultBreak();
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(check));
         QCOMPARE(controller.defaultBreak(), !previous);
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(exit));
         QVERIFY(!controller.enabled());
+    }
+
+    void scrollAndStep_data()
+    {
+        QTest::addColumn<int>("division");
+        for (const int value : {4, 8, 12, 16, 24, 32})
+            QTest::newRow(qPrintable(QString::number(value))) << value;
+    }
+
+    void scrollAndStep()
+    {
+        QFETCH(int, division);
+        TimelineQuickModel parser;
+        QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
+        TimelineQuickStateBridge timeline;
+        timeline.setTimelineData(parser.snapshot());
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 800}, {"subdivision", division}});
+        QVERIFY(area);
+        auto qmlWindow = createWindow();
+        QVERIFY(qmlWindow);
+        auto& window = *qmlWindow;
+        window.resize(1080, 800);
+        area->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* next = findItem(area.get(), "visualNext");
+        auto* previous = findItem(area.get(), "visualPrevious");
+        auto* zoom = findItem(area.get(), "visualZoom");
+        QVERIFY(tracks && next && previous && zoom);
+        const QPoint onTracks = tracks->mapToScene(tracks->boundingRect().center()).toPoint();
+        const auto click = [&](QQuickItem* button) {
+            QTest::mouseClick(&window, Qt::LeftButton, {}, button->mapToScene(button->boundingRect().center()).toPoint());
+        };
+        const auto revision = document.documentRevision();
+        const double step = 2.0 / division;
+        QTest::wheelEvent(&window, onTracks, {0, 60});
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QTest::wheelEvent(&window, onTracks, {0, 60});
+        QCOMPARE(controller.playheadSecond(), 1.25 + step);
+        QCOMPARE(controller.slotId(), division == 4 ? 1 : -1);
+        QVERIFY(timeline.subdivisionGuides(1.25, 2.0, division).contains(controller.playheadSecond()));
+        if (division != 4) {
+            const QPoint blank = tracks->mapToScene({tracks->width() - 4, tracks->property("lockY").toDouble()}).toPoint();
+            QTest::mouseClick(&window, Qt::LeftButton, {}, blank);
+            QCOMPARE(controller.slotId(), -1);
+            controller.press(-1, 6);
+            controller.release(6);
+            QCOMPARE(document.documentRevision(), revision);
+        }
+        click(previous);
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(controller.slotId(), 0);
+        click(next);
+        QCOMPARE(controller.playheadSecond(), 1.25 + step);
+        if (division > 4) QTest::wheelEvent(&window, onTracks, {0, (division / 4 - 1) * 120});
+        QCOMPARE(controller.playheadSecond(), 1.75);
+        QCOMPARE(controller.slotId(), 1);
+        QTest::wheelEvent(&window, onTracks, {0, -120 * (division / 4 + 1)});
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(zoom->property("to").toDouble(), 500.0);
+        QTest::wheelEvent(&window, onTracks, {0, 120 * 60}, {}, Qt::ControlModifier);
+        QCOMPARE(area->property("zoom").toDouble(), 5.0);
+        QCOMPARE(zoom->property("value").toDouble(), 500.0);
+        QTest::wheelEvent(&window, onTracks, {0, -120 * 60}, {}, Qt::ControlModifier);
+        QCOMPARE(area->property("zoom").toDouble(), 0.5);
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
+    void stepWithoutAnySourceSlots()
+    {
+        document.setChartText("(120){4}");
+        QTRY_VERIFY(analysis.parsedSnapshot().available
+            && analysis.parsedSnapshot().editMap.version.revision == document.documentRevision());
+        QCOMPARE(controller.slotCount(), 0);
+        TimelineQuickModel parser;
+        QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
+        TimelineQuickStateBridge timeline;
+        timeline.setTimelineData(parser.snapshot());
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 80},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"panelColor", "black"},
+            {"lineColor", "gray"}, {"accent", "cyan"}, {"subdivision", 16}});
+        QVERIFY(tracks && tracks->property("canStepForward").toBool());
+        QVERIFY(QMetaObject::invokeMethod(tracks.get(), "stepGrid", Q_ARG(QVariant, 1)));
+        QCOMPARE(controller.playheadSecond(), 1.375);
+        QCOMPARE(controller.slotId(), -1);
+        QCOMPARE(document.chartText(), "(120){4}");
     }
 
     void timelineTimingAndWaveform()
@@ -304,6 +420,15 @@ private slots:
         QCOMPARE(bridge.subdivisionGuides(1.25, 1.75, 8), (QVariantList{1.25, 1.50}));
         QCOMPARE(bridge.subdivisionGuides(1.75, 2.25, 16), (QVariantList{1.75, 1.875, 2.0, 2.125}));
         QCOMPARE(bridge.subdivisionGuides(3.0, 3.5, 8), (QVariantList{3.0, 3.25, 3.375}));
+        QCOMPARE(bridge.steppedGridSecond(3.2, 16, 1, 0), 3.25);
+        QCOMPARE(bridge.steppedGridSecond(3.25, 16, -1, 0), 3.125);
+        QCOMPARE(bridge.steppedGridSecond(3.25, 16, 1, 0), 3.3125);
+        QCOMPARE(bridge.steppedGridSecond(3.25, 16, 1, 3.3), 3.25);
+        // Three quarter beats per bar: one sixteenth of this bar is 1.5 / 16 s.
+        QVERIFY(parser.rebuildFromText("(120){4}1,|| 3/4\n2,3,4,", 1.25));
+        bridge.setTimelineData(parser.snapshot());
+        QCOMPARE(bridge.steppedGridSecond(1.75, 16, 1, 0), 1.84375);
+        QCOMPARE(bridge.subdivisionGuides(1.75, 1.9, 16), (QVariantList{1.75, 1.84375}));
         auto audio = std::make_shared<waveform::WaveformData>();
         audio->durationSeconds = 1;
         audio->levels.append({0.25, {{0,0.2f}, {0,0.2f}, {-0.8f,0}, {-0.8f,0}}});

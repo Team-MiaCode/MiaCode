@@ -147,6 +147,7 @@ miacode_add_dev_tool(document_model_save_spec TEST
 miacode_add_dev_tool(visual_chart_workspace_spec TEST
     SOURCES
         src/tools/editor/VisualChartWorkspaceSpec.cpp
+        src/app/ui/preview/NoteImageProvider.cpp
         ${MIACODE_DOCUMENT_SPEC_SOURCES}
         src/app/services/AnalysisProjection.cpp
         src/app/services/EditorSyncController.cpp

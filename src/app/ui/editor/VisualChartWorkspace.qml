@@ -13,6 +13,8 @@ FocusScope {
     readonly property alias codeHost: code
     property bool codeOpen: false
     property real zoom: 1
+    property string iconSkinRevision: ""
+    property real transportEnd: 0
     property int subdivision: 4
     property Item backgroundSource
     readonly property var panelColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
@@ -22,7 +24,7 @@ FocusScope {
     property int gridRevision: 0
     readonly property var position: {
         const revision = gridRevision
-        return controller?.slotId >= 0 ? timeline?.musicalPosition(controller.slotSecond) : null
+        return controller?.enabled ? timeline?.musicalPosition(controller.playheadSecond) : null
     }
     Connections {
         target: root.timeline
@@ -93,7 +95,10 @@ FocusScope {
                     Layout.fillHeight: true
                     controller: root.controller
                     timeline: root.timeline
-                    rowGap: 30 * root.zoom
+                    pixelsPerSecond: 120 * root.zoom
+                    iconSkinRevision: root.iconSkinRevision
+                    transportEnd: root.transportEnd
+                    onZoomSteps: steps => root.zoom = Math.max(0.5, Math.min(5, (Math.round(root.zoom * 100) + 10 * steps) / 100))
                     subdivision: root.subdivision
                     ink: Theme.colors.text.primary
                     muted: Theme.colors.text.secondary
@@ -141,14 +146,16 @@ FocusScope {
                         PanelButton {
                             text: qsTrId("visual.previous")
                             Layout.fillWidth: true
-                            enabled: root.controller?.slotId > 0
-                            onClicked: root.controller.seekSlot(root.controller.slotId - 1)
+                            objectName: "visualPrevious"
+                            enabled: tracks.canStepBack
+                            onClicked: tracks.stepGrid(-1)
                         }
                         PanelButton {
                             text: qsTrId("visual.next")
                             Layout.fillWidth: true
-                            enabled: root.controller?.slotId >= 0 && root.controller.slotId + 1 < root.controller.slotCount
-                            onClicked: root.controller.seekSlot(root.controller.slotId + 1)
+                            objectName: "visualNext"
+                            enabled: tracks.canStepForward
+                            onClicked: tracks.stepGrid(1)
                         }
                     }
                     ColumnLayout {
@@ -192,7 +199,8 @@ FocusScope {
                         colorScheme: root.panelColors
                         label: qsTrId("visual.zoom")
                         labelWidth: 42
-                        from: 65; to: 200; stepSize: 5
+                        objectName: "visualZoom"
+                        from: 50; to: 500; stepSize: 5
                         value: root.zoom * 100
                         onMoved: value => root.zoom = value / 100
                     }

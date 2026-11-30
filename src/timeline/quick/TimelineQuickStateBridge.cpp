@@ -230,26 +230,52 @@ QVariantMap TimelineQuickStateBridge::musicalPosition(double second) const
             {"downbeat", qAbs(second - bars.at(index)) < 1e-7}};
 }
 
-// Guide times are display-only. Restart their phase at each real measure or tempo change.
-QVariantList TimelineQuickStateBridge::subdivisionGuides(double start, double end, int division) const
+// A tempo or meter change can truncate a bar. Restart at the published bar
+// origin, retaining the local meter's full duration for its subdivision spacing.
+double TimelineQuickStateBridge::adjacentGridSecond(double second, int division, bool forward) const
+{
+    constexpr double epsilon = 1e-7;
+    const auto& bars = snapshot_.measureLineSeconds;
+    if (bars.isEmpty() || division < 1 || division > 32) return second;
+    const double probe = forward ? second + epsilon : second - epsilon;
+    const auto next = std::upper_bound(bars.cbegin(), bars.cend(), probe);
+    if (next == bars.cbegin()) return forward ? bars.first() : second;
+    const auto i = next - bars.cbegin() - 1;
+    const double origin = bars.at(i);
+    const double step = snapshot_.measureLineBeatStepSeconds.value(i)
+        * snapshot_.measureLineMeterNumerators.value(i) / division;
+    if (step <= epsilon) return second;
+    const double fraction = (probe - origin) / step;
+    if (!forward) return origin + std::floor(fraction) * step;
+    const double tick = origin + (std::floor(fraction) + 1) * step;
+    return next != bars.cend() && tick >= *next - epsilon ? *next : tick;
+}
+
+QVariantList TimelineQuickStateBridge::subdivisionGuides(double start, double end, int division, double upperLimit) const
 {
     QVariantList guides;
-    const auto& bars = snapshot_.measureLineSeconds;
-    if (bars.isEmpty() || !(end > start) || division < 1 || division > 32) return guides;
-    constexpr double epsilon = 1e-7;
-    const auto next = std::upper_bound(bars.cbegin(), bars.cend(), start);
-    auto bar = next == bars.cbegin() ? next : next - 1;
-    for (; bar != bars.cend() && *bar < end - epsilon; ++bar) {
-        const auto index = bar - bars.cbegin();
-        const double step = snapshot_.measureLineBeatStepSeconds.value(index)
-            * snapshot_.measureLineMeterDenominators.value(index) / division;
-        if (!(step > epsilon)) continue;
-        const double limit = bar + 1 == bars.cend() ? end : qMin(end, *(bar + 1));
-        const double first = qMax(0.0, std::ceil((start - epsilon - *bar) / step));
-        for (double tick = first; *bar + tick * step < limit - epsilon; ++tick)
-            guides.append(*bar + tick * step);
+    const double limit = upperLimit > 0 ? upperLimit : snapshot_.durationSeconds;
+    double previous = qMax(0.0, start) - 2e-7; // Include a tick exactly at the lower viewport edge.
+    for (;;) {
+        const double tick = adjacentGridSecond(previous, division, true);
+        if (!(tick > previous && tick < end - 1e-7 && tick <= limit)) break;
+        guides.append(tick);
+        previous = tick;
     }
     return guides;
+}
+
+double TimelineQuickStateBridge::steppedGridSecond(double second, int division, int steps, double upperLimit) const
+{
+    const double end = upperLimit > 0 ? upperLimit : snapshot_.durationSeconds;
+    const bool forward = steps > 0;
+    while (steps != 0) {
+        const double tick = adjacentGridSecond(second, division, forward);
+        if (tick < 0 || tick > end || tick == second) break;
+        second = tick;
+        steps += forward ? -1 : 1;
+    }
+    return second;
 }
 
 double TimelineQuickStateBridge::waveformPeak() const

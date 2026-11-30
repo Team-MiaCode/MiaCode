@@ -54,7 +54,8 @@ public:
     const TimelineRenderSnapshot& renderSnapshot() const;
     Q_INVOKABLE QVariantMap musicalPosition(double second) const;
     double waveformPeak() const;
-    Q_INVOKABLE QVariantList subdivisionGuides(double start, double end, int division) const;
+    Q_INVOKABLE double steppedGridSecond(double second, int division, int steps, double upperLimit) const;
+    Q_INVOKABLE QVariantList subdivisionGuides(double start, double end, int division, double upperLimit = 0) const;
     Q_INVOKABLE QVariantList waveformPeaks(double start, double end, int samples) const;
     void setWaveformData(const std::shared_ptr<const miacode::waveform::WaveformData>& waveformData);
     std::shared_ptr<const miacode::waveform::WaveformData> waveformData() const;
@@ -170,6 +171,7 @@ private:
     void bumpOverlayRevision();
     void bumpOverlayDynamicRevision();
 
+    double adjacentGridSecond(double second, int division, bool forward) const;
     TimelineRenderSnapshot snapshot_;
     std::shared_ptr<const miacode::waveform::WaveformData> waveformData_;
     QHash<quint64, QVector<miacode::timeline::TimelineMuriMarkerPlacement>> muriMarkersByLocation_;

@@ -7,7 +7,7 @@ Item {
     readonly property bool visualChartCanvas: true
     required property var controller
     required property var timeline
-    required property real rowGap
+    required property real pixelsPerSecond
     required property color ink
     required property color muted
     required property color lineColor
@@ -19,15 +19,44 @@ Item {
     readonly property int header: 27
     readonly property real laneWidth: Math.max(1, (width - gutter) / 8)
     readonly property real lockY: header + (height - header) * 0.82
-    property int heldAnchor: -1
-    readonly property int anchorSlot: heldAnchor >= 0 ? heldAnchor : (controller?.slotId ?? -1)
-    readonly property int firstSlot: Math.max(0, anchorSlot - Math.ceil((height - lockY) / rowGap) - 1)
-    readonly property var rows: {
-        const current = controller?.slotId ?? -1
-        if (!visible || current < 0) return []
-        return controller.rows(firstSlot, Math.ceil(height / rowGap) + 5)
+    property string iconSkinRevision: ""
+    property real transportEnd: 0
+    signal zoomSteps(int steps)
+    property bool holding: false
+    property real heldSecond: 0
+    readonly property real cursor: controller?.enabled ? controller.playheadSecond : 0
+    readonly property real anchor: holding ? heldSecond : cursor
+    readonly property real startSecond: anchor - (height - lockY) / pixelsPerSecond
+    readonly property real endSecond: anchor + (lockY - header) / pixelsPerSecond
+    property int gridRevision: 0
+    readonly property var guides: {
+        const revision = gridRevision
+        return visible && controller?.enabled
+            ? timeline?.subdivisionGuides(startSecond, endSecond, subdivision, transportEnd) ?? [] : []
     }
-    function yAt(slot) { return lockY - (slot - anchorSlot) * rowGap }
+    function stepped(steps) {
+        const revision = gridRevision
+        return visible && controller?.enabled
+            ? timeline?.steppedGridSecond(cursor, subdivision, steps, transportEnd) ?? cursor : cursor
+    }
+    readonly property bool canStepBack: stepped(-1) < cursor
+    readonly property bool canStepForward: stepped(1) > cursor
+    function stepGrid(steps) {
+        const target = stepped(steps)
+        if (target !== cursor) controller.seekGrid(target)
+    }
+
+    // Buffer one lane width so resizing and scrolling never clip a visible note head.
+    readonly property point range: {
+        const count = controller?.slotCount
+        const margin = laneWidth / pixelsPerSecond
+        return visible && count ? controller.rowRange(startSecond - margin, endSecond + margin) : Qt.point(0, 0)
+    }
+    readonly property var rows: {
+        const count = controller?.slotCount
+        return count && range.y ? controller.rows(range.x, range.y) : []
+    }
+    function yAt(second) { return lockY - (second - anchor) * pixelsPerSecond }
     function laneAt(x) {
         return x >= gutter && x < width ? 1 + Math.floor((x - gutter) / laneWidth) : 0
     }
@@ -35,18 +64,24 @@ Item {
         if (note.key >= 1 && note.key <= 8) return note.key
         return Number((note.touchPad || "").slice(1)) || 0
     }
-    // Split same-key badges across their lane, so each stacked head can be hit.
-    function badges(row) {
-        const groups = Array.from({length: 9}, () => [])
-        for (const note of row.notes) groups[track(note)].push(note)
+    // Images, selection and pointer hit tests use the same centered head bounds.
+    readonly property var markers: {
         const result = []
-        for (let lane = 0; lane <= 8; ++lane) {
-            const group = groups[lane]
-            const span = lane === 0 ? gutter : laneWidth
-            const origin = lane === 0 ? 0 : gutter + (lane - 1) * laneWidth
-            for (let n = 0; n < group.length; ++n) {
-                const w = span / group.length
-                result.push({ note: group[n], x: origin + (n + 0.5) * w, width: Math.max(2, w * 0.83) })
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i]
+            const before = i > 0 ? row.second - rows[i - 1].second : Infinity
+            const after = i + 1 < rows.length ? rows[i + 1].second - row.second : Infinity
+            const groups = Array.from({length: 9}, () => [])
+            for (const note of row.notes) groups[track(note)].push(note)
+            for (let lane = 0; lane <= 8; ++lane) {
+                const group = groups[lane]
+                const span = lane === 0 ? gutter : laneWidth
+                const origin = lane === 0 ? 0 : gutter + (lane - 1) * laneWidth
+                for (let n = 0; n < group.length; ++n) {
+                    const cell = span / group.length
+                    const size = Math.max(2, Math.min(cell, Math.min(before, after) * pixelsPerSecond) * 0.82)
+                    result.push({note: group[n], row, x: origin + (n + 0.5) * cell, size})
+                }
             }
         }
         return result
@@ -65,70 +100,37 @@ Item {
             ctx.fillStyle = ink
             ctx.fillText(String(lane + 1), x + laneWidth / 2, header / 2)
         }
+        if (!controller?.enabled || height <= header) return
         ctx.save()
         ctx.beginPath()
-        ctx.rect(0, header, width, Math.max(0, height - header))
+        ctx.rect(0, header, width, height - header)
         ctx.clip()
-        // Draw the envelope and musical guides underneath every note and hit line.
-        for (let i = 0; timeline && i + 1 < rows.length; ++i) {
-            const start = rows[i].second
-            const end = rows[i + 1].second
-            const y = yAt(rows[i].slotId)
-            if (y < header || y - rowGap > height || end <= start) continue
-            if (waveformPeak > 0) {
-                const peaks = timeline.waveformPeaks(start, end, Math.ceil(rowGap / 3))
-                ctx.fillStyle = "#79b9b7"
-                ctx.globalAlpha = 0.32
-                const h = rowGap / peaks.length
-                for (let j = 0; j < peaks.length; ++j) {
-                    const w = (width - gutter) * Math.sqrt(Math.min(1, peaks[j] / waveformPeak))
-                    ctx.fillRect(gutter + (width - gutter - w) / 2, y - (j + 1) * h, w, h)
-                }
-            }
-            ctx.fillStyle = muted
+        if (waveformPeak > 0) {
+            const peaks = timeline.waveformPeaks(startSecond, endSecond, Math.ceil((height - header) / 3))
+            ctx.fillStyle = "#79b9b7"
             ctx.globalAlpha = 0.32
-            for (const time of timeline.subdivisionGuides(start, end, subdivision)) {
-                const guideY = y - rowGap * (time - start) / (end - start)
-                ctx.fillRect(gutter, Math.round(guideY), width - gutter, 1)
-            }
-            ctx.globalAlpha = 1
-        }
-        for (let i = 0; i < rows.length; ++i) {
-            const row = rows[i]
-            const y = yAt(row.slotId)
-            if (y < header - rowGap || y > height + rowGap) continue
-            const timing = timeline?.musicalPosition(row.second)
-            const locked = row.slotId === controller.slotId
-            ctx.fillStyle = locked ? "#ef5364" : timing?.downbeat ? muted : lineColor
-            // Keep off-grid slot boundaries faint so changing division also reads on dense charts.
-            ctx.globalAlpha = locked || timing?.downbeat ? 1 : 0.22
-            ctx.fillRect(gutter, y, width - gutter, locked ? 3 : 1)
-            ctx.globalAlpha = 1
-            if (timing?.downbeat) {
-                ctx.fillStyle = muted
-                ctx.fillText(String(timing.measure), gutter / 2, y)
-            }
-            for (const b of badges(row)) {
-                const n = b.note
-                const selected = controller.selectedNote === n.noteId
-                ctx.fillStyle = n.editable ? (n.isBreak ? "#ff7043" : row.notes.length >= 2 ? "#ffd640" : "#ff82af") : muted
-                ctx.globalAlpha = n.editable || selected ? 1 : 0.68
-                ctx.fillRect(b.x - b.width / 2, y - 7, b.width, 14)
-                ctx.globalAlpha = 1
-                if (selected || n.isEx) {
-                    ctx.strokeStyle = n.isEx ? "#ffffff" : ink
-                    ctx.lineWidth = selected ? 3 : 2
-                    ctx.strokeRect(b.x - b.width / 2, y - 8, b.width, 16)
-                }
-                ctx.fillStyle = n.editable ? "#271c22" : panelColor
-                ctx.fillText(n.touchPad || (n.editable ? String(n.key) : n.kind.slice(0,1).toUpperCase()), b.x, y)
-            }
-            if (locked && controller.dragKey > 0) {
-                ctx.strokeStyle = accent
-                ctx.lineWidth = 2
-                ctx.strokeRect(gutter + (controller.dragKey - 1) * laneWidth + 2, y - 10, laneWidth - 4, 20)
+            const h = (height - header) / peaks.length
+            for (let j = 0; j < peaks.length; ++j) {
+                const w = (width - gutter) * Math.sqrt(Math.min(1, peaks[j] / waveformPeak))
+                ctx.fillRect(gutter + (width - gutter - w) / 2, height - (j + 1) * h, w, h)
             }
         }
+        for (const row of rows) {
+            ctx.globalAlpha = 0.22
+            ctx.fillStyle = lineColor
+            ctx.fillRect(gutter, Math.round(yAt(row.second)), width - gutter, 1)
+        }
+        for (const time of guides) {
+            const y = Math.round(yAt(time))
+            const timing = timeline.musicalPosition(time)
+            ctx.fillStyle = muted
+            ctx.globalAlpha = timing.downbeat ? 1 : 0.32
+            ctx.fillRect(gutter, y, width - gutter, 1)
+            if (timing.downbeat) ctx.fillText(String(timing.measure), gutter / 2, y)
+        }
+        ctx.globalAlpha = 1
+        ctx.fillStyle = "#ef5364"
+        ctx.fillRect(gutter, yAt(cursor), width - gutter, 3)
         ctx.restore()
     }
     Canvas {
@@ -140,23 +142,69 @@ Item {
     }
     onRowsChanged: drawing.requestPaint()
     onSubdivisionChanged: drawing.requestPaint()
-    onRowGapChanged: drawing.requestPaint()
-    onAnchorSlotChanged: drawing.requestPaint()
+    onPixelsPerSecondChanged: drawing.requestPaint()
+    onAnchorChanged: drawing.requestPaint()
+    onCursorChanged: drawing.requestPaint()
+    onGuidesChanged: drawing.requestPaint()
     onInkChanged: drawing.requestPaint()
-    onAccentChanged: drawing.requestPaint()
     onLineColorChanged: drawing.requestPaint()
     onPanelColorChanged: drawing.requestPaint()
     onMutedChanged: drawing.requestPaint()
     Connections {
-        target: root.controller
-        function onSelectionChanged() { drawing.requestPaint() }
-    }
-    Connections {
         target: root.timeline
-        function onMusicalGridChanged() { drawing.requestPaint() }
+        function onMusicalGridChanged() { ++root.gridRevision }
         function onWaveformDataChanged() { drawing.requestPaint() }
     }
-
+    Item {
+        y: root.header
+        width: root.width
+        height: Math.max(0, root.height - y)
+        clip: true
+        Repeater {
+            model: root.markers
+            delegate: Item {
+                id: head
+                required property var modelData
+                readonly property var note: modelData.note
+                readonly property string sprite: "image://noteicon/" + note.icon + "?skin=" + root.iconSkinRevision
+                x: modelData.x - width / 2
+                y: root.yAt(modelData.row.second) - root.header - height / 2
+                width: modelData.size
+                height: width
+                Image {
+                    objectName: "visualNote_" + head.note.noteId
+                    anchors.fill: parent
+                    source: head.note.icon ? head.sprite : ""
+                    fillMode: Image.PreserveAspectFit
+                    opacity: head.note.editable ? 1 : 0.62
+                    mipmap: true
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: !head.note.icon
+                    text: "?"
+                    color: root.muted
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    visible: root.controller?.selectedNote === head.note.noteId
+                    color: "transparent"
+                    border.color: root.accent
+                    border.width: 2
+                    radius: 3
+                }
+                Image {
+                    visible: root.controller?.selectedNote === head.note.noteId && root.controller.dragKey > 0
+                    x: root.gutter + (root.controller.dragKey - 0.5) * root.laneWidth - head.modelData.x
+                    width: head.width
+                    height: width
+                    source: visible ? head.sprite : ""
+                    fillMode: Image.PreserveAspectFit
+                    opacity: 0.55
+                }
+            }
+        }
+    }
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -164,12 +212,17 @@ Item {
         property int downId: -1
         property point down
         property real wheelRemainder: 0
+        property bool zoomWheel: false
         onWheel: event => {
+            const zoom = (event.modifiers & Qt.ControlModifier) !== 0
+            if (zoom !== zoomWheel) wheelRemainder = 0
+            zoomWheel = zoom
             wheelRemainder += event.angleDelta.y || event.pixelDelta.y * 4
             const steps = Math.trunc(wheelRemainder / 120)
             if (steps && !pressed) {
                 wheelRemainder -= steps * 120
-                root.controller.seekSlot(Math.max(0, Math.min(root.controller.slotCount - 1, root.controller.slotId + steps)))
+                if (zoom) root.zoomSteps(steps)
+                else root.stepGrid(steps)
             }
             event.accepted = true
         }
@@ -178,32 +231,41 @@ Item {
             downId = -1
             down = Qt.point(mouse.x, mouse.y)
             if (mouse.y < root.header) return
-            const id = root.anchorSlot + Math.round((root.lockY - mouse.y) / root.rowGap)
-            const row = root.rows.find(r => r.slotId === id)
-            if (!row) return
-            const key = root.laneAt(mouse.x)
-            if (Math.abs(mouse.y - root.yAt(id)) <= 9) {
-                const b = root.badges(row).find(b => Math.abs(b.x - mouse.x) <= b.width / 2)
-                if (b) downId = b.note.noteId
+            const hit = root.markers.find(b => Math.abs(b.x - mouse.x) <= b.size / 2
+                && Math.abs(root.yAt(b.row.second) - mouse.y) <= b.size / 2)
+            let row = hit?.row
+            if (hit) downId = hit.note.noteId
+            else {
+                if (mouse.button === Qt.RightButton) return
+                // Blank space targets the closest visible grid line or real slot.
+                const time = root.anchor + (root.lockY - mouse.y) / root.pixelsPerSecond
+                const nearest = (best, value) => Math.abs(value - time) < Math.abs(best - time) ? value : best
+                const guide = root.guides.reduce(nearest, Infinity)
+                const slotTime = root.rows.reduce((best, r) => nearest(best, r.second), Infinity)
+                if (Math.abs(slotTime - time) * root.pixelsPerSecond <= root.laneWidth / 2
+                        && Math.abs(slotTime - time) <= Math.abs(guide - time) + 1e-7)
+                    row = root.rows.find(r => r.second === slotTime)
+                else if (Number.isFinite(guide)) root.controller.seekGrid(guide)
             }
-            if (mouse.button === Qt.RightButton && downId < 0) return
-            root.heldAnchor = root.anchorSlot
-            root.controller.pressSlot(id, downId, key)
+            if (!row) return
+            root.heldSecond = root.anchor
+            root.holding = true
+            root.controller.pressSlot(row.slotId, downId, root.laneAt(mouse.x))
         }
         onPositionChanged: mouse => {
-            if (root.heldAnchor >= 0 && (pressedButtons & Qt.LeftButton) && downId >= 0)
+            if (root.holding && (pressedButtons & Qt.LeftButton) && downId >= 0)
                 root.controller.move(root.laneAt(mouse.x))
         }
         onReleased: mouse => {
-            if (root.heldAnchor < 0) return
+            if (!root.holding) return
             if (mouse.button === Qt.RightButton) {
                 if (Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
                     root.controller.releaseDelete()
                 else root.controller.cancelGesture()
             } else root.controller.release(root.laneAt(mouse.x))
-            root.heldAnchor = -1
+            root.holding = false
         }
-        onCanceled: { root.controller?.cancelGesture(); root.heldAnchor = -1 }
+        onCanceled: { root.controller?.cancelGesture(); root.holding = false }
     }
-    onActiveFocusChanged: if (!activeFocus) { controller?.cancelGesture(); heldAnchor = -1 }
+    onActiveFocusChanged: if (!activeFocus) { controller?.cancelGesture(); holding = false }
 }

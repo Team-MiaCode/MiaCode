@@ -186,8 +186,9 @@ bool Bootstrap::start(const QString& startupOpenTarget)
     engine_ = std::make_unique<QQmlApplicationEngine>(this);
     miacode::LocaleService::instance().setQmlEngine(engine_.get());
     engine_->addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
-    registerNoteImageProvider(
-        engine_.get(), static_cast<PreviewModel*>(applicationContext_->preview()));
+    registerNoteImageProvider(engine_.get(), [preview = static_cast<PreviewModel*>(applicationContext_->preview())] {
+        return preview->currentSkinDirectory();
+    });
     ChartLibraryModel::registerCoverProvider(*engine_);
 
     windowChrome_ = std::make_unique<WindowChrome>(this);

@@ -31,6 +31,7 @@ void VisualChartEditorController::setEnabled(bool value)
 {
     if (enabled_ == value) return;
     enabled_ = value;
+    gridParked_ = false;
     refreshSnapshot();
     emit enabledChanged();
 }
@@ -51,6 +52,7 @@ void VisualChartEditorController::refreshSnapshot()
     if (restore_ && available && restore_->version == version && slot_ == restore_->slot && inSlot(restore_->note))
         selected_ = restore_->note;
     if (!enabled_ || available || (restore_ && restore_->version != version)) restore_.reset();
+    emit mapChanged();
     emit slotChanged();
     emit selectionChanged();
 }
@@ -61,16 +63,20 @@ int VisualChartEditorController::nearestSlot() const
     if (beats.isEmpty()) return -1;
     const auto next = std::lower_bound(beats.cbegin(), beats.cend(), playhead_,
         [](const simai::BeatSlot& beat, double second) { return beat.second < second; });
-    if (next == beats.cbegin()) return 0;
-    if (next == beats.cend()) return beats.size() - 1;
-    const auto previous = next - 1;
-    return (playhead_ - previous->second <= next->second - playhead_ ? previous : next) - beats.cbegin();
+    auto closest = next;
+    if (next != beats.cbegin() && (next == beats.cend() || playhead_ - (next - 1)->second <= next->second - playhead_))
+        closest = next - 1;
+    if (gridParked_ && std::abs(closest->second - playhead_) > 1e-7) return -1;
+    return int(closest - beats.cbegin());
 }
 
 void VisualChartEditorController::setPlayhead(double second)
 {
     if (!std::isfinite(second)) return;
+    if (std::abs(second - playhead_) > 1e-7) gridParked_ = false;
+    const bool changed = second != playhead_;
     playhead_ = second;
+    if (enabled_ && changed) emit playheadChanged();
     if (enabled_ && !press_) followPlayhead();
 }
 
@@ -105,19 +111,39 @@ QVariantList VisualChartEditorController::rows(int first, int count) const
     return result;
 }
 
+QPoint VisualChartEditorController::rowRange(double start, double end) const
+{
+    const auto& beats = map_.beatSlots;
+    const auto first = std::lower_bound(beats.cbegin(), beats.cend(), start,
+        [](const auto& slot, double second) { return slot.second < second; });
+    const auto last = std::upper_bound(first, beats.cend(), end,
+        [](double second, const auto& slot) { return second < slot.second; });
+    return {int(first - beats.cbegin()), int(last - first)};
+}
+
+void VisualChartEditorController::seekGrid(double second)
+{
+    if (!enabled_ || !map_.version.difficultyId || !std::isfinite(second) || map_.version != liveVersion()) return;
+    cancelGesture();
+    gridParked_ = true;
+    const bool changed = playhead_ != second;
+    playhead_ = second;
+    followPlayhead();
+    if (changed) emit playheadChanged();
+    emit seekRequested(second);
+}
+
 void VisualChartEditorController::seekSlot(int id)
 {
     if (!enabled_ || id < 0 || id >= slotCount() || map_.version != liveVersion()) return;
-    cancelGesture();
-    const double second = map_.beatSlots.at(id).second;
-    setPlayhead(second);
-    emit seekRequested(second);
+    seekGrid(map_.beatSlots.at(id).second);
 }
 
 void VisualChartEditorController::pressSlot(int slot, int noteId, int key)
 {
     const auto version = map_.version;
-    if (slot != slot_) seekSlot(slot);
+    if (slot < 0 || slot >= slotCount()) return;
+    if (slot != slot_ || playhead_ != map_.beatSlots.at(slot).second) seekSlot(slot);
     if (slot == slot_ && version == map_.version) press(noteId, key);
 }
 
@@ -128,7 +154,19 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
     const auto& slot = map_.beatSlots.at(id);
     for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
         const auto& note = map_.notes.at(i);
-        result.append(QVariantMap{{"noteId", i}, {"key", note.key}, {"kind", note.kind},
+        const bool slide = note.kind == "slide" || note.kind == "wifi";
+        const bool star = note.starTap || slide;
+        QString icon = star ? QStringLiteral("star") : note.kind;
+        const bool isBreak = slide ? note.headBreak : note.isBreak;
+        if (slide ? note.headMine : note.isMine) icon += "_mine";
+        else if (!icon.isEmpty()) {
+            if (isBreak) icon += "_break";
+            else if (slot.noteCount > 1) icon += "_each";
+            if (note.isEx && (star || note.kind == "hold" || note.kind == "tap")) icon += "_ex";
+            if (note.doubleStarTap) icon += "_double";
+        }
+        if (icon == "star") icon = "slide";
+        result.append(QVariantMap{{"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
             {"touchPad", note.touchPad}, {"editable", note.editable}, {"isBreak", note.isBreak}, {"isEx", note.isEx}});
     }
     return result;

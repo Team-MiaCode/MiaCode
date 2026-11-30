@@ -1,10 +1,9 @@
 #include "app/ui/preview/NoteImageProvider.h"
 
-#include "app/ui/preview/PreviewModel.h"
 #include "timeline/TimelineNoteAssets.h"
 
 #include <QImage>
-#include <QPointer>
+#include <utility>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
 
@@ -43,9 +42,9 @@ QImage visibleNoteImage(const QImage& source)
 class NoteImageProvider final : public QQuickImageProvider
 {
 public:
-    explicit NoteImageProvider(PreviewModel* model)
+    explicit NoteImageProvider(std::function<QString()> skinDirectory)
         : QQuickImageProvider(QQuickImageProvider::Image)
-        , model_(model)
+        , skinDirectory_(std::move(skinDirectory))
     {
     }
 
@@ -57,17 +56,16 @@ public:
             kind.truncate(queryPosition);
         }
 
-        const QString skinDirectory = model_->currentSkinDirectory();
-        if (skinDirectory != cachedSkinDirectory_ || icons_.isEmpty()) {
+        const QString skinDirectory = skinDirectory_();
+        if (skinDirectory != cachedSkinDirectory_ || assets_.noteIcons.isEmpty()) {
             cachedSkinDirectory_ = skinDirectory;
-            const auto assets = miacode::timeline::loadTimelineNoteAssets(skinDirectory);
-            for (const QString& type : {QStringLiteral("tap"), QStringLiteral("hold"),
-                     QStringLiteral("slide"), QStringLiteral("touch"), QStringLiteral("tap_break")}) {
-                icons_.insert(type, visibleNoteImage(assets.noteIcons.value(type).toImage()));
-            }
+            assets_ = miacode::timeline::loadTimelineNoteAssets(skinDirectory);
+            icons_.clear();
         }
-
-        QImage image = icons_.value(spriteTypeForKind(kind));
+        const QString type = spriteTypeForKind(kind);
+        if (!icons_.contains(type))
+            icons_.insert(type, visibleNoteImage(assets_.noteIcons.value(type).toImage()));
+        QImage image = icons_.value(type);
         if (image.isNull()) {
             image = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
             image.fill(Qt::transparent);
@@ -81,16 +79,17 @@ public:
     }
 
 private:
-    QPointer<PreviewModel> model_;
+    std::function<QString()> skinDirectory_;
+    miacode::timeline::TimelineNoteAssetSet assets_;
     QString cachedSkinDirectory_;
     QHash<QString, QImage> icons_;
 };
 
 } // namespace
 
-void registerNoteImageProvider(QQmlEngine* engine, PreviewModel* model)
+void registerNoteImageProvider(QQmlEngine* engine, std::function<QString()> skinDirectory)
 {
-    engine->addImageProvider(QStringLiteral("noteicon"), new NoteImageProvider(model));
+    engine->addImageProvider(QStringLiteral("noteicon"), new NoteImageProvider(std::move(skinDirectory)));
 }
 
 } // namespace miacode::ui

@@ -551,6 +551,8 @@ Item {
         anchors.fill: parent
         visible: root.visualWorkspaceActive
         controller: root.visualChartEditor
+        iconSkinRevision: root.previewSession?.iconSkinRevision ?? ""
+        transportEnd: root.previewSession?.durationSeconds ?? 0
         timeline: visible ? root.timelineSession.stateBridge : null
     }
 

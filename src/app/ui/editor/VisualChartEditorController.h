@@ -17,7 +17,8 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(int slotId READ slotId NOTIFY slotChanged)
     Q_PROPERTY(QVariantList notes READ notes NOTIFY slotChanged)
-    Q_PROPERTY(int slotCount READ slotCount NOTIFY slotChanged)
+    Q_PROPERTY(int slotCount READ slotCount NOTIFY mapChanged)
+    Q_PROPERTY(double playheadSecond READ playheadSecond NOTIFY playheadChanged)
     Q_PROPERTY(double slotSecond READ slotSecond NOTIFY slotChanged)
     Q_PROPERTY(bool defaultBreak READ defaultBreak NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultEx READ defaultEx NOTIFY defaultsChanged)
@@ -28,6 +29,7 @@ public:
     bool enabled() const { return enabled_; }
     void setEnabled(bool value);
     void setPlayhead(double second);
+    double playheadSecond() const { return playhead_; }
     int slotId() const { return slot_; }
     QVariantList notes() const;
     int slotCount() const { return map_.beatSlots.size(); }
@@ -35,6 +37,8 @@ public:
     bool defaultBreak() const { return defaultBreak_; }
     bool defaultEx() const { return defaultEx_; }
     Q_INVOKABLE QVariantList rows(int first, int count) const;
+    Q_INVOKABLE QPoint rowRange(double start, double end) const;
+    Q_INVOKABLE void seekGrid(double second);
     Q_INVOKABLE void seekSlot(int slot);
     Q_INVOKABLE void pressSlot(int slot, int noteId, int key);
     Q_INVOKABLE void releaseDelete();
@@ -58,6 +62,8 @@ signals:
     void defaultsChanged();
     void seekRequested(double second);
     void slotChanged();
+    void mapChanged();
+    void playheadChanged();
     void selectionChanged();
     void transactionRequested(const miacode::simai::ChartEditVersion& version,
                               const miacode::editor::SimaiTextEditTransaction& transaction);
@@ -79,6 +85,7 @@ private:
     int selected_ = -1;
     int dragKey_ = 0;
     bool enabled_ = false;
+    bool gridParked_ = false;
     bool defaultBreak_ = false;
     bool defaultEx_ = false;
 
