@@ -108,7 +108,19 @@ Item {
     }
     function marker(row, note, x, size, members = null) {
         const slide = note.kind === "slide" || note.kind === "wifi"
-        return {row, note, x, size, members, slide, sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
+        const route = []
+        if (slide) {
+            route.push({key: note.key, fraction: 0})
+            const parts = note.segments
+            for (let i = 0; i < parts.length; ++i) {
+                if (parts[i].shape.startsWith("V"))
+                    route.push({key: Number(parts[i].shape[1]), fraction: (i + 0.5) / parts.length})
+                route.push({key: parts[i].end, fraction: (i + 1) / parts.length})
+            }
+            // Read-only slides with custom timing still expose their parsed end lane.
+            if (!parts.length) route.push({key: note.endKey, fraction: 1})
+        }
+        return {row, note, x, size, members, slide, route, sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
             bodyWidth: slide ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
     readonly property var markers: {
@@ -164,7 +176,7 @@ Item {
         let distance = Infinity
         for (const m of tails) {
             if (!m.note.editable && !m.members) continue
-            const dx = Math.abs(x - m.x)
+            const dx = Math.abs(x - tailX(m))
             const dy = Math.abs(y - yAt(m.note.endSecond))
             const halfHeight = m.note.kind === "hold" ? Math.max(6, m.size * 0.3) : 6
             if (dx <= Math.max(6, m.bodyWidth / 2) + hitSlop && dy <= halfHeight + hitSlop && dx + dy < distance) {
@@ -176,15 +188,35 @@ Item {
     }
     readonly property var hoverTail: pointer.containsMouse && !controller?.playbackReadOnly
         ? tailAt(pointer.mouseX, pointer.mouseY) : null
+    function tailX(m) { return m.slide ? laneX(m.note.endKey) : displayedX(m) }
+    function slidePoint(m, index) {
+        const node = m.route[index]
+        const end = holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
+            ? pointer.draftEnd : m.note.endSecond
+        return Qt.point(laneX(node.key), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
+    }
+    function slideDistance(m, x, y) {
+        let best = Infinity
+        let a = slidePoint(m, 0)
+        for (let i = 1; i < m.route.length; ++i) {
+            const b = slidePoint(m, i)
+            const dx = b.x - a.x, dy = b.y - a.y
+            const length2 = dx * dx + dy * dy
+            const u = length2 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length2)) : 0
+            best = Math.min(best, Math.hypot(x - a.x - u * dx, y - a.y - u * dy))
+            a = b
+        }
+        return best
+    }
     function bodyAt(x, y) {
         let nearest = null
         let distance = Infinity
         for (const m of markers) {
-            const dx = Math.abs(x - m.x)
-            if (m.sustain && dx <= m.bodyWidth / 2 + hitSlop && dx < distance
-                    && y >= yAt(m.note.endSecond) - hitSlop && y <= yAt(m.slide ? m.note.traceSecond : m.note.second) + hitSlop) {
+            if (!m.sustain || y < yAt(m.note.endSecond) - hitSlop || y > yAt(m.note.second) + hitSlop) continue
+            const d = m.slide ? slideDistance(m, x, y) : Math.abs(x - m.x)
+            if (d <= m.bodyWidth / 2 + hitSlop && d < distance) {
                 nearest = m
-                distance = dx
+                distance = d
             }
         }
         return nearest
@@ -283,6 +315,15 @@ Item {
                 ctx.fillText(guide.label, 2, y)
             }
         }
+        ctx.globalAlpha = 0.42
+        ctx.fillStyle = muted
+        for (const m of markers) {
+            if (!m.slide || m.note.noteId !== m.note.groupFirst) continue
+            const top = yAt(m.note.traceSecond)
+            const bottom = Math.min(height, yAt(m.note.second))
+            for (let y = top + Math.max(0, Math.floor((header - top) / 7)) * 7; y < bottom; y += 7)
+                ctx.fillRect(m.x - 0.5, y, 1, Math.min(3, bottom - y))
+        }
         ctx.globalAlpha = 1
         ctx.fillStyle = "#ef5364"
         ctx.fillRect(gutter, yAt(cursor), width - gutter, 3)
@@ -375,45 +416,60 @@ Item {
         Repeater {
             model: root.markers.filter(m => m.slide)
             delegate: Item {
+                id: path
                 required property var modelData
                 readonly property var note: modelData.note
-                readonly property real traceY: root.yAt(note.traceSecond) - root.header
-                readonly property real topY: root.yAt(root.holding && pointer.downId === note.noteId && Number.isFinite(pointer.draftEnd)
-                    ? pointer.draftEnd : note.endSecond) - root.header
-                readonly property color tint: note.slideBreak ? "#ff8c64" : modelData.row.notes.length > 1 ? "#ffe15b" : "#77c9ff"
-                x: modelData.x
-                Item {
-                    id: arrowColumn
-                    objectName: "visualSlideArrows_" + parent.note.noteId
-                    readonly property real tailY: parent.topY
-                    x: -width / 2
-                    width: parent.modelData.bodyWidth
-                    y: Math.max(0, tailY)
-                    height: Math.max(0, Math.min(root.height - root.header, parent.traceY) - y)
-                    clip: true
-                    Image {
-                        objectName: "visualSlideTrack_" + arrowColumn.parent.note.noteId
-                        source: root.sprite("track/slide_track" + (arrowColumn.parent.note.slideBreak ? "_break"
-                            : arrowColumn.parent.modelData.row.notes.length > 1 ? "_each" : ""))
+                readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
+                    : modelData.row.notes.length > 1 ? "_each" : ""))
+                opacity: note.editable ? 1 : 0.62
+                Repeater {
+                    model: path.modelData.route.length - 1
+                    delegate: Item {
+                        id: leg
+                        required property int index
+                        objectName: "visualSlideLeg_" + path.note.noteId + "_" + index
+                        readonly property point from: root.slidePoint(path.modelData, index)
+                        readonly property point to: root.slidePoint(path.modelData, index + 1)
+                        readonly property real length: Math.hypot(to.x - from.x, to.y - from.y)
+                        // Local +Y runs from the end back to the start, so the skin's upward arrow points forward.
+                        x: to.x
+                        y: to.y - root.header
                         transformOrigin: Item.TopLeft
-                        width: Math.max(1, sourceSize.width)
-                        scale: arrowColumn.width / width
-                        readonly property real pitch: Math.max(1, sourceSize.height * scale)
-                        y: -((arrowColumn.y - arrowColumn.tailY) % pitch)
-                        height: (arrowColumn.height - y) / Math.max(0.000001, scale)
-                        fillMode: Image.TileVertically
-                        verticalAlignment: Image.AlignTop
-                        smooth: true
+                        rotation: Math.atan2(to.x - from.x, from.y - to.y) * 180 / Math.PI
+                        Item {
+                            id: strip
+                            width: path.modelData.bodyWidth
+                            x: -width / 2
+                            // Limit tiled geometry to the viewport, keeping the texture phase when scrolling.
+                            readonly property real rise: leg.from.y - leg.to.y
+                            y: rise > 0 ? Math.max(0, (root.header - width - leg.to.y) / rise * leg.length) : 0
+                            height: Math.max(0, (rise > 0 ? Math.min(leg.length,
+                                (root.height + width - leg.to.y) / rise * leg.length) : leg.length) - y)
+                            clip: true
+                            Image {
+                                objectName: "visualSlideTrack_" + path.note.noteId + "_" + leg.index
+                                source: path.texture
+                                transformOrigin: Item.TopLeft
+                                width: Math.max(1, sourceSize.width)
+                                scale: strip.width / width
+                                y: -(strip.y % Math.max(1, sourceSize.height * scale))
+                                height: (strip.height - y) / scale
+                                fillMode: Image.TileVertically
+                                verticalAlignment: Image.AlignTop
+                                smooth: true
+                            }
+                        }
+                        Rectangle {
+                            visible: leg.index + 2 < path.modelData.route.length
+                            width: Math.max(5, path.modelData.bodyWidth * 0.72)
+                            height: width
+                            x: -width / 2
+                            y: -height / 2
+                            radius: width / 2
+                            color: root.panelColor
+                            border.color: root.controller.selectedNote === path.note.noteId ? root.accent : root.ink
+                        }
                     }
-                }
-                Text {
-                    x: parent.modelData.bodyWidth / 2 + 2
-                    y: parent.topY
-                    color: parent.tint
-                    font.pixelSize: 11
-                    width: Math.max(22, root.laneWidth - parent.modelData.bodyWidth)
-                    elide: Text.ElideRight
-                    text: parent.note.segments.map(s => s.shape + s.end).join("")
                 }
             }
         }
@@ -495,7 +551,7 @@ Item {
             opacity: 0.65
         }
         Rectangle {
-            visible: root.holding && !pointer.ringHold && Number.isFinite(pointer.draftEnd)
+            visible: root.holding && !pointer.ringHold && !pointer.slideTail && Number.isFinite(pointer.draftEnd)
             x: pointer.draftX - width / 2
             y: root.yAt(Number.isFinite(pointer.draftEnd) ? pointer.draftEnd : pointer.headTime) - root.header
             width: Math.max(5, root.headSize * 0.45)
@@ -580,7 +636,7 @@ Item {
                 readonly property bool highlighted: modelData.note.editable && !root.controller?.playbackReadOnly
                     && (root.controller?.selectedNote === modelData.note.noteId
                         || root.hoverMarker?.note.noteId === modelData.note.noteId)
-                x: root.displayedX(modelData) - width / 2
+                x: root.tailX(modelData) - width / 2
                 readonly property bool ring: modelData.note.kind === "hold"
                 y: root.yAt((ring || modelData.slide) && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
                     ? pointer.draftEnd : modelData.note.endSecond) - root.header - (ring || modelData.slide ? height / 2 : 0)
@@ -651,6 +707,7 @@ Item {
         property bool tailHandle: false
         property bool sharedHead: false
         property bool drawLength: false
+        property bool slideTail: false
         property bool ringHold: false
         property bool draftEach: false
         property real headTime: 0
@@ -700,6 +757,7 @@ Item {
             sharedHead = false
             drawLength = false
             ringHold = false
+            slideTail = false
             draftEach = false
             down = Qt.point(mouse.x, mouse.y)
             if (mouse.y < root.header) return
@@ -768,6 +826,7 @@ Item {
                 }
                 return
             }
+            slideTail = hit.slide && tailHandle
             ringHold = hit.note.kind === "hold"
             headTime = hit.slide ? hit.note.traceSecond : hit.note.second
             draftX = hit.x

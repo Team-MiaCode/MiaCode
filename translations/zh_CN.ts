@@ -3963,7 +3963,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="visual.extend">
         <source>Extend</source>
-        <translation>续接下一段</translation>
+        <translation>续接</translation>
     </message>
     <message id="visual.shorten">
         <source>Trim end</source>
@@ -4027,7 +4027,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="visual.deselect">
         <source>Deselect</source>
-        <translation>取消选择</translation>
+        <translation>取消选中</translation>
     </message>
     <message id="visual.mirror_lr">
         <source>Flip horizontally</source>

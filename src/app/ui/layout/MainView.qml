@@ -509,6 +509,7 @@ Item {
             height: 23
             documentName: root.documentSession.hasDocument
                 ? root.documentSession.currentFilePath : ""
+            visualWorkspaceActive: splitView.visualWorkspaceActive
             cursorLine: state.editorCursorLine
             cursorColumn: state.editorCursorColumn
             selectionBeatText: splitView.selectionBeatStatusText

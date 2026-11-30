@@ -88,6 +88,57 @@ FocusScope {
         Layout.maximumWidth: 60
         Layout.alignment: Qt.AlignVCenter
     }
+    component PathButton: PanelButton {
+        id: chip
+        leftPadding: 8
+        rightPadding: 8
+        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+        font.pixelSize: Theme.compactFontSize
+        background: HoverChrome {
+            fillBounds: true
+            cornerRadius: height / 2
+            baseColor: root.panelColors.background.elevated
+            stateColors: root.panelColors.buttonState
+            borderColor: chip.selected ? root.panelColors.accent.focus : root.panelColors.toggle.border
+            borderWidth: 1
+            selected: chip.selected
+            hovered: chip.hovered
+            pressed: chip.down
+            focused: chip.visualFocus
+        }
+    }
+    component EndpointPicker: AppComboBox {
+        required property bool startKey
+        readonly property int lane: (startKey ? root.segment?.start : root.segment?.end) ?? 0
+        // S, Z and wifi always join opposite keys. Show the whole pair before moving either end.
+        readonly property bool oppositePair: ["s", "z", "w"].includes(root.segment?.shape)
+        function pair(key) {
+            const other = oppositePair ? (key + 3) % 8 + 1 : (startKey ? root.segment.end : root.segment.start)
+            return startKey ? [key, other] : [other, key]
+        }
+        readonly property var choices: {
+            if (!root.segment) return []
+            return [1, 2, 3, 4, 5, 6, 7, 8].filter(key => {
+                const ends = pair(key)
+                return key === lane || root.controller.slideEndpointsAllowed(ends[0], ends[1])
+            })
+        }
+        Accessible.name: qsTrId(startKey ? "visual.slide_start" : "visual.slide_end")
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 1
+        compact: true
+        model: oppositePair ? choices.map(key => pair(key).join(" → ")) : choices
+        currentIndex: choices.indexOf(lane)
+        displayText: lane ? String(lane) : ""
+        onActivated: i => {
+            const key = choices[i]
+            if (root.segment && key && key !== lane) {
+                const ends = pair(key)
+                root.controller.setSlideEndpoints(ends[0], ends[1])
+            }
+        }
+    }
     component IntegerField: AppTextField {
         id: integer
         required property string modelText
@@ -326,12 +377,19 @@ FocusScope {
                                 onClicked: { tracks.boxTool = false; root.controller.tool = modelData.toLowerCase() }
                                 contentItem: Column {
                                     spacing: 0
-                                    Text {
+                                    Item {
                                         width: parent.width
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: ["●", "▮", "↗", "◇"][tool.index]
-                                        color: tool.enabled ? root.panelColors.accent.soft : root.panelColors.text.secondary
-                                        font.pixelSize: 21
+                                        height: 28
+                                        Image {
+                                            objectName: "visualToolIcon_" + tool.modelData
+                                            anchors.centerIn: parent
+                                            width: tool.modelData === "Hold" ? 18 : tool.modelData === "Slide" ? 24 : 20
+                                            height: tool.modelData === "Hold" ? 26 : width
+                                            source: tracks.sprite(tool.modelData.toLowerCase())
+                                            sourceSize: Theme.iconSourceSize(width, height)
+                                            fillMode: tool.modelData === "Hold" ? Image.Stretch : Image.PreserveAspectFit
+                                            opacity: tool.enabled ? 1 : 0.6
+                                        }
                                     }
                                     Text {
                                         width: parent.width
@@ -354,9 +412,14 @@ FocusScope {
                                 : qsTrId("visual.defaults")
                         }
                         PanelButton {
-                            implicitWidth: contentItem.implicitWidth + 8
+                            objectName: "visualDeselect"
+                            Layout.preferredWidth: implicitHeight
+                            leftPadding: 0
+                            rightPadding: 0
                             visible: root.canEdit && !!root.selected
-                            text: qsTrId("visual.deselect")
+                            text: "×"
+                            Accessible.name: qsTrId("visual.deselect")
+                            Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                             onClicked: root.controller.press(-1, 0)
                         }
                     }
@@ -385,6 +448,8 @@ FocusScope {
                             Layout.fillWidth: true
                             ListView {
                                 id: branchList
+                                visible: (root.selected?.branchCount ?? 0) > 1
+                                onCountChanged: Qt.callLater(revealCurrent)
                                 objectName: "visualBranchPicker"
                                 orientation: ListView.Horizontal
                                 boundsBehavior: Flickable.StopAtBounds
@@ -397,14 +462,18 @@ FocusScope {
                                 model: root.selected?.branchCount ?? 0
                                 currentIndex: root.selected ? root.selected.noteId - root.selected.groupFirst : -1
                                 onCurrentIndexChanged: if (currentIndex >= 0) Qt.callLater(revealCurrent)
-                                onCountChanged: Qt.callLater(revealCurrent)
                                 function revealCurrent() {
                                     if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
                                 }
                                 delegate: PanelButton {
                                     required property int index
                                     objectName: "visualBranch_" + index
-                                    text: qsTrId("visual.branch").arg(index + 1)
+                                    text: String(index + 1)
+                                    Accessible.name: qsTrId("visual.branch").arg(index + 1)
+                                    implicitWidth: Math.max(implicitHeight, contentItem.implicitWidth + 12)
+                                    leftPadding: 5
+                                    rightPadding: 5
+                                    Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                                     selected: branchList.currentIndex === index
                                     onClicked: root.controller.selectBranch(root.selected.groupFirst + index)
                                 }
@@ -412,35 +481,69 @@ FocusScope {
                             }
                             PanelButton {
                                 id: addBranch
+                                implicitWidth: contentItem.implicitWidth + 16
+                                leftPadding: 8
+                                rightPadding: 8
                                 objectName: "visualAddBranch"
-                                text: qsTrId("visual.add_branch")
+                                text: branchList.visible ? "+" : qsTrId("visual.add_branch")
+                                Accessible.name: qsTrId("visual.add_branch")
+                                Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                                 onClicked: root.controller.addBranch()
                             }
                         }
-                        RowLayout {
+                        Flow {
+                            objectName: "visualSlidePathBar"
                             visible: !!root.selected?.editable && !!root.segment
                             Layout.fillWidth: true
-                            AppComboBox {
-                                objectName: "visualSegmentPicker"
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 38
-                                compact: true
-                                model: (root.selected?.segments ?? []).map((s, i) => qsTrId("visual.segment").arg(i + 1)
-                                    + " " + s.start + s.shape + s.end)
-                                currentIndex: root.controller?.segmentIndex ?? 0
-                                onActivated: i => root.controller.selectSegment(i)
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: implicitHeight
+                            spacing: 4
+                            Text {
+                                text: String(root.selected?.key ?? "")
+                                height: extendButton.height
+                                verticalAlignment: Text.AlignVCenter
+                                color: root.panelColors.text.heading
+                                font.family: Theme.uiFont
+                                font.bold: true
                             }
-                            PanelButton {
+                            Repeater {
+                                model: root.selected?.segments ?? []
+                                delegate: Row {
+                                    id: node
+                                    required property int index
+                                    required property var modelData
+                                    spacing: 2
+                                    Text {
+                                        text: "→"
+                                        height: segmentButton.height
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: root.panelColors.text.secondary
+                                    }
+                                    PathButton {
+                                        id: segmentButton
+                                        objectName: "visualSegment_" + node.index
+                                        text: node.modelData.shape + " " + node.modelData.end
+                                        Accessible.name: qsTrId("visual.segment").arg(node.index + 1) + " " + text
+                                        selected: root.controller.segmentIndex === node.index
+                                        onClicked: root.controller.selectSegment(node.index)
+                                    }
+                                    PathButton {
+                                        visible: node.index > 0 && node.index === (root.selected?.segments.length ?? 0) - 1
+                                        objectName: visible ? "visualShortenChain" : ""
+                                        text: "×"
+                                        Accessible.name: qsTrId("visual.shorten")
+                                        Tooltip { visible: parent.hovered; text: parent.Accessible.name }
+                                        onClicked: root.controller.shortenChain()
+                                    }
+                                }
+                            }
+                            PathButton {
+                                id: extendButton
                                 objectName: "visualExtendChain"
                                 enabled: root.selected?.kind !== "wifi"
-                                text: qsTrId("visual.extend")
+                                text: "+ " + qsTrId("visual.extend")
                                 onClicked: root.controller.extendChain()
-                            }
-                            PanelButton {
-                                objectName: "visualShortenChain"
-                                enabled: (root.selected?.segments.length ?? 0) > 1
-                                text: qsTrId("visual.shorten")
-                                onClicked: root.controller.shortenChain()
                             }
                         }
                         PanelCaption { text: root.selected ? qsTrId("visual.slide_shape") : qsTrId("visual.slide_draw") }
@@ -470,31 +573,11 @@ FocusScope {
                             }
                         }
                         RowLayout {
-                            id: endpoints
-                            readonly property var note: root.selected
-                            visible: !!note?.slideShape
+                            visible: !!root.segment
                             Layout.fillWidth: true
-                            AppComboBox {
-                                id: startLane
-                                model: [1, 2, 3, 4, 5, 6, 7, 8]
-                                currentIndex: (root.segment?.start ?? 1) - 1
-                                Accessible.name: qsTrId("visual.slide_start")
-                                Layout.fillWidth: true
-                            }
-                            PanelCaption { text: "→" }
-                            AppComboBox {
-                                id: endLane
-                                model: startLane.model
-                                currentIndex: (root.segment?.end ?? 1) - 1
-                                Accessible.name: qsTrId("visual.slide_end")
-                                Layout.fillWidth: true
-                            }
-                            CompactButton {
-                                text: qsTrId("visual.set_short")
-                                enabled: !!endpoints.note?.editable && root.controller.slideEndpointsAllowed(
-                                    startLane.currentIndex + 1, endLane.currentIndex + 1)
-                                onClicked: root.controller.setSlideEndpoints(startLane.currentIndex + 1, endLane.currentIndex + 1)
-                            }
+                            EndpointPicker { objectName: "visualSlideStartKey"; startKey: true }
+                            Text { text: "→"; color: root.panelColors.text.secondary }
+                            EndpointPicker { objectName: "visualSlideEndKey"; startKey: false }
                         }
                     }
                     ColumnLayout {

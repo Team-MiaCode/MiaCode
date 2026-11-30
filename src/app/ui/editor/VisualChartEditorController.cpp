@@ -75,6 +75,15 @@ void VisualChartEditorController::refreshSnapshot()
     segment_ = 0;
     dragKey_ = 0;
     map_ = available ? parsed.editMap : simai::ChartEditMap{};
+    playbackSlidePaths_.clear();
+    if (available) {
+        // Custom-timed chains can have a known playback path without editable source segments.
+        for (const auto& marker : parsed.parseResult.noteMarkers) {
+            const auto& keys = marker.slideSegmentKeys;
+            if (keys.size() > 1 || (keys.size() == 1 && keys.front().size() == 4 && keys.front()[1] == u'V'))
+                playbackSlidePaths_.insert(marker.parseOrder, keys);
+        }
+    }
     // Headless syntax is preserved for text editing only, including every shared-head branch.
     for (int i = 0; i < map_.notes.size(); ++i)
         if (!map_.notes.at(i).headless.isNull()) map_.notes[i].editable = false;
@@ -575,6 +584,12 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
         QVariantList segments;
         for (const auto& segment : note.segments)
             segments.append(QVariantMap{{"start", segment.startKey}, {"end", segment.endKey}, {"shape", segment.shape}});
+        if (slide && segments.isEmpty()) {
+            for (const QString& key : playbackSlidePaths_.value(note.parseOrder)) {
+                segments.append(QVariantMap{{"start", key.front().digitValue()}, {"end", key.back().digitValue()},
+                                            {"shape", key.mid(1, key.size() - 2)}});
+            }
+        }
         result.append(QVariantMap{{"segments", segments}, {"groupFirst", note.groupFirst}, {"branchCount", note.branchCount},
             {"slideShape", note.slideShape}, {"endKey", note.endKey},
             {"headBreak", note.headBreak}, {"slideBreak", note.trackBreak},

@@ -1210,18 +1210,18 @@ private slots:
         QCOMPARE(controller.notes().last().toMap()["isEx"].toBool(), !x);
         const auto solo = document.chartText();
         auto invokeButton = [&](const QString& name) {
-            auto* button = findItem(area.get(), name);
-            QVERIFY(button && button->isEnabled() && button->isVisible());
+            QQuickItem* button = nullptr;
+            QTRY_VERIFY2((button = findItem(area.get(), name)) && button->isEnabled() && button->isVisible(), qPrintable(name));
             QVERIFY(QMetaObject::invokeMethod(button, "click"));
         };
+        QVERIFY(!findItem(area.get(), "visualBranchPicker")->isVisible());
         invokeButton("visualAddBranch");
         QTRY_COMPARE(controller.selectedNote(), 5);
         const auto shared = document.chartText();
         QVERIFY(shared.contains('*'));
         invokeButton("visualExtendChain");
         QTRY_COMPARE(controller.segmentIndex(), 1);
-        auto* picker = findItem(area.get(), "visualSegmentPicker");
-        QVERIFY(picker && QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 0)));
+        invokeButton("visualSegment_0");
         QCOMPARE(controller.segmentIndex(), 0);
         invokeButton("visualShortenChain");
         QTRY_VERIFY(controller.mapReady() && document.chartText() == shared);
@@ -1634,7 +1634,7 @@ private slots:
 
     void offCursorHitTargetsAndJitter()
     {
-        document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1]/7-3[0.75##8:1],");
+        document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1]/7-3-8[0.75##8:1],");
         QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 5);
         TimelineQuickStateBridge timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 210},
@@ -1662,19 +1662,23 @@ private slots:
         click(laneX(tracks.get(), 1) + int(size / 2) + 6, headY, 0);
         click(laneX(tracks.get(), 3) + int(size / 2) + 6, headY - 50, 1);
         click(qRound(tracks->width() - tracks->property("touchWidth").toReal() / 2), headY - 50, 2);
-        click(laneX(tracks.get(), 5) + int(std::max(8.0, size * 0.28) / 2) + 6, headY - 155, 3);
-        auto* arrows = findItem(tracks.get(), "visualSlideTrack_3");
+        click(laneX(tracks.get(), 3) + 5, headY - 157, 3);
+        auto* arrows = findItem(tracks.get(), "visualSlideTrack_3_0");
         QVERIFY(arrows);
         QTRY_COMPARE(arrows->property("status").toInt(), 1);
         QVERIFY(arrows->property("source").toUrl().path().contains("slide_track_each"));
-        const auto column = arrows->parentItem()->mapRectToItem(tracks.get(), arrows->parentItem()->boundingRect());
-        QVERIFY(std::abs(column.bottom() - (headY - 105)) < 1);
-        QVERIFY(std::abs(column.top() - (headY - 210)) < 1);
-        auto* custom = findItem(tracks.get(), "visualSlideArrows_4");
-        QVERIFY(custom);
-        const auto customBounds = custom->mapRectToItem(tracks.get(), custom->boundingRect());
-        QVERIFY(std::abs(customBounds.bottom() - (headY - 157.5)) < 1);
-        QVERIFY(std::abs(customBounds.top() - (headY - 210)) < 1);
+        const auto checkLeg = [&](int id, int segment, int start, double startY, int end, double endY) {
+            auto* leg = findItem(tracks.get(), QString("visualSlideLeg_%1_%2").arg(id).arg(segment));
+            QVERIFY(leg);
+            const auto from = leg->mapToItem(tracks.get(), {0, leg->property("length").toReal()});
+            const auto to = leg->mapToItem(tracks.get(), QPointF());
+            QVERIFY(QLineF(from, QPointF(laneX(tracks.get(), start), startY)).length() < 1);
+            QVERIFY(QLineF(to, QPointF(laneX(tracks.get(), end), endY)).length() < 1);
+        };
+        checkLeg(3, 0, 5, headY - 105, 1, headY - 210);
+        checkLeg(4, 0, 7, headY - 157.5, 3, headY - 183.75);
+        checkLeg(4, 1, 3, headY - 183.75, 8, headY - 210);
+        QVERIFY(!controller.rows(1, 1).first().toMap()["notes"].toList().last().toMap()["editable"].toBool());
         controller.setTool("slide");
         QTest::mouseClick(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 5), headY - 52});
         QVERIFY(controller.timelineSlidePending()); // The waiting gap is empty track, not a slide-body hit.
@@ -1689,6 +1693,156 @@ private slots:
                 QCOMPARE(provider->requestImage("track/" + key, nullptr, {}), native.transformed(QTransform().rotate(90)));
             }
         }
+    }
+
+    void chainAcrossTracksAndSharedHead()
+    {
+        const QString chart = "(120){4}4^6-2[2:1]*-8b[4:1],";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 2);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 200},
+            {"width", 610}, {"height", 550}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(610, 550);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto point = [&](int lane, double offset) {
+            return QPointF(laneX(tracks.get(), lane), tracks->property("lockY").toReal() - offset * 200);
+        };
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        const auto check = [&](QString name, QPointF begin, QPointF end, int branch) {
+            auto* arrow = findItem(tracks.get(), "visualSlideTrack_" + name);
+            QVERIFY(arrow);
+            QTRY_COMPARE(arrow->property("status").toInt(), 1);
+            auto* strip = arrow->parentItem();
+            QVERIFY(strip->height() > 0);
+            const auto from = strip->mapToItem(tracks.get(), {strip->width() / 2, strip->height()});
+            const auto to = strip->mapToItem(tracks.get(), {strip->width() / 2, 0});
+            QVERIFY(QLineF(from, begin).length() < 1);
+            QVERIFY(QLineF(to, end).length() < 1);
+            const auto url = arrow->property("source").toUrl().path();
+            QVERIFY(url.endsWith(branch ? "slide_track_break" : "slide_track_each"));
+            QTest::mouseClick(&window, Qt::LeftButton, {}, ((begin + end) / 2).toPoint());
+            QCOMPARE(controller.selectedNote(), branch);
+            QCOMPARE(seeks.count(), 0);
+            QCOMPARE(edits.count(), 0);
+        };
+        check("0_0", point(4, 0.5), point(6, 1.0), 0);
+        check("0_1", point(6, 1.0), point(2, 1.5), 0);
+        check("1_0", point(4, 0.5), point(8, 1.0), 1);
+        auto capture = tracks->grabToImage(QSize(610, 550));
+        QVERIFY(capture);
+        QTRY_VERIFY(!capture->image().isNull());
+        const auto frame = capture->image();
+        const auto hasArrow = [&](QPointF position) {
+            const auto center = position.toPoint();
+            for (int y = center.y() - 4; y <= center.y() + 4; ++y) {
+                for (int x = center.x() - 4; x <= center.x() + 4; ++x) {
+                    const auto color = frame.pixelColor(x, y);
+                    if (color.red() > 155 && color.red() - color.blue() > 60) return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(hasArrow(point(5, 0.75))); // Yellow chain to the right.
+        QVERIFY(hasArrow(point(4, 1.25))); // Then back to the left.
+        QVERIFY(hasArrow(point(6, 0.75))); // Break branch.
+        QVERIFY(!hasArrow(point(4, 0.25))); // Empty waiting gap.
+        auto* tail = findItem(tracks.get(), "visualHoldTail_0");
+        QVERIFY(tail);
+        const auto handle = tail->mapToItem(tracks.get(), tail->boundingRect().center());
+        QVERIFY(QLineF(handle, point(2, 1.5)).length() < 1);
+        QTest::mousePress(&window, Qt::LeftButton, {}, handle.toPoint());
+        QTest::mouseMove(&window, point(2, 2).toPoint());
+        QCOMPARE(edits.count(), 0);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, point(2, 2).toPoint());
+        QTRY_COMPARE(document.chartText(), QString("(120){4}4^6-2[4:3]*-8b[4:1],"));
+        QCOMPARE(edits.count(), 1);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
+    void statusModeLabel()
+    {
+        QQmlComponent component(&engine, QUrl::fromLocalFile(
+            QStringLiteral(MIACODE_SOURCE_ROOT "/src/app/ui/chrome/StatusBar.qml")));
+        std::unique_ptr<QQuickItem> bar(qobject_cast<QQuickItem*>(
+            component.createWithInitialProperties({{"difficultyActive", true}})));
+        QVERIFY2(bar, qPrintable(component.errorString()));
+        auto* label = findItem(bar.get(), "statusBarEditorMode");
+        QVERIFY(label && label->isVisible());
+        QCOMPARE(label->property("text").toString(), "simai");
+        bar->setProperty("visualWorkspaceActive", true);
+        QCOMPARE(label->property("text").toString(), "Visual");
+        bar->setProperty("visualWorkspaceActive", false);
+        QCOMPARE(label->property("text").toString(), "simai");
+    }
+
+    void pathChipsAndImmediateLaneChanges()
+    {
+        const QString chart = "(120){4}4^6-2[4:1],";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 1);
+        controller.pressSlot(0, 0, 4);
+        controller.release(0);
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 960}, {"height", 900}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(960, 900);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        for (const QString tool : {"Tap", "Hold", "Slide", "Touch"}) {
+            auto* icon = findItem(area.get(), "visualToolIcon_" + tool);
+            QVERIFY(icon);
+            QTRY_COMPARE(icon->property("status").toInt(), 1);
+            QCOMPARE(icon->property("source").toUrl().path(), "/" + tool.toLower());
+        }
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        const auto change = [&](int segment, const QString& button, Qt::Key key, const QString& expected) {
+            auto* chip = findItem(area.get(), "visualSegment_" + QString::number(segment));
+            QVERIFY(chip && chip->isVisible());
+            QCOMPARE(chip->property("text").toString(), segment ? "- 2" : "^ 6");
+            QVERIFY(QMetaObject::invokeMethod(chip, "click"));
+            QCOMPARE(controller.segmentIndex(), segment);
+            auto* picker = findItem(area.get(), button);
+            QVERIFY(picker && picker->isVisible());
+            picker->forceActiveFocus();
+            const int before = edits.count();
+            QTest::keyClick(window.get(), key);
+            QTRY_COMPARE(document.chartText(), expected);
+            QTRY_COMPARE(controller.selectedNote(), 0);
+            QCOMPARE(controller.segmentIndex(), segment);
+            QCOMPARE(edits.count(), before + 1);
+            controller.requestHistory(false);
+            QTRY_VERIFY(controller.mapReady() && document.chartText() == chart);
+            controller.pressSlot(0, 0, 4);
+            controller.release(0);
+        };
+        change(0, "visualSlideStartKey", Qt::Key_Up, "(120){4}3^6-2[4:1],");
+        change(1, "visualSlideEndKey", Qt::Key_Up, "(120){4}4^6-1[4:1],");
+
+        // A wifi can still be moved in a single choice while keeping its two keys opposite.
+        const QString wifi = "(120){4}1w5[4:1],";
+        document.setChartText(wifi);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().first().toMap()["kind"] == "wifi");
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        auto* start = findItem(area.get(), "visualSlideStartKey");
+        QVERIFY(start && start->isVisible());
+        const auto before = edits.count();
+        start->forceActiveFocus();
+        QTest::keyClick(window.get(), Qt::Key_Down);
+        QTRY_COMPARE(document.chartText(), "(120){4}2w6[4:1],");
+        QCOMPARE(edits.count(), before + 1);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), wifi);
     }
 
     void customFractionInputs()

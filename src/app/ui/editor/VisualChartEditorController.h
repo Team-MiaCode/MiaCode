@@ -2,6 +2,7 @@
 
 #include "editor/VisualChartEdit.h"
 
+#include <QHash>
 #include <QObject>
 #include <QRectF>
 #include <QVariantList>
@@ -187,6 +188,7 @@ private:
     ChartWorkspace& workspace_;
     AnalysisService& analysis_;
     simai::ChartEditMap map_;
+    QHash<int, QStringList> playbackSlidePaths_;
     double playhead_ = 0;
     int slot_ = -1;
     int selected_ = -1;
