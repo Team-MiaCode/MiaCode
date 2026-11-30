@@ -23,4 +23,13 @@ const QJsonObject& root()
     return root;
 }
 
+bool isStandardShape(int start, const QString& shape, int end)
+{
+    if (start < 1 || start > 8 || end < 1 || end > 8) return false;
+    if (shape != "pp" && shape != "qq"
+        && (shape.size() != 1 || !QStringView(u"-^<>pqszvw").contains(shape.front()))) return false;
+    const QString key = QString::number(start) + shape + QString::number(end);
+    return root().value(shape == "w" ? "wifi" : "slides").toObject().contains(key);
+}
+
 }  // namespace miacode::slide_reference

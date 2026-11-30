@@ -3929,6 +3929,42 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>1 grid</source>
         <translation>一格</translation>
     </message>
+    <message id="visual.slide_draw">
+        <source>Drag between outer keys to draw</source>
+        <translation>在圆盘外环拖动起点到终点</translation>
+    </message>
+    <message id="visual.slide_shape">
+        <source>Slide shape</source>
+        <translation>轨形</translation>
+    </message>
+    <message id="visual.slide_duration">
+        <source>Slide duration</source>
+        <translation>滑动时长</translation>
+    </message>
+    <message id="visual.slide_start">
+        <source>Start key</source>
+        <translation>起点键</translation>
+    </message>
+    <message id="visual.slide_end">
+        <source>End key</source>
+        <translation>终点键</translation>
+    </message>
+    <message id="visual.slide_no_star">
+        <source>No head star (?)</source>
+        <translation>无头星 (?)</translation>
+    </message>
+    <message id="visual.slide_break">
+        <source>Slide Break</source>
+        <translation>滑条绝赞 (Slide Break)</translation>
+    </message>
+    <message id="visual.slide_head_break">
+        <source>Head Break (B)</source>
+        <translation>星头绝赞 (B)</translation>
+    </message>
+    <message id="visual.slide_head_ex">
+        <source>Head Ex (X)</source>
+        <translation>星头保护 (X)</translation>
+    </message>
     <message id="visual.firework">
         <source>Fireworks (F)</source>
         <translation>烟花（F）</translation>

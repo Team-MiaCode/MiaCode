@@ -23,6 +23,7 @@ FocusScope {
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property bool hasTaps: controller?.notes.some(n => n.editable && n.kind === "tap") ?? false
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
+    readonly property bool slideProperties: selected ? !!selected.slideShape : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
     readonly property bool visualChartCanvas: true
     readonly property var position: {
@@ -264,7 +265,7 @@ FocusScope {
                                 Layout.preferredHeight: 55
                                 Layout.maximumHeight: 55
                                 objectName: "visualTool_" + modelData
-                                enabled: index !== 2 && root.canEdit
+                                enabled: root.canEdit
                                 selected: index === 3 ? root.touchTool : modelData.toLowerCase() === root.controller?.tool
                                 Accessible.name: modelData
                                 onClicked: root.controller.tool = modelData.toLowerCase()
@@ -281,7 +282,7 @@ FocusScope {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         color: tool.enabled ? root.panelColors.text.primary : root.panelColors.text.secondary
-                                        text: tool.modelData + (tool.index !== 2 ? "" : " · " + qsTrId("visual.pending"))
+                                        text: tool.modelData
                                         font.pixelSize: Theme.compactFontSize
                                     }
                                 }
@@ -321,7 +322,85 @@ FocusScope {
                         }
                     }
                     ColumnLayout {
-                        visible: root.controller?.tool === "hold" || root.controller?.tool === "touch_hold"
+                        visible: root.slideProperties
+                        enabled: root.canEdit
+                        Layout.fillWidth: true
+                        PanelCaption { text: root.selected ? qsTrId("visual.slide_shape") : qsTrId("visual.slide_draw") }
+                        GridLayout {
+                            columns: 6
+                            uniformCellWidths: true
+                            Layout.fillWidth: true
+                            rowSpacing: 2
+                            columnSpacing: 2
+                            Repeater {
+                                model: ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w"]
+                                delegate: PanelButton {
+                                    required property string modelData
+                                    objectName: "visualSlideShape_" + modelData
+                                    text: modelData
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    leftPadding: 0
+                                    rightPadding: 0
+                                    enabled: !!root.selected?.editable && root.controller.slideShapeAllowed(
+                                        root.selected.key, modelData, root.selected.endKey)
+                                    selected: root.selected?.slideShape === modelData
+                                    onClicked: root.controller.setSlideShape(modelData)
+                                }
+                            }
+                        }
+                        RowLayout {
+                            id: endpoints
+                            readonly property var note: root.selected
+                            visible: !!note?.slideShape
+                            Layout.fillWidth: true
+                            AppComboBox {
+                                id: startLane
+                                model: [1, 2, 3, 4, 5, 6, 7, 8]
+                                currentIndex: (endpoints.note?.key ?? 1) - 1
+                                Accessible.name: qsTrId("visual.slide_start")
+                                Layout.fillWidth: true
+                            }
+                            PanelCaption { text: "→" }
+                            AppComboBox {
+                                id: endLane
+                                model: startLane.model
+                                currentIndex: (endpoints.note?.endKey ?? 1) - 1
+                                Accessible.name: qsTrId("visual.slide_end")
+                                Layout.fillWidth: true
+                            }
+                            CompactButton {
+                                text: qsTrId("visual.set_short")
+                                enabled: !!endpoints.note?.editable && root.controller.slideShapeAllowed(
+                                    startLane.currentIndex + 1, endpoints.note.slideShape, endLane.currentIndex + 1)
+                                onClicked: root.controller.setSlideEndpoints(startLane.currentIndex + 1, endLane.currentIndex + 1)
+                            }
+                        }
+                        PanelCaption { text: qsTrId("visual.slide_duration") }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Repeater {
+                                model: ["4:1", "8:1", "4:2", "2:1"]
+                                delegate: PanelButton {
+                                    required property string modelData
+                                    objectName: "visualSlideDuration_" + modelData
+                                    text: modelData
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    leftPadding: 0
+                                    rightPadding: 0
+                                    selected: (root.selected?.slideDuration ?? root.controller?.slidePreset) === modelData
+                                    onClicked: {
+                                        const pair = modelData.split(":")
+                                        root.controller.setSlideDuration(Number(pair[0]), Number(pair[1]))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        visible: !root.slideProperties && (root.controller?.tool === "hold" || root.controller?.tool === "touch_hold")
                         enabled: root.canEdit
                         Layout.fillWidth: true
                         PanelCaption { text: qsTrId("visual.duration") }
@@ -345,15 +424,21 @@ FocusScope {
                         }
                     }
                     Repeater {
-                        model: root.touchProperties ? ["f"] : ["b", "x"]
+                        model: root.slideProperties ? ["b", "x", "?", "trackBreak"] : root.touchProperties ? ["f"] : ["b", "x"]
                         delegate: AppCheckBox {
                             colorScheme: root.panelColors
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
                             enabled: root.canEdit && (!root.selected || root.selected.editable)
-                            text: qsTrId(modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
-                            checked: modelData === "b" ? (root.selected?.isBreak ?? root.controller?.defaultBreak ?? false)
+                            text: qsTrId(modelData === "?" ? "visual.slide_no_star" : modelData === "trackBreak" ? "visual.slide_break"
+                                : modelData === "b" && root.slideProperties ? "visual.slide_head_break"
+                                : modelData === "x" && root.slideProperties ? "visual.slide_head_ex"
+                                : modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
+                            checked: modelData === "?" ? (root.selected?.noStar ?? root.controller?.defaultNoStar ?? false)
+                                : modelData === "trackBreak" ? (root.selected?.slideBreak ?? root.controller?.defaultSlideBreak ?? false)
+                                : modelData === "b" ? ((root.slideProperties ? root.selected?.headBreak : root.selected?.isBreak)
+                                    ?? root.controller?.defaultBreak ?? false)
                                 : modelData === "f" ? (root.selected?.firework ?? root.controller?.defaultFirework ?? false)
                                 : (root.selected?.isEx ?? root.controller?.defaultEx ?? false)
                             onClicked: root.controller.toggleModifier(modelData)

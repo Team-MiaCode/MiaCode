@@ -3929,6 +3929,42 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>1 grid</source>
         <translation>1 grid</translation>
     </message>
+    <message id="visual.slide_draw">
+        <source>Drag between outer keys to draw</source>
+        <translation>Drag between outer keys to draw</translation>
+    </message>
+    <message id="visual.slide_shape">
+        <source>Slide shape</source>
+        <translation>Slide shape</translation>
+    </message>
+    <message id="visual.slide_duration">
+        <source>Slide duration</source>
+        <translation>Slide duration</translation>
+    </message>
+    <message id="visual.slide_start">
+        <source>Start key</source>
+        <translation>Start key</translation>
+    </message>
+    <message id="visual.slide_end">
+        <source>End key</source>
+        <translation>End key</translation>
+    </message>
+    <message id="visual.slide_no_star">
+        <source>No head star (?)</source>
+        <translation>No head star (?)</translation>
+    </message>
+    <message id="visual.slide_break">
+        <source>Slide Break</source>
+        <translation>Slide Break</translation>
+    </message>
+    <message id="visual.slide_head_break">
+        <source>Head Break (B)</source>
+        <translation>Head Break (B)</translation>
+    </message>
+    <message id="visual.slide_head_ex">
+        <source>Head Ex (X)</source>
+        <translation>Head Ex (X)</translation>
+    </message>
     <message id="visual.firework">
         <source>Fireworks (F)</source>
         <translation>Fireworks (F)</translation>

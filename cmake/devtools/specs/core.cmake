@@ -115,6 +115,12 @@ miacode_add_dev_tool(visual_chart_sustain_spec TEST
     INCLUDES src
 )
 
+miacode_add_dev_tool(visual_chart_slide_spec TEST
+    SOURCES src/tools/editor/VisualChartSlideSpec.cpp
+    LIBS miacode_editor_core Qt6::Test
+    INCLUDES src
+)
+
 miacode_add_dev_tool(visual_chart_rhythm_spec TEST
     SOURCES src/tools/editor/VisualChartRhythmSpec.cpp
     LIBS miacode_editor_core Qt6::Test

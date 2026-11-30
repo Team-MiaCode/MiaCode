@@ -33,6 +33,10 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool defaultBreak READ defaultBreak NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultEx READ defaultEx NOTIFY defaultsChanged)
     Q_PROPERTY(int selectedNote READ selectedNote NOTIFY selectionChanged)
+    Q_PROPERTY(int slideStrokeStart READ slideStrokeStart NOTIFY selectionChanged)
+    Q_PROPERTY(bool defaultNoStar READ defaultNoStar NOTIFY defaultsChanged)
+    Q_PROPERTY(bool defaultSlideBreak READ defaultSlideBreak NOTIFY defaultsChanged)
+    Q_PROPERTY(QString slidePreset READ slidePreset NOTIFY defaultsChanged)
     Q_PROPERTY(int dragKey READ dragKey NOTIFY selectionChanged)
 public:
     bool playbackReadOnly() const;
@@ -82,6 +86,18 @@ public:
     Q_INVOKABLE void releaseDelete();
     Q_INVOKABLE void transformSlot(const QString& action);
     int selectedNote() const { return selected_; }
+    int slideStrokeStart() const { return press_ && press_->slideStroke ? press_->key : 0; }
+    bool defaultNoStar() const { return defaultNoStar_; }
+    bool defaultSlideBreak() const { return defaultSlideBreak_; }
+    QString slidePreset() const { return QString("%1:%2").arg(slideDen_).arg(slideNum_); }
+    Q_INVOKABLE void beginSlideStroke(int key, int hitNote);
+    Q_INVOKABLE void finishSlideStroke(int end, bool dragged);
+    Q_INVOKABLE bool slideShapeAllowed(int start, const QString& shape, int end) const;
+    Q_INVOKABLE QString inferredSlideShape(int start, int end) const;
+    Q_INVOKABLE QVariantList slidePaths(QRectF field, int start, const QString& shape, int end) const;
+    Q_INVOKABLE void setSlideShape(const QString& shape);
+    Q_INVOKABLE void setSlideEndpoints(int start, int end);
+    Q_INVOKABLE void setSlideDuration(int den, int num);
     int dragKey() const { return dragKey_; }
     Q_INVOKABLE void press(int noteId, int key, const QString& sensor = QStringLiteral("C"));
     Q_INVOKABLE void move(int key);
@@ -124,6 +140,10 @@ private:
     QString tool_ = QStringLiteral("tap");
     QString durationPreset_;
     bool defaultFirework_ = false;
+    bool defaultNoStar_ = false;
+    bool defaultSlideBreak_ = false;
+    int slideDen_ = 4;
+    int slideNum_ = 1;
     int division_ = 4;
     int mapEpoch_ = 0;
     QVariantList notesForSlot(int slot) const;
@@ -132,7 +152,8 @@ private:
     int nearestSlot() const;
     simai::ChartEditVersion liveVersion() const;
     bool inSlot(int id) const;
-    void submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection);
+    void submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
+                std::optional<simai::ChartBeat> appendedBeat = {});
 
     ChartWorkspace& workspace_;
     AnalysisService& analysis_;
@@ -154,6 +175,7 @@ private:
         simai::ChartBeat beat;
         int division = 4;
         QString sensor;
+        bool slideStroke = false;
     };
     QString durationAt(const Press& gesture, std::optional<double> tail) const;
     void finishPress(int key, const QString& sensor, std::optional<double> tail);
@@ -162,6 +184,7 @@ private:
         simai::ChartEditVersion version;
         int slot;
         int note;
+        std::optional<simai::ChartBeat> appendedBeat;
     };
     std::optional<Selection> restore_;
 };

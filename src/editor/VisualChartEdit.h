@@ -16,6 +16,14 @@ struct VisualChartEdit {
     SimaiTextEditTransaction addTap(int slotId, int key, bool isBreak = false, bool isEx = false) const;
     SimaiTextEditTransaction addGridTap(simai::ChartBeat beat, int division, int key,
                                         bool isBreak = false, bool isEx = false) const;
+    SimaiTextEditTransaction addSlide(simai::ChartBeat beat, int division, int start, const QString& shape,
+        int end, int den, int num, bool headBreak = false, bool headEx = false,
+        bool noStar = false, bool slideBreak = false) const;
+    SimaiTextEditTransaction updateSlideShape(int id, const QString& shape) const;
+    SimaiTextEditTransaction updateSlideEndpoints(int id, int start, int end) const;
+    SimaiTextEditTransaction resizeSlideDuration(int id, int den, int num) const;
+    SimaiTextEditTransaction toggleSlideModifiers(int id, const QString& modifier) const;
+    SimaiTextEditTransaction removeSlide(int id) const;
     SimaiTextEditTransaction addHold(simai::ChartBeat beat, int division, int key, const QString& duration,
                                      bool isBreak = false, bool isEx = false) const;
     SimaiTextEditTransaction resizeHold(int id, const QString& duration) const;

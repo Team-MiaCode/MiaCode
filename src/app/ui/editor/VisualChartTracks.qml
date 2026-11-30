@@ -105,8 +105,8 @@ Item {
             ? laneX(controller.dragKey) : m.x
     }
     function marker(row, note, x, size, members = null) {
-        return {row, note, x, size, members, sustain: note.kind === "hold" || note.kind === "touch_hold",
-            bodyWidth: note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
+        return {row, note, x, size, members, sustain: note.kind === "hold" || note.kind === "touch_hold" || !!note.slideShape,
+            bodyWidth: note.slideShape ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
     readonly property var markers: {
         const result = []
@@ -192,7 +192,7 @@ Item {
         ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
     readonly property var hoverGuide: {
         if (controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
-                || !acceptsLane(hoverLane) || hoverMarker) return null
+                || controller?.tool === "slide" || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
     }
     readonly property var waveformRows: {
@@ -355,6 +355,42 @@ Item {
             }
         }
         Repeater {
+            model: root.markers.filter(m => !!m.note.slideShape)
+            delegate: Item {
+                required property var modelData
+                readonly property var note: modelData.note
+                readonly property real traceY: root.yAt(note.traceSecond) - root.header
+                readonly property real topY: root.yAt(root.holding && pointer.downId === note.noteId && Number.isFinite(pointer.draftEnd)
+                    ? pointer.draftEnd : note.endSecond) - root.header
+                readonly property color tint: note.slideBreak ? "#ff8c64" : modelData.row.notes.length > 1 ? "#ffe15b" : "#77c9ff"
+                x: modelData.x
+                Rectangle {
+                    x: -1
+                    y: Math.max(-2, parent.traceY)
+                    width: 2
+                    height: Math.max(0, Math.min(root.height, root.yAt(parent.note.second) - root.header) - y)
+                    color: parent.tint
+                    opacity: 0.4
+                }
+                Rectangle {
+                    x: -width / 2
+                    y: Math.max(-width, parent.topY)
+                    width: parent.modelData.bodyWidth
+                    height: Math.max(0, Math.min(root.height, parent.traceY) - y)
+                    radius: width / 2
+                    color: parent.tint
+                    opacity: 0.82
+                }
+                Text {
+                    x: parent.modelData.bodyWidth / 2 + 2
+                    y: parent.topY
+                    color: parent.tint
+                    font.pixelSize: 11
+                    text: parent.note.slideShape + parent.note.endKey
+                }
+            }
+        }
+        Repeater {
             model: root.markers.filter(m => m.note.kind === "touch_hold")
             delegate: Item {
                 id: lengthBar
@@ -477,7 +513,7 @@ Item {
                         || root.hoverMarker?.note.noteId === modelData.note.noteId)
                 x: root.displayedX(modelData) - width / 2
                 readonly property bool ring: modelData.note.kind === "hold"
-                y: root.yAt(ring && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
+                y: root.yAt((ring || modelData.note.slideShape) && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
                     ? pointer.draftEnd : modelData.note.endSecond) - root.header - (ring ? height / 2 : 0)
                 width: modelData.bodyWidth
                 height: ring ? Math.max(8, width * 0.6) : Math.min(6, width / 2)
@@ -578,7 +614,7 @@ Item {
                 const key = root.laneAt(mouse.x)
                 const target = root.placementAt(mouse.y)
                 if (!target) return
-                if (!key) root.controller.seekGrid(target.second)
+                if (!key || root.controller.tool === "slide") root.controller.seekGrid(target.second)
                 else if (root.acceptsLane(key)) {
                     ringHold = key < 9 && root.controller.tool === "hold"
                     draftEach = (target.notes?.length ?? 0) > 0
@@ -593,7 +629,7 @@ Item {
                 return
             }
             ringHold = hit.note.kind === "hold"
-            headTime = hit.note.second
+            headTime = hit.note.slideShape ? hit.note.traceSecond : hit.note.second
             draftX = hit.x
             downId = hit.note.noteId
             root.heldSecond = root.anchor

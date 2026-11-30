@@ -79,6 +79,37 @@ Item {
         }
     }
 
+    readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
+    Canvas {
+        id: slidePreview
+        objectName: "visualSlidePreview"
+        anchors.fill: parent
+        readonly property bool drawing: (root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved
+        readonly property int start: drawing ? root.controller.slideStrokeStart : (root.selectedSlide?.key ?? 0)
+        readonly property int end: drawing ? root.controller.dragKey : (root.selectedSlide?.endKey ?? 0)
+        readonly property string shape: drawing ? root.controller.inferredSlideShape(start, end)
+            : (root.selectedSlide?.slideShape ?? "")
+        readonly property var paths: shape ? root.controller.slidePaths(root.field, start, shape, end) : []
+        onPathsChanged: requestPaint()
+        onDrawingChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            ctx.lineJoin = "round"
+            ctx.lineCap = "round"
+            ctx.strokeStyle = drawing ? "#7be9dd" : "#9adfff"
+            ctx.globalAlpha = drawing ? 0.68 : 0.86
+            ctx.lineWidth = Math.max(3, root.badgeSize * 0.18)
+            for (const path of paths) {
+                if (!path.length) continue
+                ctx.beginPath()
+                ctx.moveTo(path[0].x, path[0].y)
+                for (let i = 1; i < path.length; ++i) ctx.lineTo(path[i].x, path[i].y)
+                ctx.stroke()
+            }
+        }
+    }
+
     // Keep stacked taps and shared slide heads individually selectable.
     function noteCenter(index) {
         const n = slotNotes[index]
@@ -159,11 +190,13 @@ Item {
         property bool moved: false
         property int downNote: -1
         property bool sensorGesture: false
+        property bool slideGesture: false
         onPressed: mouse => {
             root.forceActiveFocus()
             down = Qt.point(mouse.x, mouse.y)
             moved = false
             downNote = -1
+            slideGesture = false
             sensorGesture = root.touchTool
             for (let i = markers.count - 1; i >= 0; --i) {
                 const badge = markers.itemAt(i)
@@ -175,14 +208,17 @@ Item {
             }
             if (mouse.button === Qt.LeftButton || downNote >= 0) {
                 const pad = sensorGesture ? root.controller.sensorAt(root.field, down) : ""
-                root.controller.press(downNote, sensorGesture ? (pad ? 9 : 0) : root.controller.ringKey(root.field, down), pad)
+                const key = root.controller.ringKey(root.field, down)
+                slideGesture = mouse.button === Qt.LeftButton && root.controller.tool === "slide" && key > 0
+                if (slideGesture) root.controller.beginSlideStroke(key, downNote)
+                else root.controller.press(downNote, sensorGesture ? (pad ? 9 : 0) : key, pad)
             }
         }
         onPositionChanged: mouse => {
             if (!pressedButtons) return
             const p = Qt.point(mouse.x, mouse.y)
             moved = moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance
-            if (!sensorGesture && moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
+            if ((!sensorGesture || slideGesture) && moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
         }
         onReleased: mouse => {
             if (mouse.button === Qt.RightButton) {
@@ -192,7 +228,9 @@ Item {
             } else if (mouse.button === Qt.LeftButton) {
                 const p = Qt.point(mouse.x, mouse.y)
                 const pad = sensorGesture ? root.controller.sensorAt(root.field, p) : ""
-                if (!moved && downNote >= 0) root.controller.release(0)
+                if (slideGesture) root.controller.finishSlideStroke(root.controller.ringKey(root.field, p),
+                    moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance)
+                else if (!moved && downNote >= 0) root.controller.release(0)
                 else root.controller.release(sensorGesture ? (pad ? 9 : 0) : root.controller.ringKey(root.field, p), pad)
             }
         }

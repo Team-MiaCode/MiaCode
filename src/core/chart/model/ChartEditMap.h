@@ -34,6 +34,12 @@ struct ChartEditNote {
     int endKey = 0;
     QString kind;
     QString touchPad;
+    QString slideShape; // Set only for a complete, single standard segment.
+    ChartSourceRange shapeRange;
+    QChar headless; // '?' or '!', preserving the original head animation
+    int slideDen = 0;
+    int slideNum = 0;
+    double traceSecond = 0;
     bool isBreak = false;
     bool isEx = false;
     bool isMine = false;

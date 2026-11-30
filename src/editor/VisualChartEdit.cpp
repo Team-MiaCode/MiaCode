@@ -1,6 +1,7 @@
 #include "editor/VisualChartEdit.h"
 
 #include "core/chart/model/ChartNoteSyntax.h"
+#include "core/chart/SlideReferenceData.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +57,68 @@ SimaiTextEditTransaction VisualChartEdit::addGridTap(simai::ChartBeat beat, int 
     if (isBreak) tap += 'b';
     if (isEx) tap += 'x';
     return insertMoment(beat, division, tap, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::addSlide(simai::ChartBeat beat, int division, int start,
+    const QString& shape, int end, int den, int num, bool headBreak, bool headEx, bool noStar, bool slideBreak) const
+{
+    if (den <= 0 || num <= 0 || !slide_reference::isStandardShape(start, shape, end)) return {};
+    QString token = QString::number(start);
+    if (headBreak) token += 'b';
+    if (headEx) token += 'x';
+    if (noStar) token += '?';
+    token += shape + QString::number(end);
+    if (slideBreak) token += 'b';
+    return insertMoment(beat, division, token + QString("[%1:%2]").arg(den).arg(num), {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::updateSlideShape(int id, const QString& shape) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->slideShape.isEmpty() || shape == n->slideShape
+        || !slide_reference::isStandardShape(n->key, shape, n->endKey)) return {};
+    return replace(n->shapeRange.start, n->shapeRange.end, shape);
+}
+
+SimaiTextEditTransaction VisualChartEdit::updateSlideEndpoints(int id, int start, int end) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->slideShape.isEmpty() || (start == n->key && end == n->endKey)
+        || !slide_reference::isStandardShape(start, n->slideShape, end)) return {};
+    const auto middle = currentText.mid(n->address.end, n->shapeRange.end - n->address.end);
+    return replace(n->range.start, n->shapeRange.end + 1, QString::number(start) + middle + QString::number(end));
+}
+
+SimaiTextEditTransaction VisualChartEdit::resizeSlideDuration(int id, int den, int num) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->slideShape.isEmpty() || den <= 0 || num <= 0) return {};
+    return resizeDuration(id, n->kind, QString("[%1:%2]").arg(den).arg(num));
+}
+
+SimaiTextEditTransaction VisualChartEdit::toggleSlideModifiers(int id, const QString& modifier) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->slideShape.isEmpty()) return {};
+    if (modifier == "trackBreak") {
+        const int pos = n->shapeRange.end + 1;
+        return replace(pos, pos + int(n->trackBreak), n->trackBreak ? QString() : QStringLiteral("b"));
+    }
+    if (modifier.size() != 1 || !QStringView(u"bx?!").contains(modifier.front())) return {};
+    const auto flags = QStringView(currentText).sliced(n->address.end, n->shapeRange.start - n->address.end);
+    const int i = int(flags.indexOf(modifier));
+    if (i >= 0) return replace(n->address.end + i, n->address.end + i + 1, {});
+    if ((modifier == "?" || modifier == "!") && !n->headless.isNull()) {
+        const int pos = n->address.end + int(flags.indexOf(n->headless));
+        return replace(pos, pos + 1, modifier);
+    }
+    return replace(n->shapeRange.start, n->shapeRange.start, modifier);
+}
+
+SimaiTextEditTransaction VisualChartEdit::removeSlide(int id) const
+{
+    const auto* n = editableNote(id);
+    return n && !n->slideShape.isEmpty() ? removeNote(id) : SimaiTextEditTransaction{};
 }
 
 SimaiTextEditTransaction VisualChartEdit::addHold(simai::ChartBeat beat, int division, int key,

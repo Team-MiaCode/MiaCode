@@ -2,6 +2,7 @@
 #include "core/chart/model/TimelineMarkerOffset.h"
 #include "core/chart/model/ChartNoteSyntax.h"
 
+#include <QRegularExpression>
 #include <algorithm>
 
 namespace miacode::simai {
@@ -49,7 +50,8 @@ void ChartEditMapBuilder::notePart(int offsetInToken, int length, const Timeline
         note.second = marker->second + firstSeconds_;
         const bool hold = note.kind == "hold" || note.kind == "touch_hold";
         const bool touch = note.kind == "touch" || note.kind == "touch_hold";
-        note.endSecond = hold ? marker->endSecond + firstSeconds_ : note.second;
+        const bool slide = note.kind == "slide" || note.kind == "wifi";
+        note.endSecond = hold || slide ? marker->endSecond + firstSeconds_ : note.second;
         const QStringView token = QStringView(map_.source).sliced(note.range.start, length);
         const int addressSize = touch && token.size() > 1 && token[1].isDigit() ? 2 : 1;
         note.address = {note.range.start, note.range.start + addressSize};
@@ -57,6 +59,26 @@ void ChartEditMapBuilder::notePart(int offsetInToken, int length, const Timeline
         const int durationStart = bracket < 0 ? length : int(bracket);
         note.duration = {note.range.start + durationStart, note.range.end};
         note.editable = note.kind == "tap" && !note.isMine && !note.starTap;
+        if (slide && note.range.start == note.token.start && note.range.end == note.token.end
+            && marker->slideSegmentKeys.size() == 1) {
+            // The timeline parser has already validated the shape and head flags.
+            // Limit writes to the exact canonical track grammar, even in lenient mode.
+            static const QRegularExpression standard(QStringLiteral(
+                R"(\A[1-8]([bx?!]*)(pp|qq|[-^<>pqszvw])[1-8]b?\[([0-9]+):([0-9]+)\]\z)"));
+            const auto match = standard.matchView(token);
+            if (match.hasMatch()) {
+                note.slideDen = match.capturedView(3).toInt();
+                note.slideNum = match.capturedView(4).toInt();
+                if (note.slideDen > 0 && note.slideNum > 0) {
+                    note.slideShape = match.captured(2);
+                    note.shapeRange = {note.range.start + int(match.capturedStart(2)),
+                                       note.range.start + int(match.capturedEnd(2))};
+                    if (!marker->hasHeadStar) note.headless = marker->headlessImmediate ? u'!' : u'?';
+                    note.traceSecond = marker->slideTraceSecond + firstSeconds_;
+                    note.editable = true;
+                }
+            }
+        }
         if ((hold || touch) && note.range.start == note.token.start && note.range.end == note.token.end
             && !note.isMine && !note.starTap && durationStart >= addressSize
             && (!touch || isTouchSensor(token.first(addressSize).toString().toUpper()))

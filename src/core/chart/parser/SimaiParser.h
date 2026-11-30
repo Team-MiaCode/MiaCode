@@ -57,6 +57,7 @@ struct SimaiValidationReport {
 class SimaiParser
 {
 public:
+    static QVector<QVector<QPointF>> standardSlidePaths(int start, const QString& shape, int end);
     // Shares the hold parser's duration grammar without parsing a chart.
     static bool isValidHoldDurationSignature(const QString& signature);
     static SimaiParseResult parseForTimeline(

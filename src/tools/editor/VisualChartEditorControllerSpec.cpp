@@ -15,7 +15,7 @@ using namespace miacode::ui;
 class VisualChartEditorControllerSpec : public QObject
 {
     Q_OBJECT
-    const QString source = QStringLiteral("&first=1.25\n&inote_5=(120){4}12,,3-5[4:1],C,\n&inote_6=(90){8}7,");
+    const QString source = QStringLiteral("&first=1.25\n&inote_5=(120){4}12,,3-5-7[4:1],C,\n&inote_6=(90){8}7,");
     ChartWorkspace workspace;
     AnalysisService analysis{workspace};
     VisualChartEditorController controller{workspace, analysis};

@@ -290,7 +290,7 @@ private slots:
 
     void trackAppearance()
     {
-        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6[4:1],{32}1b,2x,";
+        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6-8[4:1],{32}1b,2x,";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 2);
         TimelineQuickModel parser;
@@ -550,6 +550,94 @@ private slots:
         QTest::mouseRelease(&window, Qt::LeftButton, {}, stale - QPoint(0,40));
         QCOMPARE(commits.count(), beforeStaleDrag);
         QCOMPARE(document.chartText(), "(100){8}E3f,");
+    }
+
+    void discSlideAndTimelineUndo()
+    {
+        const QString chart = "(120){4}7,(240){4}8,";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        controller.setDivision(8);
+        controller.seekGrid(1.5);
+        QCOMPARE(controller.slotId(), -1);
+        controller.setTool("slide");
+        if (controller.defaultBreak()) controller.toggleModifier("b");
+        if (controller.defaultEx()) controller.toggleModifier("x");
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
+            {"width", 360}, {"height", 400}, {"subdivision", 8}, {"ink", "white"}, {"muted", "gray"},
+            {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
+        QVERIFY(tracks && disc);
+        QQuickWindow window;
+        window.resize(760, 400);
+        tracks->setParentItem(window.contentItem());
+        disc->setParentItem(window.contentItem());
+        disc->setX(360);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto field = controller.playfield({400,400}, 1);
+        const auto key = [&](int lane) { return disc->mapToScene(controller.targetCenter(field, lane, {})).toPoint(); };
+        auto* preview = findItem(disc.get(), "visualSlidePreview");
+        QVERIFY(preview);
+        QSignalSpy commits(&controller, &VisualChartEditorController::transactionRequested);
+        const auto stroke = [&](int end) {
+            QTest::mousePress(&window, Qt::LeftButton, {}, key(1));
+            QTest::mouseMove(&window, key(end));
+        };
+        stroke(5);
+        QCOMPARE(preview->property("shape").toString(), "-");
+        QVERIFY(!preview->property("paths").toList().isEmpty());
+        QCOMPARE(commits.count(), 0);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, key(5));
+        QTRY_COMPARE(controller.selectedNote(), 1);
+        QCOMPARE(commits.count(), 1);
+        const auto drawn = document.chartText();
+        QVERIFY(drawn.contains("1-5[4:1]"));
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chart);
+        QTRY_VERIFY(controller.mapReady());
+        stroke(2);
+        QCOMPARE(preview->property("shape").toString(), "^");
+        QTest::mouseMove(&window, key(1));
+        QCOMPARE(preview->property("shape").toString(), "<");
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, key(1));
+        QTRY_COMPARE(controller.selectedNote(), 1);
+        controller.setSlideEndpoints(1, 5);
+        QTRY_VERIFY(controller.selectedNote() == 1 && document.chartText().contains("1<5"));
+        controller.setSlideShape("w");
+        QTRY_VERIFY(controller.selectedNote() == 1 && preview->property("paths").toList().size() == 3);
+        const auto wifi = document.chartText();
+        auto* handle = findItem(tracks.get(), "visualHoldTail_1");
+        QVERIFY(handle);
+        const auto tail = handle->mapToScene(handle->boundingRect().center()).toPoint();
+        const auto next = tail - QPoint(0, 40); // 0.25 s later, across the tempo change at 1.75.
+        const int before = commits.count();
+        QTest::mousePress(&window, Qt::LeftButton, {}, tail);
+        QTest::mouseMove(&window, next);
+        QCOMPARE(commits.count(), before);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, next);
+        QTRY_VERIFY(document.chartText().contains("1w5[8:3]"));
+        QCOMPARE(commits.count(), before + 1);
+        disc->forceActiveFocus();
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), wifi);
+        QTRY_VERIFY(controller.mapReady());
+        const int y = qRound(tracks->property("lockY").toReal());
+        QTest::mouseClick(&window, Qt::RightButton, {}, {laneX(tracks.get(), 1), y});
+        QTRY_VERIFY(!document.chartText().contains("1w5"));
+        disc->forceActiveFocus();
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), wifi);
+        QTRY_VERIFY(controller.mapReady());
+        stroke(5);
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.slotId() == -1);
+        const int afterChange = commits.count();
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, key(5));
+        QCOMPARE(commits.count(), afterChange);
+        QCOMPARE(document.chartText(), chart);
+        controller.setDivision(4);
     }
 
     void holdCentersAndEndCaps()
@@ -975,7 +1063,34 @@ private slots:
         auto* hold = findItem(area.get(), "visualTool_Hold");
         auto* touch = findItem(area.get(), "visualTool_Touch");
         auto* slide = findItem(area.get(), "visualTool_Slide");
-        QVERIFY(hold && hold->isEnabled() && touch && touch->isEnabled() && slide && !slide->isEnabled());
+        QVERIFY(hold && hold->isEnabled() && touch && touch->isEnabled() && slide && slide->isEnabled());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, center(slide));
+        QCOMPARE(controller.tool(), "slide");
+        const auto x = controller.defaultEx();
+        controller.beginSlideStroke(4, -1);
+        controller.finishSlideStroke(5, true);
+        QTRY_COMPARE(controller.selectedNote(), 4);
+        auto* straight = findItem(area.get(), "visualSlideShape_-");
+        auto* wifi = findItem(area.get(), "visualSlideShape_w");
+        auto* curve = findItem(area.get(), "visualSlideShape_pp");
+        QVERIFY(straight && !straight->isEnabled() && wifi && !wifi->isEnabled());
+        QVERIFY(curve && curve->isEnabled() && curve->isVisible());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, center(curve));
+        QTRY_VERIFY(controller.selectedNote() == 4 && document.chartText().contains("pp5"));
+        auto* duration = findItem(area.get(), "visualSlideDuration_8:1");
+        QVERIFY(duration);
+        QVERIFY(QMetaObject::invokeMethod(duration, "click"));
+        QTRY_VERIFY(controller.selectedNote() == 4 && document.chartText().contains("pp5[8:1]"));
+        for (const QString flag : {"?", "trackBreak", "x", "b"}) {
+            auto* box = findItem(area.get(), "visualModifier_" + flag);
+            QVERIFY(box && box->isEnabled());
+            const int revision = document.documentRevision();
+            QVERIFY(QMetaObject::invokeMethod(box, "click"));
+            QTRY_VERIFY(document.documentRevision() == revision + 1 && controller.selectedNote() == 4);
+        }
+        QCOMPARE(controller.notes().last().toMap()["noStar"].toBool(), true);
+        QCOMPARE(controller.notes().last().toMap()["slideBreak"].toBool(), true);
+        QCOMPARE(controller.notes().last().toMap()["isEx"].toBool(), !x);
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(hold));
         QCOMPARE(controller.tool(), "hold");
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(touch));
