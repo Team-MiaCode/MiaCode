@@ -56,6 +56,11 @@ PlatformPackage readPackage(const QJsonObject& entry)
     package.sha256 = entry.value(QStringLiteral("sha256")).toString();
     package.url = entry.value(QStringLiteral("url")).toString();
     package.minOsVersion = entry.value(QStringLiteral("minOsVersion")).toString();
+    const QUrl fullUpdate(entry.value(QStringLiteral("updateManifest")).toString(), QUrl::StrictMode);
+    if (fullUpdate.isValid() && fullUpdate.scheme() == QLatin1String("https")
+        && !fullUpdate.host().isEmpty() && fullUpdate.userInfo().isEmpty()) {
+        package.updateManifest = fullUpdate.toString();
+    }
     return package;
 }
 

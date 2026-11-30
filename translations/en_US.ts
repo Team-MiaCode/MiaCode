@@ -1809,6 +1809,22 @@ Restore the backup from %1?</translation>
         <source>Save Changes</source>
         <translation>Save Changes</translation>
     </message>
+    <message id="dialog.update.install">
+        <source>Update and restart</source>
+        <translation>Update and restart</translation>
+    </message>
+    <message id="dialog.update.preparing">
+        <source>Preparing update…</source>
+        <translation>Preparing update…</translation>
+    </message>
+    <message id="dialog.update.downloading">
+        <source>Downloading update…</source>
+        <translation>Downloading update…</translation>
+    </message>
+    <message id="dialog.update.install_failed">
+        <source>The update could not be prepared. You can retry or download it in your browser.</source>
+        <translation>The update could not be prepared. You can retry or download it in your browser.</translation>
+    </message>
     <message id="dialog.update.download">
         <source>Open download page</source>
         <translation>Open download page</translation>

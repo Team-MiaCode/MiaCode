@@ -168,3 +168,28 @@ accepts. Leave out `--allow-partial` when every platform is expected.
 `python3 scripts/release/update-manifest.py selfcheck` asserts the version rules against
 the same cases as `src/tools/update/UpdateVersionSpec.cpp`; run it after touching either
 side, since the C++ and Python comparisons are separate implementations.
+
+### Windows one-click updates
+
+Set the GitHub Actions repository variable `MIACODE_WINDOWS_UPDATE_PUBLIC_KEY` to the
+base64-encoded DER SubjectPublicKeyInfo of the release RSA key. For local builds, pass
+the same value to CMake with `-DMIACODE_WINDOWS_UPDATE_PUBLIC_KEY=<value>`. Export the
+public value with `openssl pkey -in <private.pem> -pubout -outform DER | openssl base64 -A`.
+Store the private key with the release signer.
+When packaging on a machine with an Authenticode certificate, pass
+`-UpdaterCertificateThumbprint <thumbprint>` to `package-win.ps1` to sign the native
+updater with SignTool. The archive signature above uses the separate release RSA key.
+
+Stable Windows release builds with this key produce both the portable `.7z` and a
+full `.update.zip`. Keep each platform's two artifacts together and add
+`--windows-signing-key <private.pem>` when running `update-manifest.py generate`.
+The generator checks the key and version in each ZIP before signing. It adds
+`release/<version>/updates/<platform>/manifest.txt` and the ZIP alongside it. Upload
+both before publishing `update/<major>/latest.json`. The browser URL still points
+to the portable `.7z`, and schema 1 clients can ignore the new `updateManifest` field.
+
+The first portable release carrying the public key and updater establishes the
+installation's trust key. A key or updater protocol change requires a new portable
+installation. Exercise an upgrade from that release to a higher version before
+publishing. Check a writable directory, a protected directory, declined elevation,
+and a cancelled unsaved-chart prompt.

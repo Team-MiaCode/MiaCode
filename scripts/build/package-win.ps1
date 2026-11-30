@@ -7,6 +7,7 @@
     [string]$BuildDir = "build",
     [string]$DistDir = "",
     [switch]$IncludeDevTools,
+    [string]$UpdaterCertificateThumbprint = "",
     [int]$BuildJobs = [Environment]::ProcessorCount
 )
 
@@ -171,6 +172,7 @@ function Ensure-PackageBuildReady {
     $buildOutputDir = Resolve-BuildOutputDir -BuildDir $BuildDir -Config $Config
     $exePath = Join-Path $buildOutputDir "MiaCode.exe"
     $launcherExePath = Join-Path $buildOutputDir "MiaCodeLauncher.exe"
+    $updaterExePath = Join-Path $buildOutputDir "MiaCodeUpdater.exe"
 
     if (!(Test-Path $cachePath)) {
         throw "Build directory is not configured: $BuildDir. Configure/build it first."
@@ -183,6 +185,9 @@ function Ensure-PackageBuildReady {
     }
     if (!(Test-Path $launcherExePath)) {
         $needsBuildReasons.Add("MiaCodeLauncher executable is missing")
+    }
+    if (!(Test-Path $updaterExePath)) {
+        $needsBuildReasons.Add("MiaCodeUpdater executable is missing")
     }
 
     $generatedVersionInfo = Read-VersionInfoFromGeneratedHeader -HeaderPath $generatedHeaderPath
@@ -421,6 +426,16 @@ if (!(Test-Path $launcherExe)) {
     throw "MiaCodeLauncher.exe not found after build: $launcherExe"
 }
 Copy-Item $launcherExe (Join-Path $DistDir "MiaCode.exe") -Force
+$packagedUpdater = Join-Path $DistDir "MiaCodeUpdater.exe"
+Copy-Item (Join-Path $buildOutputDir "MiaCodeUpdater.exe") $packagedUpdater -ErrorAction Stop
+if ($UpdaterCertificateThumbprint) {
+    if ($UpdaterCertificateThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+        throw "UpdaterCertificateThumbprint must be a 40-digit certificate thumbprint."
+    }
+    Invoke-NativeCommand -FilePath "signtool.exe" -Arguments @(
+        "sign", "/sha1", $UpdaterCertificateThumbprint, "/fd", "SHA256", $packagedUpdater
+    ) | Out-Host
+}
 
 $debugLauncherSrc = Join-Path $repoRoot "scripts\\debug\\Start_MiaCode_Debug.bat"
 if (!(Test-Path $debugLauncherSrc)) {
@@ -642,6 +657,17 @@ if (Test-Path $ffmpegSrc) {
 } else {
     throw "Missing required ffmpeg binary: $ffmpegSrc"
 }
+
+# The manual archive includes the stable updater and its installed file inventory.
+$updateArgs = @(
+    (Join-Path $repoRoot "scripts\release\update-manifest.py"),
+    "prepare-windows", "--directory", $DistDir, "--version", $versionInfo.PackageVersion,
+    "--public-key", (Join-Path $BuildDir "generated\WindowsUpdateKey.txt")
+)
+if ($releaseChannel -eq "release") {
+    $updateArgs += "--zip"
+}
+Invoke-NativeCommand -FilePath "python" -Arguments $updateArgs | Out-Host
 
 # Required package contents come from the toolchain data file.
 $archiveFormats = $toolchainData.Package.ArchiveFormats

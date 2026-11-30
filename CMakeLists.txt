@@ -1158,6 +1158,38 @@ endif()
 # across the root the user sees in File Explorer. Built only on Windows
 # — other platforms ship MiaCode.exe at the bundle root directly.
 if (WIN32)
+    set(MIACODE_WINDOWS_UPDATE_PUBLIC_KEY "$ENV{MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}" CACHE STRING
+        "Base64 DER RSA public key for Windows updates")
+    if (NOT MIACODE_WINDOWS_UPDATE_PUBLIC_KEY MATCHES "^[A-Za-z0-9+/]*=*$")
+        message(FATAL_ERROR "MIACODE_WINDOWS_UPDATE_PUBLIC_KEY must be a single base64 string")
+    endif()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsUpdateKey.txt"
+        CONTENT "${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
+    target_sources(MiaCode PRIVATE
+        src/app/services/update/WindowsFullUpdate.cpp
+        src/app/services/update/WindowsFullUpdate.h
+    )
+    target_compile_definitions(MiaCode PRIVATE
+        MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
+
+    add_executable(MiaCodeUpdater WIN32
+        src/wrapper/MiaCodeUpdater.cpp
+        third_party/miniz/miniz.c
+    )
+    target_include_directories(MiaCodeUpdater PRIVATE third_party/miniz)
+    target_compile_definitions(MiaCodeUpdater PRIVATE
+        MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
+    target_link_libraries(MiaCodeUpdater PRIVATE bcrypt crypt32 shell32 advapi32 ole32 uuid)
+    set_target_properties(MiaCodeUpdater PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    if (MSVC)
+        target_compile_options(MiaCodeUpdater PRIVATE /utf-8)
+        target_link_options(MiaCodeUpdater PRIVATE /DEPENDENTLOADFLAG:0x800)
+    elseif (MINGW)
+        target_link_options(MiaCodeUpdater PRIVATE -municode -static -static-libgcc -static-libstdc++)
+    endif()
+    add_dependencies(MiaCode MiaCodeUpdater)
+
     add_executable(MiaCodeLauncher WIN32
         src/wrapper/MiaCodeLauncher.cpp
         # P2 — export the same NVIDIA Optimus / AMD PowerXpress high-performance

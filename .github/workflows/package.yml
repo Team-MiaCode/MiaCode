@@ -61,6 +61,7 @@ jobs:
     env:
       CI_CHANNEL: ${{ inputs.channel || 'nightly' }}
       MIACODE_RELEASE_CHANNEL: ${{ inputs.channel || 'nightly' }}
+      MIACODE_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.MIACODE_WINDOWS_UPDATE_PUBLIC_KEY }}
       GIT_LFS_SKIP_SMUDGE: "1"
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       CMAKE_C_COMPILER_LAUNCHER: sccache
@@ -112,7 +113,9 @@ jobs:
         id: package-cache
         uses: actions/cache/restore@v6
         with:
-          path: dist/*.7z
+          path: |
+            dist/*.7z
+            dist/*.update.zip
           key: platform-v1-package-${{ matrix.platform }}-${{ env.CI_CHANNEL }}-${{ steps.keys.outputs.source }}
 
       - name: Fetch assets
@@ -220,14 +223,18 @@ jobs:
         if: steps.package-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: dist/*.7z
+          path: |
+            dist/*.7z
+            dist/*.update.zip
           key: ${{ steps.package-cache.outputs.cache-primary-key }}
 
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.artifact.outputs.name }}
-          path: dist/*.7z
+          path: |
+            dist/*.7z
+            dist/*.update.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 14

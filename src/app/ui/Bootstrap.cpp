@@ -8,6 +8,9 @@
 #include "app/services/update/PreferenceUpdateStateStore.h"
 #include "app/services/update/UpdateManifest.h"
 #include "app/services/update/UpdateService.h"
+#if defined(Q_OS_WIN)
+#include "app/services/update/WindowsFullUpdate.h"
+#endif
 #include "app/services/PreferenceDocument.h"
 #include "app/ui/preview/NoteImageProvider.h"
 #include "app/ui/export/CoverExportWindow.h"
@@ -122,6 +125,20 @@ bool Bootstrap::start(const QString& startupOpenTarget)
             updateService_.get(), &miacode::update::UpdateService::setLanguageToken);
     applicationServices_->setUpdateFetcher(updateFetcher_.get());
     applicationServices_->setUpdateService(updateService_.get());
+#if defined(Q_OS_WIN)
+    windowsFullUpdate_ = std::make_unique<miacode::update::WindowsFullUpdate>(
+        *updateFetcher_, applicationServices_->jobProgress(), applicationServices_->uiRequests());
+    updateService_->setFullUpdateSupported(windowsFullUpdate_->available());
+    connect(updateService_.get(), &miacode::update::UpdateService::fullUpdateRequested,
+            windowsFullUpdate_.get(), &miacode::update::WindowsFullUpdate::start, Qt::QueuedConnection);
+    connect(windowsFullUpdate_.get(), &miacode::update::WindowsFullUpdate::restartRequested, this, [this]() {
+        if (rootWindow_) {
+            rootWindow_->close();
+        } else {
+            windowsFullUpdate_->closeCancelled();
+        }
+    });
+#endif
     jobRegistry_ = std::make_unique<miacode::JobRegistry>();
     netTransport_ = std::make_unique<miacode::net::NetHttpTransport>();
     netProvider_ = std::make_unique<miacode::net::NetProvider>(*netTransport_);
@@ -183,6 +200,14 @@ bool Bootstrap::start(const QString& startupOpenTarget)
         [this](const QString& source) {
             beginAcceptedRootWindowShutdown(source);
         });
+#if defined(Q_OS_WIN)
+    connect(static_cast<ShellLifecycle*>(applicationContext_->shell()), &ShellLifecycle::closeDecided,
+            windowsFullUpdate_.get(), [this](bool accepted) {
+        if (!accepted) {
+            windowsFullUpdate_->closeCancelled();
+        }
+    });
+#endif
     engine_ = std::make_unique<QQmlApplicationEngine>(this);
     miacode::LocaleService::instance().setQmlEngine(engine_.get());
     engine_->addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
@@ -403,6 +428,9 @@ void Bootstrap::beginAcceptedRootWindowShutdown(const QString& source)
         return;
     }
     acceptedRootWindowShutdownStarted_ = true;
+#if defined(Q_OS_WIN)
+    windowsFullUpdate_->startInstaller();
+#endif
     if (applicationServices_) applicationServices_->analysis().shutdown();
     appendUiRuntimeLog(QStringLiteral("shutdown_begin"), source);
 

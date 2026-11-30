@@ -28,6 +28,7 @@ struct PlatformPackage {
     QString sha256;
     QString url;
     QString minOsVersion;
+    QString updateManifest;
 };
 
 // 已经按平台和语言挑选完毕的一份 manifest —— 调用方不需要再做任何挑选。

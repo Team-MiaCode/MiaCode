@@ -769,6 +769,29 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
     const std::wstring appDir = rootDir + L"\\" + kAppSubdir;
     const std::wstring realExe = appDir + L"\\" + kRealExeName;
 
+    const std::wstring transaction = rootDir + L"\\.MiaCode-update";
+    if (GetFileAttributesW(transaction.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const std::wstring updater = rootDir + L"\\MiaCodeUpdater.exe";
+        std::wstring command = L"\"" + updater + L"\" --recover";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION process{};
+        DWORD result = 1;
+        if (CreateProcessW(updater.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+                           rootDir.c_str(), &startup, &process)) {
+            WaitForSingleObject(process.hProcess, INFINITE);
+            GetExitCodeProcess(process.hProcess, &result);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+        if (result != 0) {
+            MessageBoxW(nullptr, L"MiaCode is updating or an unfinished update needs recovery.\n"
+                                 L"MiaCode 正在更新，或需要恢复中断的更新。",
+                        L"MiaCode", MB_OK | MB_ICONWARNING);
+            return 1;
+        }
+    }
+
     // Resolve the log path as soon as rootDir is known, so every failure
     // path below leaves a durable record next to the app.
     initLauncherLog(rootDir);

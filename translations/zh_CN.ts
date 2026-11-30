@@ -1809,6 +1809,22 @@ Restore the backup from %1?</source>
         <source>Save Changes</source>
         <translation>保存修改</translation>
     </message>
+    <message id="dialog.update.install">
+        <source>Update and restart</source>
+        <translation>更新并重启</translation>
+    </message>
+    <message id="dialog.update.preparing">
+        <source>Preparing update…</source>
+        <translation>正在准备更新…</translation>
+    </message>
+    <message id="dialog.update.downloading">
+        <source>Downloading update…</source>
+        <translation>正在下载更新…</translation>
+    </message>
+    <message id="dialog.update.install_failed">
+        <source>The update could not be prepared. You can retry or download it in your browser.</source>
+        <translation>无法准备更新。你可以重试，或使用浏览器下载安装包。</translation>
+    </message>
     <message id="dialog.update.download">
         <source>Open download page</source>
         <translation>打开下载页</translation>

@@ -1809,6 +1809,22 @@ Restore the backup from %1?</source>
         <source>Save Changes</source>
         <translation>変更の保存</translation>
     </message>
+    <message id="dialog.update.install">
+        <source>Update and restart</source>
+        <translation>更新して再起動</translation>
+    </message>
+    <message id="dialog.update.preparing">
+        <source>Preparing update…</source>
+        <translation>更新を準備中…</translation>
+    </message>
+    <message id="dialog.update.downloading">
+        <source>Downloading update…</source>
+        <translation>更新をダウンロード中…</translation>
+    </message>
+    <message id="dialog.update.install_failed">
+        <source>The update could not be prepared. You can retry or download it in your browser.</source>
+        <translation>更新を準備できませんでした。再試行するか、ブラウザーからダウンロードしてください。</translation>
+    </message>
     <message id="dialog.update.download">
         <source>Open download page</source>
         <translation>ダウンロードページを開く</translation>

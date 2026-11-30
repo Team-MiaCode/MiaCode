@@ -32,6 +32,7 @@ class UpdateService final : public QObject
     Q_PROPERTY(QString availableVersion READ availableVersion NOTIFY findingChanged)
     Q_PROPERTY(QVariantMap availableDetails READ availableDetail NOTIFY findingChanged)
     Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
+    Q_PROPERTY(bool fullUpdateAvailable READ fullUpdateAvailable NOTIFY findingChanged)
 
 public:
     UpdateService(UpdateFetcher& fetcher,
@@ -47,6 +48,8 @@ public:
     QString availableVersion() const { return availableVersion_; }
     void setLanguageToken(const QString& token);
     QString currentVersion() const { return environment_.versionText; }
+    bool fullUpdateAvailable() const;
+    void setFullUpdateSupported(bool supported);
 
     // manual=true 绕过节流、绕过「已跳过版本」，且无论结果都发
     // manualCheckFinished。manual=false 是启动后的自动检查。
@@ -57,6 +60,7 @@ public:
 
     // 用浏览器下载本平台的包。没有可用更新时什么都不做。
     Q_INVOKABLE void openDownloadPage();
+    Q_INVOKABLE void startFullUpdate();
 
     // 记下当前可用版本为「已跳过」，并清掉指示标记。
     Q_INVOKABLE void skipAvailableVersion();
@@ -68,6 +72,7 @@ public:
 signals:
     void settingsChanged();
     void findingChanged();
+    void fullUpdateRequested(const QUrl& manifestUrl, const QString& version);
     // outcome ∈ "available" / "up-to-date" / "no-package" / "failed"。
     // 只在手动检查时发；自动检查静默。
     void manualCheckFinished(const QString& outcome, const QVariantMap& detail);
@@ -87,6 +92,7 @@ private:
     bool currentVersionParsed_ = false;
     bool inFlight_ = false;
     bool updateAvailable_ = false;
+    bool fullUpdateSupported_ = false;
     QString availableVersion_;
     UpdateManifest finding_;
 };

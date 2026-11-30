@@ -105,6 +105,8 @@ def keys():
         "THIRD_PARTY_NOTICES.md", ".github/workflows/package.yml",
         ".gitmodules", ".gitattributes",
     ))
+    if PLATFORM.startswith("windows-"):
+        source = digest((source + os.environ.get("MIACODE_WINDOWS_UPDATE_PUBLIC_KEY", "")).encode())
     recipe = digest(git_tree("scripts/build/package.py", "scripts/ffmpeg", "scripts/build/windows-toolchain.psd1"))
     toolchain = digest((recipe + os.environ.get("ImageOS", "") + os.environ.get("ImageVersion", "")).encode())
     github_output(source=source, recipe=recipe, toolchain=toolchain)
@@ -351,6 +353,7 @@ def build_windows():
         "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
         "-DMIACODE_BUILD_DEV_TOOLS=OFF",
         f"-DMIACODE_RELEASE_CHANNEL={env.get('MIACODE_RELEASE_CHANNEL', 'nightly')}",
+        f"-DMIACODE_WINDOWS_UPDATE_PUBLIC_KEY={env.get('MIACODE_WINDOWS_UPDATE_PUBLIC_KEY', '')}",
     ], env=env)
     jobs = cpu_jobs()
     run(["cmake", "--build", BUILD_DIR, "--config", "Release", "--target", "MiaCode", "MiaCodeLauncher", "--parallel", jobs], env=env)

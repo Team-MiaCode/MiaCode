@@ -574,12 +574,18 @@ Item {
                 lines.push(detail.notes)
             return lines.join("\n")
         }
-        choices: [
-            { id: "download", label: qsTrId("dialog.update.download"), role: "accept",
-              enabled: !!detail.downloadUrl },
-            { id: "later", label: qsTrId("action.later"), role: "reject" },
-            { id: "skip", label: qsTrId("dialog.update.skip"), role: "reject" }
-        ]
+        choices: {
+            const canInstall = root.updates && root.updates.fullUpdateAvailable
+            const actions = []
+            if (canInstall)
+                actions.push({ id: "install", label: qsTrId("dialog.update.install"), role: "accept",
+                               enabled: !root.jobProgress.active })
+            actions.push({ id: "download", label: qsTrId("dialog.update.download"),
+                           role: canInstall ? "" : "accept", enabled: !!detail.downloadUrl })
+            actions.push({ id: "later", label: qsTrId("action.later"), role: "reject" })
+            actions.push({ id: "skip", label: qsTrId("dialog.update.skip"), role: "reject" })
+            return actions
+        }
         dismissChoiceId: "later"
 
         function present() {
@@ -589,7 +595,9 @@ Item {
         }
 
         onChosen: choiceId => {
-            if (choiceId === "download")
+            if (choiceId === "install")
+                root.updates.startFullUpdate()
+            else if (choiceId === "download")
                 root.updates.openDownloadPage()
             else if (choiceId === "skip")
                 root.updates.skipAvailableVersion()

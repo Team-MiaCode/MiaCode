@@ -284,6 +284,26 @@ void UpdateService::openDownloadPage()
     QDesktopServices::openUrl(QUrl(finding_.package.url));
 }
 
+bool UpdateService::fullUpdateAvailable() const
+{
+    return fullUpdateSupported_ && updateAvailable_ && !finding_.package.updateManifest.isEmpty();
+}
+
+void UpdateService::setFullUpdateSupported(bool supported)
+{
+    if (fullUpdateSupported_ != supported) {
+        fullUpdateSupported_ = supported;
+        emit findingChanged();
+    }
+}
+
+void UpdateService::startFullUpdate()
+{
+    if (fullUpdateAvailable()) {
+        emit fullUpdateRequested(QUrl(finding_.package.updateManifest), finding_.versionText);
+    }
+}
+
 void UpdateService::skipAvailableVersion()
 {
     if (availableVersion_.isEmpty()) {
