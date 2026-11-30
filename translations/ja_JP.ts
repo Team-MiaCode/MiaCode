@@ -3925,6 +3925,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Duration</source>
         <translation>長さ</translation>
     </message>
+    <message id="visual.place_mode">
+        <source>Place</source>
+        <translation>配置</translation>
+    </message>
     <message id="visual.box_tool">
         <source>Box select</source>
         <translation>範囲選択</translation>

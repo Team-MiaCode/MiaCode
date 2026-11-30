@@ -3925,9 +3925,13 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Duration</source>
         <translation>时长</translation>
     </message>
+    <message id="visual.place_mode">
+        <source>Place</source>
+        <translation>放置</translation>
+    </message>
     <message id="visual.box_tool">
         <source>Box select</source>
-        <translation>框选工具</translation>
+        <translation>框选</translation>
     </message>
     <message id="visual.box_copy">
         <source>Copy</source>

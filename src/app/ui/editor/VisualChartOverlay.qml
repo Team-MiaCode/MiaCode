@@ -283,7 +283,7 @@ Item {
 
     MouseArea {
         id: pointer
-        enabled: !root.controller?.playbackReadOnly
+        enabled: !root.controller?.playbackReadOnly && !root.controller?.pastePending
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
@@ -379,7 +379,7 @@ Item {
 
     function editKey(event) {
         if (controller?.playbackReadOnly) return ""
-        if (event.key === Qt.Key_Escape && controller?.placementStartKey) return "cancel"
+        if (event.key === Qt.Key_Escape && (controller?.placementStartKey || controller?.pastePending)) return "cancel"
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""

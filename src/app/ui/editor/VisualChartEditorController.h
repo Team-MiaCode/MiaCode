@@ -7,6 +7,7 @@
 #include <QRectF>
 #include <QVariantList>
 #include <optional>
+#include <utility>
 
 namespace miacode { class AnalysisService; class ChartWorkspace; }
 
@@ -36,6 +37,9 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(int selectedNote READ selectedNote NOTIFY selectionChanged)
     Q_PROPERTY(QList<int> boxNotes READ boxNotes NOTIFY selectionChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
+    Q_PROPERTY(bool boxSelectionMode READ boxSelectionMode WRITE setBoxSelectionMode NOTIFY boxSelectionModeChanged)
+    Q_PROPERTY(bool pastePending READ pastePending NOTIFY pastePreviewChanged)
+    Q_PROPERTY(QVariantList pasteRows READ pasteRows NOTIFY pastePreviewChanged)
     Q_PROPERTY(int segmentIndex READ segmentIndex NOTIFY selectionChanged)
     Q_PROPERTY(bool timelineSlidePending READ timelineSlidePending NOTIFY placementChanged)
     Q_PROPERTY(int placementStartKey READ placementStartKey NOTIFY placementChanged)
@@ -93,10 +97,16 @@ public:
     Q_INVOKABLE void transformSelected(const QString& action);
     const QList<int>& boxNotes() const { return boxNotes_; }
     bool canPaste() const;
+    bool boxSelectionMode() const { return boxSelectionMode_; }
+    void setBoxSelectionMode(bool boxSelect);
+    bool pastePending() const { return paste_.has_value(); }
+    const QVariantList& pasteRows() const { return pasteRows_; }
     int segmentIndex() const { return segment_; }
     Q_INVOKABLE void selectBox(int epoch, const QList<int>& ids);
     Q_INVOKABLE void copyBox(bool cut);
     Q_INVOKABLE void pasteBox();
+    Q_INVOKABLE void updatePastePreview(const QVariantMap& guide);
+    Q_INVOKABLE void confirmPaste();
     Q_INVOKABLE void selectBranch(int id);
     Q_INVOKABLE void selectSegment(int index);
     Q_INVOKABLE void addBranch();
@@ -106,6 +116,7 @@ public:
     bool timelineSlidePending() const { return pending_ && tool_ == "slide" && !pending_->slideStroke; }
     Q_INVOKABLE void beginTimelineSlide(const QVariantMap& target, int key);
     Q_INVOKABLE void finishTimelineSlide(const QVariantMap& target, int key);
+    Q_INVOKABLE QVariantMap timelineSlidePreview(const QVariantMap& target, int key) const;
     int placementStartKey() const { return pending_ ? pending_->key : 0; }
     double placementStartSecond() const;
     Q_INVOKABLE void cancelPlacement();
@@ -143,6 +154,8 @@ public:
 signals:
     void placementChanged();
     void clipboardChanged();
+    void boxSelectionModeChanged();
+    void pastePreviewChanged();
     void playbackReadOnlyChanged();
     void enabledChanged();
     void defaultsChanged();
@@ -165,6 +178,9 @@ private:
     simai::ChartBeat beatOf(GridIndex index, int div) const;
     simai::ChartBeat currentBeat() const;
     simai::ChartBeat placementBeat(const QVariantMap& target) const;
+    std::pair<int, int> timelineSlideDuration(simai::ChartBeat end) const;
+    void rebuildPastePreview(simai::ChartBeat beat);
+    void cancelPaste();
     void beginGridPress(simai::ChartBeat beat, double second, int key, const QString& sensor = QStringLiteral("C"));
     bool placementKey(int key) const;
     QVector<double> rowEndSeconds_;
@@ -203,6 +219,18 @@ private:
     bool gridParked_ = false;
     bool defaultBreak_ = false;
     bool defaultEx_ = false;
+    bool boxSelectionMode_ = false;
+
+    struct PendingPaste {
+        simai::ChartEditVersion version;
+        editor::ChartClip clip;
+        simai::ChartBeat beat{0, 0};
+        QString previewSource;
+        simai::ChartEditMap previewMap;
+        QHash<int, QStringList> previewSlidePaths;
+    };
+    std::optional<PendingPaste> paste_;
+    QVariantList pasteRows_;
 
     struct Press {
         simai::ChartEditVersion version;

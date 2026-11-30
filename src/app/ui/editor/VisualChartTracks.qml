@@ -5,8 +5,24 @@ Item {
     id: root
     objectName: "visualChartTracks"
     readonly property bool visualChartCanvas: true
-    property bool boxTool: false
-    onBoxToolChanged: if (boxTool) { controller?.cancelPlacement(); closeTouches() }
+    readonly property bool boxTool: controller?.boxSelectionMode ?? false
+    readonly property bool pastePending: controller?.pastePending ?? false
+    onBoxToolChanged: {
+        pointer.boxing = false
+        holding = false
+        closeTouches()
+    }
+    onPastePendingChanged: {
+        if (pastePending) {
+            closeTouches()
+            expandedGroup = null
+            singleClick.stop()
+            finishTempo(false)
+        } else {
+            pointer.pasteY = NaN
+            pointer.pasteClick = false
+        }
+    }
     required property var controller
     required property var timeline
     required property real pixelsPerSecond
@@ -16,7 +32,10 @@ Item {
     required property color accent
     required property color panelColor
     property int subdivision: 4
-    onSubdivisionChanged: if (controller) controller.division = subdivision
+    onSubdivisionChanged: if (controller) {
+        controller.division = subdivision
+        updatePasteAt(pointer.pasteY)
+    }
     Component.onCompleted: if (controller) controller.division = subdivision
     readonly property real waveformPeak: timeline?.waveformPeak ?? 0
     readonly property int gutter: Math.min(88, Math.max(76, width * 0.16))
@@ -102,6 +121,63 @@ Item {
             smooth: true
         }
     }
+    component SlidePath: Item {
+        id: path
+        required property var m
+        property bool ghost: false
+        readonly property var note: m.note
+        readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
+            : m.row.notes.length > 1 ? "_each" : ""))
+        Repeater {
+            model: path.m.route.length - 1
+            delegate: Item {
+                id: leg
+                required property int index
+                objectName: (path.ghost ? "visualGhostSlideLeg_" : "visualSlideLeg_") + path.note.noteId + "_" + index
+                readonly property point from: root.slidePoint(path.m, index, !path.ghost)
+                readonly property point to: root.slidePoint(path.m, index + 1, !path.ghost)
+                readonly property real length: Math.hypot(to.x - from.x, to.y - from.y)
+                // Local +Y runs from the end back to the start, so the skin's upward arrow points forward.
+                x: to.x
+                y: to.y - root.header
+                transformOrigin: Item.TopLeft
+                rotation: Math.atan2(to.x - from.x, from.y - to.y) * 180 / Math.PI
+                Item {
+                    id: strip
+                    width: path.m.bodyWidth
+                    x: -width / 2
+                    // Limit tiled geometry to the viewport, keeping the texture phase when scrolling.
+                    readonly property real rise: leg.from.y - leg.to.y
+                    y: rise > 0 ? Math.max(0, (root.header - width - leg.to.y) / rise * leg.length) : 0
+                    height: Math.max(0, (rise > 0 ? Math.min(leg.length,
+                        (root.height + width - leg.to.y) / rise * leg.length) : leg.length) - y)
+                    clip: true
+                    Image {
+                        objectName: (path.ghost ? "visualGhostSlideTrack_" : "visualSlideTrack_") + path.note.noteId + "_" + leg.index
+                        source: path.texture
+                        transformOrigin: Item.TopLeft
+                        width: Math.max(1, sourceSize.width)
+                        scale: strip.width / width
+                        y: -(strip.y % Math.max(1, sourceSize.height * scale))
+                        height: (strip.height - y) / scale
+                        fillMode: Image.TileVertically
+                        verticalAlignment: Image.AlignTop
+                        smooth: true
+                    }
+                }
+                Rectangle {
+                    visible: leg.index + 2 < path.m.route.length
+                    width: Math.max(5, path.m.bodyWidth * 0.72)
+                    height: width
+                    x: -width / 2
+                    y: -height / 2
+                    radius: width / 2
+                    color: root.panelColor
+                    border.color: root.controller.selectedNote === path.note.noteId ? root.accent : root.ink
+                }
+            }
+        }
+    }
     function displayedX(m) {
         return m.note.kind === "hold" && controller?.selectedNote === m.note.noteId && controller.dragKey > 0
             ? laneX(controller.dragKey) : m.x
@@ -123,26 +199,30 @@ Item {
         return {row, note, x, size, members, slide, route, sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
             bodyWidth: slide ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
-    readonly property var markers: {
+    function noteMarkers(noteRows, groupTouches) {
         const result = []
-        for (const row of rows) {
+        for (const row of noteRows) {
             const touches = []
             for (const note of row.notes) {
                 if (note.touchPad) touches.push(note)
                 else result.push(marker(row, note, laneX(note.key), headSize))
             }
-            if (touches.length > 2) {
+            if (groupTouches && touches.length > 2) {
                 const longest = touches.reduce((a, b) => b.kind === "touch_hold"
                     && (a.kind !== "touch_hold" || b.endSecond - b.second > a.endSecond - a.second) ? b : a)
                 result.push(marker(row, longest, laneX(9), Math.max(20, headSize), touches))
             } else {
                 const cell = touchWidth / Math.max(1, touches.length)
-                const size = Math.max(18, Math.min(headSize, cell - 4))
+                const size = Math.max(groupTouches ? 18 : 3, Math.min(headSize, cell - 4))
                 touches.forEach((n, i) => result.push(marker(row, n, touchLeft + (i + 0.5) * cell, size)))
             }
         }
         return result
     }
+    readonly property var markers: noteMarkers(rows, true)
+    readonly property var pasteMarkers: noteMarkers((controller?.pasteRows ?? []).filter(row =>
+        row.second <= endSecond + headSize / pixelsPerSecond
+        && row.notes.some(note => note.endSecond >= startSecond - headSize / pixelsPerSecond)), false)
     readonly property var tails: markers.filter(m => m.sustain).map(m => {
         const selected = m.members?.find(n => n.noteId === controller.selectedNote && n.kind === "touch_hold")
         return selected ? marker(m.row, selected, m.x, m.size, m.members) : m
@@ -189,9 +269,9 @@ Item {
     readonly property var hoverTail: pointer.containsMouse && !controller?.playbackReadOnly
         ? tailAt(pointer.mouseX, pointer.mouseY) : null
     function tailX(m) { return m.slide ? laneX(m.note.endKey) : displayedX(m) }
-    function slidePoint(m, index) {
+    function slidePoint(m, index, draggable = true) {
         const node = m.route[index]
-        const end = holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
+        const end = draggable && holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
             ? pointer.draftEnd : m.note.endSecond
         return Qt.point(laneX(node.key), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
     }
@@ -242,9 +322,32 @@ Item {
     readonly property var hoverMarker: pointer.containsMouse && pointer.mouseY >= header
         ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
     readonly property var hoverGuide: {
-        if (pendingHold || boxTool || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
-                || controller?.tool === "slide" || !acceptsLane(hoverLane) || hoverMarker) return null
+        if (pendingHold || controller?.timelineSlidePending || pastePending || boxTool
+                || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding
+                || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
+    }
+    function slideHeadIcon(second) {
+        const each = rows.some(r => Math.abs(r.second - second) < 1e-7 && r.notes.length > 0)
+        const flags = (controller.defaultBreak ? "_break" : each ? "_each" : "")
+            + (controller.defaultEx ? "_ex" : "")
+        return flags ? "star" + flags : "slide"
+    }
+    readonly property var slideDraft: {
+        if (!controller?.timelineSlidePending || hoverLane < 1 || hoverLane > 8) return null
+        const defaults = controller.slidePreset + controller.defaultSlideBreak
+        const target = placementAt(pointer.mouseY)
+        const note = target && controller.timelineSlidePreview(target, hoverLane)
+        if (!note?.segments) return null
+        const row = rows.find(r => Math.abs(r.second - note.second) < 1e-7)
+        return marker({notes: row ? [...row.notes, note] : [note]}, note, laneX(note.key), headSize)
+    }
+    function updatePasteAt(y) {
+        if (!pastePending || !Number.isFinite(y) || y < header || y >= height) return false
+        const guide = controller.guideAt(anchor + (lockY - y) / pixelsPerSecond, subdivision)
+        if (guide.second === undefined) return false
+        controller.updatePastePreview(guide)
+        return true
     }
     readonly property var waveformRows: {
         const peak = timeline?.waveformPeak ?? 0
@@ -315,19 +418,24 @@ Item {
                 ctx.fillText(guide.label, 2, y)
             }
         }
+        drawSlideWaits(ctx, markers, muted)
+        drawSlideWaits(ctx, pasteMarkers, accent)
+        if (slideDraft) drawSlideWaits(ctx, [slideDraft], accent)
+        ctx.globalAlpha = 1
+        ctx.fillStyle = "#ef5364"
+        ctx.fillRect(gutter, yAt(cursor), width - gutter, 3)
+        ctx.restore()
+    }
+    function drawSlideWaits(ctx, noteMarkers, color) {
         ctx.globalAlpha = 0.42
-        ctx.fillStyle = muted
-        for (const m of markers) {
+        ctx.fillStyle = color
+        for (const m of noteMarkers) {
             if (!m.slide || m.note.noteId !== m.note.groupFirst) continue
             const top = yAt(m.note.traceSecond)
             const bottom = Math.min(height, yAt(m.note.second))
             for (let y = top + Math.max(0, Math.floor((header - top) / 7)) * 7; y < bottom; y += 7)
                 ctx.fillRect(m.x - 0.5, y, 1, Math.min(3, bottom - y))
         }
-        ctx.globalAlpha = 1
-        ctx.fillStyle = "#ef5364"
-        ctx.fillRect(gutter, yAt(cursor), width - gutter, 3)
-        ctx.restore()
     }
     Canvas {
         id: drawing
@@ -338,11 +446,17 @@ Item {
     }
     onRowsChanged: drawing.requestPaint()
     onWaveformRowsChanged: drawing.requestPaint()
-    onPixelsPerSecondChanged: drawing.requestPaint()
+    onPixelsPerSecondChanged: {
+        drawing.requestPaint()
+        updatePasteAt(pointer.pasteY)
+    }
     onAnchorChanged: {
         drawing.requestPaint()
+        updatePasteAt(pointer.pasteY)
         if (!holding) closeTouches()
     }
+    onPasteMarkersChanged: drawing.requestPaint()
+    onSlideDraftChanged: drawing.requestPaint()
     onCursorChanged: drawing.requestPaint()
     onGuidesChanged: drawing.requestPaint()
     onInkChanged: drawing.requestPaint()
@@ -383,13 +497,14 @@ Item {
         }
         Image {
             objectName: "visualHoverGhost"
-            visible: !!root.hoverGuide && root.controller?.tool === "tap"
+            visible: !!root.hoverGuide && (root.controller?.tool === "tap" || root.controller?.tool === "slide")
             width: root.headSize
             height: width
             x: root.laneX(root.hoverLane) - width / 2
             y: root.yAt(root.hoverGuide?.second ?? 0) - root.header - height / 2
             source: {
                 if (!visible) return ""
+                if (root.controller.tool === "slide") return root.sprite(root.slideHeadIcon(root.hoverGuide.second))
                 const each = root.rows.some(r => Math.abs(r.second - root.hoverGuide.second) < 1e-7 && r.notes.length > 0)
                 return root.sprite(root.controller.tool + (root.controller.defaultBreak ? "_break" : each ? "_each" : "")
                     + (root.controller.defaultEx ? "_ex" : ""))
@@ -397,6 +512,15 @@ Item {
             fillMode: Image.PreserveAspectFit
             opacity: 0.4
             mipmap: true
+        }
+        Loader {
+            active: !!root.slideDraft
+            sourceComponent: SlidePath {
+                objectName: "visualTrackSlideDraft"
+                m: root.slideDraft
+                ghost: true
+                opacity: 0.4
+            }
         }
         Repeater {
             model: root.markers.filter(m => m.note.kind === "hold")
@@ -415,62 +539,10 @@ Item {
         }
         Repeater {
             model: root.markers.filter(m => m.slide)
-            delegate: Item {
-                id: path
+            delegate: SlidePath {
                 required property var modelData
-                readonly property var note: modelData.note
-                readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
-                    : modelData.row.notes.length > 1 ? "_each" : ""))
-                opacity: note.editable ? 1 : 0.62
-                Repeater {
-                    model: path.modelData.route.length - 1
-                    delegate: Item {
-                        id: leg
-                        required property int index
-                        objectName: "visualSlideLeg_" + path.note.noteId + "_" + index
-                        readonly property point from: root.slidePoint(path.modelData, index)
-                        readonly property point to: root.slidePoint(path.modelData, index + 1)
-                        readonly property real length: Math.hypot(to.x - from.x, to.y - from.y)
-                        // Local +Y runs from the end back to the start, so the skin's upward arrow points forward.
-                        x: to.x
-                        y: to.y - root.header
-                        transformOrigin: Item.TopLeft
-                        rotation: Math.atan2(to.x - from.x, from.y - to.y) * 180 / Math.PI
-                        Item {
-                            id: strip
-                            width: path.modelData.bodyWidth
-                            x: -width / 2
-                            // Limit tiled geometry to the viewport, keeping the texture phase when scrolling.
-                            readonly property real rise: leg.from.y - leg.to.y
-                            y: rise > 0 ? Math.max(0, (root.header - width - leg.to.y) / rise * leg.length) : 0
-                            height: Math.max(0, (rise > 0 ? Math.min(leg.length,
-                                (root.height + width - leg.to.y) / rise * leg.length) : leg.length) - y)
-                            clip: true
-                            Image {
-                                objectName: "visualSlideTrack_" + path.note.noteId + "_" + leg.index
-                                source: path.texture
-                                transformOrigin: Item.TopLeft
-                                width: Math.max(1, sourceSize.width)
-                                scale: strip.width / width
-                                y: -(strip.y % Math.max(1, sourceSize.height * scale))
-                                height: (strip.height - y) / scale
-                                fillMode: Image.TileVertically
-                                verticalAlignment: Image.AlignTop
-                                smooth: true
-                            }
-                        }
-                        Rectangle {
-                            visible: leg.index + 2 < path.modelData.route.length
-                            width: Math.max(5, path.modelData.bodyWidth * 0.72)
-                            height: width
-                            x: -width / 2
-                            y: -height / 2
-                            radius: width / 2
-                            color: root.panelColor
-                            border.color: root.controller.selectedNote === path.note.noteId ? root.accent : root.ink
-                        }
-                    }
-                }
+                m: modelData
+                opacity: m.note.editable ? 1 : 0.62
             }
         }
         Repeater {
@@ -505,16 +577,10 @@ Item {
             y: root.yAt(root.controller?.placementStartSecond ?? 0) - root.header - height / 2
             width: root.headSize
             height: width
-            source: visible ? root.sprite(root.controller.defaultBreak ? "star_break" : "slide") : ""
+            source: visible ? root.sprite(root.slideHeadIcon(root.controller.placementStartSecond)) : ""
             fillMode: Image.PreserveAspectFit
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -3
-                color: "transparent"
-                border.width: 2
-                border.color: root.accent
-                radius: width / 2
-            }
+            opacity: 0.4
+            mipmap: true
         }
         HoldStrip {
             id: pendingStrip
@@ -648,6 +714,78 @@ Item {
                 border.width: highlighted ? 1 : 0
             }
         }
+        Item {
+            objectName: "visualPastePreview"
+            visible: root.pastePending
+            opacity: 0.45
+            anchors.fill: parent
+            Rectangle {
+                readonly property var firstRow: root.controller?.pasteRows[0]
+                visible: !!firstRow
+                x: root.gutter
+                width: root.width - x
+                height: 2
+                y: root.yAt(firstRow?.second ?? 0) - root.header
+                color: root.accent
+            }
+            Repeater {
+                model: root.pasteMarkers.filter(m => m.slide)
+                delegate: SlidePath {
+                    required property var modelData
+                    m: modelData
+                    ghost: true
+                }
+            }
+            Repeater {
+                model: root.pasteMarkers
+                delegate: Item {
+                    id: pastedNote
+                    required property var modelData
+                    readonly property var note: modelData.note
+                    readonly property real head: root.yAt(note.second) - root.header
+                    readonly property real tail: root.yAt(note.endSecond) - root.header
+                    HoldStrip {
+                        visible: pastedNote.note.kind === "hold"
+                        icon: visible ? pastedNote.note.icon : ""
+                        centerX: pastedNote.modelData.x
+                        width: pastedNote.modelData.size
+                        headY: pastedNote.head
+                        tailY: pastedNote.tail
+                    }
+                    Rectangle {
+                        visible: pastedNote.note.kind === "touch_hold"
+                        x: pastedNote.modelData.x - width / 2
+                        y: Math.max(-width, pastedNote.tail)
+                        width: pastedNote.modelData.bodyWidth
+                        height: Math.max(0, Math.min(root.height, pastedNote.head) - y)
+                        radius: width / 2
+                        color: "#69dbcf"
+                    }
+                    Image {
+                        objectName: "visualPasteGhost_" + pastedNote.note.noteId
+                        visible: pastedNote.note.kind !== "hold"
+                            && (!pastedNote.modelData.slide || pastedNote.note.noteId === pastedNote.note.groupFirst)
+                        width: pastedNote.modelData.size
+                        height: width
+                        x: pastedNote.modelData.x - width / 2
+                        y: pastedNote.head - height / 2
+                        source: visible ? root.sprite(pastedNote.note.icon) : ""
+                        fillMode: Image.PreserveAspectFit
+                        mipmap: true
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !!pastedNote.note.touchPad
+                            text: pastedNote.note.sensorId
+                            font.pixelSize: Math.max(8, Math.min(12, parent.width * 0.6))
+                            font.bold: true
+                            style: Text.Outline
+                            styleColor: "#17202a"
+                            color: root.ink
+                        }
+                    }
+                }
+            }
+        }
     }
     function notesInBox(p) {
         const ids = []
@@ -713,6 +851,8 @@ Item {
         property real headTime: 0
         property real draftX: 0
         property real draftEnd: NaN
+        property real pasteY: NaN
+        property bool pasteClick: false
         function updateDraft(y) {
             if (!(tailHandle || drawLength) || Math.abs(y - down.y) <= root.dragThreshold && !Number.isFinite(draftEnd)) return
             snapDraft(root.anchor + (root.lockY - y) / root.pixelsPerSecond)
@@ -724,6 +864,10 @@ Item {
         property real wheelRemainder: 0
         property bool zoomWheel: false
         onWheel: event => {
+            if (root.pastePending) {
+                pasteY = event.y
+                root.updatePasteAt(pasteY)
+            }
             const zoom = (event.modifiers & Qt.ControlModifier) !== 0
             if (!zoom && (event.modifiers & Qt.ShiftModifier)) {
                 wheelRemainder = 0
@@ -760,6 +904,15 @@ Item {
             slideTail = false
             draftEach = false
             down = Qt.point(mouse.x, mouse.y)
+            pasteClick = false
+            if (root.pastePending) {
+                if (mouse.button === Qt.RightButton) root.controller.cancelPlacement()
+                else if (mouse.button === Qt.LeftButton) {
+                    pasteY = mouse.y
+                    pasteClick = root.updatePasteAt(pasteY)
+                }
+                return
+            }
             if (mouse.y < root.header) return
             if (root.controller.playbackReadOnly) {
                 if (mouse.button === Qt.LeftButton && !root.laneAt(mouse.x)) {
@@ -836,6 +989,11 @@ Item {
             root.controller.pressSlot(hit.row.slotId, downId, hit.note.touchPad ? 9 : hit.note.key)
         }
         onPositionChanged: mouse => {
+            if (root.pastePending) {
+                pasteY = mouse.y
+                root.updatePasteAt(pasteY)
+                return
+            }
             if (boxing) { boxEnd = Qt.point(mouse.x, mouse.y); return }
             if (startingSlide) {
                 dragged = dragged || Math.hypot(mouse.x - down.x, mouse.y - down.y) > root.dragThreshold
@@ -859,6 +1017,12 @@ Item {
         onReleased: mouse => {
             if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
             const distance = Math.hypot(mouse.x - down.x, mouse.y - down.y)
+            if (pasteClick) {
+                pasteClick = false
+                if (mouse.button === Qt.LeftButton && distance <= root.dragThreshold && root.updatePasteAt(mouse.y))
+                    root.controller.confirmPaste()
+                return
+            }
             if (startingSlide) {
                 startingSlide = false
                 if (root.controller.timelineSlidePending && (dragged || distance > root.dragThreshold)) {
@@ -897,6 +1061,7 @@ Item {
         }
         onExited: if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
         onCanceled: {
+            pasteClick = false
             if (startingSlide) root.controller?.cancelPlacement()
             startingSlide = false
             secondPoint = null
@@ -1013,6 +1178,7 @@ Item {
         }
         MouseArea {
             id: railPointer
+            enabled: !root.pastePending
             anchors.fill: parent
             hoverEnabled: true
             preventStealing: true
@@ -1324,7 +1490,7 @@ Item {
         }
     }
     Keys.onEscapePressed: event => {
-        event.accepted = !!touchGroup || !!controller?.placementStartKey
+        event.accepted = !!touchGroup || !!controller?.placementStartKey || pastePending
         controller?.cancelPlacement()
         closeTouches()
     }

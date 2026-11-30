@@ -39,6 +39,15 @@ bool VisualChartEditorController::canPaste() const
     return mime && mime->hasFormat(selectionMime);
 }
 
+void VisualChartEditorController::setBoxSelectionMode(bool boxSelect)
+{
+    if (boxSelectionMode_ == boxSelect || playbackReadOnly()) return;
+    boxSelectionMode_ = boxSelect;
+    cancelPlacement();
+    cancelGesture();
+    emit boxSelectionModeChanged();
+}
+
 void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
 {
     if (!enabled_ || playbackReadOnly() || !mapReady() || mapEpoch_ != epoch || map_.version != liveVersion()) return;
@@ -80,9 +89,41 @@ void VisualChartEditorController::pasteBox()
 {
     if (!enabled_ || playbackReadOnly() || press_ || !mapReady() || !canPaste()) return;
     const auto version = map_.version;
-    const auto clip = decodeClip(QGuiApplication::clipboard()->mimeData()->data(selectionMime));
-    if (version != liveVersion() || version != map_.version) return;
-    submit(editor::VisualChartEdit{map_, map_.source, version}.pasteSelection(currentBeat(), division_, clip), -1);
+    auto clip = decodeClip(QGuiApplication::clipboard()->mimeData()->data(selectionMime));
+    const auto beat = currentBeat();
+    if (clip.isEmpty() || !beat.d || version != liveVersion() || version != map_.version) return;
+    cancelPlacement();
+    paste_.emplace();
+    paste_->version = version;
+    paste_->clip = std::move(clip);
+    rebuildPastePreview(beat);
+    if (pasteRows_.isEmpty()) cancelPaste();
+}
+
+void VisualChartEditorController::updatePastePreview(const QVariantMap& guide)
+{
+    if (!paste_ || playbackReadOnly() || paste_->version != map_.version) return;
+    const auto beat = placementBeat(guide);
+    if (beat.d && beat != paste_->beat) rebuildPastePreview(beat);
+}
+
+void VisualChartEditorController::confirmPaste()
+{
+    if (!paste_ || pasteRows_.isEmpty() || !enabled_ || playbackReadOnly()
+        || paste_->version != map_.version || paste_->version != liveVersion()) return;
+    const auto tx = editor::VisualChartEdit{map_, map_.source, paste_->version}
+        .pasteSelection(paste_->beat, division_, paste_->clip);
+    if (!tx.hasEdit) return;
+    cancelPaste();
+    submit(tx, -1);
+}
+
+void VisualChartEditorController::cancelPaste()
+{
+    if (!paste_) return;
+    paste_.reset();
+    pasteRows_.clear();
+    emit pastePreviewChanged();
 }
 
 } // namespace miacode::ui

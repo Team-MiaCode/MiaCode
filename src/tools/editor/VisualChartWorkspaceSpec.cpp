@@ -100,6 +100,7 @@ private slots:
     {
         workspace.setPlaybackReadOnly(false);
         controller.setEnabled(false);
+        controller.setBoxSelectionMode(false);
         controller.setTool("tap");
         controller.setDurationPreset({});
         QVERIFY(workspace.openSource("&first=1.25\n&inote_5=(120){4}12/3h[4:1]/7x,,8,", {}, 5).accepted);
@@ -760,8 +761,11 @@ private slots:
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window.get()));
         auto* tracks = findItem(area.get(), "visualChartTracks");
-        auto* boxTool = findItem(area.get(), "visualBoxTool");
-        QVERIFY(tracks && boxTool);
+        auto* placeMode = findItem(area.get(), "visualPlaceMode");
+        auto* boxMode = findItem(area.get(), "visualBoxMode");
+        QVERIFY(tracks && placeMode && boxMode);
+        QVERIFY(!controller.boxSelectionMode());
+        QVERIFY(placeMode->property("selected").toBool() && !boxMode->property("selected").toBool());
         auto select = [&](Qt::KeyboardModifiers modifiers) {
             const auto y = tracks->property("lockY").toReal();
             const auto pps = tracks->property("pixelsPerSecond").toReal();
@@ -776,10 +780,15 @@ private slots:
         QTest::keySequence(window.get(), QKeySequence::Copy);
         QTRY_VERIFY(controller.canPaste());
         const auto rev = document.documentRevision();
-        controller.setDivision(16);
+        area->setProperty("subdivision", 16);
         controller.seekGrid(1.375); // Unwritten 1/16 between the original first two slots.
         QTest::keySequence(window.get(), QKeySequence::Paste);
+        QVERIFY(controller.pastePending());
+        QCOMPARE(document.documentRevision(), rev);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, tracks->mapToScene(
+            {qreal(laneX(tracks, 4)), tracks->property("lockY").toReal()}).toPoint());
         QTRY_COMPARE(document.documentRevision(), rev + 1);
+        QVERIFY(!controller.pastePending());
         QTRY_VERIFY(controller.mapReady());
         QVERIFY(document.chartText().contains("{16}1/8,1,"));
         QVERIFY(document.chartText().contains("2h[8:1]/C,2h[8:1],"));
@@ -787,8 +796,24 @@ private slots:
         QTRY_COMPARE(document.chartText(), original);
         QTRY_VERIFY(controller.mapReady());
         controller.seekSlot(0);
-        QTest::mouseClick(window.get(), Qt::LeftButton, {}, boxTool->mapToScene(boxTool->boundingRect().center()).toPoint());
+        const auto clickSegment = [&](QQuickItem* segment) {
+            QVERIFY(segment->isEnabled() && segment->isVisible());
+            const auto center = [&] { return segment->mapToScene(segment->boundingRect().center()).toPoint(); };
+            const auto moveOntoSegment = [&] {
+                QTest::mouseMove(window.get(), center());
+                return segment->property("hovered").toBool();
+            };
+            QTRY_VERIFY(moveOntoSegment());
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, center());
+        };
+        clickSegment(boxMode);
+        QVERIFY(controller.boxSelectionMode());
         QVERIFY(tracks->property("boxTool").toBool());
+        QVERIFY(!placeMode->property("selected").toBool() && boxMode->property("selected").toBool());
+        const auto beforeBoxClick = document.documentRevision();
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, tracks->mapToScene(
+            {qreal(laneX(tracks, 4)), tracks->property("lockY").toReal()}).toPoint());
+        QCOMPARE(document.documentRevision(), beforeBoxClick);
         select(Qt::NoModifier);
         controller.transformSelected("mirror_lr");
         QTRY_COMPARE(document.chartText(), "(120){8}8/8,7h[8:1]/C,6,");
@@ -800,7 +825,95 @@ private slots:
         QTRY_COMPARE(document.chartText(), "(120){8}8,C,6,");
         QTest::keySequence(window.get(), QKeySequence::Undo);
         QTRY_COMPARE(document.chartText(), original);
+        clickSegment(placeMode);
+        QVERIFY(!controller.boxSelectionMode());
+        QVERIFY(placeMode->property("selected").toBool() && !boxMode->property("selected").toBool());
         controller.setDivision(4);
+    }
+
+    void changingModeCancelsUnfinishedPlacement()
+    {
+        controller.setTool("slide");
+        const auto start = controller.guideAt(controller.playheadSecond(), controller.division());
+        controller.beginTimelineSlide(start, 4);
+        QVERIFY(controller.timelineSlidePending());
+        const auto revision = document.documentRevision();
+        QSignalSpy changes(&controller, &VisualChartEditorController::boxSelectionModeChanged);
+        controller.setBoxSelectionMode(true);
+        QVERIFY(controller.boxSelectionMode() && !controller.timelineSlidePending());
+        QCOMPARE(changes.size(), 1);
+        controller.setBoxSelectionMode(true);
+        QCOMPARE(changes.size(), 1);
+        controller.setBoxSelectionMode(false);
+        QVERIFY(!controller.boxSelectionMode());
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
+    void pastePreviewTracksGridAndCancelsCleanly()
+    {
+        const QString original = "(120){8}1/2h[4:1],C/3-7[4:1],(240){8},,,,,";
+        QVERIFY(workspace.openSource("&first=1.25\n&inote_5=" + original, {}, 5).accepted);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        QVERIFY(!document.dirty());
+        controller.selectBox(controller.mapEpoch(), {0, 1, 2, 3});
+        controller.copyBox(false);
+
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1100}, {"height", 800}, {"subdivision", 8}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1100, 800);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* pasteButton = findItem(area.get(), "visualBox_paste");
+        auto* ghost = findItem(area.get(), "visualPastePreview");
+        QVERIFY(tracks && pasteButton && ghost);
+        const auto buttonPoint = pasteButton->mapToScene(pasteButton->boundingRect().center()).toPoint();
+        const auto revision = document.documentRevision();
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        const auto notesIn = [&](int i) { return controller.pasteRows().at(i).toMap()["notes"].toList(); };
+        const auto timeAt = [&](int i) { return controller.pasteRows().at(i).toMap()["second"].toDouble(); };
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, buttonPoint);
+        QVERIFY(controller.pastePending() && ghost->isVisible());
+        QCOMPARE(controller.pasteRows().size(), 2);
+        QCOMPARE(timeAt(0), 1.25);
+        QCOMPARE(timeAt(1), 1.5);
+        QCOMPARE(notesIn(0).first().toMap()["kind"].toString(), "tap");
+        QCOMPARE(notesIn(0).last().toMap()["kind"].toString(), "hold");
+        QCOMPARE(notesIn(1).first().toMap()["touchPad"].toString(), "C");
+        QCOMPARE(notesIn(1).last().toMap()["endKey"].toInt(), 7);
+        auto* slide = findItem(ghost, "visualGhostSlideLeg_3_0");
+        QVERIFY(slide && slide->isVisible());
+
+        const auto y = tracks->property("lockY").toReal();
+        const auto pps = tracks->property("pixelsPerSecond").toReal();
+        const auto point = tracks->mapToScene({qreal(laneX(tracks, 5)), y - pps / 2 + 3}).toPoint();
+        QTest::mouseMove(window.get(), point);
+        QTRY_COMPARE(timeAt(0), 1.75);
+        QCOMPARE(timeAt(1), 1.875);
+        QCOMPARE(notesIn(0).last().toMap()["endSecond"].toDouble(), 2.0);
+        QCOMPARE(notesIn(1).last().toMap()["traceSecond"].toDouble(), 2.125);
+        QTest::wheelEvent(window.get(), point, {0, 120});
+        QTRY_COMPARE(timeAt(0), 2.0);
+        QCOMPARE(timeAt(1), 2.125);
+        QCOMPARE(edits.size(), 0);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QVERIFY(!controller.pastePending() && !ghost->isVisible());
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(!document.dirty());
+
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, buttonPoint);
+        QVERIFY(controller.pastePending());
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, point);
+        QVERIFY(!controller.pastePending() && controller.pasteRows().isEmpty());
+        QCOMPARE(edits.size(), 0);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), original);
+        QVERIFY(!document.dirty());
     }
 
     void holdCentersAndEndCaps()
@@ -1247,9 +1360,11 @@ private slots:
         QVERIFY(!straight && !wifi);
         QVERIFY(curve && curve->isEnabled() && curve->isVisible());
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(curve));
-        QTRY_VERIFY(controller.selectedNote() == 4 && document.chartText().contains("pp5"));
-        auto* duration = findItem(area.get(), "visualSlideDuration_8:1");
-        QVERIFY(duration);
+        QTRY_VERIFY(controller.mapReady() && controller.selectedNote() == 4
+            && controller.notes().last().toMap()["slideShape"].toString() == "pp");
+        QQuickItem* duration = nullptr;
+        QTRY_VERIFY((duration = findItem(area.get(), "visualSlideDuration_8:1"))
+            && duration->isVisible() && duration->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(duration, "click"));
         QTRY_VERIFY(controller.selectedNote() == 4 && document.chartText().contains("pp5[8:1]"));
         QVERIFY(!findItem(area.get(), "visualModifier_?"));
@@ -1495,12 +1610,22 @@ private slots:
         };
         const auto head = at(1, 1.375); // An unwritten subdivision.
         auto* anchor = findItem(tracks.get(), "visualTrackSlideStart");
-        QVERIFY(anchor);
+        auto* hoverGhost = findItem(tracks.get(), "visualHoverGhost");
+        QVERIFY(anchor && hoverGhost);
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::mouseMove(&window, head);
+        QTRY_VERIFY(hoverGhost->isVisible());
+        QCOMPARE(hoverGhost->opacity(), 0.4);
+        controller.toggleModifier("b");
+        controller.toggleModifier("x");
+        QTRY_COMPARE(hoverGhost->property("source").toUrl().path(), "/star_break_ex");
         QTest::mouseClick(&window, Qt::LeftButton, {}, head);
         QVERIFY(anchor->isVisible());
+        QCOMPARE(anchor->property("source").toUrl().path(), "/star_break_ex");
         QTest::keyClick(&window, Qt::Key_Escape);
         QVERIFY(!anchor->isVisible());
+        controller.toggleModifier("b");
+        controller.toggleModifier("x");
         QTest::mouseClick(&window, Qt::LeftButton, {}, head);
         QTest::mouseClick(&window, Qt::RightButton, {}, head);
         QVERIFY(!anchor->isVisible());
@@ -1513,6 +1638,10 @@ private slots:
         QVERIFY(anchor->isVisible());
         const auto end = at(endKey, endSecond);
         QTest::mouseMove(&window, end);
+        QTRY_VERIFY(findItem(tracks.get(), "visualTrackSlideDraft"));
+        const auto preview = controller.timelineSlidePreview(controller.guideAt(endSecond, 16), endKey);
+        QCOMPARE(preview["traceSecond"].toDouble(), 1.875);
+        QCOMPARE(preview["endSecond"].toDouble(), endSecond > 1.875 ? endSecond : 2.25);
         if (!drag) QTest::mousePress(&window, Qt::LeftButton, {}, end);
         QCOMPARE(edits.size(), 0);
         QCOMPARE(document.chartText(), original);
@@ -2054,7 +2183,9 @@ private slots:
         controller.selectBranch(13);
         QCOMPARE(controller.selectedNote(), 12);
         controller.selectBranch(0);
-        QTRY_COMPARE(list->property("contentX").toReal(), 0.0);
+        // A virtualized ListView can retain a nonzero origin after inserting a branch.
+        QTRY_COMPARE(list->property("contentX").toReal(), list->property("originX").toReal());
+        QVERIFY(list->property("atXBeginning").toBool());
     }
 
     void scrollAndStep_data()

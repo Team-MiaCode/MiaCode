@@ -35,9 +35,13 @@ FocusScope {
         codeOpen = false
         if (visible) tracks.forceActiveFocus()
     }
+    function beginPaste() {
+        controller.pasteBox()
+        if (controller.pastePending) tracks.forceActiveFocus()
+    }
     function shortcut(event) {
         if (!canEdit || code.activeFocus || !visible || root.Window.window?.activeFocusItem instanceof TextInput) return ""
-        if (event.key === Qt.Key_Escape && controller.placementStartKey) return "cancel"
+        if (event.key === Qt.Key_Escape && (controller.placementStartKey || controller.pastePending)) return "cancel"
         if (hasBox && event.matches(StandardKey.Copy)) return "copy"
         if (hasBox && event.matches(StandardKey.Cut)) return "cut"
         if (controller.canPaste && event.matches(StandardKey.Paste)) return "paste"
@@ -61,7 +65,7 @@ FocusScope {
         if (action === "cancel") controller.cancelPlacement()
         else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
-        else if (action === "paste") controller.pasteBox()
+        else if (action === "paste") beginPaste()
         else if (action === "delete") controller.removeSelected()
         else controller.toggleModifier(action)
     }
@@ -279,12 +283,18 @@ FocusScope {
                         Layout.topMargin: Theme.panelPadding
                         Layout.fillWidth: true
                         PanelCaption { text: qsTrId("visual.view") }
-                        PanelButton {
-                            objectName: "visualBoxTool"
-                            text: qsTrId("visual.box_tool")
-                            selected: tracks.boxTool
+                        AppSegmentedControl {
+                            objectName: "visualInteractionMode"
+                            Layout.preferredWidth: 144
+                            tabs: [
+                                {id: "place", label: qsTrId("visual.place_mode"), objectName: "visualPlaceMode"},
+                                {id: "box", label: qsTrId("visual.box_tool"), objectName: "visualBoxMode"}
+                            ]
+                            selectedId: tracks.boxTool ? "box" : "place"
+                            activeBackground: root.panelColors.accent.focus
+                            activeForeground: "#102524"
                             enabled: root.canEdit
-                            onClicked: tracks.boxTool = !tracks.boxTool
+                            onTabSelected: mode => root.controller.boxSelectionMode = mode === "box"
                         }
                     }
                     GridLayout {
@@ -304,7 +314,7 @@ FocusScope {
                                 leftPadding: 0
                                 rightPadding: 0
                                 onClicked: {
-                                    if (modelData === "paste") root.controller.pasteBox()
+                                    if (modelData === "paste") root.beginPaste()
                                     else if (modelData === "delete") root.controller.removeSelected()
                                     else root.controller.copyBox(modelData === "cut")
                                 }
@@ -392,7 +402,7 @@ FocusScope {
                                 enabled: root.canEdit
                                 selected: index === 3 ? root.touchTool : modelData.toLowerCase() === root.controller?.tool
                                 Accessible.name: modelData
-                                onClicked: { tracks.boxTool = false; root.controller.tool = modelData.toLowerCase() }
+                                onClicked: { root.controller.boxSelectionMode = false; root.controller.tool = modelData.toLowerCase() }
                                 contentItem: Column {
                                     spacing: 0
                                     Item {

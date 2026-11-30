@@ -18,7 +18,21 @@
 #include <limits>
 
 namespace miacode::ui {
-namespace { constexpr int maxDivision = 384; }
+namespace {
+constexpr int maxDivision = 384;
+
+QHash<int, QStringList> customSlidePaths(const SimaiParseResult& parsed)
+{
+    QHash<int, QStringList> paths;
+    // Custom-timed chains can have a playback path without editable source segments.
+    for (const auto& marker : parsed.noteMarkers) {
+        const auto& keys = marker.slideSegmentKeys;
+        if (keys.size() > 1 || (keys.size() == 1 && keys.front().size() == 4 && keys.front()[1] == u'V'))
+            paths.insert(marker.parseOrder, keys);
+    }
+    return paths;
+}
+} // namespace
 
 namespace scene = miacode::preview::scene;
 
@@ -75,15 +89,7 @@ void VisualChartEditorController::refreshSnapshot()
     segment_ = 0;
     dragKey_ = 0;
     map_ = available ? parsed.editMap : simai::ChartEditMap{};
-    playbackSlidePaths_.clear();
-    if (available) {
-        // Custom-timed chains can have a known playback path without editable source segments.
-        for (const auto& marker : parsed.parseResult.noteMarkers) {
-            const auto& keys = marker.slideSegmentKeys;
-            if (keys.size() > 1 || (keys.size() == 1 && keys.front().size() == 4 && keys.front()[1] == u'V'))
-                playbackSlidePaths_.insert(marker.parseOrder, keys);
-        }
-    }
+    playbackSlidePaths_ = available ? customSlidePaths(parsed.parseResult) : QHash<int, QStringList>{};
     // Headless syntax is preserved for text editing only, including every shared-head branch.
     for (int i = 0; i < map_.notes.size(); ++i)
         if (!map_.notes.at(i).headless.isNull()) map_.notes[i].editable = false;
@@ -559,15 +565,12 @@ QString durationText(const simai::ChartEditMap& map, const simai::ChartEditNote&
     return (exact ? QString() : QStringLiteral("≈")) + QStringLiteral("%1:%2").arg(ratio.d).arg(ratio.n);
 }
 
-} // namespace
-
-QVariantList VisualChartEditorController::notesForSlot(int id) const
+QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& slot,
+                       const QHash<int, QStringList>& paths, double offset = 0)
 {
     QVariantList result;
-    if (id < 0) return result;
-    const auto& slot = map_.beatSlots.at(id);
     for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
-        const auto& note = map_.notes.at(i);
+        const auto& note = map.notes.at(i);
         const bool slide = note.kind == "slide" || note.kind == "wifi";
         const bool star = note.starTap || slide;
         QString icon = star ? QStringLiteral("star") : note.kind;
@@ -585,7 +588,7 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
         for (const auto& segment : note.segments)
             segments.append(QVariantMap{{"start", segment.startKey}, {"end", segment.endKey}, {"shape", segment.shape}});
         if (slide && segments.isEmpty()) {
-            for (const QString& key : playbackSlidePaths_.value(note.parseOrder)) {
+            for (const QString& key : paths.value(note.parseOrder)) {
                 segments.append(QVariantMap{{"start", key.front().digitValue()}, {"end", key.back().digitValue()},
                                             {"shape", key.mid(1, key.size() - 2)}});
             }
@@ -594,14 +597,21 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
             {"slideShape", note.slideShape}, {"endKey", note.endKey},
             {"headBreak", note.headBreak}, {"slideBreak", note.trackBreak},
             {"slideDuration", note.slideShape.isEmpty() ? QString() : QString("%1:%2").arg(note.slideDen).arg(note.slideNum)},
-            {"holdFraction", sustain ? map_.source.mid(note.duration.start, note.duration.end - note.duration.start) : QString()},
-            {"traceSecond", note.traceSecond}, {"durationLabel", sustain || !note.slideShape.isEmpty() ? durationText(map_, note, slot) : QString()}, {"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
+            {"holdFraction", sustain ? map.source.mid(note.duration.start, note.duration.end - note.duration.start) : QString()},
+            {"traceSecond", note.traceSecond + offset}, {"durationLabel", sustain || !note.slideShape.isEmpty() ? durationText(map, note, slot) : QString()}, {"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
             {"touchPad", note.touchPad}, {"sensorId", note.touchPad.isEmpty() ? QString()
-                : map_.source.mid(note.address.start, note.address.end - note.address.start)},
-            {"second", note.second}, {"endSecond", note.endSecond}, {"firework", note.isFirework},
+                : map.source.mid(note.address.start, note.address.end - note.address.start)},
+            {"second", note.second + offset}, {"endSecond", note.endSecond + offset}, {"firework", note.isFirework},
             {"editable", note.editable}, {"isBreak", note.isBreak}, {"isEx", note.isEx}});
     }
     return result;
+}
+
+} // namespace
+
+QVariantList VisualChartEditorController::notesForSlot(int id) const
+{
+    return id < 0 ? QVariantList{} : slotNotes(map_, map_.beatSlots.at(id), playbackSlidePaths_);
 }
 
 void VisualChartEditorController::press(int id, int key, const QString& sensor)
@@ -905,9 +915,50 @@ simai::ChartBeat slideTravel(const simai::ChartEditMap& map, simai::ChartBeat st
 
 void VisualChartEditorController::cancelPlacement()
 {
+    cancelPaste();
     if (!pending_) return;
     pending_.reset();
     emit placementChanged();
+}
+
+void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
+{
+    auto& paste = *paste_;
+    paste.beat = beat;
+    QString source = QStringLiteral("{4}");
+    QVector<double> positions;
+    double previousBpm = 0;
+    for (const auto& moment : paste.clip) {
+        const auto position = beat + moment.beat;
+        if (!position.d) break;
+        const auto bpm = headSection(map_, position).bpm;
+        if (bpm != previousBpm) {
+            source += QStringLiteral("(%1)").arg(QString::number(bpm, 'f', QLocale::FloatingPointShortest));
+            previousBpm = bpm;
+        }
+        source += moment.notes + u',';
+        positions.append(secondAtBeat(map_, position));
+    }
+
+    // Only the clipboard chords need parsing, and their durations change only
+    // when a chord moves across a tempo boundary in the destination chart.
+    if (source != paste.previewSource) {
+        paste.previewSource = source;
+        paste.previewMap = {};
+        const auto parsed = SimaiParser::parseForTimeline(source, {}, paste.previewMap, 0);
+        if (!parsed.ok) paste.previewMap = {};
+        paste.previewSlidePaths = customSlidePaths(parsed);
+    }
+    pasteRows_.clear();
+    const auto& previewSlots = paste.previewMap.beatSlots;
+    if (positions.size() == paste.clip.size() && positions.size() == previewSlots.size()) {
+        for (int i = 0; i < previewSlots.size(); ++i) {
+            const auto& slot = previewSlots.at(i);
+            pasteRows_.append(QVariantMap{{"second", positions[i]},
+                {"notes", slotNotes(paste.previewMap, slot, paste.previewSlidePaths, positions[i] - slot.second)}});
+        }
+    }
+    emit pastePreviewChanged();
 }
 
 double VisualChartEditorController::placementStartSecond() const
@@ -952,21 +1003,38 @@ void VisualChartEditorController::beginTimelineSlide(const QVariantMap& target, 
     emit placementChanged();
 }
 
+std::pair<int, int> VisualChartEditorController::timelineSlideDuration(simai::ChartBeat end) const
+{
+    if (!end.d) return {};
+    const auto duration = slideTravel(map_, pending_->beat, end);
+    if (!duration.d) return {};
+    if (!duration.n) return {slideDenominator(), slideNum_};
+    if (duration.d > std::numeric_limits<int>::max() || duration.n > std::numeric_limits<int>::max()) return {};
+    return {int(duration.d), int(duration.n)};
+}
+
+QVariantMap VisualChartEditorController::timelineSlidePreview(const QVariantMap& target, int key) const
+{
+    if (!timelineSlidePending() || key < 1 || key > 8) return {};
+    const auto [den, num] = timelineSlideDuration(placementBeat(target));
+    if (!den) return {};
+    const double bpm = headSection(map_, pending_->beat).bpm;
+    const double trace = placementStartSecond() + 60.0 / std::max(1.0, bpm);
+    const QString shape = inferredSlideShape(pending_->key, key);
+    return {{"kind", "slide"}, {"key", pending_->key}, {"endKey", key},
+        {"second", placementStartSecond()}, {"traceSecond", trace},
+        {"endSecond", trace + 240.0 * num / (bpm * den)}, {"slideBreak", defaultSlideBreak_},
+        {"noteId", -2}, {"groupFirst", -2},
+        {"segments", QVariantList{QVariantMap{{"shape", shape}, {"end", key}}}}};
+}
+
 void VisualChartEditorController::finishTimelineSlide(const QVariantMap& target, int key)
 {
     if (!timelineSlidePending() || playbackReadOnly() || !enabled_ || key < 1 || key > 8
         || pending_->version != map_.version || pending_->version != liveVersion()) return;
-    const auto end = placementBeat(target);
-    if (!end.d) return;
     const auto start = *pending_;
-    const auto duration = slideTravel(map_, start.beat, end);
-    if (!duration.d) return;
-    int den = slideDenominator(), num = slideNum_;
-    if (duration.n > 0) {
-        if (duration.d > std::numeric_limits<int>::max() || duration.n > std::numeric_limits<int>::max()) return;
-        den = int(duration.d);
-        num = int(duration.n);
-    }
+    const auto [den, num] = timelineSlideDuration(placementBeat(target));
+    if (!den) return;
     const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
     const auto tx = edit.addSlide(start.beat, start.division, start.key, inferredSlideShape(start.key, key),
                                   key, den, num, defaultBreak_, defaultEx_, false, defaultSlideBreak_);
