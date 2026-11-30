@@ -9,6 +9,7 @@
 #include <QLineF>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace miacode::ui {
 namespace scene = miacode::preview::scene;
@@ -52,6 +53,7 @@ void VisualChartEditorController::refreshSnapshot()
     if (restore_ && available && restore_->version == version && slot_ == restore_->slot && inSlot(restore_->note))
         selected_ = restore_->note;
     if (!enabled_ || available || (restore_ && restore_->version != version)) restore_.reset();
+    ++mapEpoch_;
     emit mapChanged();
     emit slotChanged();
     emit selectionChanged();
@@ -66,7 +68,13 @@ int VisualChartEditorController::nearestSlot() const
     auto closest = next;
     if (next != beats.cbegin() && (next == beats.cend() || playhead_ - (next - 1)->second <= next->second - playhead_))
         closest = next - 1;
-    if (gridParked_ && std::abs(closest->second - playhead_) > 1e-7) return -1;
+    const double distance = std::abs(closest->second - playhead_);
+    if (distance > 1e-7) {
+        if (gridParked_) return -1;
+        // A transport seek can land on an unwritten subdivision just like a wheel step.
+        const auto guide = nearestGrid(playhead_, division_);
+        if (guide.section >= 0 && std::abs(timeOf(guide, division_) - playhead_) + 1e-7 < distance) return -1;
+    }
     return int(closest - beats.cbegin());
 }
 
@@ -119,6 +127,183 @@ QPoint VisualChartEditorController::rowRange(double start, double end) const
     const auto last = std::upper_bound(first, beats.cend(), end,
         [](double second, const auto& slot) { return second < slot.second; });
     return {int(first - beats.cbegin()), int(last - first)};
+}
+
+void VisualChartEditorController::setDivision(int value)
+{
+    if (value < 1 || value > 32 || value == division_) return;
+    cancelGesture();
+    division_ = value;
+    followPlayhead();
+    emit divisionChanged();
+}
+
+VisualChartEditorController::GridIndex VisualChartEditorController::adjacent(double second, int div, bool forward) const
+{
+    if (!mapReady() || div <= 0 || div > 32 || !std::isfinite(second)) return {};
+    const double probe = second + (forward ? 1e-7 : -1e-7);
+    const auto& sections = map_.sections;
+    const auto next = std::upper_bound(sections.begin(), sections.end(), probe,
+        [](double t, const auto& section) { return t < section.second; });
+    if (next == sections.begin()) return forward ? GridIndex{0, 0} : GridIndex{};
+    const auto& section = *(next - 1);
+    const double spacing = section.gridStep(div).wholeNotes() * 240.0 / section.bpm;
+    if (!(spacing > 1e-7)) return {};
+    const double cells = (probe - section.second) / spacing;
+    if (cells >= double(std::numeric_limits<qint64>::max())) return {};
+    GridIndex result{int(next - sections.begin() - 1), qint64(std::floor(cells)) + int(forward)};
+    if (forward && next != sections.end() && timeOf(result, div) >= next->second - 1e-7)
+        return {result.section + 1, 0};
+    return result;
+}
+
+double VisualChartEditorController::timeOf(GridIndex index, int div) const
+{
+    const auto& section = map_.sections.at(index.section);
+    return section.second + section.gridStep(div).wholeNotes() * double(index.tick) * 240.0 / section.bpm;
+}
+
+simai::ChartBeat VisualChartEditorController::beatOf(GridIndex index, int div) const
+{
+    if (index.section < 0) return {0, 0};
+    const auto& section = map_.sections.at(index.section);
+    return section.beat + section.gridStep(div).scaled(index.tick);
+}
+
+VisualChartEditorController::GridIndex VisualChartEditorController::nearestGrid(double second, int div) const
+{
+    const auto before = adjacent(second + 2e-7, div, false);
+    const auto after = adjacent(second - 2e-7, div, true);
+    if (before.section < 0) return after;
+    if (after.section < 0) return before;
+    return second - timeOf(before, div) <= timeOf(after, div) - second ? before : after;
+}
+
+simai::ChartBeat VisualChartEditorController::currentBeat() const
+{
+    if (slot_ >= 0 && std::abs(slotSecond() - playhead_) < 1e-7) return map_.beatSlots.at(slot_).beat;
+    return beatOf(nearestGrid(playhead_, division_), division_);
+}
+
+QVariantMap VisualChartEditorController::positionAt(double second) const
+{
+    const auto& sections = map_.sections;
+    const auto next = std::upper_bound(sections.cbegin(), sections.cend(), second + 1e-7,
+        [](double t, const auto& section) { return t < section.second; });
+    if (next == sections.cbegin()) return {};
+    const auto& section = *(next - 1);
+    const double beatSeconds = 240.0 / section.bpm / section.meterDenominator;
+    const double barSeconds = beatSeconds * section.meterNumerator;
+    const double elapsed = second - section.second;
+    const double bars = std::floor((elapsed + 1e-7) / barSeconds);
+    const double inBar = std::max(0.0, elapsed - bars * barSeconds);
+    return {{"measure", section.firstMeasure + bars}, {"beat", 1.0 + inBar / beatSeconds},
+            {"bpm", section.bpm}, {"downbeat", inBar < 1e-7}};
+}
+
+QVariantMap VisualChartEditorController::guideData(GridIndex index, int div) const
+{
+    if (index.section < 0) return {};
+    return {{"second", timeOf(index, div)}, {"section", index.section}, {"tick", index.tick},
+            {"division", div}, {"epoch", mapEpoch_}};
+}
+
+QVariantMap VisualChartEditorController::guideAt(double second, int div) const
+{
+    return guideData(nearestGrid(second, div), div);
+}
+
+QVariantList VisualChartEditorController::gridLines(double start, double end, int div) const
+{
+    QVariantList result;
+    double previous = start - 2e-7;
+    for (;;) {
+        const auto index = adjacent(previous, div, true);
+        if (index.section < 0) break;
+        const double time = timeOf(index, div);
+        if (!(time > previous && time < end)) break;
+        result.append(guideData(index, div));
+        // More lines than screen pixels are indistinguishable at this zoom.
+        previous = time + (end - start) / 4096.0;
+    }
+    return result;
+}
+
+double VisualChartEditorController::stepSecond(double second, int div, int steps) const
+{
+    while (steps) {
+        const bool forward = steps > 0;
+        const auto index = adjacent(second, div, forward);
+        if (index.section < 0) break;
+        second = timeOf(index, div);
+        steps += forward ? -1 : 1;
+    }
+    return second;
+}
+
+void VisualChartEditorController::beginGridPress(simai::ChartBeat beat, double second, int key)
+{
+    if (!beat.d || key < 1 || key > 8 || !enabled_ || map_.version != liveVersion()) return;
+    const auto version = map_.version;
+    seekGrid(second);
+    if (version != map_.version || version != liveVersion()) return;
+    if (slot_ >= 0) { press(-1, key); return; }
+    press_ = Press{version, -1, -1, key, beat, division_};
+    selected_ = -1;
+    emit selectionChanged();
+}
+
+void VisualChartEditorController::pressGuide(const QVariantMap& guide, int key)
+{
+    const GridIndex index{guide.value("section", -1).toInt(), guide.value("tick", -1).toLongLong()};
+    if (guide.value("epoch", -1).toInt() != mapEpoch_ || guide.value("division").toInt() != division_
+        || index.section < 0 || index.section >= map_.sections.size() || index.tick < 0) return;
+    beginGridPress(beatOf(index, division_), timeOf(index, division_), key);
+}
+
+QVariantList VisualChartEditorController::tempos() const
+{
+    QVariantList result;
+    for (int i = 0; i < map_.tempos.size(); ++i) {
+        const auto& tempo = map_.tempos.at(i);
+        // Multiple directives at one instant have only one effective BPM.
+        if (i + 1 < map_.tempos.size() && map_.tempos.at(i + 1).beat == tempo.beat) continue;
+        result.append(QVariantMap{{"second", tempo.second}, {"bpm", tempo.bpm}, {"initial", !tempo.beat.n},
+                                  {"index", i}, {"epoch", mapEpoch_}});
+    }
+    return result;
+}
+
+void VisualChartEditorController::setStartBpm(double value)
+{
+    if (mapReady()) submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.setTempo({}, division_, value), -1);
+}
+
+void VisualChartEditorController::setPointBpm(double value)
+{
+    if (mapReady()) submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.setTempo(currentBeat(), division_, value), -1);
+}
+
+void VisualChartEditorController::removePointBpm()
+{
+    if (mapReady()) submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.removeTempo(currentBeat()), -1);
+}
+
+void VisualChartEditorController::activateTempo(int index, int epoch, bool remove)
+{
+    if (!enabled_ || mapEpoch_ != epoch || index < 0 || index >= map_.tempos.size()) return;
+    const auto tempo = map_.tempos.at(index);
+    if (remove) submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.removeTempo(tempo.beat), -1);
+    else seekGrid(tempo.second);
+}
+
+void VisualChartEditorController::setOffset(double value)
+{
+    if (!mapReady() || map_.version != liveVersion() || !std::isfinite(value) || firstSeconds() == value) return;
+    editor::SimaiTextEditTransaction tx;
+    tx.hasEdit = true;
+    tx.firstMetadata = QString::number(value, 'g', 15);
+    submit(tx, -1);
 }
 
 void VisualChartEditorController::seekGrid(double second)
@@ -175,7 +360,12 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
 void VisualChartEditorController::press(int id, int key)
 {
     cancelGesture();
-    if (!enabled_ || slot_ < 0 || map_.version != liveVersion()) return;
+    if (!enabled_ || !mapReady() || map_.version != liveVersion()) return;
+    if (slot_ < 0 || (id < 0 && std::abs(playhead_ - slotSecond()) > 1e-7)) {
+        const auto index = nearestGrid(playhead_, division_);
+        if (id < 0 && index.section >= 0) beginGridPress(beatOf(index, division_), timeOf(index, division_), key);
+        return;
+    }
     const auto& slot = map_.beatSlots.at(slot_);
     if (!inSlot(id)) {
         if (id != -1) return;
@@ -190,7 +380,7 @@ void VisualChartEditorController::press(int id, int key)
         }
     }
     selected_ = id;
-    if (id >= 0 || slot.editable) press_ = Press{map_.version, slot_, id, key};
+    if (id >= 0 || slot.editable) press_ = Press{map_.version, slot_, id, key, slot.beat, division_};
     emit selectionChanged();
 }
 
@@ -216,6 +406,8 @@ void VisualChartEditorController::release(int key)
             const editor::VisualChartEdit edit{map_, difficulty->chart, gesture.version};
             if (gesture.note >= 0) {
                 submit(edit.moveTapKey(gesture.note, key), gesture.note);
+            } else if (key == gesture.key && gesture.slot < 0) {
+                submit(edit.addGridTap(gesture.beat, gesture.division, key, defaultBreak_, defaultEx_), -1);
             } else if (key == gesture.key) {
                 const auto& slot = map_.beatSlots.at(slot_);
                 submit(edit.addTap(slot_, key, defaultBreak_, defaultEx_), slot.firstNote + slot.noteCount);
@@ -257,7 +449,7 @@ void VisualChartEditorController::removeSelected()
 
 void VisualChartEditorController::toggleModifier(const QString& modifier)
 {
-    if (!enabled_ || press_ || slot_ < 0 || map_.version != liveVersion()
+    if (!enabled_ || press_ || !mapReady() || map_.version != liveVersion()
         || (modifier != "b" && modifier != "x")) return;
     if (!inSlot(selected_)) {
         bool& value = modifier == "b" ? defaultBreak_ : defaultEx_;

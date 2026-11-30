@@ -8,6 +8,7 @@ ChartEditMapBuilder::ChartEditMapBuilder(ChartEditMap& map, const QString& sourc
 {
     map_ = {};
     map_.source = source;
+    map_.appendOffset = int(source.size());
 }
 
 void ChartEditMapBuilder::beginToken(int start, int length)
@@ -70,9 +71,35 @@ void ChartEditMapBuilder::endLine()
     lineHasOperand_ = false;
 }
 
-void ChartEditMapBuilder::finishSlot(int comma, double chartSecond, int errors)
+void ChartEditMapBuilder::section(double second, double bpm, int numerator, int denominator, int firstMeasure)
+{
+    ChartGridSection section{map_.endBeat, second + firstSeconds_, bpm, numerator, denominator, firstMeasure};
+    if (!map_.sections.isEmpty() && map_.sections.last().beat == section.beat)
+        map_.sections.last() = section;
+    else map_.sections.append(section);
+}
+
+void ChartEditMapBuilder::tempo(int start, int end, double second, double bpm)
+{
+    map_.tempos.append({map_.endBeat, second + firstSeconds_, bpm, {start, end}});
+}
+
+void ChartEditMapBuilder::subdivision(int start, int end, int value)
+{
+    divisionRange_ = {start, end};
+    map_.tailDivision = value;
+    map_.hasExplicitDivision = true;
+}
+
+void ChartEditMapBuilder::finishSlot(int comma, double chartSecond, int errors, int division)
 {
     BeatSlot slot;
+    slot.beat = map_.endBeat;
+    slot.subdivision = division;
+    slot.divisionRange = divisionRange_;
+    divisionRange_ = {};
+    map_.endBeat = map_.endBeat + ChartBeat(1, division);
+    map_.appendOffset = int(map_.source.size());
     slot.range = {slotStart_, comma};
     slot.second = timeline::offset::shiftedTimelineSecond(chartSecond, firstSeconds_,
         timeline::offset::NonFiniteHandling::PassThrough);
@@ -93,8 +120,9 @@ void ChartEditMapBuilder::finishSlot(int comma, double chartSecond, int errors)
     valid_ = true;
 }
 
-void ChartEditMapBuilder::finishBody()
+void ChartEditMapBuilder::finishBody(int errors)
 {
+    map_.tailEditable = valid_ && errors == previousErrors_ && map_.notes.size() == firstNote_;
     // A trailing note is visible to the lenient parser but has no confirmed beat slot.
     for (int i = firstNote_; i < map_.notes.size(); ++i) map_.notes[i].editable = false;
 }

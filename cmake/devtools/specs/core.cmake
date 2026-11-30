@@ -109,6 +109,12 @@ miacode_add_dev_tool(visual_chart_edit_spec TEST
     INCLUDES src
 )
 
+miacode_add_dev_tool(visual_chart_rhythm_spec TEST
+    SOURCES src/tools/editor/VisualChartRhythmSpec.cpp
+    LIBS miacode_editor_core Qt6::Test
+    INCLUDES src
+)
+
 miacode_add_dev_tool(touch_pad_authoring_edit_spec TEST
     SOURCES
         src/tools/editor/TouchPadAuthoringEditSpec.cpp

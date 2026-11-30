@@ -21,14 +21,9 @@ FocusScope {
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property bool hasTaps: controller?.notes.some(n => n.editable) ?? false
     readonly property bool visualChartCanvas: true
-    property int gridRevision: 0
     readonly property var position: {
-        const revision = gridRevision
-        return controller?.enabled ? timeline?.musicalPosition(controller.playheadSecond) : null
-    }
-    Connections {
-        target: root.timeline
-        function onMusicalGridChanged() { ++root.gridRevision }
+        const epoch = controller?.mapEpoch
+        return controller?.mapReady ? controller.positionAt(controller.playheadSecond) : null
     }
     onVisibleChanged: {
         codeOpen = false
@@ -69,6 +64,38 @@ FocusScope {
     }
     component PanelButton: AppButton {
         colorScheme: root.panelColors
+    }
+    component RhythmField: AppTextField {
+        id: field
+        property real modelValue
+        property bool allowNegative: false
+        property bool applyOnFinish: true
+        property int draftEpoch: -1
+        signal committed(real value)
+        Layout.fillWidth: true
+        Layout.preferredWidth: 75
+        enabled: root.controller?.mapReady ?? false
+        color: root.panelColors.text.primary
+        backgroundColor: root.panelColors.background.control
+        validator: DoubleValidator {
+            locale: "C"
+            bottom: field.allowNegative ? -Infinity : 0
+            notation: DoubleValidator.StandardNotation
+        }
+        text: String(modelValue)
+        function resetValue() {
+            draftEpoch = -1
+            text = Qt.binding(() => String(modelValue))
+        }
+        onAccepted: if (applyOnFinish) tracks.forceActiveFocus()
+        onTextEdited: draftEpoch = root.controller.mapEpoch
+        onModelValueChanged: resetValue()
+        onEditingFinished: {
+            if (!applyOnFinish) return
+            if (draftEpoch === root.controller.mapEpoch && acceptableInput && (allowNegative || Number(text) > 0))
+                committed(Number(text))
+            resetValue()
+        }
     }
     component Rule: Rectangle {
         Layout.fillWidth: true
@@ -263,7 +290,7 @@ FocusScope {
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
-                            enabled: root.controller?.slotId >= 0 && (!root.selected || root.selected.editable)
+                            enabled: root.controller?.mapReady && (!root.selected || root.selected.editable)
                             text: qsTrId(modelData === "b" ? "visual.break" : "visual.ex")
                             checked: modelData === "b" ? (root.selected?.isBreak ?? root.controller?.defaultBreak ?? false)
                                 : (root.selected?.isEx ?? root.controller?.defaultEx ?? false)
@@ -300,6 +327,55 @@ FocusScope {
                                 onClicked: root.controller.transformSlot(modelData)
                             }
                         }
+                    }
+                    Rule { color: root.panelColors.toggle.border }
+                    PanelCaption { text: qsTrId("visual.rhythm") }
+                    GridLayout {
+                        columns: 2
+                        Layout.fillWidth: true
+                        PanelCaption { text: qsTrId("visual.start_bpm") }
+                        RhythmField {
+                            objectName: "visualStartBpm"
+                            modelValue: root.controller?.initialBpm ?? 120
+                            Accessible.name: qsTrId("visual.start_bpm")
+                            onCommitted: v => root.controller.setStartBpm(v)
+                        }
+                        PanelCaption { text: qsTrId("visual.first") }
+                        RhythmField {
+                            objectName: "visualFirst"
+                            modelValue: root.controller?.firstSeconds ?? 0
+                            allowNegative: true
+                            Accessible.name: qsTrId("visual.first")
+                            onCommitted: v => root.controller.setOffset(v)
+                        }
+                        PanelCaption { text: qsTrId("visual.point_bpm") }
+                        RhythmField {
+                            id: pointBpm
+                            objectName: "visualPointBpm"
+                            modelValue: root.position?.bpm ?? root.controller?.initialBpm ?? 120
+                            applyOnFinish: false
+                            Accessible.name: qsTrId("visual.point_bpm")
+                        }
+                    }
+                    PanelButton {
+                        objectName: "visualApplyBpm"
+                        Layout.fillWidth: true
+                        text: qsTrId("visual.set_bpm")
+                        enabled: root.controller?.mapReady && pointBpm.acceptableInput && Number(pointBpm.text) > 0
+                            && (pointBpm.draftEpoch < 0 || pointBpm.draftEpoch === root.controller.mapEpoch)
+                        onClicked: {
+                            root.controller.setPointBpm(Number(pointBpm.text))
+                            pointBpm.resetValue()
+                            tracks.forceActiveFocus()
+                        }
+                    }
+                    PanelButton {
+                        objectName: "visualDeleteBpm"
+                        Layout.fillWidth: true
+                        text: qsTrId("visual.remove_bpm")
+                        enabled: root.controller?.tempos.some(t => !t.initial
+                            && Math.abs(t.second - root.controller.playheadSecond) < 1e-7) ?? false
+                        onClicked: root.controller.removePointBpm()
                     }
                     Item { implicitHeight: 4 }
                 }

@@ -32,7 +32,7 @@ Item {
     }
 
     Repeater {
-        model: root.controller?.slotId >= 0 ? 8 : 0
+        model: root.controller?.mapReady ? 8 : 0
         delegate: Rectangle {
             required property int index
             readonly property point at: root.center(index + 1, "")

@@ -79,6 +79,16 @@ ScintillaEditorBridge::ScintillaEditorBridge(QQuickItem* parent)
                                   flags & SC_MOD_INSERTTEXT ? notification.text : QByteArray{});
             styler_.invalidate(line, notification.linesAdded);
         }
+        if (flags & SC_MOD_CONTAINER) {
+            const auto offset = offsetUndo_.constFind(notification.token);
+            if (offset != offsetUndo_.cend() && documentSession_ && offset->scope == document_.scope()) {
+                const bool undoing = flags & SC_PERFORMED_UNDO;
+                if (documentSession_->metadataFirst() == (undoing ? offset->after : offset->before)) {
+                    const QString value = undoing ? offset->before : offset->after;
+                    documentSession_->setMetadataFirst(value);
+                }
+            }
+        }
         if ((int(notification.modificationType) & SC_MOD_CONTAINER) && touchUndoAnchors_.contains(notification.token))
             pendingTouchAnchor_ = touchUndoAnchors_.value(notification.token).position;
     });
@@ -402,6 +412,7 @@ void ScintillaEditorBridge::synchronizeDocument()
         emit imeComposingChanged();
         document_.clear();
         touchUndoAnchors_.clear();
+        offsetUndo_.clear();
         generation_ = generation;
     }
     if (identityChanged) {
@@ -829,6 +840,17 @@ bool ScintillaEditorBridge::applyEditorTransaction(const miacode::editor::SimaiT
     }
     if (!result.consumed) return false;
     const auto& tx = result.transaction;
+    if (!tx.firstMetadata.isNull() && documentSession_) {
+        const int token = nextTouchToken_++;
+        offsetUndo_.insert(token, {document_.scope(), documentSession_->metadataFirst(), tx.firstMetadata});
+        send(SCI_BEGINUNDOACTION);
+        send(SCI_ADDUNDOACTION, token, 0);
+        send(SCI_ENDUNDOACTION);
+        documentSession_->setMetadataFirst(tx.firstMetadata);
+        synchronizeDocument();
+        emit availabilityChanged();
+        return true;
+    }
     const bool caretChanged = tx.anchor != document_.utf16Position(send(SCI_GETANCHOR))
         || tx.position != cursorPosition();
     if (tx.hasEdit || caretChanged) {
@@ -868,6 +890,7 @@ void ScintillaEditorBridge::dropDocument(const QString& key)
     QScopedValueRollback guard(synchronizing_, true);
     const bool current = document_.scope() == key;
     document_.drop(key);
+    offsetUndo_.removeIf([&key](auto it) { return it.value().scope == key; });
     touchUndoAnchors_.removeIf([&key](auto it) { return it.value().scope == key; });
     if (current) {
         styler_.reset();

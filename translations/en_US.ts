@@ -3849,6 +3849,30 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Key tracks</source>
         <translation>Key tracks</translation>
     </message>
+    <message id="visual.rhythm">
+        <source>Rhythm and BPM</source>
+        <translation>Rhythm and BPM</translation>
+    </message>
+    <message id="visual.start_bpm">
+        <source>Starting BPM</source>
+        <translation>Starting BPM</translation>
+    </message>
+    <message id="visual.first">
+        <source>Offset (s)</source>
+        <translation>Offset (s)</translation>
+    </message>
+    <message id="visual.point_bpm">
+        <source>BPM at cursor</source>
+        <translation>BPM at cursor</translation>
+    </message>
+    <message id="visual.set_bpm">
+        <source>Set BPM here</source>
+        <translation>Set BPM here</translation>
+    </message>
+    <message id="visual.remove_bpm">
+        <source>Remove BPM here</source>
+        <translation>Remove BPM here</translation>
+    </message>
     <message id="visual.subdivision">
         <source>Subdivision</source>
         <translation>Subdivision</translation>

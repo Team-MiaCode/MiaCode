@@ -15,6 +15,12 @@ class VisualChartEditorController final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
+    Q_PROPERTY(bool mapReady READ mapReady NOTIFY mapChanged)
+    Q_PROPERTY(int mapEpoch READ mapEpoch NOTIFY mapChanged)
+    Q_PROPERTY(double initialBpm READ initialBpm NOTIFY mapChanged)
+    Q_PROPERTY(double firstSeconds READ firstSeconds NOTIFY mapChanged)
+    Q_PROPERTY(QVariantList tempos READ tempos NOTIFY mapChanged)
+    Q_PROPERTY(int division READ division WRITE setDivision NOTIFY divisionChanged)
     Q_PROPERTY(int slotId READ slotId NOTIFY slotChanged)
     Q_PROPERTY(QVariantList notes READ notes NOTIFY slotChanged)
     Q_PROPERTY(int slotCount READ slotCount NOTIFY mapChanged)
@@ -30,6 +36,23 @@ public:
     void setEnabled(bool value);
     void setPlayhead(double second);
     double playheadSecond() const { return playhead_; }
+    bool mapReady() const { return !map_.sections.isEmpty(); }
+    int mapEpoch() const { return mapEpoch_; }
+    int division() const { return division_; }
+    void setDivision(int value);
+    double initialBpm() const { return mapReady() ? map_.sections.first().bpm : 120; }
+    double firstSeconds() const { return mapReady() ? map_.sections.first().second : 0; }
+    QVariantList tempos() const;
+    Q_INVOKABLE QVariantMap guideAt(double second, int division) const;
+    Q_INVOKABLE QVariantMap positionAt(double second) const;
+    Q_INVOKABLE QVariantList gridLines(double start, double end, int division) const;
+    Q_INVOKABLE double stepSecond(double second, int division, int steps) const;
+    Q_INVOKABLE void pressGuide(const QVariantMap& guide, int key);
+    Q_INVOKABLE void setStartBpm(double value);
+    Q_INVOKABLE void setOffset(double value);
+    Q_INVOKABLE void setPointBpm(double value);
+    Q_INVOKABLE void removePointBpm();
+    Q_INVOKABLE void activateTempo(int index, int epoch, bool remove);
     int slotId() const { return slot_; }
     QVariantList notes() const;
     int slotCount() const { return map_.beatSlots.size(); }
@@ -63,12 +86,23 @@ signals:
     void seekRequested(double second);
     void slotChanged();
     void mapChanged();
+    void divisionChanged();
     void playheadChanged();
     void selectionChanged();
     void transactionRequested(const miacode::simai::ChartEditVersion& version,
                               const miacode::editor::SimaiTextEditTransaction& transaction);
     void historyRequested(bool redo);
 private:
+    struct GridIndex { int section = -1; qint64 tick = 0; };
+    GridIndex adjacent(double second, int div, bool forward) const;
+    GridIndex nearestGrid(double second, int div) const;
+    QVariantMap guideData(GridIndex index, int div) const;
+    double timeOf(GridIndex index, int div) const;
+    simai::ChartBeat beatOf(GridIndex index, int div) const;
+    simai::ChartBeat currentBeat() const;
+    void beginGridPress(simai::ChartBeat beat, double second, int key);
+    int division_ = 4;
+    int mapEpoch_ = 0;
     QVariantList notesForSlot(int slot) const;
     void refreshSnapshot();
     void followPlayhead();
@@ -94,6 +128,8 @@ private:
         int slot;
         int note;
         int key;
+        simai::ChartBeat beat;
+        int division = 4;
     };
     std::optional<Press> press_;
     struct Selection {

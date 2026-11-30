@@ -740,6 +740,7 @@ SimaiParseResult parseInternal(
     int lineStart = 0;
     state.strictMode = strictMode;
     applyInitialTimingMetadata(&state, timingMetadata);
+    if (editMap) editMap->section(0, state.bpm, state.meterNumerator, state.meterDenominator, 1);
 
     QString token;
     int tokenColumn = 1;
@@ -878,6 +879,7 @@ SimaiParseResult parseInternal(
         clearPendingLineEndNote();
         lineSawComma = false;
         if (isTerminalMarkerText(line)) {
+            if (editMap) editMap->terminal(lineStart);
             warnMissingExplicitSubdivision(&state);
             continue;
         }
@@ -903,6 +905,8 @@ SimaiParseResult parseInternal(
                     state.meterDenominator = denominator;
                     state.currentMeasureStartSecond = state.second;
                     appendDistinctSecond(&state.result.measureLineSeconds, state.currentMeasureStartSecond);
+                    if (editMap) editMap->section(state.second, state.bpm, numerator, denominator,
+                        int(state.result.measureLineSeconds.size()));
                 }
                 break;
             }
@@ -933,6 +937,11 @@ SimaiParseResult parseInternal(
                     state.currentMeasureStartSecond = state.second;
                     appendDistinctSecond(&state.result.measureLineSeconds, state.currentMeasureStartSecond);
                     state.bpm = bpm;
+                    if (editMap) {
+                        editMap->tempo(lineStart + i, lineStart + close + 1, state.second, bpm);
+                        editMap->section(state.second, bpm, state.meterNumerator, state.meterDenominator,
+                            int(state.result.measureLineSeconds.size()));
+                    }
                     recordPendingExplicitSubdivision(&state, lineNumber, i + 1, close + 1);
                 }
                 i = close;
@@ -951,6 +960,7 @@ SimaiParseResult parseInternal(
                 warnDirectiveAfterNote(lineNumber, line, i, close);
                 bool beatsOk = false;
                 const int beats = line.mid(i + 1, close - i - 1).trimmed().toInt(&beatsOk);
+                if (editMap && beatsOk && beats > 0) editMap->subdivision(lineStart + i, lineStart + close + 1, beats);
                 if (!beatsOk || beats <= 0) {
                     appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kInvalidBeatValue());
                     clearPendingExplicitSubdivision(&state);
@@ -1096,7 +1106,7 @@ SimaiParseResult parseInternal(
                 marker.sourceCol = qMax(1, i + 1);
                 marker.major = false;
                 state.result.beatMarkers.append(marker);
-                if (editMap) editMap->finishSlot(lineStart + i, marker.second, state.result.errors.size());
+                if (editMap) editMap->finishSlot(lineStart + i, marker.second, state.result.errors.size(), state.beats);
                 state.result.durationSeconds = qMax(state.result.durationSeconds, state.second);
                 state.second += noteStepSeconds(state.bpm, state.beats);
                 advanceMeasureLinesTo(state.second);
@@ -1108,6 +1118,7 @@ SimaiParseResult parseInternal(
                 && lineTailIsTerminalMarker(line, i)) {
                 flushToken(lineNumber);
                 warnMissingExplicitSubdivision(&state);
+                if (editMap) editMap->terminal(lineStart + i);
                 // Q2 — reset HS at chart-end so any post-terminal logic
                 // (or future re-emission) starts from a known baseline.
                 state.hs = 1.0;
@@ -1141,7 +1152,7 @@ SimaiParseResult parseInternal(
 
     warnMissingExplicitSubdivision(&state);
 
-    if (editMap) editMap->finishBody();
+    if (editMap) editMap->finishBody(state.result.errors.size());
     if (strictMode) {
         runStrictFormatChecks(&state, lines);
     }

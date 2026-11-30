@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/chart/model/ChartBeat.h"
+
 #include <QString>
 #include <QVector>
 
@@ -42,7 +44,27 @@ struct ChartEditNote {
     bool editable = false;
 };
 
+struct ChartTempo {
+    ChartBeat beat;
+    double second;
+    double bpm;
+    ChartSourceRange range;
+};
+
+struct ChartGridSection {
+    ChartBeat beat;
+    double second;
+    double bpm;
+    int meterNumerator;
+    int meterDenominator;
+    int firstMeasure;
+    ChartBeat gridStep(int division) const { return {meterNumerator, qint64(meterDenominator) * division}; }
+};
+
 struct BeatSlot {
+    ChartBeat beat;
+    int subdivision = 4;
+    ChartSourceRange divisionRange;
     ChartSourceRange range; // between real commas, excluding the terminating comma
     double second = 0.0; // media time including &first
     int insertionPoint = 0;
@@ -54,6 +76,13 @@ struct BeatSlot {
 struct ChartEditMap {
     ChartEditVersion version;
     QString source;
+    QVector<ChartTempo> tempos;
+    QVector<ChartGridSection> sections;
+    ChartBeat endBeat;
+    int appendOffset = 0;
+    bool tailEditable = true;
+    int tailDivision = 4;
+    bool hasExplicitDivision = false;
     QVector<BeatSlot> beatSlots;
     QVector<ChartEditNote> notes;
 };

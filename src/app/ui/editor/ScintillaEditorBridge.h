@@ -249,6 +249,8 @@ private:
         int position;
     };
     QHash<int, TouchUndoAnchor> touchUndoAnchors_;
+    struct OffsetUndo { QString scope, before, after; };
+    QHash<int, OffsetUndo> offsetUndo_;
     int nextTouchToken_ = 1;
     int pendingTouchAnchor_ = -1;
 };

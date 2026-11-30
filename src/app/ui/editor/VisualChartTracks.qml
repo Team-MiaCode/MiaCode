@@ -14,6 +14,8 @@ Item {
     required property color accent
     required property color panelColor
     property int subdivision: 4
+    onSubdivisionChanged: if (controller) controller.division = subdivision
+    Component.onCompleted: if (controller) controller.division = subdivision
     readonly property real waveformPeak: timeline?.waveformPeak ?? 0
     readonly property int gutter: 40
     readonly property int header: 27
@@ -27,20 +29,17 @@ Item {
     readonly property real cursor: controller?.enabled ? controller.playheadSecond : 0
     property real pannedSecond: NaN
     readonly property real anchor: holding ? heldSecond : Number.isFinite(pannedSecond)
-        ? Math.min(pannedSecond, transportEnd) : cursor
+        ? pannedSecond : cursor
     onVisibleChanged: if (!visible) pannedSecond = NaN
     readonly property real startSecond: anchor - (height - lockY) / pixelsPerSecond
     readonly property real endSecond: anchor + (lockY - header) / pixelsPerSecond
-    property int gridRevision: 0
     readonly property var guides: {
-        const revision = gridRevision
-        return visible && controller?.enabled
-            ? timeline?.subdivisionGuides(startSecond, endSecond, subdivision, transportEnd) ?? [] : []
+        const epoch = controller?.mapEpoch
+        return visible && controller?.mapReady ? controller.gridLines(startSecond, endSecond, subdivision) : []
     }
     function stepped(steps) {
-        const revision = gridRevision
-        return visible && controller?.enabled
-            ? timeline?.steppedGridSecond(cursor, subdivision, steps, transportEnd) ?? cursor : cursor
+        const epoch = controller?.mapEpoch
+        return visible && controller?.mapReady ? controller.stepSecond(cursor, subdivision, steps) : cursor
     }
     readonly property bool canStepBack: stepped(-1) < cursor
     readonly property bool canStepForward: stepped(1) > cursor
@@ -124,13 +123,14 @@ Item {
             ctx.fillStyle = lineColor
             ctx.fillRect(gutter, Math.round(yAt(row.second)), width - gutter, 1)
         }
-        for (const time of guides) {
+        for (const guide of guides) {
+            const time = guide.second
             const y = Math.round(yAt(time))
-            const timing = timeline.musicalPosition(time)
+            const timing = controller.positionAt(time)
             ctx.fillStyle = muted
-            ctx.globalAlpha = timing.downbeat ? 1 : 0.32
+            ctx.globalAlpha = timing?.downbeat ? 1 : 0.32
             ctx.fillRect(gutter, y, width - gutter, 1)
-            if (timing.downbeat) ctx.fillText(String(timing.measure), gutter / 2, y)
+            if (timing?.downbeat) ctx.fillText(String(timing.measure), gutter / 2, y)
         }
         ctx.globalAlpha = 1
         ctx.fillStyle = "#ef5364"
@@ -145,7 +145,6 @@ Item {
         onHeightChanged: requestPaint()
     }
     onRowsChanged: drawing.requestPaint()
-    onSubdivisionChanged: drawing.requestPaint()
     onPixelsPerSecondChanged: drawing.requestPaint()
     onAnchorChanged: drawing.requestPaint()
     onCursorChanged: drawing.requestPaint()
@@ -157,7 +156,7 @@ Item {
     Connections {
         target: root.timeline
         function onMusicalGridChanged() {
-            ++root.gridRevision
+            drawing.requestPaint()
             root.pannedSecond = NaN
         }
         function onWaveformDataChanged() { drawing.requestPaint() }
@@ -228,8 +227,11 @@ Item {
                 const pixels = event.pixelDelta.y || event.pixelDelta.x
                 const angle = event.angleDelta.y || event.angleDelta.x
                 const distance = pixels || angle / 120 * (root.height - root.header) / 4
-                if (!pressed && root.transportEnd > 0 && distance)
-                    root.pannedSecond = Math.max(0, Math.min(root.transportEnd, root.anchor + distance / root.pixelsPerSecond))
+                if (!pressed && distance) {
+                    const end = root.transportEnd > root.cursor ? root.transportEnd : Infinity
+                    root.pannedSecond = Math.max(Math.min(0, root.controller.firstSeconds),
+                        Math.min(end, root.anchor + distance / root.pixelsPerSecond))
+                }
                 event.accepted = true
                 return
             }
@@ -258,14 +260,27 @@ Item {
                 // Blank space targets the closest visible grid line or real slot.
                 const time = root.anchor + (root.lockY - mouse.y) / root.pixelsPerSecond
                 const nearest = (best, value) => Math.abs(value - time) < Math.abs(best - time) ? value : best
-                const guide = root.guides.reduce(nearest, Infinity)
+                const guide = root.controller.guideAt(time, root.subdivision)
                 const slotTime = root.rows.reduce((best, r) => nearest(best, r.second), Infinity)
                 if (Math.abs(slotTime - time) * root.pixelsPerSecond <= root.laneWidth / 2
-                        && Math.abs(slotTime - time) <= Math.abs(guide - time) + 1e-7)
+                        && Math.abs(slotTime - time) <= Math.abs((guide?.second ?? Infinity) - time) + 1e-7)
                     row = root.rows.find(r => r.second === slotTime)
-                else if (Number.isFinite(guide)) root.controller.seekGrid(guide)
+                else if (guide.second >= root.startSecond && guide.second <= root.endSecond) {
+                    const key = root.laneAt(mouse.x)
+                    if (!key) root.controller.seekGrid(guide.second)
+                    else {
+                        root.heldSecond = root.anchor
+                        root.holding = true
+                        root.controller.pressGuide(guide, key)
+                    }
+                    return
+                }
             }
             if (!row) return
+            if (!hit && !root.laneAt(mouse.x)) {
+                root.controller.seekSlot(row.slotId)
+                return
+            }
             root.heldSecond = root.anchor
             root.holding = true
             root.controller.pressSlot(row.slotId, downId, root.laneAt(mouse.x))
@@ -284,6 +299,38 @@ Item {
             root.holding = false
         }
         onCanceled: { root.controller?.cancelGesture(); root.holding = false }
+    }
+    Repeater {
+        model: root.visible ? (root.controller?.tempos ?? []).filter(t => t.second >= root.startSecond
+            && t.second <= root.endSecond) : []
+        delegate: Rectangle {
+            id: tempoBadge
+            required property var modelData
+            objectName: "visualTempoBadge_" + modelData.index
+            x: 1
+            y: root.yAt(modelData.second) - height / 2
+            width: root.gutter - 2
+            height: 23
+            color: root.panelColor
+            border.color: root.accent
+            radius: 3
+            Text {
+                anchors.fill: parent
+                text: tempoBadge.modelData.bpm + "\nBPM"
+                color: root.ink
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                font.pixelSize: 10
+                fontSizeMode: Text.Fit
+                minimumPixelSize: 7
+            }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: event => root.controller.activateTempo(tempoBadge.modelData.index,
+                    tempoBadge.modelData.epoch, event.button === Qt.RightButton)
+            }
+        }
     }
     onActiveFocusChanged: if (!activeFocus) { controller?.cancelGesture(); holding = false }
 }

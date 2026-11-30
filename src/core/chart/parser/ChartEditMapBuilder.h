@@ -16,12 +16,17 @@ public:
     void protectSlot() { valid_ = false; }
     void timingDirective() { if (map_.notes.size() > firstNote_) protectSlot(); }
     void endLine();
-    void finishSlot(int comma, double chartSecond, int errors);
-    void finishBody();
+    void section(double second, double bpm, int numerator, int denominator, int firstMeasure);
+    void tempo(int start, int end, double second, double bpm);
+    void subdivision(int start, int end, int value);
+    void terminal(int offset) { map_.appendOffset = qMin(map_.appendOffset, offset); }
+    void finishSlot(int comma, double chartSecond, int errors, int division);
+    void finishBody(int errors);
 
 private:
     ChartEditMap& map_;
     double firstSeconds_;
+    ChartSourceRange divisionRange_;
     ChartSourceRange token_;
     ChartSourceRange pendingSeparator_;
     int firstNote_ = 0;

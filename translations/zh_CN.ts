@@ -3849,6 +3849,30 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Key tracks</source>
         <translation>键轨时间轴</translation>
     </message>
+    <message id="visual.rhythm">
+        <source>Rhythm and BPM</source>
+        <translation>节奏与 BPM</translation>
+    </message>
+    <message id="visual.start_bpm">
+        <source>Starting BPM</source>
+        <translation>起始 BPM</translation>
+    </message>
+    <message id="visual.first">
+        <source>Offset (s)</source>
+        <translation>起始偏移（秒）</translation>
+    </message>
+    <message id="visual.point_bpm">
+        <source>BPM at cursor</source>
+        <translation>当前拍点 BPM</translation>
+    </message>
+    <message id="visual.set_bpm">
+        <source>Set BPM here</source>
+        <translation>在此拍添加 / 修改 BPM</translation>
+    </message>
+    <message id="visual.remove_bpm">
+        <source>Remove BPM here</source>
+        <translation>删除此处 BPM</translation>
+    </message>
     <message id="visual.subdivision">
         <source>Subdivision</source>
         <translation>分音</translation>

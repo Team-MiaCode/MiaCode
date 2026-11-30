@@ -1,5 +1,9 @@
 #include "editor/VisualChartEdit.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 namespace miacode::editor {
 namespace {
 
@@ -40,6 +44,101 @@ SimaiTextEditTransaction VisualChartEdit::addTap(int slotId, int key, bool isBre
     if (isEx) text += 'x';
     if (slot.noteCount > 0) text.prepend('/');
     return replace(slot.insertionPoint, slot.insertionPoint, text);
+}
+
+SimaiTextEditTransaction VisualChartEdit::addGridTap(simai::ChartBeat beat, int division, int key,
+                                                      bool isBreak, bool isEx) const
+{
+    if (!validKey(key)) return {};
+    QString tap = QString::number(key);
+    if (isBreak) tap += 'b';
+    if (isEx) tap += 'x';
+    return insertMoment(beat, division, tap, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::setTempo(simai::ChartBeat beat, int division, double bpm) const
+{
+    if (!current() || !beat.d || division <= 0 || !std::isfinite(bpm) || bpm <= 0) return {};
+    const QString value = QString::number(bpm, 'g', 15);
+    for (auto it = map.tempos.crbegin(); it != map.tempos.crend(); ++it) {
+        if (it->beat == beat)
+            return it->bpm == bpm ? SimaiTextEditTransaction{} : replace(it->range.start + 1, it->range.end - 1, value);
+    }
+    const QString directive = '(' + value + ')';
+    if (beat == simai::ChartBeat{}) {
+        if (map.beatSlots.isEmpty())
+            return replace(0, 0, directive + (map.hasExplicitDivision ? QString() : QString("{%1}").arg(division)));
+        const auto& first = map.beatSlots.first();
+        if (first.divisionRange.end) return replace(first.divisionRange.start, first.divisionRange.start, directive);
+        const int at = first.noteCount ? map.notes.at(first.firstNote).token.start : first.range.end;
+        return replace(at, at, directive + QString("{%1}").arg(first.subdivision));
+    }
+    return insertMoment(beat, division, {}, directive);
+}
+
+SimaiTextEditTransaction VisualChartEdit::removeTempo(simai::ChartBeat beat) const
+{
+    if (!current() || !beat.n || !beat.d) return {};
+    for (auto it = map.tempos.crbegin(); it != map.tempos.crend(); ++it)
+        if (it->beat == beat) return replace(it->range.start, it->range.end, {});
+    return {};
+}
+
+SimaiTextEditTransaction VisualChartEdit::insertMoment(simai::ChartBeat beat, int division,
+                                                       const QString& tap, const QString& tempo) const
+{
+    if (!current() || !beat.d || !map.endBeat.d || division <= 0) return {};
+    const auto& slotsInSource = map.beatSlots;
+    const auto next = std::lower_bound(slotsInSource.begin(), slotsInSource.end(), beat,
+        [](const auto& slot, auto target) { return slot.beat < target; });
+    const auto divisor = [](qint64 d) { return QString("{%1}").arg(d); };
+    if (next != slotsInSource.end() && next->beat == beat) {
+        if (!next->editable) return {};
+        if (!tempo.isEmpty()) {
+            const int at = next->noteCount ? map.notes[next->firstNote].token.start : next->range.end;
+            return replace(at, at, tempo + divisor(next->subdivision));
+        }
+        return replace(next->insertionPoint, next->insertionPoint, (next->noteCount ? "/" + tap : tap));
+    }
+
+    const bool append = !(beat < map.endBeat);
+    if (append && !map.tailEditable) return {};
+    if (!append && next == slotsInSource.begin()) return {};
+    const auto* slot = append ? nullptr : &*(next - 1);
+    if (slot && !slot->editable) return {};
+    const auto gap = beat - (append ? map.endBeat : slot->beat);
+    if (!gap.d) return {};
+    const int original = append ? division : slot->subdivision;
+    qint64 fine;
+    if (qMulOverflow(gap.d / std::gcd<qint64>(original, gap.d), qint64(original), &fine)
+        || fine > std::numeric_limits<int>::max()) return {};
+    const auto cells = gap.scaled(fine);
+    if (cells.d != 1 || cells.n > std::numeric_limits<int>::max()) return {};
+    const QString item = tempo.isEmpty() ? tap : tempo + divisor(fine);
+
+    if (append) {
+        const int at = map.appendOffset;
+        QString text;
+        const int line = at ? currentText.lastIndexOf('\n', at - 1) + 1 : 0;
+        const int newline = line ? line - 1 : currentText.indexOf('\n', at);
+        const QString eol = newline > 0 && currentText.at(newline - 1) == '\r' ? "\r\n" : "\n";
+        if (at > line && currentText.mid(line, at - line).contains("||")) text += eol;
+        if (slotsInSource.isEmpty() && map.tempos.isEmpty()) text += "(120)";
+        if ((!map.hasExplicitDivision && slotsInSource.isEmpty()) || map.tailDivision != fine) text += divisor(fine);
+        text += QString(cells.n, ',') + item + ',';
+        if (at == line && at < currentText.size()) text += eol; // Keep a standalone E on its own line.
+        return replace(at, at, text);
+    }
+
+    // Only the enclosing comma interval changes. Copy its spelling (including comments)
+    // verbatim between the new subdivision and the first new comma.
+    const auto old = slot->divisionRange;
+    const int operand = slot->noteCount ? map.notes[slot->firstNote].token.start : slot->range.end;
+    const int start = old.end ? old.start : operand;
+    const int afterDirective = old.end ? old.end : operand;
+    QString text = divisor(fine) + currentText.mid(afterDirective, slot->range.end - afterDirective + 1);
+    text += QString(cells.n - 1, ',') + item + QString(fine / original - cells.n, ',') + divisor(original);
+    return replace(start, slot->range.end + 1, text);
 }
 
 SimaiTextEditTransaction VisualChartEdit::transformSlot(int slotId, chart_transform::ChartTransformOp op) const

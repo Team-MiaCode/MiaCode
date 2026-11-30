@@ -317,6 +317,40 @@ private slots:
         QVERIFY(!controller.enabled());
     }
 
+    void rhythmControls()
+    {
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 1200}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 1200);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* start = findItem(area.get(), "visualStartBpm");
+        auto* point = findItem(area.get(), "visualPointBpm");
+        auto* apply = findItem(area.get(), "visualApplyBpm");
+        QVERIFY(start && point && apply);
+        const auto enter = [&](QQuickItem* field, const QList<Qt::Key>& digits) {
+            field->forceActiveFocus();
+            QTest::keySequence(window.get(), QKeySequence::SelectAll);
+            for (const auto digit : digits) QTest::keyClick(window.get(), digit);
+        };
+        enter(start, {Qt::Key_1, Qt::Key_5, Qt::Key_0});
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_COMPARE(controller.initialBpm(), 150.0);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(controller.initialBpm(), 120.0);
+        QTest::keySequence(window.get(), QKeySequence::Redo);
+        QTRY_COMPARE(controller.initialBpm(), 150.0);
+        controller.seekGrid(1.65);
+        enter(point, {Qt::Key_1, Qt::Key_8, Qt::Key_0});
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, apply->mapToScene(apply->boundingRect().center()).toPoint());
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        QCOMPARE(controller.tempos().last().toMap().value("bpm").toDouble(), 180.0);
+    }
+
     void scrollAndStep_data()
     {
         QTest::addColumn<int>("division");
@@ -358,14 +392,7 @@ private slots:
         QCOMPARE(controller.playheadSecond(), 1.25 + step);
         QCOMPARE(controller.slotId(), division == 4 ? 1 : -1);
         QVERIFY(timeline.subdivisionGuides(1.25, 2.0, division).contains(controller.playheadSecond()));
-        if (division != 4) {
-            const QPoint blank = tracks->mapToScene({tracks->width() - 4, tracks->property("lockY").toDouble()}).toPoint();
-            QTest::mouseClick(&window, Qt::LeftButton, {}, blank);
-            QCOMPARE(controller.slotId(), -1);
-            controller.press(-1, 6);
-            controller.release(6);
-            QCOMPARE(document.documentRevision(), revision);
-        }
+        QCOMPARE(document.documentRevision(), revision);
         click(previous);
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(controller.slotId(), 0);
@@ -447,6 +474,92 @@ private slots:
         QCOMPARE(controller.playheadSecond(), 1.375);
         QCOMPARE(controller.slotId(), -1);
         QCOMPARE(document.chartText(), "(120){4}");
+    }
+
+    void freeGridMouseAndRhythmHistory()
+    {
+        document.setChartText("");
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() == 0);
+        if (controller.defaultBreak()) controller.toggleModifier("b");
+        if (controller.defaultEx()) controller.toggleModifier("x");
+        TimelineQuickStateBridge bridge;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"subdivision", 16},
+            {"pixelsPerSecond", 400}, {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"},
+            {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
+        QVERIFY(tracks && disc);
+        QQuickWindow window;
+        window.resize(760, 400);
+        tracks->setParentItem(window.contentItem());
+        disc->setParentItem(window.contentItem());
+        disc->setX(360);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const int y = qRound(tracks->property("lockY").toDouble());
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, {15, y - 50});
+        QCOMPARE(controller.playheadSecond(), 1.375);
+        QCOMPARE(edits.size(), 0);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, {60, y});
+        QCOMPARE(document.chartText(), "(120){16},1,");
+        QCOMPARE(edits.size(), 1);
+        controller.requestHistory(false);
+        QCOMPARE(document.chartText(), "");
+        controller.requestHistory(true);
+        QTRY_COMPARE(controller.slotCount(), 2);
+        const QString original = document.chartText();
+        controller.setPlayhead(1.75); // bottom transport can seek to an unauthored grid point
+        QCOMPARE(controller.slotId(), -1);
+        const auto key3 = controller.targetCenter(controller.playfield({400,400}, 1), 3, {});
+        QTest::mouseClick(&window, Qt::LeftButton, {}, disc->mapToScene(key3).toPoint());
+        QCOMPARE(edits.size(), 2);
+        QTRY_COMPARE(controller.notes().size(), 1);
+        QCOMPARE(controller.notes().first().toMap().value("key").toInt(), 3);
+        controller.requestHistory(false);
+        QCOMPARE(document.chartText(), original);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setDivision(32);
+        controller.seekGrid(1.3125);
+        controller.setPointBpm(160);
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        const QString split = document.chartText();
+        QVERIFY(split.contains("(160)"));
+        controller.requestHistory(false);
+        QCOMPARE(document.chartText(), original);
+        controller.requestHistory(true);
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        QCOMPARE(document.chartText(), split);
+        controller.setPointBpm(180);
+        QTRY_VERIFY(document.chartText().contains("(180)") && controller.mapReady());
+        const QString updated = document.chartText();
+        auto* badge = findItem(tracks.get(), "visualTempoBadge_1");
+        QVERIFY(badge);
+        QTest::mouseClick(&window, Qt::RightButton, {}, badge->mapToScene(badge->boundingRect().center()).toPoint());
+        QTRY_COMPARE(controller.tempos().size(), 1);
+        controller.requestHistory(false);
+        QCOMPARE(document.chartText(), updated);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setStartBpm(100);
+        QTRY_COMPARE(controller.initialBpm(), 100.0);
+        controller.requestHistory(false);
+        QCOMPARE(document.chartText(), updated);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setOffset(-0.25);
+        QCOMPARE(document.metadataFirst(), "-0.25");
+        QTRY_COMPARE(controller.firstSeconds(), -0.25);
+        controller.requestHistory(false);
+        QCOMPARE(document.metadataFirst(), "1.25");
+        controller.requestHistory(true);
+        QTRY_COMPARE(controller.firstSeconds(), -0.25);
+        QCOMPARE(document.chartText(), updated);
+        const auto stale = controller.guideAt(1.0, 32);
+        controller.pressGuide(stale, 7);
+        document.setChartText("(165){8}4,");
+        QTRY_VERIFY(controller.mapReady() && controller.initialBpm() == 165);
+        controller.release(7);
+        controller.pressGuide(stale, 7);
+        controller.release(7);
+        QCOMPARE(document.chartText(), "(165){8}4,");
     }
 
     void timelineTimingAndWaveform()

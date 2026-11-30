@@ -3849,6 +3849,30 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Key tracks</source>
         <translation>レーンタイムライン</translation>
     </message>
+    <message id="visual.rhythm">
+        <source>Rhythm and BPM</source>
+        <translation>リズムと BPM</translation>
+    </message>
+    <message id="visual.start_bpm">
+        <source>Starting BPM</source>
+        <translation>開始 BPM</translation>
+    </message>
+    <message id="visual.first">
+        <source>Offset (s)</source>
+        <translation>オフセット（秒）</translation>
+    </message>
+    <message id="visual.point_bpm">
+        <source>BPM at cursor</source>
+        <translation>現在位置の BPM</translation>
+    </message>
+    <message id="visual.set_bpm">
+        <source>Set BPM here</source>
+        <translation>ここに BPM を設定</translation>
+    </message>
+    <message id="visual.remove_bpm">
+        <source>Remove BPM here</source>
+        <translation>ここの BPM を削除</translation>
+    </message>
     <message id="visual.subdivision">
         <source>Subdivision</source>
         <translation>分音</translation>
