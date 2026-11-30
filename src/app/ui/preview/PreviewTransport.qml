@@ -256,7 +256,7 @@ Item {
             Layout.preferredHeight: implicitHeight
             text: qsTrId("qml.1x").arg(root.previewSession.rate)
             sizeToLabels: rateMenu.rateLabels
-            tooltip: qsTrId("qml.playback_speed")
+            Accessible.name: qsTrId("qml.playback_speed") + " " + text
             expanded: rateMenu.active
             Accessible.description: qsTrId("qml.open_playback_speed_presets")
             onClicked: {

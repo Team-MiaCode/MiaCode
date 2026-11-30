@@ -132,14 +132,14 @@ Rectangle {
             visible: root.previewSettingsVisible
             iconSource: Qt.resolvedUrl("icons/audio-settings.svg")
             label: qsTrId("action.audio_settings")
-            tooltip: qsTrId("action.audio_settings")
+            Accessible.name: label
             onClicked: root.audioSettingsRequested()
         }
         ToolBarButton {
             visible: root.previewSettingsVisible
             iconSource: Qt.resolvedUrl("icons/preview-settings.svg")
             label: qsTrId("action.video_settings")
-            tooltip: qsTrId("action.video_settings")
+            Accessible.name: label
             onClicked: root.previewSettingsRequested()
         }
         ToolBarButton {
@@ -147,7 +147,7 @@ Rectangle {
             visible: !root.previewSettingsVisible
             iconSource: Qt.resolvedUrl("icons/preview-detach.svg")
             label: qsTrId("preview.window.show")
-            tooltip: label
+            Accessible.name: label
             onClicked: root.showDetachedPreviewRequested()
         }
         ToolBarButton {
@@ -175,7 +175,7 @@ Rectangle {
             iconSource: Qt.resolvedUrl("icons/panel-bottom.svg")
             filledIconSource: Qt.resolvedUrl("icons/panel-bottom-fill.svg")
             label: active ? qsTrId("visual.code.hide") : qsTrId("visual.code.show")
-            tooltip: label
+            Accessible.name: label
             onClicked: root.visualWorkspace.codeOpen = !root.visualWorkspace.codeOpen
         }
         ToolBarButton {
@@ -183,7 +183,7 @@ Rectangle {
             visible: !!root.visualWorkspace
             iconSource: Qt.resolvedUrl("icons/chevron-left.svg")
             label: qsTrId("visual.exit")
-            tooltip: label
+            Accessible.name: label
             onClicked: root.visualWorkspace.controller.enabled = false
         }
     }

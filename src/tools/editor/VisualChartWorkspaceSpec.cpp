@@ -1640,29 +1640,35 @@ private slots:
         TimelineQuickStateBridge timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 990}, {"height", 900}});
         QVERIFY(area);
+        auto* denominator = findItem(area.get(), "visualDurationDen");
+        auto* numerator = findItem(area.get(), "visualDurationNum");
+        QVERIFY(denominator && numerator);
+        QVERIFY(!findItem(area.get(), "visualSlideDivisionDuration"));
+        QVERIFY(!findItem(area.get(), "visualUseDivisionDuration"));
+        const auto shown = [&] {
+            return denominator->property("text").toString() + ":" + numerator->property("text").toString();
+        };
+        const auto original = document.chartText();
+        controller.setSlideDuration(4, 1);
         for (const QString tool : {"slide", "hold", "touch_hold"}) {
+            area->setProperty("subdivision", 4);
             controller.setTool(tool);
+            controller.setDurationPreset({});
+            QVERIFY(denominator->isVisible() && numerator->isVisible());
+            QCOMPARE(shown(), "4:1");
+            area->setProperty("subdivision", 37);
+            QCOMPARE(shown(), tool == "slide" ? "4:1" : "37:1");
             const QString prefix = tool == "slide" ? "visualSlideDuration_" : "visualSustainDuration_";
-            QVERIFY(!findItem(area.get(), prefix + "4:2"));
             for (const QString ratio : {"8:1", "16:3", "4:1", "2:1"}) {
                 auto* preset = findItem(area.get(), prefix + ratio);
                 QVERIFY(preset && preset->isVisible());
                 QCOMPARE(preset->property("text").toString(), ratio);
                 QVERIFY(QMetaObject::invokeMethod(preset, "click"));
-                QCOMPARE(tool == "slide" ? controller.slidePreset() : controller.durationPreset().sliced(1, ratio.size()), ratio);
+                QCOMPARE(shown(), ratio);
+                QVERIFY(preset->property("selected").toBool());
             }
-            auto* grid = findItem(area.get(), tool == "slide" ? "visualSlideDivisionDuration" : "visualUseDivisionDuration");
-            QVERIFY(grid && grid->isVisible());
-            QVERIFY(QMetaObject::invokeMethod(grid, "click"));
-            for (const int div : {1, 12, 16, 24, 32, 37, 384}) {
-                area->setProperty("subdivision", div);
-                QCOMPARE(controller.division(), div);
-                if (tool == "slide")
-                    QVERIFY(grid->property("hint").toString().endsWith(QString(" %1:1").arg(div)));
-                else
-                    QVERIFY(grid->property("text").toString().endsWith(QString(" (%1:1)").arg(div)));
-                QVERIFY(grid->property("selected").toBool());
-            }
+            area->setProperty("subdivision", 16);
+            QCOMPARE(shown(), "2:1");
             controller.seekSlot(1);
             if (tool == "slide") {
                 controller.beginSlideStroke(2, -1);
@@ -1672,19 +1678,31 @@ private slots:
                 controller.press(-1, key, "D3");
                 controller.release(key, "D3");
             }
-            QTRY_VERIFY(controller.mapReady() && document.chartText().contains("[384:1]"));
+            QTRY_VERIFY(controller.mapReady() && document.chartText().contains("[2:1]"));
             const auto placed = document.chartText();
             const auto added = controller.notes().last().toMap();
             controller.pressSlot(controller.slotId(), added["noteId"].toInt(), tool == "touch_hold" ? 9 : 2);
             controller.release(0);
-            area->setProperty("subdivision", 37);
-            QVERIFY(grid->isVisible() && QMetaObject::invokeMethod(grid, "click"));
-            QTRY_VERIFY(controller.mapReady() && document.chartText().contains("[37:1]"));
+            QCOMPARE(shown(), "2:1");
+            QVERIFY(QMetaObject::invokeMethod(findItem(area.get(), prefix + "16:3"), "click"));
+            QTRY_VERIFY(controller.mapReady() && document.chartText().contains("[16:3]"));
+            QCOMPARE(shown(), "16:3");
             controller.requestHistory(false);
             QTRY_VERIFY(controller.mapReady() && document.chartText() == placed);
             controller.requestHistory(false);
-            QTRY_VERIFY(controller.mapReady() && !document.chartText().contains("[384:1]"));
+            QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
         }
+        document.setChartText("(120){4}1h[#0.75]/2h,");
+        QTRY_COMPARE(controller.rows(0, 1).value(0).toMap()["notes"].toList().size(), 2);
+        const auto revision = document.documentRevision();
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        QCOMPARE(shown(), "8:3");
+        controller.pressSlot(0, 1, 2);
+        controller.release(0);
+        QCOMPARE(shown(), "1:0");
+        QCOMPARE(document.documentRevision(), revision);
+        controller.press(-1, 0);
         controller.setTool("slide");
         controller.setSlideDuration(4, 1);
     }
@@ -1838,6 +1856,53 @@ private slots:
         QCOMPARE(label->property("text").toString(), "Visual");
         bar->setProperty("visualWorkspaceActive", false);
         QCOMPARE(label->property("text").toString(), "simai");
+    }
+
+    void scrollableSlidePathKeepsActionsFixed()
+    {
+        const QString chart = "(120){4}8-6-2-6-2-6-2-6-2[4:1],";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 1);
+        controller.pressSlot(0, 0, 8);
+        controller.release(0);
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 960}, {"height", 900}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(960, 900);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* path = findItem(area.get(), "visualSlidePathBar");
+        auto* add = findItem(area.get(), "visualExtendChain");
+        auto* trim = findItem(area.get(), "visualShortenChain");
+        QVERIFY(path && add && trim);
+        auto* first = findItem(path, "visualLaneNode_0");
+        auto* last = findItem(path, "visualLaneNode_8");
+        QVERIFY(first && last);
+        QVERIFY(!path->isAncestorOf(add) && !path->isAncestorOf(trim));
+        QVERIFY(trim->isEnabled());
+        QVERIFY(path->property("contentWidth").toReal() > path->width());
+        QCOMPARE(first->mapToScene({}).y(), last->mapToScene({}).y());
+        const QPointF buttonPosition = add->mapToScene({});
+        QVERIFY(buttonPosition.y() >= path->mapToScene({0, path->height()}).y());
+        QCOMPARE(buttonPosition.y(), trim->mapToScene({}).y());
+        QTest::wheelEvent(window.get(), first->mapToScene({8, 8}), {0, -120});
+        QTRY_VERIFY(path->property("contentX").toReal() > 0);
+        QCOMPARE(add->mapToScene({}), buttonPosition);
+        controller.selectSegment(7);
+        QTRY_VERIFY(last->mapToItem(path, {last->width(), 0}).x() <= path->width() + 1);
+        QCOMPARE(add->mapToScene({}), buttonPosition);
+        document.setChartText("(120){4}8-6[4:1],");
+        QTRY_VERIFY(controller.mapReady() && controller.notes().value(0).toMap()["segments"].toList().size() == 1);
+        controller.pressSlot(0, 0, 8);
+        controller.release(0);
+        QTRY_VERIFY(trim->isVisible() && !trim->isEnabled());
+        QCOMPARE(path->property("contentX").toReal(), 0);
+        QVERIFY(QMetaObject::invokeMethod(add, "click"));
+        QTRY_VERIFY(controller.mapReady() && trim->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(trim, "click"));
+        QTRY_COMPARE(document.chartText(), "(120){4}8-6[4:1],");
     }
 
     void pathChipsAndImmediateLaneChanges()

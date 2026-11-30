@@ -3925,10 +3925,6 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Duration</source>
         <translation>Duration</translation>
     </message>
-    <message id="visual.current_division">
-        <source>Current subdivision</source>
-        <translation>Current subdivision</translation>
-    </message>
     <message id="visual.box_tool">
         <source>Box select</source>
         <translation>Box select</translation>
@@ -3961,17 +3957,13 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Delete entire slide</source>
         <translation>Delete entire slide</translation>
     </message>
-    <message id="visual.same_division">
-        <source>Use grid</source>
-        <translation>Use grid</translation>
-    </message>
     <message id="visual.drag_branch">
-        <source>Drag to add a shared-head branch</source>
-        <translation>Drag to add a shared-head branch</translation>
+        <source>Add branch</source>
+        <translation>Add branch</translation>
     </message>
     <message id="visual.drag_extend">
-        <source>Drag to extend the chain</source>
-        <translation>Drag to extend the chain</translation>
+        <source>Extend chain</source>
+        <translation>Extend chain</translation>
     </message>
     <message id="visual.segment">
         <source>Segment %1</source>
@@ -3982,12 +3974,12 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>+ Branch</translation>
     </message>
     <message id="visual.extend">
-        <source>Extend</source>
-        <translation>Extend</translation>
+        <source>Add segment</source>
+        <translation>Add segment</translation>
     </message>
     <message id="visual.shorten">
-        <source>Trim end</source>
-        <translation>Trim end</translation>
+        <source>Remove last</source>
+        <translation>Remove last</translation>
     </message>
     <message id="visual.slide_draw">
         <source>Drag between outer keys to draw</source>
@@ -4064,10 +4056,6 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>Visual editor</translation>
-    </message>
-    <message id="editor.visual_chart.hint">
-        <source>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</source>
-        <translation>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

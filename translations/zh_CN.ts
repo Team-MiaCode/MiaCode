@@ -3925,10 +3925,6 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Duration</source>
         <translation>时长</translation>
     </message>
-    <message id="visual.current_division">
-        <source>Current subdivision</source>
-        <translation>当前分音</translation>
-    </message>
     <message id="visual.box_tool">
         <source>Box select</source>
         <translation>框选工具</translation>
@@ -3947,7 +3943,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="visual.remove_branch">
         <source>Delete branch</source>
-        <translation>删除此分支</translation>
+        <translation>删除分支</translation>
     </message>
     <message id="visual.branch">
         <source>Branch %1</source>
@@ -3961,17 +3957,13 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Delete entire slide</source>
         <translation>删除整条 Slide</translation>
     </message>
-    <message id="visual.same_division">
-        <source>Use grid</source>
-        <translation>同分音</translation>
-    </message>
     <message id="visual.drag_branch">
-        <source>Drag to add a shared-head branch</source>
-        <translation>拖出加共头分支</translation>
+        <source>Add branch</source>
+        <translation>添加分支</translation>
     </message>
     <message id="visual.drag_extend">
-        <source>Drag to extend the chain</source>
-        <translation>拖出续接下一段</translation>
+        <source>Extend chain</source>
+        <translation>续接新段</translation>
     </message>
     <message id="visual.segment">
         <source>Segment %1</source>
@@ -3982,11 +3974,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>+ 分支</translation>
     </message>
     <message id="visual.extend">
-        <source>Extend</source>
-        <translation>续接下一段</translation>
+        <source>Add segment</source>
+        <translation>增加新段</translation>
     </message>
     <message id="visual.shorten">
-        <source>Trim end</source>
+        <source>Remove last</source>
         <translation>删除末段</translation>
     </message>
     <message id="visual.slide_draw">
@@ -4064,10 +4056,6 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>可视化制谱</translation>
-    </message>
-    <message id="editor.visual_chart.hint">
-        <source>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</source>
-        <translation>选 Hold 后在键轨向上拖出长条，拖尾端改时长；选 Touch 后点圆盘触区放置，右键音符可删除。</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

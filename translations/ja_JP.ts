@@ -3925,10 +3925,6 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Duration</source>
         <translation>長さ</translation>
     </message>
-    <message id="visual.current_division">
-        <source>Current subdivision</source>
-        <translation>現在の分音</translation>
-    </message>
     <message id="visual.box_tool">
         <source>Box select</source>
         <translation>範囲選択</translation>
@@ -3947,7 +3943,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="visual.remove_branch">
         <source>Delete branch</source>
-        <translation>この分岐を削除</translation>
+        <translation>分岐を削除</translation>
     </message>
     <message id="visual.branch">
         <source>Branch %1</source>
@@ -3961,17 +3957,13 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Delete entire slide</source>
         <translation>スライド全体を削除</translation>
     </message>
-    <message id="visual.same_division">
-        <source>Use grid</source>
-        <translation>分割に合わせる</translation>
-    </message>
     <message id="visual.drag_branch">
-        <source>Drag to add a shared-head branch</source>
-        <translation>ドラッグで分岐を追加</translation>
+        <source>Add branch</source>
+        <translation>分岐追加</translation>
     </message>
     <message id="visual.drag_extend">
-        <source>Drag to extend the chain</source>
-        <translation>ドラッグで次の区間を追加</translation>
+        <source>Extend chain</source>
+        <translation>区間追加</translation>
     </message>
     <message id="visual.segment">
         <source>Segment %1</source>
@@ -3982,11 +3974,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>＋分岐</translation>
     </message>
     <message id="visual.extend">
-        <source>Extend</source>
+        <source>Add segment</source>
         <translation>区間を追加</translation>
     </message>
     <message id="visual.shorten">
-        <source>Trim end</source>
+        <source>Remove last</source>
         <translation>末尾を削除</translation>
     </message>
     <message id="visual.slide_draw">
@@ -4064,10 +4056,6 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>ビジュアル編集</translation>
-    </message>
-    <message id="editor.visual_chart.hint">
-        <source>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</source>
-        <translation>Hold を選び、レーンを上にドラッグして配置します。末端をドラッグして長さを変更し、Touch は盤面のセンサーをクリックして配置します。右クリックで削除できます。</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

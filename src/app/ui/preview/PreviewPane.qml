@@ -90,10 +90,6 @@ Rectangle {
             Accessible.checkable: true
             Accessible.checked: selected
             onClicked: root.visualChartEditor.enabled = !root.visualChartEditor.enabled
-            Tooltip {
-                visible: visualModeButton.hovered
-                text: qsTrId("editor.visual_chart.hint")
-            }
         }
 
         ChromeRow {
@@ -118,12 +114,6 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }
-
-            Tooltip {
-                visible: renderModeButton.hovered
-                text: qsTrId("qml.preview_rendering_mode")
-            }
-
         }
     }
 

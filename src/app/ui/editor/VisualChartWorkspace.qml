@@ -96,7 +96,7 @@ FocusScope {
         font.pixelSize: Theme.compactFontSize
         background: HoverChrome {
             fillBounds: true
-            cornerRadius: height / 2
+            cornerRadius: Theme.controlRadius
             baseColor: root.panelColors.background.elevated
             stateColors: root.panelColors.buttonState
             borderColor: chip.selected ? root.panelColors.accent.focus : root.panelColors.toggle.border
@@ -133,12 +133,13 @@ FocusScope {
         objectName: "visualLaneNode_" + nodeIndex
         Accessible.name: qsTrId(startKey ? "visual.slide_start" : "visual.slide_end") + " " + lane
         compact: true
-        implicitWidth: implicitHeight
+        implicitWidth: Theme.compactControlHeight
+        implicitHeight: implicitWidth
         leftPadding: 0
         rightPadding: 0
         indicator: null
         background: Rectangle {
-            radius: height / 2
+            radius: Theme.controlRadius
             color: node.hovered || node.popup.visible ? root.panelColors.buttonState.hover : root.panelColors.background.elevated
             border.color: node.visualFocus || node.popup.visible ? root.panelColors.accent.focus : root.panelColors.toggle.border
         }
@@ -174,7 +175,6 @@ FocusScope {
         validator: IntValidator { bottom: 1; top: integer.maximum; locale: "C" }
         horizontalAlignment: TextInput.AlignHCenter
         text: modelText
-        placeholderText: "—"
         function resetValue() { text = Qt.binding(() => modelText) }
         onModelTextChanged: resetValue()
     }
@@ -299,10 +299,6 @@ FocusScope {
                                 objectName: "visualBox_" + modelData
                                 text: qsTrId("visual." + (modelData === "delete" ? "delete" : "box_" + modelData))
                                 enabled: root.canEdit && (modelData === "paste" ? root.controller.canPaste : root.hasBox)
-                                Tooltip {
-                                    visible: parent.hovered
-                                    text: parent.text + " (" + ({copy: "Ctrl+C", cut: "Ctrl+X", paste: "Ctrl+V", delete: "Del"})[parent.modelData] + ")"
-                                }
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 leftPadding: 0
@@ -448,7 +444,6 @@ FocusScope {
                             enabled: root.canEdit
                             text: qsTrId("metadata.delete")
                             Accessible.name: qsTrId("visual.delete_slide")
-                            Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                             onClicked: root.controller.removeSelectedSlideGroup()
                         }
                         PanelButton {
@@ -520,62 +515,130 @@ FocusScope {
                                 onClicked: root.controller.removeSelected()
                             }
                         }
-                        Flow {
+                        Flickable {
+                            id: pathBar
                             objectName: "visualSlidePathBar"
                             visible: !!root.selected?.editable && !!root.segment
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             Layout.preferredWidth: 1
-                            Layout.preferredHeight: implicitHeight
-                            spacing: 2
-                            LaneNode { nodeIndex: 0 }
-                            Repeater {
-                                model: root.selected?.segments.length ?? 0
-                                delegate: Row {
-                                    id: leg
-                                    required property int index
-                                    spacing: 1
-                                    PanelButton {
-                                        id: link
-                                        objectName: "visualSegment_" + leg.index
-                                        text: root.selected?.segments[leg.index]?.shape ?? ""
-                                        Accessible.name: qsTrId("visual.segment").arg(leg.index + 1) + " " + text
-                                        selected: root.controller?.segmentIndex === leg.index
-                                        implicitWidth: contentItem.implicitWidth + 4
-                                        leftPadding: 2
-                                        rightPadding: 2
-                                        contentItem: Row {
-                                            spacing: 2
-                                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 4; height: 1; color: linkLabel.color }
-                                            Text {
-                                                id: linkLabel
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                text: link.text
-                                                color: link.selected ? root.panelColors.accent.focus : root.panelColors.text.primary
-                                                font: link.font
+                            Layout.preferredHeight: pathNodes.implicitHeight + (contentWidth > width ? 8 : 0)
+                            contentWidth: pathNodes.implicitWidth
+                            contentHeight: height
+                            clip: true
+                            flickableDirection: Flickable.HorizontalFlick
+                            boundsBehavior: Flickable.StopAtBounds
+                            readonly property int selectedSegment: root.controller?.segmentIndex ?? -1
+                            onSelectedSegmentChanged: Qt.callLater(revealSegment)
+                            onContentWidthChanged: Qt.callLater(revealSegment)
+                            function revealSegment() {
+                                const item = pathLegs.itemAt(selectedSegment)
+                                if (!visible || !item || width <= 0) return
+                                wheelScroll.stop()
+                                const left = Math.max(0, item.x - headNode.width)
+                                if (left < contentX) contentX = left
+                                else if (item.x + item.width > contentX + width)
+                                    contentX = Math.max(0, item.x + item.width - width)
+                            }
+                            Row {
+                                id: pathNodes
+                                LaneNode { id: headNode; nodeIndex: 0 }
+                                Repeater {
+                                    id: pathLegs
+                                    model: root.selected?.segments.length ?? 0
+                                    delegate: Row {
+                                        id: leg
+                                        required property int index
+                                        PanelButton {
+                                            id: link
+                                            objectName: "visualSegment_" + leg.index
+                                            text: root.selected?.segments[leg.index]?.shape ?? ""
+                                            Accessible.name: qsTrId("visual.segment").arg(leg.index + 1) + " " + text
+                                            selected: pathBar.selectedSegment === leg.index
+                                            readonly property color ink: selected || hovered || visualFocus
+                                                ? root.panelColors.accent.focus : root.panelColors.text.secondary
+                                            width: 38
+                                            height: headNode.height
+                                            padding: 0
+                                            background: Item {}
+                                            contentItem: Item {
+                                                Rectangle {
+                                                    anchors.centerIn: parent
+                                                    width: parent.width
+                                                    height: 1
+                                                    color: link.ink
+                                                }
+                                                Rectangle {
+                                                    anchors.centerIn: parent
+                                                    width: link.text === "-" ? 12 : shapeLabel.implicitWidth + 5
+                                                    height: link.text === "-" ? 3 : shapeLabel.implicitHeight
+                                                    radius: 1
+                                                    color: link.text === "-" ? link.ink : root.panelColors.background.panel
+                                                    Text {
+                                                        id: shapeLabel
+                                                        anchors.centerIn: parent
+                                                        visible: link.text !== "-"
+                                                        text: link.text
+                                                        color: link.ink
+                                                        font: link.font
+                                                    }
+                                                }
                                             }
-                                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 4; height: 1; color: linkLabel.color }
+                                            onClicked: root.controller.selectSegment(leg.index)
                                         }
-                                        onClicked: root.controller.selectSegment(leg.index)
-                                    }
-                                    LaneNode { nodeIndex: leg.index + 1 }
-                                    PathButton {
-                                        visible: leg.index > 0 && leg.index + 1 === (root.selected?.segments.length ?? 0)
-                                        objectName: visible ? "visualShortenChain" : ""
-                                        text: "⌫"
-                                        Accessible.name: qsTrId("visual.shorten")
-                                        Tooltip { visible: parent.hovered; text: parent.Accessible.name }
-                                        onClicked: root.controller.shortenChain()
+                                        LaneNode { nodeIndex: leg.index + 1 }
                                     }
                                 }
                             }
+                            NumberAnimation {
+                                id: wheelScroll
+                                target: pathBar
+                                property: "contentX"
+                                duration: 120
+                                easing.type: Easing.OutCubic
+                            }
+                            onDragStarted: wheelScroll.stop()
+                            MouseArea {
+                                parent: pathBar
+                                anchors.fill: parent
+                                acceptedButtons: Qt.NoButton
+                                onWheel: event => {
+                                    const pixels = event.pixelDelta.x || event.pixelDelta.y
+                                    const delta = pixels || (event.angleDelta.x || event.angleDelta.y) / 120 * headNode.width
+                                    const from = !pixels && wheelScroll.running ? wheelScroll.to : pathBar.contentX
+                                    const next = Math.max(0, Math.min(pathBar.contentWidth - pathBar.width, from - delta))
+                                    event.accepted = next !== from
+                                    if (!event.accepted) return
+                                    wheelScroll.stop()
+                                    if (pixels) pathBar.contentX = next
+                                    else {
+                                        wheelScroll.from = pathBar.contentX
+                                        wheelScroll.to = next
+                                        wheelScroll.start()
+                                    }
+                                }
+                            }
+                            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+                        }
+                        RowLayout {
+                            visible: pathBar.visible
+                            Layout.fillWidth: true
+                            spacing: 4
                             PathButton {
                                 objectName: "visualExtendChain"
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                text: qsTrId("visual.extend")
                                 enabled: root.selected?.kind !== "wifi"
-                                text: "+"
-                                Accessible.name: qsTrId("visual.extend")
-                                Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                                 onClicked: root.controller.extendChain()
+                            }
+                            PathButton {
+                                objectName: "visualShortenChain"
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                text: qsTrId("visual.shorten")
+                                enabled: (root.selected?.segments.length ?? 0) > 1
+                                onClicked: root.controller.shortenChain()
                             }
                         }
                         GridLayout {
@@ -611,14 +674,19 @@ FocusScope {
                         id: fractionEditor
                         readonly property bool sustain: root.selected ? ["hold", "touch_hold"].includes(root.selected.kind)
                             : ["hold", "touch_hold"].includes(root.controller?.tool)
-                        visible: root.slideProperties || sustain
+                        visible: (root.slideProperties || sustain) && pair.length === 2
                         enabled: root.canEdit && (!root.selected || root.selected.editable)
                         Layout.fillWidth: true
-                        readonly property string signature: root.slideProperties
-                            ? root.selected?.slideDuration ?? root.controller?.slidePreset ?? ""
-                            : (root.selected?.holdFraction ?? root.controller?.durationPreset ?? "").replace(/[\[\]]/g, "")
-                        readonly property var pair: /^\d+:\d+$/.test(signature) ? signature.split(":")
-                            : ["", ""]
+                        readonly property var pair: {
+                            const selected = root.selected
+                            const raw = root.slideProperties ? (selected?.slideDuration ?? root.controller?.slidePreset)
+                                : (selected?.holdFraction ?? root.controller?.durationPreset)
+                            const fraction = (raw ?? "").replace(/[\[\]]/g, "")
+                            if (/^\d+:\d+$/.test(fraction)) return fraction.split(":")
+                            if (!selected) return [root.subdivision, 1]
+                            const label = (selected.durationLabel ?? "").replace(/^≈/, "")
+                            return /^\d+:\d+$/.test(label) ? label.split(":") : []
+                        }
                         property int draftEpoch: -1
                         property int draftNote: -1
                         property string draftTool: ""
@@ -653,7 +721,7 @@ FocusScope {
                                     id: denField
                                     objectName: "visualDurationDen"
                                     Accessible.name: qsTrId("visual.duration_den")
-                                    modelText: String(fractionEditor.pair[0])
+                                    modelText: String(fractionEditor.pair[0] ?? "")
                                     maximum: 384
                                     onTextEdited: fractionEditor.markEdited()
                                     onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
@@ -663,20 +731,11 @@ FocusScope {
                                     id: numField
                                     objectName: "visualDurationNum"
                                     Accessible.name: qsTrId("visual.duration_num")
-                                    modelText: String(fractionEditor.pair[1])
+                                    modelText: String(fractionEditor.pair[1] ?? "")
                                     onTextEdited: fractionEditor.markEdited()
                                     onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
                                 }
                                 PanelCaption { Layout.fillWidth: false; text: "]" }
-                                PathButton {
-                                    objectName: "visualSlideDivisionDuration"
-                                    visible: root.slideProperties
-                                    text: qsTrId("visual.same_division")
-                                    readonly property string hint: qsTrId("visual.current_division") + " " + root.subdivision + ":1"
-                                    Tooltip { visible: parent.hovered; text: parent.hint }
-                                    selected: !root.selected && !fractionEditor.signature
-                                    onClicked: root.controller.useDivisionDuration()
-                                }
                             }
                         }
                         RowLayout {
@@ -685,14 +744,7 @@ FocusScope {
                             Repeater {
                                 model: ["8:1", "16:3", "4:1", "2:1"]
                                 delegate: PanelButton {
-                                    id: preset
                                     required property string modelData
-                                    Binding {
-                                        target: preset.background
-                                        property: "cornerRadius"
-                                        when: root.slideProperties
-                                        value: preset.height / 2
-                                    }
                                     objectName: (root.slideProperties ? "visualSlideDuration_" : "visualSustainDuration_") + modelData
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
@@ -711,14 +763,6 @@ FocusScope {
                                     }
                                 }
                             }
-                        }
-                        PanelButton {
-                            Layout.fillWidth: true
-                            visible: !root.slideProperties
-                            objectName: "visualUseDivisionDuration"
-                            text: qsTrId("visual.current_division") + " (" + root.subdivision + ":1)"
-                            selected: !root.selected && !fractionEditor.signature
-                            onClicked: root.controller.useDivisionDuration()
                         }
                     }
                     RowLayout {
@@ -754,7 +798,7 @@ FocusScope {
                                     color: modifier.selected ? "#102524" : root.panelColors.text.primary
                                 }
                                 background: Rectangle {
-                                    radius: height / 2
+                                    radius: Theme.controlRadius
                                     color: modifier.selected ? root.panelColors.accent.focus : root.panelColors.background.control
                                     border.color: modifier.hovered || modifier.visualFocus ? root.panelColors.accent.focus : root.panelColors.toggle.border
                                 }
@@ -802,7 +846,6 @@ FocusScope {
                                 font.pixelSize: Theme.compactFontSize
                                 leftPadding: 2
                                 rightPadding: 2
-                                Tooltip { visible: parent.hovered; text: parent.text }
                                 objectName: "visualTransform_" + modelData
                                 enabled: root.canEdit && (root.hasBox || !!root.selected?.editable)
                                 text: qsTrId((modelData.startsWith("mirror_") ? "visual." : "action.transform.") + modelData)
