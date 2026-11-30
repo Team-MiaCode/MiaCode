@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 set(MIACODE_VERSION_MAJOR "2")
-set(MIACODE_VERSION_MINOR "1")
+set(MIACODE_VERSION_MINOR "2")
 set(MIACODE_VERSION_PATCH "0")
 # Single source of truth for the prerelease tag and package version. The
 # About dialog appends its compile date to this version at runtime.
@@ -16,7 +16,7 @@ endif()
 # dialog adds its compile date to the visible version separately.
 set(MIACODE_DISPLAY_VERSION_STRING "${MIACODE_VERSION_STRING}")
 
-set(MIACODE_RELEASE_CHANNEL "release" CACHE STRING "Distribution channel: nightly or release")
+set(MIACODE_RELEASE_CHANNEL "nightly" CACHE STRING "Distribution channel: nightly or release")
 set_property(CACHE MIACODE_RELEASE_CHANNEL PROPERTY STRINGS nightly release)
 if (MIACODE_RELEASE_CHANNEL STREQUAL "nightly")
     set(MIACODE_RELEASE_CHANNEL_DISPLAY "Nightly")
