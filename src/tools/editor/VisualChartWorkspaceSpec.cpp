@@ -386,6 +386,49 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void shiftWheelPansView()
+    {
+        TimelineQuickModel parser;
+        QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
+        TimelineQuickStateBridge timeline;
+        timeline.setTimelineData(parser.snapshot());
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
+            {"width", 360}, {"height", 427}, {"transportEnd", 6}, {"ink", "white"}, {"muted", "gray"},
+            {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
+        QVERIFY(tracks);
+        auto window = createWindow();
+        QVERIFY(window);
+        window->resize(360, 427);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const QPoint pos(180, 200);
+        controller.press(0, 1);
+        controller.release(1);
+        const auto revision = document.documentRevision();
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        const auto anchor = [&] { return tracks->property("anchor").toDouble(); };
+        QTest::wheelEvent(window.get(), pos, {0, 60});
+        QTest::wheelEvent(window.get(), pos, {0, 120}, {}, Qt::ShiftModifier);
+        QCOMPARE(anchor(), 2.25);
+        QTest::wheelEvent(window.get(), pos, {}, {-25, 0}, Qt::ShiftModifier);
+        QCOMPARE(anchor(), 2.0);
+        QTest::wheelEvent(window.get(), pos, {1200, 0}, {}, Qt::ShiftModifier);
+        QCOMPARE(anchor(), 6.0);
+        QTest::wheelEvent(window.get(), pos, {0, -1200}, {}, Qt::ShiftModifier);
+        QCOMPARE(anchor(), 0.0);
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(controller.selectedNote(), 0);
+        QCOMPARE(seeks.size(), 0);
+        QTest::wheelEvent(window.get(), pos, {0, 60});
+        QCOMPARE(seeks.size(), 0);
+        QTest::wheelEvent(window.get(), pos, {0, 60});
+        QCOMPARE(anchor(), 1.75);
+        QCOMPARE(controller.playheadSecond(), anchor());
+        QCOMPARE(seeks.size(), 1);
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
     void stepWithoutAnySourceSlots()
     {
         document.setChartText("(120){4}");

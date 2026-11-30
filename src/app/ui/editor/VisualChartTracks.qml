@@ -25,7 +25,10 @@ Item {
     property bool holding: false
     property real heldSecond: 0
     readonly property real cursor: controller?.enabled ? controller.playheadSecond : 0
-    readonly property real anchor: holding ? heldSecond : cursor
+    property real pannedSecond: NaN
+    readonly property real anchor: holding ? heldSecond : Number.isFinite(pannedSecond)
+        ? Math.min(pannedSecond, transportEnd) : cursor
+    onVisibleChanged: if (!visible) pannedSecond = NaN
     readonly property real startSecond: anchor - (height - lockY) / pixelsPerSecond
     readonly property real endSecond: anchor + (lockY - header) / pixelsPerSecond
     property int gridRevision: 0
@@ -42,6 +45,7 @@ Item {
     readonly property bool canStepBack: stepped(-1) < cursor
     readonly property bool canStepForward: stepped(1) > cursor
     function stepGrid(steps) {
+        pannedSecond = NaN
         const target = stepped(steps)
         if (target !== cursor) controller.seekGrid(target)
     }
@@ -152,7 +156,10 @@ Item {
     onMutedChanged: drawing.requestPaint()
     Connections {
         target: root.timeline
-        function onMusicalGridChanged() { ++root.gridRevision }
+        function onMusicalGridChanged() {
+            ++root.gridRevision
+            root.pannedSecond = NaN
+        }
         function onWaveformDataChanged() { drawing.requestPaint() }
     }
     Item {
@@ -215,6 +222,17 @@ Item {
         property bool zoomWheel: false
         onWheel: event => {
             const zoom = (event.modifiers & Qt.ControlModifier) !== 0
+            if (!zoom && (event.modifiers & Qt.ShiftModifier)) {
+                wheelRemainder = 0
+                // Shift-wheel can arrive on the horizontal axis. Trackpads supply pixels directly.
+                const pixels = event.pixelDelta.y || event.pixelDelta.x
+                const angle = event.angleDelta.y || event.angleDelta.x
+                const distance = pixels || angle / 120 * (root.height - root.header) / 4
+                if (!pressed && root.transportEnd > 0 && distance)
+                    root.pannedSecond = Math.max(0, Math.min(root.transportEnd, root.anchor + distance / root.pixelsPerSecond))
+                event.accepted = true
+                return
+            }
             if (zoom !== zoomWheel) wheelRemainder = 0
             zoomWheel = zoom
             wheelRemainder += event.angleDelta.y || event.pixelDelta.y * 4
