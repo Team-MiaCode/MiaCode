@@ -13,6 +13,7 @@ Item {
     property bool dataAvailable: true
     property bool exportPageActive: false
     property bool detached: false
+    property bool allowDetach: true
     property bool topEdgeHighlighted: false
     // Mirrors the control row when the preview sits left of the editor: the
     // frequent stop/play pair then moves to the editor-adjacent edge, next to
@@ -95,14 +96,14 @@ Item {
 
     // Shorten "pos / dur" only when the control row would actually collide —
     // independent of NoteStatistics column switching.
-    readonly property int _visibleButtonCount: 4
+    readonly property int _visibleButtonCount: 3 + (root.detached || root.allowDetach ? 1 : 0)
         + (rangeModeButton.visible ? 1 : 0)
         + (canvasMenuButton.visible ? 1 : 0)
     readonly property real _fixedChromeWidth: stopButton.implicitWidth + playButton.implicitWidth
         + (rangeModeButton.visible ? rangeModeButton.implicitWidth : 0)
         + rateButton.implicitWidth
         + (canvasMenuButton.visible ? canvasMenuButton.implicitWidth : 0)
-        + (root.detached ? dockButton.implicitWidth : detachButton.implicitWidth)
+        + (root.detached ? dockButton.implicitWidth : root.allowDetach ? detachButton.implicitWidth : 0)
         + transportRow.spacing * _visibleButtonCount
     readonly property real minimumWidth: _fixedChromeWidth + 16 + 40
     readonly property bool timeFitsFull: {
@@ -289,7 +290,7 @@ Item {
         IconButton {
             id: detachButton
             objectName: "previewDetachButton"
-            visible: !root.detached
+            visible: root.allowDetach && !root.detached
             Layout.preferredWidth: implicitWidth
             Layout.preferredHeight: implicitHeight
             iconSource: Qt.resolvedUrl("icons/preview-detach.svg")

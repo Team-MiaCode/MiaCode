@@ -3833,13 +3833,93 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Open playback-speed presets</source>
         <translation>Open playback-speed presets</translation>
     </message>
+    <message id="visual.code.show">
+        <source>Show simai code</source>
+        <translation>Show simai code</translation>
+    </message>
+    <message id="visual.code.hide">
+        <source>Hide simai code</source>
+        <translation>Hide simai code</translation>
+    </message>
+    <message id="visual.exit">
+        <source>Classic editor</source>
+        <translation>Classic editor</translation>
+    </message>
+    <message id="visual.tracks">
+        <source>Key tracks</source>
+        <translation>Key tracks</translation>
+    </message>
+    <message id="visual.view">
+        <source>Timeline</source>
+        <translation>Timeline</translation>
+    </message>
+    <message id="visual.position">
+        <source>Bar %1 · Beat %2 · %3 BPM</source>
+        <translation>Bar %1 · Beat %2 · %3 BPM</translation>
+    </message>
+    <message id="visual.previous">
+        <source>Previous slot</source>
+        <translation>Previous slot</translation>
+    </message>
+    <message id="visual.next">
+        <source>Next slot</source>
+        <translation>Next slot</translation>
+    </message>
+    <message id="visual.zoom">
+        <source>Zoom</source>
+        <translation>Zoom</translation>
+    </message>
+    <message id="visual.tools">
+        <source>Note tools</source>
+        <translation>Note tools</translation>
+    </message>
+    <message id="visual.pending">
+        <source>In development</source>
+        <translation>In development</translation>
+    </message>
+    <message id="visual.selected">
+        <source>Selected Tap</source>
+        <translation>Selected Tap</translation>
+    </message>
+    <message id="visual.defaults">
+        <source>New Tap defaults</source>
+        <translation>New Tap defaults</translation>
+    </message>
+    <message id="visual.break">
+        <source>Break (B)</source>
+        <translation>Break (B)</translation>
+    </message>
+    <message id="visual.ex">
+        <source>Ex (X)</source>
+        <translation>Ex (X)</translation>
+    </message>
+    <message id="visual.delete">
+        <source>Delete selected Tap</source>
+        <translation>Delete selected Tap</translation>
+    </message>
+    <message id="visual.deselect">
+        <source>Deselect</source>
+        <translation>Deselect</translation>
+    </message>
+    <message id="visual.mirror_lr">
+        <source>Flip horizontally</source>
+        <translation>Flip horizontally</translation>
+    </message>
+    <message id="visual.mirror_ud">
+        <source>Flip vertically</source>
+        <translation>Flip vertically</translation>
+    </message>
+    <message id="visual.transform">
+        <source>Transform taps in this slot</source>
+        <translation>Transform taps in this slot</translation>
+    </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>Visual editor</translation>
     </message>
     <message id="editor.visual_chart.hint">
-        <source>Click to add or select. Drag to move. Delete removes, B toggles Break, X toggles Ex.</source>
-        <translation>Click to add or select. Drag to move. Delete removes, B toggles Break, X toggles Ex.</translation>
+        <source>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</source>
+        <translation>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

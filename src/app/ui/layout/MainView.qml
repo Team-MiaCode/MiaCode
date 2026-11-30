@@ -478,6 +478,7 @@ Item {
 
             CompactPanelLayer {
                 id: compactPanelLayer
+                visible: !splitView.visualWorkspaceActive
                 anchors.fill: parent
                 viewState: state
                 documentSession: root.documentSession

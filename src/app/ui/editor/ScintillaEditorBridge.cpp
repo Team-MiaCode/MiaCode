@@ -743,7 +743,7 @@ void ScintillaEditorBridge::setVisualChartController(VisualChartEditorController
     if (value) {
         connect(value, &VisualChartEditorController::transactionRequested, this,
             [this](const simai::ChartEditVersion& version, const editor::SimaiTextEditTransaction& transaction) {
-                if (!ready_ || !navigationVisible_ || !documentSession_ || synchronizing_ || imeComposing_
+                if (!ready_ || !visualChartController_->enabled() || !documentSession_ || synchronizing_ || imeComposing_
                     || send(SCI_GETREADONLY) || version.documentOpenGeneration != generation_
                     || generation_ != documentSession_->documentOpenGeneration()
                     || version.difficultyId != documentSession_->currentDifficultyId()
@@ -756,7 +756,7 @@ void ScintillaEditorBridge::setVisualChartController(VisualChartEditorController
                 applyEditorTransaction(result);
             });
         connect(value, &VisualChartEditorController::historyRequested, this, [this](bool forward) {
-            if (!ready_ || !navigationVisible_ || !documentSession_ || imeComposing_ || send(SCI_GETREADONLY)
+            if (!ready_ || !visualChartController_->enabled() || !documentSession_ || imeComposing_ || send(SCI_GETREADONLY)
                 || generation_ != documentSession_->documentOpenGeneration()
                 || synchronizedRevision_ != documentSession_->documentRevision()) return;
             if (forward) redo(); else undo();

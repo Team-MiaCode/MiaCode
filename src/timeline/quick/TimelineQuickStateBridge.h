@@ -51,6 +51,8 @@ public:
     void setTimelineData(const TimelineRenderSnapshot& snapshot);
     void replaceTimelineData(const TimelineRenderSnapshot& snapshot, double second, double durationSeconds);
     const TimelineRenderSnapshot& renderSnapshot() const;
+    Q_INVOKABLE QVariantMap musicalPosition(double second) const;
+    Q_INVOKABLE QVariantList waveformPeaks(double start, double end, int samples) const;
     void setWaveformData(const std::shared_ptr<const miacode::waveform::WaveformData>& waveformData);
     std::shared_ptr<const miacode::waveform::WaveformData> waveformData() const;
     void setMuriAnalysisReport(const MuriAnalysisReport& report);
@@ -133,6 +135,8 @@ public:
 
 signals:
     void renderStateChanged();
+    void musicalGridChanged();
+    void waveformDataChanged();
     void playheadChanged(double second);
     void zoomScaleChanged(double scale);
     // Emitted once per timeline frame from TimelineQuickItem's afterAnimating hook, on the

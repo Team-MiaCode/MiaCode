@@ -7,6 +7,7 @@ import "qrc:/preview/runtime/qml" as Preview
 Rectangle {
     id: root
     property var visualChartEditor: null
+    property bool visualWorkspace: false
 
     required property var previewSession
     required property var preferences
@@ -83,7 +84,7 @@ Rectangle {
         ChromeRow {
             id: visualModeButton
             objectName: "visualChartModeButton"
-            visible: !!root.visualChartEditor && root.documentAvailable
+            visible: !root.visualWorkspace && !!root.visualChartEditor && root.documentAvailable
             selected: root.visualChartEditor?.enabled ?? false
             text: qsTrId("editor.visual_chart.mode")
             Accessible.checkable: true
@@ -192,6 +193,7 @@ Rectangle {
         preferences: root.preferences
         exportSession: root.exportSession
         exportPageActive: root.exportPageActive
+        allowDetach: !root.visualWorkspace
         detached: root.detached
         transportMirrored: root.transportMirrored
         dataAvailable: root.documentAvailable

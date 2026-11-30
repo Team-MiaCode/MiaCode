@@ -2,6 +2,7 @@
 
 #include "core/chart/model/ChartEditMap.h"
 #include "editor/SimaiTextEditPolicy.h"
+#include "core/chart/transform/ChartBatchTransform.h"
 
 namespace miacode::editor {
 
@@ -12,7 +13,8 @@ struct VisualChartEdit {
     const QString& currentText;
     simai::ChartEditVersion currentVersion;
 
-    SimaiTextEditTransaction addTap(int slotId, int key) const;
+    SimaiTextEditTransaction addTap(int slotId, int key, bool isBreak = false, bool isEx = false) const;
+    SimaiTextEditTransaction transformSlot(int slotId, chart_transform::ChartTransformOp op) const;
     SimaiTextEditTransaction removeTap(int noteId) const;
     SimaiTextEditTransaction moveTapKey(int noteId, int newKey) const;
     SimaiTextEditTransaction toggleTapModifier(int noteId, QChar modifier) const;

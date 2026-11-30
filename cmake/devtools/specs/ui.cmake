@@ -112,35 +112,62 @@ miacode_add_dev_tool(qml_chart_drop_bridge_spec TEST
     INCLUDES src
 )
 
+set(MIACODE_DOCUMENT_SPEC_SOURCES
+    src/app/ui/document/DocumentModel.cpp
+    src/app/ui/document/DocumentModel.h
+    src/app/ui/preferences/LocaleService.cpp
+    src/app/ui/preferences/LocaleService.h
+    src/app/ui/preferences/ApplicationMenuTranslation.cpp
+    src/app/services/PreferenceDocument.cpp
+    src/app/services/ChartWorkspace.cpp
+    src/app/services/ChartWorkspace.h
+    src/app/services/ChartWorkspaceFileService.cpp
+    src/app/services/DocumentProjection.cpp
+    src/app/services/AnalysisService.cpp
+    src/app/services/AnalysisService.h
+    src/app/services/ShellNotifications.cpp
+    src/app/services/ShellNotifications.h
+    src/app/services/UiRequestService.cpp
+    src/app/services/UiRequestService.h
+    src/app/services/ChartMediaService.cpp
+    src/app/services/ChartMediaImport.cpp
+    src/app/services/Id3TagReader.cpp
+    src/app/services/ProjectPreferences.cpp
+)
+if(APPLE)
+    list(APPEND MIACODE_DOCUMENT_SPEC_SOURCES src/app/ui/preferences/ApplicationMenuTranslationMac.mm)
+endif()
+
 miacode_add_dev_tool(document_model_save_spec TEST
-    SOURCES
-        src/tools/ui/DocumentModelSaveSpec.cpp
-        src/app/ui/document/DocumentModel.cpp
-        src/app/ui/document/DocumentModel.h
-        src/app/ui/preferences/LocaleService.cpp
-        src/app/ui/preferences/LocaleService.h
-        src/app/ui/preferences/ApplicationMenuTranslation.cpp
-        src/app/services/PreferenceDocument.cpp
-        src/app/services/ChartWorkspace.cpp
-        src/app/services/ChartWorkspace.h
-        src/app/services/ChartWorkspaceFileService.cpp
-        src/app/services/DocumentProjection.cpp
-        src/app/services/AnalysisService.cpp
-        src/app/services/AnalysisService.h
-        src/app/services/ShellNotifications.cpp
-        src/app/services/ShellNotifications.h
-        src/app/services/UiRequestService.cpp
-        src/app/services/UiRequestService.h
-        src/app/services/ChartMediaService.cpp
-        src/app/services/ChartMediaImport.cpp
-        src/app/services/Id3TagReader.cpp
-        src/app/services/ProjectPreferences.cpp
+    SOURCES src/tools/ui/DocumentModelSaveSpec.cpp ${MIACODE_DOCUMENT_SPEC_SOURCES}
     LIBS miacode_analysis miacode_audio miacode_editor_core Qt6::Core Qt6::Gui Qt6::Qml
     INCLUDES src
 )
+
+miacode_add_dev_tool(visual_chart_workspace_spec TEST
+    SOURCES
+        src/tools/editor/VisualChartWorkspaceSpec.cpp
+        ${MIACODE_DOCUMENT_SPEC_SOURCES}
+        src/app/services/AnalysisProjection.cpp
+        src/app/services/EditorSyncController.cpp
+        src/app/ui/document/AnalysisModel.cpp
+        src/app/ui/editor/EditorController.cpp
+        src/app/ui/editor/ScintillaDocumentAdapter.cpp
+        src/app/ui/editor/ScintillaDslStyler.cpp
+        src/app/ui/editor/ScintillaEditorBridge.cpp
+        src/app/ui/editor/VisualChartEditorController.cpp
+    LIBS miacode_analysis miacode_audio miacode_editor_core miacode_scene miacode_timeline_quick
+        ScintillaQuick::ScintillaQuick Qt6::Quick Qt6::Test
+    INCLUDES src
+)
+target_compile_definitions(visual_chart_workspace_spec PRIVATE
+    "MIACODE_QML_SPEC_IMPORT_ROOT=\"${MIACODE_QML_SPEC_IMPORT_ROOT}\""
+    "MIACODE_SOURCE_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+set_tests_properties(visual_chart_workspace_spec PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic")
 if(APPLE)
-    target_sources(document_model_save_spec PRIVATE src/app/ui/preferences/ApplicationMenuTranslationMac.mm)
     target_link_libraries(document_model_save_spec PRIVATE "-framework AppKit")
+    target_link_libraries(visual_chart_workspace_spec PRIVATE "-framework AppKit")
 endif()
 
 miacode_add_dev_tool(qml_document_projection_spec TEST

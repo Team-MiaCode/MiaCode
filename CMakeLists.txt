@@ -716,6 +716,8 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/editor/EditorTabBar.qml
     src/app/ui/editor/SourceEditor.qml
     src/app/ui/editor/VisualChartOverlay.qml
+    src/app/ui/editor/VisualChartWorkspace.qml
+    src/app/ui/editor/VisualChartTracks.qml
     src/app/ui/editor/CompletionPopup.qml
     src/app/ui/editor/NormalizeOptionsDialog.qml
     src/app/ui/editor/DesignerSlotsDialog.qml

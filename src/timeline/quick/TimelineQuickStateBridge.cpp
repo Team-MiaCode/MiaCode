@@ -171,6 +171,8 @@ void TimelineQuickStateBridge::clear()
 {
     snapshot_ = TimelineRenderSnapshot();
     waveformData_.reset();
+    emit musicalGridChanged();
+    emit waveformDataChanged();
     muriMarkersByLocation_.clear();
     muriMarkerTooltips_.clear();
     horizontalScrollValue_ = 0.0;
@@ -187,6 +189,7 @@ void TimelineQuickStateBridge::clear()
 void TimelineQuickStateBridge::setTimelineData(const TimelineRenderSnapshot& snapshot)
 {
     snapshot_ = snapshot;
+    emit musicalGridChanged();
     refreshLayoutMetrics();
     bumpAllRevisions();
     emit renderStateChanged();
@@ -212,10 +215,48 @@ const TimelineRenderSnapshot& TimelineQuickStateBridge::renderSnapshot() const
     return snapshot_;
 }
 
+QVariantMap TimelineQuickStateBridge::musicalPosition(double second) const
+{
+    const auto& bars = snapshot_.measureLineSeconds;
+    const auto next = std::upper_bound(bars.cbegin(), bars.cend(), second + 1e-7);
+    if (next == bars.cbegin()) return {};
+    const int index = int(next - bars.cbegin()) - 1;
+    const double step = snapshot_.measureLineBeatStepSeconds.value(index);
+    const int denominator = snapshot_.measureLineMeterDenominators.value(index);
+    if (step <= 0 || denominator <= 0) return {};
+    const double beat = 1.0 + (second - bars.at(index)) / step;
+    return {{"measure", index + 1}, {"beat", beat}, {"bpm", 240.0 / (denominator * step)},
+            {"downbeat", qAbs(second - bars.at(index)) < 1e-7}};
+}
+
+QVariantList TimelineQuickStateBridge::waveformPeaks(double start, double end, int samples) const
+{
+    QVariantList result;
+    if (!waveformData_ || end <= start || samples <= 0) return result;
+    const auto* level = miacode::waveform::selectWaveformLevelForVisibleRange(*waveformData_, end - start, samples);
+    if (!level) return result;
+    const double step = (end - start) / samples;
+    for (int i = 0; i < samples; ++i) {
+        const double from = start + i * step;
+        const double to = from + step;
+        float peak = 0;
+        if (to > 0 && from < waveformData_->durationSeconds) {
+            const auto range = miacode::waveform::visibleWaveformColumnRange(*level, qMax(0.0, from), to);
+            for (int j = range.first; j < range.second; ++j) {
+                const auto& column = level->columns.at(j);
+                peak = qMax(peak, qMax(qAbs(column.min), qAbs(column.max)));
+            }
+        }
+        result.append(peak);
+    }
+    return result;
+}
+
 void TimelineQuickStateBridge::setWaveformData(
     const std::shared_ptr<const miacode::waveform::WaveformData>& waveformData)
 {
     waveformData_ = waveformData;
+    emit waveformDataChanged();
     refreshLayoutMetrics();
     bumpAllRevisions();
     emit renderStateChanged();

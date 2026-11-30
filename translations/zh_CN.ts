@@ -3833,13 +3833,93 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Open playback-speed presets</source>
         <translation>打开播放速度预设</translation>
     </message>
+    <message id="visual.code.show">
+        <source>Show simai code</source>
+        <translation>展开 simai 代码</translation>
+    </message>
+    <message id="visual.code.hide">
+        <source>Hide simai code</source>
+        <translation>收起 simai 代码</translation>
+    </message>
+    <message id="visual.exit">
+        <source>Classic editor</source>
+        <translation>返回经典编辑器</translation>
+    </message>
+    <message id="visual.tracks">
+        <source>Key tracks</source>
+        <translation>键轨时间轴</translation>
+    </message>
+    <message id="visual.view">
+        <source>Timeline</source>
+        <translation>时间轴视图</translation>
+    </message>
+    <message id="visual.position">
+        <source>Bar %1 · Beat %2 · %3 BPM</source>
+        <translation>第 %1 小节 · 第 %2 拍 · %3 BPM</translation>
+    </message>
+    <message id="visual.previous">
+        <source>Previous slot</source>
+        <translation>上一拍</translation>
+    </message>
+    <message id="visual.next">
+        <source>Next slot</source>
+        <translation>下一拍</translation>
+    </message>
+    <message id="visual.zoom">
+        <source>Zoom</source>
+        <translation>缩放</translation>
+    </message>
+    <message id="visual.tools">
+        <source>Note tools</source>
+        <translation>音符工具</translation>
+    </message>
+    <message id="visual.pending">
+        <source>In development</source>
+        <translation>开发中</translation>
+    </message>
+    <message id="visual.selected">
+        <source>Selected Tap</source>
+        <translation>选中 Tap 的属性</translation>
+    </message>
+    <message id="visual.defaults">
+        <source>New Tap defaults</source>
+        <translation>新建 Tap 的默认属性</translation>
+    </message>
+    <message id="visual.break">
+        <source>Break (B)</source>
+        <translation>绝赞 Break（B）</translation>
+    </message>
+    <message id="visual.ex">
+        <source>Ex (X)</source>
+        <translation>保护 Ex（X）</translation>
+    </message>
+    <message id="visual.delete">
+        <source>Delete selected Tap</source>
+        <translation>删除选中 Tap</translation>
+    </message>
+    <message id="visual.deselect">
+        <source>Deselect</source>
+        <translation>取消选择</translation>
+    </message>
+    <message id="visual.mirror_lr">
+        <source>Flip horizontally</source>
+        <translation>左右翻转</translation>
+    </message>
+    <message id="visual.mirror_ud">
+        <source>Flip vertically</source>
+        <translation>上下翻转</translation>
+    </message>
+    <message id="visual.transform">
+        <source>Transform taps in this slot</source>
+        <translation>变换当前拍槽的 Tap</translation>
+    </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>可视化制谱</translation>
     </message>
     <message id="editor.visual_chart.hint">
-        <source>Click to add or select. Drag to move. Delete removes, B toggles Break, X toggles Ex.</source>
-        <translation>点击加键或选中，拖动换键。Delete 删除，B 切换 Break，X 切换 Ex。</translation>
+        <source>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</source>
+        <translation>在键轨或圆盘上点空位添加 Tap，拖动换键，右键删除。</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

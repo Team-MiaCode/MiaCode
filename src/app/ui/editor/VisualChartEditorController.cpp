@@ -91,9 +91,41 @@ bool VisualChartEditorController::inSlot(int id) const
 
 QVariantList VisualChartEditorController::notes() const
 {
+    return notesForSlot(slot_);
+}
+
+QVariantList VisualChartEditorController::rows(int first, int count) const
+{
     QVariantList result;
-    if (slot_ < 0) return result;
-    const auto& slot = map_.beatSlots.at(slot_);
+    const int end = int(std::clamp<qint64>(qint64(first) + count, 0, slotCount()));
+    for (int id = qMax(0, first); id < end; ++id) {
+        result.append(QVariantMap{{"slotId", id}, {"second", map_.beatSlots.at(id).second},
+                                  {"notes", notesForSlot(id)}});
+    }
+    return result;
+}
+
+void VisualChartEditorController::seekSlot(int id)
+{
+    if (!enabled_ || id < 0 || id >= slotCount() || map_.version != liveVersion()) return;
+    cancelGesture();
+    const double second = map_.beatSlots.at(id).second;
+    setPlayhead(second);
+    emit seekRequested(second);
+}
+
+void VisualChartEditorController::pressSlot(int slot, int noteId, int key)
+{
+    const auto version = map_.version;
+    if (slot != slot_) seekSlot(slot);
+    if (slot == slot_ && version == map_.version) press(noteId, key);
+}
+
+QVariantList VisualChartEditorController::notesForSlot(int id) const
+{
+    QVariantList result;
+    if (id < 0) return result;
+    const auto& slot = map_.beatSlots.at(id);
     for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
         const auto& note = map_.notes.at(i);
         result.append(QVariantMap{{"noteId", i}, {"key", note.key}, {"kind", note.kind},
@@ -108,7 +140,12 @@ void VisualChartEditorController::press(int id, int key)
     if (!enabled_ || slot_ < 0 || map_.version != liveVersion()) return;
     const auto& slot = map_.beatSlots.at(slot_);
     if (!inSlot(id)) {
-        if (id != -1 || key < 1 || key > 8) return;
+        if (id != -1) return;
+        if (key < 1 || key > 8) {
+            selected_ = -1;
+            emit selectionChanged();
+            return;
+        }
         // A press just outside a note badge still hits the occupied lane.
         for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
             if (map_.notes.at(i).key == key) { id = i; break; }
@@ -143,10 +180,23 @@ void VisualChartEditorController::release(int key)
                 submit(edit.moveTapKey(gesture.note, key), gesture.note);
             } else if (key == gesture.key) {
                 const auto& slot = map_.beatSlots.at(slot_);
-                submit(edit.addTap(slot_, key), slot.firstNote + slot.noteCount);
+                submit(edit.addTap(slot_, key, defaultBreak_, defaultEx_), slot.firstNote + slot.noteCount);
             }
         }
     }
+    followPlayhead();
+    emit selectionChanged();
+}
+
+void VisualChartEditorController::releaseDelete()
+{
+    if (!press_) return;
+    const auto gesture = *press_;
+    press_.reset();
+    dragKey_ = 0;
+    if (enabled_ && inSlot(gesture.note) && gesture.slot == slot_ &&
+        gesture.version == map_.version && gesture.version == liveVersion())
+        removeSelected();
     followPlayhead();
     emit selectionChanged();
 }
@@ -169,10 +219,29 @@ void VisualChartEditorController::removeSelected()
 
 void VisualChartEditorController::toggleModifier(const QString& modifier)
 {
-    if (press_ || !inSlot(selected_) || modifier.size() != 1) return;
+    if (!enabled_ || press_ || slot_ < 0 || map_.version != liveVersion()
+        || (modifier != "b" && modifier != "x")) return;
+    if (!inSlot(selected_)) {
+        bool& value = modifier == "b" ? defaultBreak_ : defaultEx_;
+        value = !value;
+        emit defaultsChanged();
+        return;
+    }
     const auto* difficulty = workspace_.document().difficulty(map_.version.difficultyId);
     if (difficulty) submit(editor::VisualChartEdit{map_, difficulty->chart, liveVersion()}
         .toggleTapModifier(selected_, modifier.front()), selected_);
+}
+
+void VisualChartEditorController::transformSlot(const QString& action)
+{
+    using Op = chart_transform::ChartTransformOp;
+    static const QHash<QString, Op> actions{{"mirror_lr", Op::MirrorLeftRight}, {"mirror_ud", Op::MirrorUpDown},
+                                           {"rotate_cw_45", Op::Rotate45Clockwise}, {"rotate_ccw_45", Op::Rotate45CounterClockwise}};
+    const auto op = actions.constFind(action);
+    if (!enabled_ || press_ || slot_ < 0 || op == actions.cend()) return;
+    const auto* difficulty = workspace_.document().difficulty(map_.version.difficultyId);
+    if (difficulty) submit(editor::VisualChartEdit{map_, difficulty->chart, liveVersion()}
+        .transformSlot(slot_, op.value()), selected_);
 }
 
 void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection)

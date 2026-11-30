@@ -17,6 +17,10 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(int slotId READ slotId NOTIFY slotChanged)
     Q_PROPERTY(QVariantList notes READ notes NOTIFY slotChanged)
+    Q_PROPERTY(int slotCount READ slotCount NOTIFY slotChanged)
+    Q_PROPERTY(double slotSecond READ slotSecond NOTIFY slotChanged)
+    Q_PROPERTY(bool defaultBreak READ defaultBreak NOTIFY defaultsChanged)
+    Q_PROPERTY(bool defaultEx READ defaultEx NOTIFY defaultsChanged)
     Q_PROPERTY(int selectedNote READ selectedNote NOTIFY selectionChanged)
     Q_PROPERTY(int dragKey READ dragKey NOTIFY selectionChanged)
 public:
@@ -26,6 +30,15 @@ public:
     void setPlayhead(double second);
     int slotId() const { return slot_; }
     QVariantList notes() const;
+    int slotCount() const { return map_.beatSlots.size(); }
+    double slotSecond() const { return slot_ < 0 ? 0 : map_.beatSlots.at(slot_).second; }
+    bool defaultBreak() const { return defaultBreak_; }
+    bool defaultEx() const { return defaultEx_; }
+    Q_INVOKABLE QVariantList rows(int first, int count) const;
+    Q_INVOKABLE void seekSlot(int slot);
+    Q_INVOKABLE void pressSlot(int slot, int noteId, int key);
+    Q_INVOKABLE void releaseDelete();
+    Q_INVOKABLE void transformSlot(const QString& action);
     int selectedNote() const { return selected_; }
     int dragKey() const { return dragKey_; }
     Q_INVOKABLE void press(int noteId, int key);
@@ -42,12 +55,15 @@ public:
 
 signals:
     void enabledChanged();
+    void defaultsChanged();
+    void seekRequested(double second);
     void slotChanged();
     void selectionChanged();
     void transactionRequested(const miacode::simai::ChartEditVersion& version,
                               const miacode::editor::SimaiTextEditTransaction& transaction);
     void historyRequested(bool redo);
 private:
+    QVariantList notesForSlot(int slot) const;
     void refreshSnapshot();
     void followPlayhead();
     int nearestSlot() const;
@@ -63,6 +79,8 @@ private:
     int selected_ = -1;
     int dragKey_ = 0;
     bool enabled_ = false;
+    bool defaultBreak_ = false;
+    bool defaultEx_ = false;
 
     struct Press {
         simai::ChartEditVersion version;

@@ -10,7 +10,6 @@ Item {
     readonly property rect field: controller?.playfield(Qt.size(width, height), layoutScale) ?? Qt.rect(0, 0, 0, 0)
     readonly property var slotNotes: controller?.notes ?? []
     readonly property real badgeSize: Math.max(14, Math.min(34, field.width * 0.066))
-    readonly property var selected: slotNotes.find(n => n.noteId === controller?.selectedNote)
     readonly property color ink: "#f5fbff"
     readonly property color accent: "#71e1cf"
     readonly property color muted: "#b6bdc6"
@@ -88,25 +87,6 @@ Item {
         border.color: root.accent
     }
 
-    Rectangle {
-        visible: !!root.selected
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        anchors.margins: 6
-        width: status.implicitWidth + 14
-        height: status.implicitHeight + 6
-        radius: 4
-        color: "#d421292d"
-        Text {
-            id: status
-            anchors.centerIn: parent
-            color: root.ink
-            text: root.selected ? (root.selected.editable
-                ? "Tap " + root.selected.key + (root.selected.isBreak ? " · Break" : "") + (root.selected.isEx ? " · Ex" : "")
-                : qsTrId("editor.visual_chart.readonly") + " · " + (root.selected.kind || "?")) : ""
-        }
-    }
-
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -116,7 +96,6 @@ Item {
         property bool moved: false
         property int downNote: -1
         onPressed: mouse => {
-            if (mouse.button !== Qt.LeftButton) return
             root.forceActiveFocus()
             down = Qt.point(mouse.x, mouse.y)
             moved = false
@@ -128,16 +107,21 @@ Item {
                     break
                 }
             }
-            root.controller?.press(downNote, root.controller.ringKey(root.field, down))
+            if (mouse.button === Qt.LeftButton || downNote >= 0)
+                root.controller?.press(downNote, root.controller.ringKey(root.field, down))
         }
         onPositionChanged: mouse => {
-            if (!(pressedButtons & Qt.LeftButton)) return
+            if (!pressedButtons) return
             const p = Qt.point(mouse.x, mouse.y)
             moved = moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance
-            if (moved) root.controller?.move(root.controller.ringKey(root.field, p))
+            if (moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
         }
         onReleased: mouse => {
-            if (mouse.button === Qt.LeftButton)
+            if (mouse.button === Qt.RightButton) {
+                if (!moved && downNote >= 0 && Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
+                    root.controller?.releaseDelete()
+                else root.controller?.cancelGesture()
+            } else if (mouse.button === Qt.LeftButton)
                 root.controller?.release(!moved && downNote >= 0 ? 0
                     : root.controller.ringKey(root.field, Qt.point(mouse.x, mouse.y)))
         }

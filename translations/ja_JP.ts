@@ -3833,13 +3833,93 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Open playback-speed presets</source>
         <translation>再生速度プリセットを開く</translation>
     </message>
+    <message id="visual.code.show">
+        <source>Show simai code</source>
+        <translation>simai コードを表示</translation>
+    </message>
+    <message id="visual.code.hide">
+        <source>Hide simai code</source>
+        <translation>simai コードを閉じる</translation>
+    </message>
+    <message id="visual.exit">
+        <source>Classic editor</source>
+        <translation>クラシック編集に戻る</translation>
+    </message>
+    <message id="visual.tracks">
+        <source>Key tracks</source>
+        <translation>レーンタイムライン</translation>
+    </message>
+    <message id="visual.view">
+        <source>Timeline</source>
+        <translation>タイムライン</translation>
+    </message>
+    <message id="visual.position">
+        <source>Bar %1 · Beat %2 · %3 BPM</source>
+        <translation>%1 小節 · %2 拍 · %3 BPM</translation>
+    </message>
+    <message id="visual.previous">
+        <source>Previous slot</source>
+        <translation>前の拍</translation>
+    </message>
+    <message id="visual.next">
+        <source>Next slot</source>
+        <translation>次の拍</translation>
+    </message>
+    <message id="visual.zoom">
+        <source>Zoom</source>
+        <translation>ズーム</translation>
+    </message>
+    <message id="visual.tools">
+        <source>Note tools</source>
+        <translation>ノーツツール</translation>
+    </message>
+    <message id="visual.pending">
+        <source>In development</source>
+        <translation>開発中</translation>
+    </message>
+    <message id="visual.selected">
+        <source>Selected Tap</source>
+        <translation>選択中の Tap</translation>
+    </message>
+    <message id="visual.defaults">
+        <source>New Tap defaults</source>
+        <translation>新規 Tap の初期設定</translation>
+    </message>
+    <message id="visual.break">
+        <source>Break (B)</source>
+        <translation>ブレイク（B）</translation>
+    </message>
+    <message id="visual.ex">
+        <source>Ex (X)</source>
+        <translation>Ex（X）</translation>
+    </message>
+    <message id="visual.delete">
+        <source>Delete selected Tap</source>
+        <translation>選択した Tap を削除</translation>
+    </message>
+    <message id="visual.deselect">
+        <source>Deselect</source>
+        <translation>選択を解除</translation>
+    </message>
+    <message id="visual.mirror_lr">
+        <source>Flip horizontally</source>
+        <translation>左右反転</translation>
+    </message>
+    <message id="visual.mirror_ud">
+        <source>Flip vertically</source>
+        <translation>上下反転</translation>
+    </message>
+    <message id="visual.transform">
+        <source>Transform taps in this slot</source>
+        <translation>この拍の Tap を変換</translation>
+    </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>ビジュアル編集</translation>
     </message>
     <message id="editor.visual_chart.hint">
-        <source>Click to add or select. Drag to move. Delete removes, B toggles Break, X toggles Ex.</source>
-        <translation>クリックで追加・選択、ドラッグで移動。Delete で削除、B で Break、X で Ex を切り替えます。</translation>
+        <source>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</source>
+        <translation>レーンまたは円盤の空き位置をクリックして Tap を追加し、ドラッグで移動、右クリックで削除します。</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

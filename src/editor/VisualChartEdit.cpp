@@ -30,14 +30,35 @@ const simai::ChartEditNote* VisualChartEdit::editableNote(int id) const
     return &map.notes.at(id);
 }
 
-SimaiTextEditTransaction VisualChartEdit::addTap(int slotId, int key) const
+SimaiTextEditTransaction VisualChartEdit::addTap(int slotId, int key, bool isBreak, bool isEx) const
 {
     if (!current() || !validKey(key) || slotId < 0 || slotId >= map.beatSlots.size()) return {};
     const auto& slot = map.beatSlots.at(slotId);
     if (!slot.editable) return {};
     QString text = QString::number(key);
+    if (isBreak) text += 'b';
+    if (isEx) text += 'x';
     if (slot.noteCount > 0) text.prepend('/');
     return replace(slot.insertionPoint, slot.insertionPoint, text);
+}
+
+SimaiTextEditTransaction VisualChartEdit::transformSlot(int slotId, chart_transform::ChartTransformOp op) const
+{
+    if (!current() || slotId < 0 || slotId >= map.beatSlots.size()) return {};
+    const auto& slot = map.beatSlots.at(slotId);
+    if (!slot.editable || !slot.noteCount) return {};
+    const int start = map.notes.at(slot.firstNote).range.start;
+    const int last = slot.firstNote + slot.noteCount - 1;
+    QString text = currentText.mid(start, map.notes.at(last).range.end - start);
+    bool changed = false;
+    for (int i = slot.firstNote; i <= last; ++i) {
+        const auto& note = map.notes.at(i);
+        if (!note.editable) continue;
+        const int key = chart_transform::transformedButtonLane(note.key, op);
+        text[note.range.start - start] = QChar('0' + key);
+        changed |= key != note.key;
+    }
+    return changed ? replace(start, start + text.size(), text) : SimaiTextEditTransaction{};
 }
 
 SimaiTextEditTransaction VisualChartEdit::removeTap(int id) const
