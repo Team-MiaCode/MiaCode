@@ -613,6 +613,7 @@ private slots:
         controller.setSlideShape("w");
         QTRY_VERIFY(controller.selectedNote() == 1 && preview->property("paths").toList().size() == 3);
         const auto wifi = document.chartText();
+        const auto beforeTail = controller.notes().last().toMap();
         auto* handle = findItem(tracks.get(), "visualHoldTail_1");
         QVERIFY(handle);
         const auto tail = handle->mapToScene(handle->boundingRect().center()).toPoint();
@@ -623,6 +624,11 @@ private slots:
         QCOMPARE(commits.count(), before);
         QTest::mouseRelease(&window, Qt::LeftButton, {}, next);
         QTRY_VERIFY(document.chartText().contains("1w5[8:3]"));
+        QTRY_COMPARE(controller.selectedNote(), 1);
+        const auto afterTail = controller.notes().last().toMap();
+        QCOMPARE(afterTail["second"], beforeTail["second"]);
+        QCOMPARE(afterTail["traceSecond"], beforeTail["traceSecond"]);
+        QCOMPARE(afterTail["endSecond"].toDouble(), beforeTail["endSecond"].toDouble() + 0.25);
         QCOMPARE(commits.count(), before + 1);
         disc->forceActiveFocus();
         QTest::keySequence(&window, QKeySequence::Undo);
@@ -1314,12 +1320,6 @@ private slots:
         QVERIFY(anchor && strip);
         const auto original = document.chartText();
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
-        // A sideways slip chooses neither a second beat nor a default-length hold.
-        QTest::mousePress(&window, Qt::LeftButton, {}, head);
-        QTest::mouseMove(&window, head + QPoint(8, 0));
-        QTest::mouseRelease(&window, Qt::LeftButton, {}, head + QPoint(8, 0));
-        QCOMPARE(controller.placementStartKey(), 0);
-        QCOMPARE(edits.size(), 0);
         const auto start = [&] {
             QTest::mouseClick(&window, Qt::LeftButton, {}, head);
             QVERIFY(anchor->isVisible());
@@ -1345,6 +1345,135 @@ private slots:
         QVERIFY(!anchor->isVisible());
         controller.requestHistory(false);
         QTRY_COMPARE(document.chartText(), original);
+    }
+
+    void sameBeatHold_data()
+    {
+        QTest::addColumn<QString>("gesture");
+        QTest::newRow("two clicks") << QString("click");
+        QTest::newRow("horizontal drag") << QString("horizontal");
+        QTest::newRow("vertical drag snaps to start") << QString("vertical");
+        QTest::newRow("resize existing hold to its head") << QString("resize");
+    }
+    void sameBeatHold()
+    {
+        QFETCH(QString, gesture);
+        const bool resize = gesture == "resize";
+        const QString original = resize ? "(120){4}2/1bxh[4:1]," : "(120){4}2,";
+        document.setChartText(original);
+        QTRY_COMPARE(controller.notes().size(), resize ? 2 : 1);
+        controller.setTool("hold");
+        const bool wasBreak = controller.defaultBreak(), wasEx = controller.defaultEx();
+        if (!wasBreak) controller.toggleModifier("b");
+        if (!wasEx) controller.toggleModifier("x");
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 240},
+            {"width", 480}, {"height", 480}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(480, 480);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QPoint head(laneX(tracks.get(), 1), qRound(tracks->property("lockY").toReal()));
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        const QPoint release = gesture == "horizontal" ? head + QPoint(8, 0)
+            : gesture == "vertical" ? head - QPoint(0, 8) : head;
+        QTest::mousePress(&window, Qt::LeftButton, {}, resize ? head - QPoint(0, 120) : head);
+        if (gesture == "click") {
+            QTest::mouseRelease(&window, Qt::LeftButton, {}, head);
+            QCOMPARE(controller.placementStartKey(), 1);
+            QTest::mousePress(&window, Qt::LeftButton, {}, head);
+        } else QTest::mouseMove(&window, release);
+        QCOMPARE(edits.size(), 0);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, release);
+        QTRY_COMPARE(document.chartText(), "(120){4}2/1bxh[384:1],");
+        QCOMPARE(edits.size(), 1);
+        QTRY_COMPARE(controller.notes().size(), 2);
+        const auto placed = controller.notes().last().toMap();
+        QVERIFY(placed["isBreak"].toBool() && placed["isEx"].toBool());
+        QCOMPARE(placed["endSecond"].toDouble(), 1.25 + 2.0 / 384);
+        controller.requestHistory(false);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
+        if (!wasBreak) controller.toggleModifier("b");
+        if (!wasEx) controller.toggleModifier("x");
+    }
+
+    void timelineSlidePlacement_data()
+    {
+        QTest::addColumn<bool>("drag");
+        QTest::addColumn<int>("endKey");
+        QTest::addColumn<double>("endSecond");
+        QTest::addColumn<QString>("spelling");
+        QTest::newRow("two clicks across tempo change") << false << 5 << 2.125 << "1-5[8:1]";
+        QTest::newRow("drag across tempo change") << true << 5 << 2.125 << "1-5[8:1]";
+        QTest::newRow("same beat uses preset") << false << 2 << 1.375 << "1^2[16:3]";
+        QTest::newRow("exact wait boundary uses preset") << true << 1 << 1.875 << "1<1[16:3]";
+    }
+    void timelineSlidePlacement()
+    {
+        QFETCH(bool, drag);
+        QFETCH(int, endKey);
+        QFETCH(double, endSecond);
+        QFETCH(QString, spelling);
+        const QString original = "(120){4},(240){4}8,,";
+        document.setChartText(original);
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        controller.setTool("slide");
+        controller.setSlideDuration(16, 3);
+        if (controller.defaultBreak()) controller.toggleModifier("b");
+        if (controller.defaultEx()) controller.toggleModifier("x");
+        if (controller.defaultSlideBreak()) controller.toggleModifier("trackBreak");
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 240},
+            {"subdivision", 16}, {"transportEnd", 10}, {"width", 600}, {"height", 600}, {"ink", "white"},
+            {"muted", "gray"}, {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(600, 600);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto at = [&](int key, double t) {
+            return QPoint(laneX(tracks.get(), key), qRound(tracks->property("lockY").toDouble()
+                - (t - tracks->property("anchor").toDouble()) * 240));
+        };
+        const auto head = at(1, 1.375); // An unwritten subdivision.
+        auto* anchor = findItem(tracks.get(), "visualTrackSlideStart");
+        QVERIFY(anchor);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, head);
+        QVERIFY(anchor->isVisible());
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QVERIFY(!anchor->isVisible());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, head);
+        QTest::mouseClick(&window, Qt::RightButton, {}, head);
+        QVERIFY(!anchor->isVisible());
+        QTest::mousePress(&window, Qt::LeftButton, {}, head);
+        if (!drag) {
+            QTest::mouseRelease(&window, Qt::LeftButton, {}, head);
+            QTest::wheelEvent(&window, head, {0, 240});
+            QCOMPARE(controller.playheadSecond(), 1.5);
+        }
+        QVERIFY(anchor->isVisible());
+        const auto end = at(endKey, endSecond);
+        QTest::mouseMove(&window, end);
+        if (!drag) QTest::mousePress(&window, Qt::LeftButton, {}, end);
+        QCOMPARE(edits.size(), 0);
+        QCOMPARE(document.chartText(), original);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, end);
+        QTRY_VERIFY(controller.selectedNote() >= 0 && document.chartText().contains(spelling));
+        QCOMPARE(edits.count(), 1);
+        QVERIFY(!anchor->isVisible());
+        const auto note = controller.notes().first().toMap();
+        QCOMPARE(note["noteId"].toInt(), controller.selectedNote());
+        QCOMPARE(note["second"].toDouble(), 1.375);
+        QCOMPARE(note["traceSecond"].toDouble(), 1.875);
+        QCOMPARE(note["endSecond"].toDouble(), endSecond > 1.875 ? endSecond : 2.25);
+        controller.requestHistory(false);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
+        controller.setSlideDuration(4, 1);
     }
 
     void twoClickSlideBranchesAndChain()
@@ -1505,8 +1634,8 @@ private slots:
 
     void offCursorHitTargetsAndJitter()
     {
-        document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1],");
-        QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 4);
+        document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1]/7-3[0.75##8:1],");
+        QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 5);
         TimelineQuickStateBridge timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 210},
             {"width", 600}, {"height", 560}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
@@ -1533,12 +1662,24 @@ private slots:
         click(laneX(tracks.get(), 1) + int(size / 2) + 6, headY, 0);
         click(laneX(tracks.get(), 3) + int(size / 2) + 6, headY - 50, 1);
         click(qRound(tracks->width() - tracks->property("touchWidth").toReal() / 2), headY - 50, 2);
-        click(laneX(tracks.get(), 5) + int(std::max(8.0, size * 0.28) / 2) + 6, headY - 65, 3);
+        click(laneX(tracks.get(), 5) + int(std::max(8.0, size * 0.28) / 2) + 6, headY - 155, 3);
         auto* arrows = findItem(tracks.get(), "visualSlideTrack_3");
         QVERIFY(arrows);
         QTRY_COMPARE(arrows->property("status").toInt(), 1);
         QVERIFY(arrows->property("source").toUrl().path().contains("slide_track_each"));
-        QVERIFY(arrows->height() * arrows->scale() >= 209);
+        const auto column = arrows->parentItem()->mapRectToItem(tracks.get(), arrows->parentItem()->boundingRect());
+        QVERIFY(std::abs(column.bottom() - (headY - 105)) < 1);
+        QVERIFY(std::abs(column.top() - (headY - 210)) < 1);
+        auto* custom = findItem(tracks.get(), "visualSlideArrows_4");
+        QVERIFY(custom);
+        const auto customBounds = custom->mapRectToItem(tracks.get(), custom->boundingRect());
+        QVERIFY(std::abs(customBounds.bottom() - (headY - 157.5)) < 1);
+        QVERIFY(std::abs(customBounds.top() - (headY - 210)) < 1);
+        controller.setTool("slide");
+        QTest::mouseClick(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 5), headY - 52});
+        QVERIFY(controller.timelineSlidePending()); // The waiting gap is empty track, not a slide-body hit.
+        controller.cancelPlacement();
+        QCOMPARE(edits.size(), 0);
         for (const QString skin : {"skinSD", "skinDX"}) {
             QScopedValueRollback<QString> use(skinDirectory, QStringLiteral(MIACODE_SOURCE_ROOT "/assets/skin/") + skin);
             auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("noteicon"));

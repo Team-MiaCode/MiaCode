@@ -9,7 +9,7 @@ namespace miacode::simai {
 
 namespace {
 
-void mapSlideBranch(ChartEditNote& note, QStringView branch, const TimelineNoteMarker& marker, double first)
+void mapSlideBranch(ChartEditNote& note, QStringView branch, const TimelineNoteMarker& marker)
 {
     const bool hasHead = note.range.start == note.token.start;
     static const QRegularExpression signature(QStringLiteral(
@@ -36,7 +36,6 @@ void mapSlideBranch(ChartEditNote& note, QStringView branch, const TimelineNoteM
     if (note.segments.size() != marker.slideSegmentKeys.size() || start != marker.endLane) return;
     note.slideShape = note.segments.first().shape;
     if (!marker.hasHeadStar) note.headless = marker.headlessImmediate ? u'!' : u'?';
-    note.traceSecond = marker.slideTraceSecond + first;
     note.editable = true;
 }
 
@@ -95,7 +94,10 @@ void ChartEditMapBuilder::notePart(int offsetInToken, int length, const Timeline
         const int durationStart = bracket < 0 ? length : int(bracket);
         note.duration = {note.range.start + durationStart, note.range.end};
         note.editable = note.kind == "tap" && !note.isMine && !note.starTap;
-        if (slide) mapSlideBranch(note, token, *marker, firstSeconds_);
+        if (slide) {
+            note.traceSecond = marker->slideTraceSecond + firstSeconds_;
+            mapSlideBranch(note, token, *marker);
+        }
         if ((hold || touch) && note.range.start == note.token.start && note.range.end == note.token.end
             && !note.isMine && !note.starTap && durationStart >= addressSize
             && (!touch || isTouchSensor(token.first(addressSize).toString().toUpper()))

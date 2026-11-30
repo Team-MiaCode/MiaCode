@@ -93,7 +93,17 @@ void VisualChartEditorController::refreshSnapshot()
     slot_ = nearestSlot();
     if (restore_ && available && restore_->version == version) {
         boxNotes_ = restore_->box;
-        if (restore_->pinned && restore_->slot >= 0 && restore_->slot < slotCount()) {
+        if (restore_->appendedBeat && restore_->pinned) {
+            const auto beat = *restore_->appendedBeat;
+            const auto& beats = map_.beatSlots;
+            const auto found = std::lower_bound(beats.cbegin(), beats.cend(), beat,
+                [](const auto& slot, auto pos) { return slot.beat < pos; });
+            if (found != beats.cend() && found->beat == beat) {
+                const int id = int(found - beats.cbegin());
+                selectionPinned_ = id != slot_;
+                slot_ = id;
+            }
+        } else if (restore_->pinned && restore_->slot >= 0 && restore_->slot < slotCount()) {
             slot_ = restore_->slot;
             selectionPinned_ = true;
         }
@@ -173,7 +183,7 @@ QVariantList VisualChartEditorController::rows(int first, int count) const
     QVariantList result;
     const int end = int(std::clamp<qint64>(qint64(first) + count, 0, slotCount()));
     for (int id = qMax(0, first); id < end; ++id) {
-        result.append(QVariantMap{{"slotId", id}, {"second", map_.beatSlots.at(id).second},
+        result.append(QVariantMap{{"epoch", mapEpoch_}, {"slotId", id}, {"second", map_.beatSlots.at(id).second},
                                   {"notes", notesForSlot(id)}});
     }
     return result;
@@ -187,7 +197,7 @@ QVariantList VisualChartEditorController::visibleRows(double start, double end) 
         const auto& slot = map_.beatSlots.at(i);
         if (slot.second > end) break;
         if (rowEndSeconds_.at(i) >= start)
-            result.append(QVariantMap{{"slotId", i}, {"second", slot.second}, {"notes", notesForSlot(i)}});
+            result.append(QVariantMap{{"epoch", mapEpoch_}, {"slotId", i}, {"second", slot.second}, {"notes", notesForSlot(i)}});
     }
     return result;
 }
@@ -797,6 +807,12 @@ const simai::ChartGridSection& headSection(const simai::ChartEditMap& map, simai
     return *std::prev(std::upper_bound(map.sections.cbegin(), map.sections.cend(), beat,
         [](auto pos, const auto& section) { return pos < section.beat; }));
 }
+double secondAtBeat(const simai::ChartEditMap& map, simai::ChartBeat beat)
+{
+    const auto& section = headSection(map, beat);
+    return section.second + (beat - section.beat).wholeNotes() * 240.0 / section.bpm;
+}
+
 // Use the decimal BPM as parsed by playback. Multiply rational intervals only
 // after cancelling factors, so large subdivisions do not overflow prematurely.
 simai::ChartBeat decimalTempo(double bpm)
@@ -845,6 +861,17 @@ simai::ChartBeat placementLength(const simai::ChartEditMap& map, simai::ChartBea
     return length;
 }
 
+// Simai times both parts at the head BPM. Its standard wait uses a 1 BPM floor.
+simai::ChartBeat slideTravel(const simai::ChartEditMap& map, simai::ChartBeat start, simai::ChartBeat end)
+{
+    const auto elapsed = placementLength(map, start, end);
+    const double bpm = headSection(map, start).bpm;
+    const simai::ChartBeat quarter(1, 4);
+    const auto wait = bpm >= 1.0 ? quarter : product(quarter, decimalTempo(bpm));
+    if (!elapsed.d || !wait.d) return {0, 0};
+    return wait < elapsed ? elapsed - wait : simai::ChartBeat{};
+}
+
 }
 
 void VisualChartEditorController::cancelPlacement()
@@ -856,9 +883,7 @@ void VisualChartEditorController::cancelPlacement()
 
 double VisualChartEditorController::placementStartSecond() const
 {
-    if (!pending_) return 0;
-    const auto& section = headSection(map_, pending_->beat);
-    return section.second + (pending_->beat - section.beat).wholeNotes() * 240.0 / section.bpm;
+    return pending_ ? secondAtBeat(map_, pending_->beat) : 0;
 }
 
 void VisualChartEditorController::parkHoldStart()
@@ -872,32 +897,68 @@ void VisualChartEditorController::parkHoldStart()
     emit placementChanged();
 }
 
+simai::ChartBeat VisualChartEditorController::placementBeat(const QVariantMap& target) const
+{
+    if (target.value("epoch", -1).toInt() != mapEpoch_) return {0, 0};
+    const int slot = target.value("slotId", -1).toInt();
+    if (slot >= 0 && slot < slotCount()) return map_.beatSlots.at(slot).beat;
+    const GridIndex index{target.value("section", -1).toInt(), target.value("tick", -1).toLongLong()};
+    if (target.value("division").toInt() != division_ || index.section < 0
+        || index.section >= map_.sections.size() || index.tick < 0) return {0, 0};
+    return beatOf(index, division_);
+}
+
+void VisualChartEditorController::beginTimelineSlide(const QVariantMap& target, int key)
+{
+    if (tool_ != "slide" || !enabled_ || playbackReadOnly() || !mapReady() || key < 1 || key > 8
+        || map_.version != liveVersion()) return;
+    const auto beat = placementBeat(target);
+    if (!beat.d) return;
+    cancelGesture();
+    pending_ = Press{map_.version, target.value("slotId", -1).toInt(), -1, key, beat, division_, {}};
+    selected_ = -1;
+    segment_ = 0;
+    boxNotes_.clear();
+    emit selectionChanged();
+    emit placementChanged();
+}
+
+void VisualChartEditorController::finishTimelineSlide(const QVariantMap& target, int key)
+{
+    if (!timelineSlidePending() || playbackReadOnly() || !enabled_ || key < 1 || key > 8
+        || pending_->version != map_.version || pending_->version != liveVersion()) return;
+    const auto end = placementBeat(target);
+    if (!end.d) return;
+    const auto start = *pending_;
+    const auto duration = slideTravel(map_, start.beat, end);
+    if (!duration.d) return;
+    int den = slideDenominator(), num = slideNum_;
+    if (duration.n > 0) {
+        if (duration.d > std::numeric_limits<int>::max() || duration.n > std::numeric_limits<int>::max()) return;
+        den = int(duration.d);
+        num = int(duration.n);
+    }
+    const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
+    const auto tx = edit.addSlide(start.beat, start.division, start.key, inferredSlideShape(start.key, key),
+                                  key, den, num, defaultBreak_, defaultEx_, false, defaultSlideBreak_);
+    cancelPlacement();
+    submit(tx, -1, start.beat);
+}
+
 void VisualChartEditorController::finishHoldPlacement(const QVariantMap& target)
 {
     if (!pending_ || tool_ != "hold" || !enabled_ || playbackReadOnly()
         || pending_->version != map_.version || pending_->version != liveVersion()) return;
-    simai::ChartBeat endBeat;
-    double endSecond;
-    const int slot = target.value("slotId", -1).toInt();
-    if (slot >= 0 && slot < slotCount()) {
-        endBeat = map_.beatSlots.at(slot).beat;
-        endSecond = map_.beatSlots.at(slot).second;
-    } else {
-        const GridIndex index{target.value("section", -1).toInt(), target.value("tick", -1).toLongLong()};
-        if (target.value("epoch", -1).toInt() != mapEpoch_ || target.value("division").toInt() != division_
-            || index.section < 0 || index.section >= map_.sections.size() || index.tick < 0) return;
-        endBeat = beatOf(index, division_);
-        endSecond = timeOf(index, division_);
-    }
+    const auto endBeat = placementBeat(target);
     const auto start = *pending_;
-    if (!(start.beat < endBeat)) return;
-    const auto length = placementLength(map_, start.beat, endBeat);
+    if (!endBeat.d || endBeat < start.beat) return;
+    const auto length = endBeat == start.beat ? simai::ChartBeat(1, 384) : placementLength(map_, start.beat, endBeat);
     const bool fitsSimai = length.d > 0 && length.d <= std::numeric_limits<int>::max()
         && length.n <= std::numeric_limits<int>::max();
     // Some decimal tempo ratios exceed simai's integer fields; its seconds form
     // can still represent the endpoints at the precision used by playback.
     const QString duration = fitsSimai ? QString("[%1:%2]").arg(length.d).arg(length.n)
-        : QString("[#%1]").arg(QString::number(endSecond - placementStartSecond(), 'g', 17));
+        : QString("[#%1]").arg(QString::number(secondAtBeat(map_, endBeat) - placementStartSecond(), 'g', 17));
     const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
     const auto tx = edit.addHold(start.beat, start.division, start.key, duration, defaultBreak_, defaultEx_);
     cancelPlacement();
@@ -926,7 +987,11 @@ QString VisualChartEditorController::durationAt(const Press& gesture, std::optio
     if (index.section < 0) return {};
     const auto endBeat = beatOf(index, gesture.division);
     const auto& section = headSection(map_, gesture.beat);
-    const double head = section.second + (gesture.beat - section.beat).wholeNotes() * 240.0 / section.bpm;
+    const double head = gesture.slot >= 0 ? map_.beatSlots.at(gesture.slot).second
+        : section.second + (gesture.beat - section.beat).wholeNotes() * 240.0 / section.bpm;
+    const bool ringHold = gesture.note >= 0 ? map_.notes.at(gesture.note).kind == "hold" : tool_ == "hold";
+    if (ringHold && (endBeat == gesture.beat || *tail == head))
+        return QStringLiteral("[384:1]");
     const double end = *tail <= head ? head : std::max(head, timeOf(index, gesture.division));
     if (gesture.note >= 0 && std::abs(end - map_.notes.at(gesture.note).endSecond) < 1e-8) return {};
     const double seconds = end - head;
@@ -966,15 +1031,11 @@ void VisualChartEditorController::finishPress(int key, const QString& sensor, st
             if (tail && !note.slideShape.isEmpty()) {
                 const auto grid = nearestGrid(*tail, gesture.division);
                 if (grid.section >= 0) {
-                    const double end = timeOf(grid, gesture.division);
-                    // The grid follows the local tempo, but simai times the entire trace at its head BPM.
-                    const auto after = std::upper_bound(map_.sections.cbegin(), map_.sections.cend(), gesture.beat,
-                        [](auto beat, const auto& section) { return beat < section.beat; });
-                    const double bpm = (after - 1)->bpm;
-                    bool exact = false;
-                    const auto ratio = beatFraction((end - note.traceSecond) * bpm / 240.0, exact);
-                    if (exact && std::abs(end - note.endSecond) > 1e-8)
-                        tx = edit.resizeSlideDuration(selection, int(ratio.d), int(ratio.n));
+                    const auto travel = slideTravel(map_, gesture.beat, beatOf(grid, gesture.division));
+                    if (travel.n > 0 && travel.d > 0 && travel.d <= std::numeric_limits<int>::max()
+                        && travel.n <= std::numeric_limits<int>::max()
+                        && std::abs(timeOf(grid, gesture.division) - note.endSecond) > 1e-8)
+                        tx = edit.resizeSlideDuration(selection, int(travel.d), int(travel.n));
                 }
             } else if (!tail && !note.slideShape.isEmpty())
                 tx = edit.updateSlideEndpoints(selection, key, note.endKey);
@@ -1100,7 +1161,7 @@ void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction&
     ++next.revision;
     if (nextSelection >= 0 || appendedBeat || restoreBox)
         restore_ = Selection{next, slot_, nextSelection, appendedBeat, nextSegment < 0 ? segment_ : nextSegment,
-                             restoreBox ? boxNotes_ : QList<int>{}, selectionPinned_};
+                             restoreBox ? boxNotes_ : QList<int>{}, selectionPinned_ || appendedBeat.has_value()};
     emit transactionRequested(version, transaction);
     if (liveVersion() != next) restore_.reset();
 }

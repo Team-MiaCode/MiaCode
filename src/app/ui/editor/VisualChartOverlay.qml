@@ -79,7 +79,7 @@ Item {
         }
     }
 
-    readonly property bool pendingSlide: controller?.tool === "slide" && controller.placementStartKey > 0
+    readonly property bool pendingSlide: controller?.tool === "slide" && controller.placementStartKey > 0 && !controller.timelineSlidePending
     readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
     Canvas {
         id: slidePreview

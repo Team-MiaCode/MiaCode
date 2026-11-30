@@ -64,11 +64,27 @@ private slots:
         QVERIFY2(tx.replacementText.contains("2h[960000004:480000001]"), qPrintable(tx.replacementText));
     }
 
+    void slideTravelUsesExactSubdivision()
+    {
+        controller.setTool("slide");
+        controller.setDivision(37);
+        controller.beginTimelineSlide(controller.guideAt(1.25, 37), 1);
+        QVERIFY(controller.timelineSlidePending());
+        editor::SimaiTextEditTransaction tx;
+        QObject receiver;
+        connect(&controller, &VisualChartEditorController::transactionRequested, &receiver,
+            [&](const auto&, const auto& transaction) { tx = transaction; });
+        // A quarter at 120 BPM for startup, then one 37th at 240 BPM for travel.
+        controller.finishTimelineSlide(controller.guideAt(1.75 + 1.0 / 37, 37), 5);
+        QVERIFY2(tx.replacementText.contains("1-5[74:1]"), qPrintable(tx.replacementText));
+        QVERIFY(!controller.timelineSlidePending());
+    }
+
     void staleSecondClick_data()
     {
         QTest::addColumn<QString>("tool");
         QTest::addColumn<QString>("change");
-        for (const QString tool : {"hold", "slide"})
+        for (const QString tool : {"hold", "slide", "timeline slide"})
             for (const QString change : {"revision", "difficulty", "playback", "tool", "escape"})
                 QTest::newRow(qPrintable(tool + "_" + change)) << tool << change;
     }
@@ -76,10 +92,12 @@ private slots:
     {
         QFETCH(QString, tool);
         QFETCH(QString, change);
-        controller.setTool(tool);
+        controller.setTool(tool == "timeline slide" ? QStringLiteral("slide") : tool);
         const auto tail = controller.guideAt(1.75, 12);
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
-        if (tool == "slide") {
+        if (tool == "timeline slide") {
+            controller.beginTimelineSlide(controller.guideAt(1.25, 12), 1);
+        } else if (tool == "slide") {
             controller.beginSlideStroke(1, -1);
             controller.finishSlideStroke(1, false);
         } else {
@@ -94,6 +112,7 @@ private slots:
         if (change == "escape") controller.cancelPlacement();
         QCOMPARE(controller.placementStartKey(), 0);
         controller.finishHoldPlacement(tail);
+        controller.finishTimelineSlide(tail, 5);
         controller.finishSlideStroke(5, false);
         QCOMPARE(edits.size(), 0);
     }

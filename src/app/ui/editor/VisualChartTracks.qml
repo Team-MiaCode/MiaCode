@@ -107,8 +107,9 @@ Item {
             ? laneX(controller.dragKey) : m.x
     }
     function marker(row, note, x, size, members = null) {
-        return {row, note, x, size, members, sustain: note.kind === "hold" || note.kind === "touch_hold" || !!note.slideShape,
-            bodyWidth: note.slideShape ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
+        const slide = note.kind === "slide" || note.kind === "wifi"
+        return {row, note, x, size, members, slide, sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
+            bodyWidth: slide ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
     readonly property var markers: {
         const result = []
@@ -181,7 +182,7 @@ Item {
         for (const m of markers) {
             const dx = Math.abs(x - m.x)
             if (m.sustain && dx <= m.bodyWidth / 2 + hitSlop && dx < distance
-                    && y >= yAt(m.note.endSecond) - hitSlop && y <= yAt(m.note.second) + hitSlop) {
+                    && y >= yAt(m.note.endSecond) - hitSlop && y <= yAt(m.slide ? m.note.traceSecond : m.note.second) + hitSlop) {
                 nearest = m
                 distance = dx
             }
@@ -372,22 +373,23 @@ Item {
             }
         }
         Repeater {
-            model: root.markers.filter(m => !!m.note.slideShape)
+            model: root.markers.filter(m => m.slide)
             delegate: Item {
                 required property var modelData
                 readonly property var note: modelData.note
-                readonly property real headY: root.yAt(note.second) - root.header
+                readonly property real traceY: root.yAt(note.traceSecond) - root.header
                 readonly property real topY: root.yAt(root.holding && pointer.downId === note.noteId && Number.isFinite(pointer.draftEnd)
                     ? pointer.draftEnd : note.endSecond) - root.header
                 readonly property color tint: note.slideBreak ? "#ff8c64" : modelData.row.notes.length > 1 ? "#ffe15b" : "#77c9ff"
                 x: modelData.x
                 Item {
                     id: arrowColumn
+                    objectName: "visualSlideArrows_" + parent.note.noteId
                     readonly property real tailY: parent.topY
                     x: -width / 2
                     width: parent.modelData.bodyWidth
                     y: Math.max(0, tailY)
-                    height: Math.max(0, Math.min(root.height - root.header, parent.headY) - y)
+                    height: Math.max(0, Math.min(root.height - root.header, parent.traceY) - y)
                     clip: true
                     Image {
                         objectName: "visualSlideTrack_" + arrowColumn.parent.note.noteId
@@ -438,6 +440,24 @@ Item {
                     border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.25)
                     border.width: lengthBar.m.note.isEx ? 2 : 1
                 }
+            }
+        }
+        Image {
+            objectName: "visualTrackSlideStart"
+            visible: !!root.controller?.timelineSlidePending
+            x: root.laneX(root.controller?.placementStartKey || 1) - width / 2
+            y: root.yAt(root.controller?.placementStartSecond ?? 0) - root.header - height / 2
+            width: root.headSize
+            height: width
+            source: visible ? root.sprite(root.controller.defaultBreak ? "star_break" : "slide") : ""
+            fillMode: Image.PreserveAspectFit
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -3
+                color: "transparent"
+                border.width: 2
+                border.color: root.accent
+                radius: width / 2
             }
         }
         HoldStrip {
@@ -562,8 +582,8 @@ Item {
                         || root.hoverMarker?.note.noteId === modelData.note.noteId)
                 x: root.displayedX(modelData) - width / 2
                 readonly property bool ring: modelData.note.kind === "hold"
-                y: root.yAt((ring || modelData.note.slideShape) && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
-                    ? pointer.draftEnd : modelData.note.endSecond) - root.header - (ring ? height / 2 : 0)
+                y: root.yAt((ring || modelData.slide) && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
+                    ? pointer.draftEnd : modelData.note.endSecond) - root.header - (ring || modelData.slide ? height / 2 : 0)
                 width: modelData.bodyWidth
                 height: ring ? Math.max(8, width * 0.6) : Math.min(6, width / 2)
                 radius: height / 2
@@ -623,7 +643,9 @@ Item {
         }
         property int downId: -1
         property point down
-        property var holdEndpoint: null
+        property bool startingSlide: false
+        property var secondPoint: null
+        property int endLane: 0
         property int endpointEpoch: -1
         property bool dragged: false
         property bool tailHandle: false
@@ -670,7 +692,8 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             downId = -1
-            holdEndpoint = null
+            startingSlide = false
+            secondPoint = null
             dragged = false
             draftEnd = NaN
             tailHandle = false
@@ -699,9 +722,10 @@ Item {
                 root.controller.cancelPlacement()
                 return
             }
-            if (root.pendingHold && mouse.button === Qt.LeftButton && lane >= 1 && lane <= 8) {
+            if ((root.pendingHold || root.controller.timelineSlidePending) && mouse.button === Qt.LeftButton && lane >= 1 && lane <= 8) {
                 endpointEpoch = root.controller.mapEpoch
-                holdEndpoint = root.placementAt(mouse.y)
+                endLane = lane
+                secondPoint = root.placementAt(mouse.y)
                 return
             }
             const head = root.hitAt(mouse.x, mouse.y)
@@ -724,6 +748,11 @@ Item {
                 const key = lane
                 const target = root.placementAt(mouse.y)
                 if (!target) return
+                if (root.controller.tool === "slide" && key >= 1 && key <= 8) {
+                    root.controller.beginTimelineSlide(target, key)
+                    startingSlide = root.controller.timelineSlidePending
+                    return
+                }
                 if (!key || root.controller.tool === "slide" || (key === 9 && root.controller.tool.startsWith("touch")))
                     root.controller.seekGrid(target.second)
                 else if (root.acceptsLane(key)) {
@@ -740,7 +769,7 @@ Item {
                 return
             }
             ringHold = hit.note.kind === "hold"
-            headTime = hit.note.slideShape ? hit.note.traceSecond : hit.note.second
+            headTime = hit.slide ? hit.note.traceSecond : hit.note.second
             draftX = hit.x
             downId = hit.note.noteId
             root.heldSecond = root.anchor
@@ -749,6 +778,10 @@ Item {
         }
         onPositionChanged: mouse => {
             if (boxing) { boxEnd = Qt.point(mouse.x, mouse.y); return }
+            if (startingSlide) {
+                dragged = dragged || Math.hypot(mouse.x - down.x, mouse.y - down.y) > root.dragThreshold
+                return
+            }
             if (!pressedButtons && !root.holding && !root.boxTool && !(mouse.modifiers & Qt.ShiftModifier) && !root.controller.playbackReadOnly) {
                 const group = root.hoverMarker
                 if (group?.members) root.showTouches(group, mouse.y, false)
@@ -766,11 +799,23 @@ Item {
         }
         onReleased: mouse => {
             if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
-            if (holdEndpoint) {
-                if (endpointEpoch === root.controller.mapEpoch && mouse.button === Qt.LeftButton
-                        && Math.hypot(mouse.x - down.x, mouse.y - down.y) <= root.dragThreshold)
-                    root.controller.finishHoldPlacement(holdEndpoint)
-                holdEndpoint = null
+            const distance = Math.hypot(mouse.x - down.x, mouse.y - down.y)
+            if (startingSlide) {
+                startingSlide = false
+                if (root.controller.timelineSlidePending && (dragged || distance > root.dragThreshold)) {
+                    const target = root.placementAt(mouse.y)
+                    const key = root.laneAt(mouse.x)
+                    if (target && key >= 1 && key <= 8) root.controller.finishTimelineSlide(target, key)
+                    else root.controller.cancelPlacement()
+                }
+                return
+            }
+            if (secondPoint) {
+                if (endpointEpoch === root.controller.mapEpoch && mouse.button === Qt.LeftButton && distance <= root.dragThreshold) {
+                    if (root.controller.timelineSlidePending) root.controller.finishTimelineSlide(secondPoint, endLane)
+                    else if (root.pendingHold) root.controller.finishHoldPlacement(secondPoint)
+                }
+                secondPoint = null
                 return
             }
             if (!root.holding) return
@@ -783,15 +828,23 @@ Item {
                 updateDraft(mouse.y)
                 if (Number.isFinite(draftEnd)) root.controller.releaseTail(draftEnd)
                 else if (drawLength) {
-                    if (dragged) root.controller.cancelGesture()
-                    else root.controller.parkHoldStart()
+                    if (!dragged) root.controller.parkHoldStart()
+                    else if (root.laneAt(mouse.x) >= 1 && root.laneAt(mouse.x) <= 8) root.controller.releaseTail(headTime)
+                    else root.controller.cancelGesture()
                 }
                 else root.controller.release(tailHandle || (downId >= 0 && !dragged) ? 0 : root.laneAt(mouse.x))
             }
             root.holding = false
         }
         onExited: if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
-        onCanceled: { boxing = false; root.controller?.cancelGesture(); root.holding = false }
+        onCanceled: {
+            if (startingSlide) root.controller?.cancelPlacement()
+            startingSlide = false
+            secondPoint = null
+            boxing = false
+            root.controller?.cancelGesture()
+            root.holding = false
+        }
     }
     readonly property var tempoPoints: controller?.tempos ?? []
     readonly property var tempoGroups: {

@@ -36,6 +36,7 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(QList<int> boxNotes READ boxNotes NOTIFY selectionChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(int segmentIndex READ segmentIndex NOTIFY selectionChanged)
+    Q_PROPERTY(bool timelineSlidePending READ timelineSlidePending NOTIFY placementChanged)
     Q_PROPERTY(int placementStartKey READ placementStartKey NOTIFY placementChanged)
     Q_PROPERTY(double placementStartSecond READ placementStartSecond NOTIFY placementChanged)
     Q_PROPERTY(int slideStrokeStart READ slideStrokeStart NOTIFY selectionChanged)
@@ -101,6 +102,9 @@ public:
     Q_INVOKABLE void extendChain();
     Q_INVOKABLE void shortenChain();
     int selectedNote() const { return selected_; }
+    bool timelineSlidePending() const { return pending_ && tool_ == "slide" && !pending_->slideStroke; }
+    Q_INVOKABLE void beginTimelineSlide(const QVariantMap& target, int key);
+    Q_INVOKABLE void finishTimelineSlide(const QVariantMap& target, int key);
     int placementStartKey() const { return pending_ ? pending_->key : 0; }
     double placementStartSecond() const;
     Q_INVOKABLE void cancelPlacement();
@@ -157,6 +161,7 @@ private:
     double timeOf(GridIndex index, int div) const;
     simai::ChartBeat beatOf(GridIndex index, int div) const;
     simai::ChartBeat currentBeat() const;
+    simai::ChartBeat placementBeat(const QVariantMap& target) const;
     void beginGridPress(simai::ChartBeat beat, double second, int key, const QString& sensor = QStringLiteral("C"));
     bool placementKey(int key) const;
     QVector<double> rowEndSeconds_;
