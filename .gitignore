@@ -191,3 +191,5 @@ __pycache__/
 
 # clangd project index cache.
 /.cache/clangd/
+
+local/
