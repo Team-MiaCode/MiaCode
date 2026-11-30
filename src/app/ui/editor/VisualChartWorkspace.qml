@@ -9,6 +9,7 @@ FocusScope {
     objectName: "visualChartWorkspace"
     required property var controller
     required property var timeline
+    signal navigationGesture()
     readonly property alias previewHost: preview
     readonly property alias codeHost: code
     readonly property bool canEdit: !!controller?.mapReady && !controller.playbackReadOnly
@@ -145,6 +146,7 @@ FocusScope {
                     lineColor: root.panelColors.toggle.border
                     panelColor: root.panelColors.background.panel
                     accent: root.panelColors.accent.focus
+                    ChartNavigationGesture { onNavigated: root.navigationGesture() }
                 }
             }
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: Theme.separatorColor }

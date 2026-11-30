@@ -547,6 +547,7 @@ Item {
 
     VisualChartWorkspace {
         id: visualArea
+        onNavigationGesture: root.previewSession.pauseForNavigation()
         backgroundSource: root.backgroundSource
         anchors.fill: parent
         visible: root.visualWorkspaceActive

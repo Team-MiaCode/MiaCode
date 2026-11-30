@@ -107,6 +107,8 @@ public:
         return true;
     }
     void togglePlayback() override {}
+    void pauseForNavigation() override { ++navigationPauses; }
+    int navigationPauses = 0;
     void stopOrPlay() override {}
     void setPlaybackRangeEnabled(bool, double, double) override {}
     void stop() override {}
@@ -154,6 +156,9 @@ int main(int argc, char** argv)
 
     expect(qFuzzyCompare(model.rate(), 1.0),
            QStringLiteral("the model starts on the backend's rate"), out, &failed);
+
+    model.pauseForNavigation();
+    expect(control.navigationPauses == 1, QStringLiteral("chart navigation sends a pause command"), out, &failed);
 
     // Nothing pushes while paused, so the read-back is the model's only chance.
     QSignalSpy transportSpy(&model, &miacode::ui::PreviewModel::transportChanged);

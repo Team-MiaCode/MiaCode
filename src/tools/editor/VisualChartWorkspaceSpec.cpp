@@ -78,6 +78,9 @@ class VisualChartWorkspaceSpec final : public QObject
         return std::unique_ptr<QQuickItem>(item);
     }
 
+public slots:
+    void pauseTestTransport() { workspace.setPlaybackReadOnly(false); }
+
 private slots:
     void initTestCase()
     {
@@ -504,6 +507,71 @@ private slots:
         QTest::keyClick(window.get(), Qt::Key_0);
         QTest::keyClick(window.get(), Qt::Key_Return);
         QTRY_COMPARE(controller.initialBpm(), 90.0);
+    }
+
+    void pointerNavigationPausesWithoutConsumingTheGesture()
+    {
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1040}, {"height", 800}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(1040, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto point = [tracks](int x, int y) { return tracks->mapToScene(QPoint(x, y)).toPoint(); };
+        const int y = qRound(tracks->property("lockY").toReal());
+        const QPoint tap = point(laneX(tracks, 1), y);
+        QSignalSpy pause(area.get(), SIGNAL(navigationGesture()));
+        QVERIFY(pause.isValid());
+        QVERIFY(connect(area.get(), SIGNAL(navigationGesture()), this, SLOT(pauseTestTransport())));
+        const auto revision = document.documentRevision();
+
+        workspace.setPlaybackReadOnly(true);
+        QTest::mouseMove(window.get(), tap);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, tap);
+        QCOMPARE(pause.size(), 0);
+        const QPoint rail = point(10, 180);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, rail);
+        QTest::mouseMove(window.get(), rail + QPoint(0, 1));
+        QCOMPARE(pause.size(), 0);
+        QTest::mouseMove(window.get(), rail + QPoint(0, 45));
+        QCOMPARE(pause.size(), 1);
+        QVERIFY(!workspace.playbackReadOnly());
+        QTest::mouseMove(window.get(), rail + QPoint(0, 55));
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, rail + QPoint(0, 55));
+        QCOMPARE(pause.size(), 1);
+        QVERIFY(tracks->property("anchor").toDouble() > controller.playheadSecond());
+        QCOMPARE(controller.playheadSecond(), 1.25);
+
+        workspace.setPlaybackReadOnly(true);
+        QTest::wheelEvent(window.get(), tap, {0, 120});
+        QCOMPARE(pause.size(), 2);
+        QVERIFY(!workspace.playbackReadOnly());
+        QCOMPARE(controller.playheadSecond(), 1.75);
+        QTest::wheelEvent(window.get(), tap, {0, 120}, {}, Qt::ShiftModifier);
+        QCOMPARE(pause.size(), 3);
+        QVERIFY(tracks->property("anchor").toDouble() > controller.playheadSecond());
+        QTest::wheelEvent(window.get(), tap, {0, 120}, {}, Qt::ControlModifier);
+        QCOMPARE(pause.size(), 4);
+        QVERIFY(area->property("zoom").toDouble() > 1.0);
+
+        // Pausing on a lane drag must not turn its release into a chart edit.
+        tracks->setProperty("pannedSecond", qQNaN());
+        controller.seekSlot(0);
+        workspace.setPlaybackReadOnly(true);
+        const QPoint target = point(laneX(tracks, 6), y);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, tap);
+        QTest::mouseMove(window.get(), target);
+        QVERIFY(!workspace.playbackReadOnly());
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, target);
+        QCOMPARE(pause.size(), 5);
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, target);
+        QCOMPARE(document.documentRevision(), revision + 1);
     }
 
     void workspaceControls()

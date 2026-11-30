@@ -71,7 +71,22 @@ void miacode::runtime::PlaybackCoordinator::pausePlayback()
     if (!beginPlaybackCommand()) {
         return;
     }
-    // A parse completion must not restart playback after export has begun.
+    pausePreviewTransport();
+    setTransportState(PlaybackTransportState::Paused);
+    updatePauseButtonAppearance();
+}
+
+void miacode::runtime::PlaybackCoordinator::pauseForNavigation()
+{
+    if (state_.playing_ || exportIntroLeadInPlaying() || state_.previewStartupSyncPending_
+        || state_.previewLateVideoStartPending_ || state_.pendingPreviewPlaybackStart_) {
+        pausePlayback();
+    }
+}
+
+void miacode::runtime::PlaybackCoordinator::pausePreviewTransport()
+{
+    // A deferred start must not resume playback after a manual pause or scrub.
     state_.pendingPreviewPlaybackStart_ = false;
     state_.pendingPreviewPlaybackResumeFromPause_ = false;
     state_.pendingPreviewPlaybackRevision_ = 0;
@@ -83,8 +98,6 @@ void miacode::runtime::PlaybackCoordinator::pausePlayback()
     if (state_.playing_ || state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_) {
         pauseQtPreviewPlaybackExact();
     }
-    setTransportState(PlaybackTransportState::Paused);
-    updatePauseButtonAppearance();
 }
 
 void miacode::runtime::PlaybackCoordinator::stopOrPlay()
@@ -162,12 +175,7 @@ void miacode::runtime::PlaybackCoordinator::beginScrub()
     stopPreviewHeldSeek();
     state_.previewScrubDragging_ = true;
     state_.previewScrubRenderElapsed_.invalidate();
-    if (state_.exportIntroPvSegmentActive_) {
-        pauseExportIntroAdvance();
-    }
-    if (state_.playing_) {
-        pauseQtPreviewPlaybackExact();
-    }
+    pausePreviewTransport();
     setTransportState(PlaybackTransportState::Scrubbing);
 }
 

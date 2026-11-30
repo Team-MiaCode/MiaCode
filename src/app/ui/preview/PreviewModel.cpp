@@ -385,6 +385,11 @@ void PreviewModel::stop() { playbackControl()->stop(); }
 
 void PreviewModel::togglePlayback() { playbackControl()->togglePlayback(); }
 
+void PreviewModel::pauseForNavigation()
+{
+    if (auto* control = playbackControl()) control->pauseForNavigation();
+}
+
 void PreviewModel::stopOrPlay() { playbackControl()->stopOrPlay(); }
 
 void PreviewModel::setPlaybackRangeEnabled(bool enabled, double startSecond, double endSecond)

@@ -403,6 +403,7 @@ Item {
 
     SourceEditor {
         id: sourceEditor
+        ChartNavigationGesture { onNavigated: root.previewSession.pauseForNavigation() }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: difficultyHeader.bottom

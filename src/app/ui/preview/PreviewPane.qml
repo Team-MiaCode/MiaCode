@@ -174,6 +174,11 @@ Rectangle {
             }
         }
 
+        ChartNavigationGesture {
+            anchors.fill: previewSurfaceLoader
+            visible: previewSurfaceLoader.presenting
+            onNavigated: root.previewSession.pauseForNavigation()
+        }
     }
 
     Component {
