@@ -19,7 +19,8 @@ Item {
     readonly property real waveformPeak: timeline?.waveformPeak ?? 0
     readonly property int gutter: Math.min(88, Math.max(76, width * 0.16))
     readonly property int header: 27
-    readonly property real touchWidth: Math.min(64, Math.max(30, (width - gutter) * 0.14))
+    // Reserve two legible sensor labels even in the narrowest layout.
+    readonly property real touchWidth: Math.max(44, (width - gutter) * 1.5 / 9.5)
     readonly property real touchLeft: width - touchWidth
     readonly property real laneWidth: Math.max(1, (touchLeft - gutter) / 8)
     readonly property real lockY: header + (height - header) * 0.82
@@ -32,7 +33,7 @@ Item {
     property real pannedSecond: NaN
     readonly property real anchor: holding ? heldSecond : Number.isFinite(pannedSecond)
         ? pannedSecond : cursor
-    onVisibleChanged: if (!visible) pannedSecond = NaN
+    onVisibleChanged: if (!visible) { pannedSecond = NaN; closeTouches() }
     readonly property real startSecond: anchor - (height - lockY) / pixelsPerSecond
     readonly property real endSecond: anchor + (lockY - header) / pixelsPerSecond
     readonly property var guides: {
@@ -71,26 +72,41 @@ Item {
     // The provider caches the alpha-tight crop of each composed skin sprite.
     readonly property real headSize: laneWidth * 0.54
     function sprite(icon) { return "image://noteicon/" + icon + "?skin=" + iconSkinRevision }
+    function marker(row, note, x, size, members = null) {
+        return {row, note, x, size, members, sustain: note.kind === "hold" || note.kind === "touch_hold",
+            bodyWidth: Math.max(note.touchPad ? 8 : 3, size * 0.43)}
+    }
     readonly property var markers: {
         const result = []
         for (const row of rows) {
-            const touches = row.notes.filter(n => n.touchPad)
-            let t = 0
+            const touches = []
             for (const note of row.notes) {
-                const width = note.touchPad ? touchWidth / touches.length : laneWidth
-                const x = note.touchPad ? touchLeft + (++t - 0.5) * width : laneX(note.key)
-                const size = note.touchPad ? Math.min(headSize, width * 0.94) : headSize
-                result.push({note, row, x, size, sustain: note.kind === "hold" || note.kind === "touch_hold"})
+                if (note.touchPad) touches.push(note)
+                else result.push(marker(row, note, laneX(note.key), headSize))
+            }
+            if (touches.length > 2) {
+                const longest = touches.reduce((a, b) => b.kind === "touch_hold"
+                    && (a.kind !== "touch_hold" || b.endSecond - b.second > a.endSecond - a.second) ? b : a)
+                result.push(marker(row, longest, laneX(9), Math.max(20, headSize), touches))
+            } else {
+                const cell = touchWidth / Math.max(1, touches.length)
+                const size = Math.max(18, Math.min(headSize, cell - 4))
+                touches.forEach((n, i) => result.push(marker(row, n, touchLeft + (i + 0.5) * cell, size)))
             }
         }
         return result
     }
+    readonly property var tails: markers.filter(m => m.sustain).map(m => {
+        const selected = m.members?.find(n => n.noteId === controller.selectedNote && n.kind === "touch_hold")
+        return selected ? marker(m.row, selected, m.x, m.size, m.members) : m
+    })
     function hitAt(x, y) {
         let nearest = []
         let best = Infinity
         for (const m of markers) {
             const dy = Math.abs(yAt(m.note.second) - y)
-            if (Math.abs(m.x - x) > m.size / 2 || dy > m.size / 2) continue
+            const halfWidth = m.members ? touchWidth / 2 : m.size / 2
+            if (Math.abs(m.x - x) > halfWidth || dy > m.size / 2) continue
             if (dy < best) {
                 nearest = [m]
                 best = dy
@@ -99,30 +115,29 @@ Item {
             }
         }
         if (!nearest.length) return null
+        if (nearest.length === 1) return nearest[0]
         // Coincident heads share the lane center; each keeps a slice of the hit area.
         const fraction = (x - nearest[0].x) / nearest[0].size + 0.5
         return nearest[Math.min(nearest.length - 1, Math.floor(fraction * nearest.length))]
     }
-    function tailX(m) {
-        // Separate the handle from its head when the length is zero or very short.
-        return m.x + (Math.abs(m.note.endSecond - m.note.second) * pixelsPerSecond < m.size * 0.7 ? m.size * 0.55 : 0)
-    }
     function tailAt(x, y) {
         let best = null
         let distance = Infinity
-        for (const m of markers) {
-            if (!m.sustain || !m.note.editable) continue
-            const dx = Math.abs(x - tailX(m))
+        for (const m of tails) {
+            if (!m.note.editable && !m.members) continue
+            const dx = Math.abs(x - m.x)
             const dy = Math.abs(y - yAt(m.note.endSecond))
-            if (dx <= Math.max(6, m.size * 0.28) && dy <= 6 && dx + dy < distance) {
+            if (dx <= Math.max(6, m.bodyWidth / 2) && dy <= 6 && dx + dy < distance) {
                 best = m
                 distance = dx + dy
             }
         }
         return best
     }
+    readonly property var hoverTail: pointer.containsMouse && !controller?.playbackReadOnly
+        ? tailAt(pointer.mouseX, pointer.mouseY) : null
     function bodyAt(x, y) {
-        return markers.find(m => m.sustain && Math.abs(x - m.x) <= Math.max(2, m.size * 0.22)
+        return markers.find(m => m.sustain && Math.abs(x - m.x) <= m.bodyWidth / 2
             && y >= yAt(m.note.endSecond) && y <= yAt(m.note.second))
     }
     function placementAt(y) {
@@ -140,10 +155,11 @@ Item {
         return guide.second >= startSecond && guide.second <= endSecond ? guide : null
     }
     readonly property int hoverLane: pointer.containsMouse ? laneAt(pointer.mouseX) : 0
+    readonly property var hoverMarker: pointer.containsMouse && pointer.mouseY >= header
+        ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
     readonly property var hoverGuide: {
         if (controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
-                || !acceptsLane(hoverLane) || tailAt(pointer.mouseX, pointer.mouseY) || hitAt(pointer.mouseX, pointer.mouseY)
-                || bodyAt(pointer.mouseX, pointer.mouseY)) return null
+                || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
     }
     readonly property var waveformRows: {
@@ -230,7 +246,10 @@ Item {
     onRowsChanged: drawing.requestPaint()
     onWaveformRowsChanged: drawing.requestPaint()
     onPixelsPerSecondChanged: drawing.requestPaint()
-    onAnchorChanged: drawing.requestPaint()
+    onAnchorChanged: {
+        drawing.requestPaint()
+        if (!holding) closeTouches()
+    }
     onCursorChanged: drawing.requestPaint()
     onGuidesChanged: drawing.requestPaint()
     onInkChanged: drawing.requestPaint()
@@ -287,27 +306,18 @@ Item {
                     ? "#ffe15b" : m.note.touchPad ? "#69dbcf" : "#fa89bf"
                 readonly property real topY: root.yAt(m.note.endSecond) - root.header
                 readonly property real bottomY: root.yAt(m.note.second) - root.header
+                x: m.x - width / 2
+                width: m.bodyWidth
                 Rectangle {
                     objectName: "visualHoldBody_" + lengthBar.m.note.noteId
-                    width: Math.max(3, lengthBar.m.size * 0.43)
-                    x: lengthBar.m.x - width / 2
-                    y: Math.max(-8, lengthBar.topY)
+                    width: lengthBar.width
+                    y: Math.max(-width, lengthBar.topY)
                     height: Math.max(0, Math.min(root.height, lengthBar.bottomY) - y)
-                    radius: width * 0.3
+                    radius: width / 2
                     color: lengthBar.tint
                     opacity: lengthBar.m.note.editable ? 0.78 : 0.4
                     border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.25)
                     border.width: lengthBar.m.note.isEx ? 2 : 1
-                }
-                Rectangle {
-                    objectName: "visualHoldTail_" + lengthBar.m.note.noteId
-                    width: Math.max(10, lengthBar.m.size * 0.54)
-                    height: 7
-                    radius: 3
-                    x: root.tailX(lengthBar.m) - width / 2
-                    y: lengthBar.topY - height / 2
-                    color: lengthBar.tint
-                    border.color: "white"
                 }
             }
         }
@@ -342,7 +352,7 @@ Item {
                 }
                 Text {
                     anchors.centerIn: parent
-                    visible: !!head.note.touchPad || !head.note.icon
+                    visible: !head.modelData.members && (!!head.note.touchPad || !head.note.icon)
                     text: head.note.sensorId || "?"
                     font.pixelSize: Math.max(8, Math.min(12, head.width * 0.6))
                     font.bold: true
@@ -352,11 +362,30 @@ Item {
                 }
                 Rectangle {
                     anchors.fill: parent
-                    visible: root.controller?.selectedNote === head.note.noteId
+                    visible: head.modelData.members ? head.modelData.members.some(n => n.noteId === root.controller?.selectedNote)
+                        : root.controller?.selectedNote === head.note.noteId
                     color: "transparent"
                     border.color: root.accent
                     border.width: 2
                     radius: 3
+                }
+                Rectangle {
+                    visible: !!head.modelData.members
+                    objectName: visible ? "visualTouchCount_" + head.modelData.row.slotId : ""
+                    y: 0
+                    x: Math.min(head.width - 3, root.width - head.x - width - 1)
+                    width: countLabel.implicitWidth + 5
+                    height: countLabel.implicitHeight + 1
+                    radius: 3
+                    color: "#264f58"
+                    Text {
+                        id: countLabel
+                        anchors.centerIn: parent
+                        text: "×" + (head.modelData.members?.length ?? 0)
+                        font.pixelSize: 10
+                        font.bold: true
+                        color: "#ffffff"
+                    }
                 }
                 Image {
                     visible: root.controller?.selectedNote === head.note.noteId && root.controller.dragKey > 0
@@ -369,6 +398,24 @@ Item {
                 }
             }
         }
+        Repeater {
+            model: root.tails
+            delegate: Rectangle {
+                required property var modelData
+                objectName: "visualHoldTail_" + modelData.note.noteId
+                readonly property bool highlighted: modelData.note.editable && !root.controller?.playbackReadOnly
+                    && (root.controller?.selectedNote === modelData.note.noteId
+                        || root.hoverMarker?.note.noteId === modelData.note.noteId)
+                x: modelData.x - width / 2
+                y: root.yAt(modelData.note.endSecond) - root.header
+                width: modelData.bodyWidth
+                height: Math.min(6, width / 2)
+                radius: height / 2
+                color: highlighted ? root.accent : "transparent"
+                border.color: root.ink
+                border.width: highlighted ? 1 : 0
+            }
+        }
     }
     MouseArea {
         id: pointer
@@ -379,13 +426,17 @@ Item {
         property int downId: -1
         property point down
         property bool tailHandle: false
+        property bool sharedHead: false
         property bool drawLength: false
         property real headTime: 0
         property real draftX: 0
         property real draftEnd: NaN
         function updateDraft(y) {
             if (!(tailHandle || drawLength) || Math.abs(y - down.y) < Qt.styleHints.startDragDistance && !Number.isFinite(draftEnd)) return
-            const target = root.controller.guideAt(root.anchor + (root.lockY - y) / root.pixelsPerSecond, root.subdivision)
+            snapDraft(root.anchor + (root.lockY - y) / root.pixelsPerSecond)
+        }
+        function snapDraft(second) {
+            const target = root.controller.guideAt(second, root.subdivision)
             if (target.second !== undefined) draftEnd = Math.max(headTime, target.second)
         }
         property real wheelRemainder: 0
@@ -418,6 +469,7 @@ Item {
             downId = -1
             draftEnd = NaN
             tailHandle = false
+            sharedHead = false
             drawLength = false
             down = Qt.point(mouse.x, mouse.y)
             if (mouse.y < root.header) return
@@ -431,9 +483,21 @@ Item {
             const head = root.hitAt(mouse.x, mouse.y)
             const tail = root.tailAt(mouse.x, mouse.y)
             // At a shared endpoint the head center selects the new note; the handle edges resize the preceding hold.
-            const hit = head && (!tail || head !== tail && Math.abs(head.x - mouse.x) < Math.min(4, head.size / 4))
-                ? head : tail || head || root.bodyAt(mouse.x, mouse.y)
+            const selectedTail = tail?.members && tail.note.editable && tail.note.noteId === root.controller.selectedNote
+            const sameGroup = selectedTail && head?.members && head.row.slotId === tail.row.slotId
+            const preferHead = head && !sameGroup && (!tail || head.note.noteId !== tail.note.noteId
+                && Math.abs(head.x - mouse.x) < Math.min(4, head.size / 4))
+            const hit = preferHead ? head : tail || head || root.bodyAt(mouse.x, mouse.y)
+            if (hit?.members && !(selectedTail && hit === tail && mouse.button === Qt.LeftButton)) {
+                const seek = mouse.button === Qt.LeftButton && root.controller.slotId !== hit.row.slotId
+                const epoch = root.controller.mapEpoch
+                if (seek) root.controller.seekSlot(hit.row.slotId)
+                if (epoch === root.controller.mapEpoch) root.showTouches(hit, seek ? root.yAt(hit.note.second) : mouse.y, true)
+                return
+            }
+            root.closeTouches()
             tailHandle = !!tail && hit === tail && mouse.button === Qt.LeftButton
+            sharedHead = tailHandle && !tail.members && head?.note.noteId === tail.note.noteId
             if (!hit) {
                 if (mouse.button === Qt.RightButton) return
                 const key = root.laneAt(mouse.x)
@@ -459,7 +523,15 @@ Item {
             root.controller.pressSlot(hit.row.slotId, downId, root.laneAt(mouse.x))
         }
         onPositionChanged: mouse => {
+            if (!pressedButtons && !root.holding && !root.controller.playbackReadOnly) {
+                const group = root.hoverMarker
+                if (group?.members) root.showTouches(group, mouse.y, false)
+                else if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
+            }
             if (!root.holding || !(pressedButtons & Qt.LeftButton)) return
+            if (sharedHead && Math.abs(mouse.x - down.x) >= Qt.styleHints.startDragDistance
+                    && Math.abs(mouse.x - down.x) > Math.abs(mouse.y - down.y) && !Number.isFinite(draftEnd))
+                tailHandle = false
             if (tailHandle || drawLength) updateDraft(mouse.y)
             else if (downId >= 0)
                 root.controller.move(root.laneAt(mouse.x))
@@ -477,6 +549,7 @@ Item {
             }
             root.holding = false
         }
+        onExited: if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
         onCanceled: { root.controller?.cancelGesture(); root.holding = false }
     }
     readonly property var tempoPoints: controller?.tempos ?? []
@@ -533,12 +606,14 @@ Item {
         target: root.controller
         function onPlaybackReadOnlyChanged() {
             if (root.controller.playbackReadOnly) {
+                root.closeTouches()
                 root.holding = false
                 if (railPointer.pressedButtons & Qt.RightButton) railPointer.pressEpoch = -1
                 root.finishTempo(false)
             }
         }
         function onMapChanged() {
+            root.closeTouches()
             root.holding = false
             singleClick.stop()
             root.finishTempo(false)
@@ -743,6 +818,155 @@ Item {
                 }
             }
         }
+    }
+    property var touchGroup: null
+    property bool touchPinned: false
+    property int touchEpoch: -1
+    property real touchMenuY: 0
+    function showTouches(marker, y, pin) {
+        closeTouchMenu.stop()
+        if (touchGroup?.row.slotId !== marker.row.slotId || pin) {
+            touchGroup = marker
+            touchEpoch = controller.mapEpoch
+            touchMenuY = y
+            touchPinned = pin
+        }
+    }
+    function closeTouches() {
+        touchGroup = null
+        touchPinned = false
+    }
+    function chooseTouch(note, remove) {
+        if (!touchGroup || touchEpoch !== controller.mapEpoch || controller.playbackReadOnly) return
+        forceActiveFocus()
+        controller.pressSlot(touchGroup.row.slotId, note.noteId, 9)
+        if (remove) controller.releaseDelete()
+        else controller.release(0)
+        closeTouches()
+    }
+    Timer {
+        id: closeTouchMenu
+        interval: 250
+        onTriggered: if (!touchMenuHover.hovered && !root.touchPinned && !root.holding) root.closeTouches()
+    }
+    Rectangle {
+        id: touchMenu
+        visible: !!root.touchGroup
+        width: 148
+        height: Math.max(0, Math.min(root.height - root.header, 186, (root.touchGroup?.members.length ?? 0) * 26 + 4))
+        x: Math.max(0, root.touchLeft - width + 1)
+        y: Math.max(root.header, Math.min(root.height - height, root.touchMenuY - 13))
+        radius: 4
+        color: "#f322303a"
+        border.color: root.accent
+        HoverHandler {
+            id: touchMenuHover
+            onHoveredChanged: if (hovered) closeTouchMenu.stop(); else if (!root.touchPinned) closeTouchMenu.restart()
+        }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+        }
+        ListView {
+            objectName: "visualTouchGroupList"
+            anchors.fill: parent
+            anchors.margins: 2
+            clip: true
+            model: root.touchGroup?.members ?? []
+            delegate: Rectangle {
+                id: member
+                required property var modelData
+                readonly property var note: modelData
+                width: ListView.view.width
+                height: 26
+                color: root.controller?.selectedNote === note.noteId ? "#365963" : rowAction.containsMouse ? "#30434b" : "transparent"
+                Image {
+                    x: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 19
+                    height: width
+                    source: root.sprite(member.note.icon)
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                }
+                Text {
+                    x: 26
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: member.note.sensorId
+                    color: root.ink
+                    font.bold: true
+                    font.pixelSize: 12
+                }
+                MouseArea {
+                    id: rowAction
+                    objectName: "visualTouchMember_" + member.note.noteId
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => root.chooseTouch(member.note, mouse.button === Qt.RightButton)
+                }
+                MouseArea {
+                    id: lengthGrip
+                    objectName: "visualTouchResize_" + member.note.noteId
+                    visible: member.note.kind === "touch_hold"
+                    enabled: member.note.editable
+                    anchors.right: removeAction.left
+                    width: 66
+                    height: parent.height
+                    cursorShape: Qt.SizeVerCursor
+                    preventStealing: true
+                    property real pressY
+                    property real tailTime
+                    function previewLength(y) {
+                        if (Math.abs(y - pressY) >= Qt.styleHints.startDragDistance || Number.isFinite(pointer.draftEnd))
+                            pointer.snapDraft(tailTime - (y - pressY) / root.pixelsPerSecond)
+                    }
+                    onPressed: mouse => {
+                        root.forceActiveFocus()
+                        pressY = mapToItem(root, mouse.x, mouse.y).y
+                        tailTime = member.note.endSecond
+                        root.heldSecond = root.anchor
+                        root.holding = true
+                        root.touchPinned = true
+                        pointer.draftEnd = NaN
+                        pointer.headTime = member.note.second
+                        pointer.draftX = root.laneX(9)
+                        root.controller.pressSlot(root.touchGroup.row.slotId, member.note.noteId, 9)
+                    }
+                    onPositionChanged: mouse => {
+                        if (pressed && root.holding) previewLength(mapToItem(root, mouse.x, mouse.y).y)
+                    }
+                    onReleased: mouse => {
+                        if (!root.holding) return
+                        previewLength(mapToItem(root, mouse.x, mouse.y).y)
+                        if (Number.isFinite(pointer.draftEnd)) root.controller.releaseTail(pointer.draftEnd)
+                        else root.controller.release(0)
+                        root.holding = false
+                    }
+                    onCanceled: { root.controller.cancelGesture(); root.holding = false }
+                    Text {
+                        anchors.centerIn: parent
+                        text: "↕ " + Number((member.note.endSecond - member.note.second).toFixed(2)) + " s"
+                        color: root.ink
+                        font.pixelSize: 11
+                    }
+                }
+                MouseArea {
+                    id: removeAction
+                    anchors.right: parent.right
+                    width: 22
+                    height: parent.height
+                    enabled: member.note.editable
+                    onClicked: root.chooseTouch(member.note, true)
+                    Text { anchors.centerIn: parent; text: "×"; color: root.ink; font.pixelSize: 16 }
+                    Accessible.name: qsTrId("visual.delete")
+                }
+            }
+        }
+    }
+    Keys.onEscapePressed: event => {
+        event.accepted = !!touchGroup
+        closeTouches()
     }
     onActiveFocusChanged: if (!activeFocus) { controller?.cancelGesture(); holding = false }
 }

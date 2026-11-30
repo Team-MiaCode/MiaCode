@@ -544,6 +544,151 @@ private slots:
         QCOMPARE(document.chartText(), "(100){8}E3f,");
     }
 
+    void holdCentersAndEndCaps()
+    {
+        document.setChartText("(120){4}1h/4xh[#0.02]/8bh[4:1],");
+        QTRY_COMPARE(controller.notes().size(), 3);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 150},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(701, 400);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTest::mouseMove(&window, {1,1});
+        for (const int width : {360, 701}) {
+            tracks->setWidth(width);
+            const auto gutter = tracks->property("gutter").toReal();
+            const auto laneWidth = tracks->property("laneWidth").toReal();
+            const auto start = tracks->property("lockY").toReal();
+            const auto& notes = analysis.parsedSnapshot().editMap.notes;
+            for (int i = 0; i < notes.size(); ++i) {
+                const auto id = QString::number(i);
+                auto* head = findItem(tracks.get(), "visualNote_" + id);
+                auto* body = findItem(tracks.get(), "visualHoldBody_" + id);
+                auto* cap = findItem(tracks.get(), "visualHoldTail_" + id);
+                QVERIFY(head && body && cap);
+                const qreal center = gutter + (notes[i].key - 0.5) * laneWidth;
+                const qreal end = start - (notes[i].endSecond - notes[i].second) * 150;
+                const auto imageCenter = head->mapToItem(tracks.get(), head->boundingRect().center());
+                const auto bar = body->mapRectToItem(tracks.get(), body->boundingRect());
+                const auto tip = cap->mapRectToItem(tracks.get(), cap->boundingRect());
+                QVERIFY(QLineF(imageCenter, QPointF(center, start)).length() < 0.001);
+                QVERIFY(qAbs(bar.center().x() - center) < 0.001 && qAbs(tip.center().x() - center) < 0.001);
+                QVERIFY(qAbs(bar.bottom() - start) < 0.001 && qAbs(bar.top() - end) < 0.001);
+                QVERIFY(qAbs(tip.top() - end) < 0.001 && qAbs(tip.width() - bar.width()) < 0.001);
+                QVERIFY(!cap->property("highlighted").toBool());
+            }
+        }
+        // Measure the orange body as painted, including its parent transforms and device scale.
+        auto* bar = findItem(tracks.get(), "visualHoldBody_2");
+        const auto middle = bar->mapToScene(bar->boundingRect().center());
+        QImage frame;
+        const auto isBreakPixel = [](QColor c) { return c.red() > 125 && c.red() > c.green() * 1.4; };
+        QTRY_VERIFY(!(frame = window.grabWindow()).isNull()
+            && isBreakPixel(frame.pixelColor((middle * frame.devicePixelRatio()).toPoint())));
+        const auto dpr = frame.devicePixelRatio();
+        const int scanY = qRound(middle.y() * dpr);
+        int left = qRound(middle.x() * dpr), right = left;
+        while (left > 0 && isBreakPixel(frame.pixelColor(left - 1, scanY))) --left;
+        while (right + 1 < frame.width() && isBreakPixel(frame.pixelColor(right + 1, scanY))) ++right;
+        QVERIFY(qAbs((left + right + 1) / (2 * dpr) - middle.x()) <= 1);
+        QVERIFY(qAbs((right - left + 1) / dpr - bar->width()) <= 2);
+        auto* cap = findItem(tracks.get(), "visualHoldTail_2");
+        const auto end = cap->mapToScene(cap->boundingRect().center()).toPoint();
+        QTest::mouseMove(&window, end);
+        QTRY_VERIFY(cap->property("highlighted").toBool());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, end);
+        QTest::mouseMove(&window, {1,1});
+        QCOMPARE(controller.selectedNote(), 2);
+        QVERIFY(cap->property("highlighted").toBool());
+    }
+
+    void groupedTouchTargets()
+    {
+        const QString chart = "(120){4}B1h[4:1]/C/B4f/D5hf[8:1]/E2,,A1/B2h[4:1],";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 5);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(360,400);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto item = [&](const QString& name) { return findItem(tracks.get(), name); };
+        const auto center = [](QQuickItem* it) { return it->mapToScene(it->boundingRect().center()).toPoint(); };
+        auto* count = item("visualTouchCount_0");
+        auto* longest = item("visualHoldBody_0");
+        auto* first = item("visualNote_5");
+        auto* second = item("visualNote_6");
+        auto* list = item("visualTouchGroupList");
+        QVERIFY(count && count->isVisible() && longest && first && second && list);
+        QCOMPARE(count->childItems().first()->property("text").toString(), "×5");
+        QVERIFY(!item("visualHoldBody_3") && !item("visualNote_2"));
+        QCOMPARE(longest->height(), 80.);
+        const auto touchWidth = tracks->property("touchWidth").toReal();
+        const auto touchLeft = tracks->property("touchLeft").toReal();
+        const auto ratio = touchWidth / tracks->property("laneWidth").toReal();
+        QVERIFY(ratio >= 1.4 && ratio <= 1.6);
+        QVERIFY(first->width() >= 18 && second->width() >= 18 && longest->width() >= 8);
+        QVERIFY(center(first).x() > touchLeft && center(second).x() - center(first).x() >= first->width());
+        const auto start = center(item("visualNote_0"));
+        QTest::mouseMove(&window, {1,1});
+        QTest::mouseMove(&window, start);
+        QTRY_VERIFY(list->isVisible());
+        QCOMPARE(list->property("count").toInt(), 5);
+        const auto memberPoint = [&](int id) {
+            auto* row = item("visualTouchMember_" + QString::number(id));
+            return row ? row->mapToScene(QPointF(32, row->height() / 2)).toPoint() : QPoint();
+        };
+        QTRY_VERIFY(!memberPoint(3).isNull());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, memberPoint(3));
+        QCOMPARE(controller.selectedNote(), 3);
+        auto* shorter = item("visualHoldTail_3");
+        QVERIFY(shorter && shorter->property("highlighted").toBool() && !item("visualHoldBody_3"));
+        QVERIFY(qAbs(shorter->mapToScene({0,0}).y() - (start.y() - 40)) < 1);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, start);
+        QTRY_VERIFY(list->isVisible());
+        QTRY_VERIFY(item("visualTouchResize_3"));
+        auto* grip = item("visualTouchResize_3");
+        QVERIFY(grip && grip->isVisible());
+        const auto from = center(grip);
+        const auto to = from - QPoint(0,120);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::mousePress(&window, Qt::LeftButton, {}, from);
+        QTest::mouseMove(&window, to);
+        QCOMPARE(document.chartText(), chart);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, to);
+        QTRY_COMPARE(document.chartText(), QString(chart).replace("D5hf[8:1]", "D5hf[2:1]"));
+        QCOMPARE(edits.count(), 1);
+        controller.requestHistory(false);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == chart);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, start);
+        QTRY_VERIFY(list->isVisible());
+        QTRY_VERIFY(!memberPoint(2).isNull());
+        QTest::mouseClick(&window, Qt::RightButton, {}, memberPoint(2));
+        QTRY_COMPARE(document.chartText(), QString(chart).remove("/B4f"));
+        QCOMPARE(edits.count(), 2);
+        QTRY_COMPARE(controller.notes().size(), 4);
+        document.setChartText("(120){4}A1/B2/C,");
+        QTRY_COMPARE(controller.notes().size(), 3);
+        QVERIFY(item("visualTouchCount_0") && !item("visualHoldBody_0"));
+        QTest::mouseClick(&window, Qt::LeftButton, {}, start);
+        QTRY_VERIFY(list->isVisible());
+        QTRY_VERIFY(!memberPoint(1).isNull());
+        QTest::mouseClick(&window, Qt::RightButton, {}, memberPoint(1));
+        QTRY_COMPARE(controller.notes().size(), 2);
+        QVERIFY(!item("visualTouchCount_0") && item("visualNote_0") && item("visualNote_1"));
+        QCOMPARE(document.chartText(), "(120){4}A1/C,");
+    }
+
     void crowdedTempoLabels()
     {
         document.setChartText("(120){32},(140){32},(160){32},(180){32},");
