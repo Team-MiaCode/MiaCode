@@ -72,6 +72,32 @@ bool commentsInsideSlot()
         && f.apply(f.editor().addTap(1, 4), prefix + QStringLiteral("  || \U0001F3B5 , / 2\r\n4,E"));
 }
 
+bool holdAndTouchEdits()
+{
+    const QString p = "(120){8},";
+    const QString tail = " || 🎵 / next\r\n,2,";
+    Fixture f(p + "3h/4" + tail);
+    if (!f.apply(f.editor().resizeHold(0, "[#0.625]"), p + "3h[#0.625]/4" + tail)
+        || !f.apply(f.editor().toggleHoldModifier(0, 'b'), p + "3bh[#0.625]/4" + tail)
+        || !f.apply(f.editor().toggleHoldModifier(0, 'x'), p + "3xbh[#0.625]/4" + tail)
+        || !f.apply(f.editor().moveHoldKey(0, 6), p + "6xbh[#0.625]/4" + tail)
+        || !f.apply(f.editor().removeHold(0), p + "4" + tail)) return false;
+    Fixture blank("");
+    if (!blank.apply(blank.editor().addHold({1, 16}, 16, 5, "[8:1]", true, true), "(120){16},5bxh[8:1],")
+        || !blank.apply(blank.editor().addTouch({1, 16}, 16, "B4", true), "(120){16},5bxh[8:1]/B4f,")
+        || !blank.apply(blank.editor().addTouchHold({0, 1}, 16, "C2", "[4:1]", true),
+            "(120){16}C2hf[4:1],5bxh[8:1]/B4f,")
+        || !blank.apply(blank.editor().moveTouchSensor(0, "D8"), "(120){16}D8hf[4:1],5bxh[8:1]/B4f,")
+        || !blank.apply(blank.editor().resizeTouchHold(0, "[#1.5]"), "(120){16}D8hf[#1.5],5bxh[8:1]/B4f,")
+        || !blank.apply(blank.editor().toggleTouchFireworks(0), "(120){16}D8h[#1.5],5bxh[8:1]/B4f,")
+        || !blank.apply(blank.editor().removeTouch(2), "(120){16}D8h[#1.5],5bxh[8:1],")) return false;
+    Fixture subdivide("(120){4}1,2,");
+    return subdivide.apply(subdivide.editor().addTouch({1,8}, 8, "A1"), "(120){8}1,A1,{4}2,")
+        && subdivide.apply(subdivide.editor().addTouchHold({3,16}, 16, "C", "[4:1]"), "(120){8}1,{16}A1,Ch[4:1],{8}{4}2,")
+        && !subdivide.editor().addTouch({0,1}, 4, "E9").hasEdit
+        && !subdivide.editor().resizeTouchHold(2, "[0:1]").hasEdit;
+}
+
 bool rejectUnsafe()
 {
     Fixture f(QStringLiteral("(120){4}5q2[4:1]*p8[4:1],1h,12,,"));
@@ -96,6 +122,7 @@ bool rejectUnsafe()
 
 int main()
 {
+    if (!holdAndTouchEdits()) { qCritical() << "hold and touch edits"; return 1; }
     if (!editRoundTrip()) { qCritical() << "round trip"; return 1; }
     if (!shorthandAndSeparators()) { qCritical() << "shorthand or separator"; return 1; }
     if (!commentsInsideSlot()) { qCritical() << "comment within beat slot"; return 1; }

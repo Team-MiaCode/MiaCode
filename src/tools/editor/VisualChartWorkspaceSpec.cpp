@@ -100,6 +100,8 @@ private slots:
     {
         workspace.setPlaybackReadOnly(false);
         controller.setEnabled(false);
+        controller.setTool("tap");
+        controller.setDurationPreset({});
         QVERIFY(workspace.openSource("&first=1.25\n&inote_5=(120){4}12/3h[4:1]/7x,,8,", {}, 5).accepted);
         controller.setPlayhead(1.25);
         controller.setEnabled(true);
@@ -251,6 +253,9 @@ private slots:
         QTRY_COMPARE(controller.slotId(), 0);
         QCOMPARE(document.chartText(), QString(original).replace("12/", "1/"));
         QTest::mouseClick(&window, Qt::RightButton, {}, key(3));
+        QTRY_COMPARE(document.chartText(), QString(original).replace("12/3h[4:1]/", "1/"));
+        controller.requestHistory(false);
+        QTRY_COMPARE(controller.notes().size(), 3);
         QCOMPARE(document.chartText(), QString(original).replace("12/", "1/"));
         const auto revision = document.documentRevision();
         QTest::mousePress(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 1), y});
@@ -323,7 +328,7 @@ private slots:
                 QVERIFY(icon);
                 QCOMPARE(icon->property("source").toUrl().path(), "/" + expected.at(i));
                 QTRY_COMPARE(icon->property("status").toInt(), 1);
-                QCOMPARE(icon->opacity() < 1, i == 1 || i == 5);
+                QCOMPARE(icon->opacity() < 1, i == 5);
                 QVERIFY(icon->width() >= 0.50 * laneWidth && icon->width() <= 0.55 * laneWidth);
                 auto capture = icon->grabToImage(QSize(100, 100));
                 QVERIFY(capture);
@@ -346,7 +351,7 @@ private slots:
         QVERIFY(provider->requestImage("tap_break_ex", nullptr, {}) != provider->requestImage("tap_break", nullptr, {}));
         QTRY_VERIFY(!(image = window.grabWindow()).isNull() && pixel(image, 195, y + 1) == QColor("#ef5364"));
         const int gutter = tracks->property("gutter").toInt();
-        const int span = window.width() - gutter;
+        const int span = qRound(tracks->property("touchLeft").toReal()) - gutter;
         const int centerX = gutter + span / 2;
         const int inside = qRound(span * 0.35);
         const int outside = qRound(span * 0.39);
@@ -440,9 +445,129 @@ private slots:
         QTest::mouseClick(window.get(), Qt::LeftButton, {}, QPoint(x - 4, y));
         QCOMPARE(controller.selectedNote(), 0);
         QTest::mouseClick(window.get(), Qt::RightButton, {}, QPoint(x - 4, y));
-        QCOMPARE(document.chartText(), "(120){4}2h[4:1]/2,");
+        QTRY_COMPARE(document.chartText(), "(120){4}2,");
+        controller.requestHistory(false);
+        QTRY_COMPARE(controller.notes().size(), 2);
         QTest::mouseClick(window.get(), Qt::RightButton, {}, QPoint(x + 4, y));
         QCOMPARE(document.chartText(), "(120){4}2h[4:1],");
+    }
+
+    void sustainDragAndTouchDisc()
+    {
+        document.setChartText("(120){4},(240){4}2,");
+        QTRY_VERIFY(controller.mapReady() && controller.tempos().size() == 2);
+        controller.setTool("hold");
+        if (controller.defaultBreak()) controller.toggleModifier("b");
+        if (controller.defaultEx()) controller.toggleModifier("x");
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
+        QVERIFY(tracks && disc);
+        QQuickWindow window;
+        window.resize(760, 400);
+        tracks->setParentItem(window.contentItem());
+        disc->setParentItem(window.contentItem());
+        disc->setX(360);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const int y = qRound(tracks->property("lockY").toReal());
+        const int x = laneX(tracks.get(), 4);
+        const auto original = document.chartText();
+        QSignalSpy commits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::mousePress(&window, Qt::LeftButton, {}, {x,y});
+        QTest::mouseMove(&window, {x,y-120});
+        QCOMPARE(document.chartText(), original);
+        QCOMPARE(commits.count(), 0);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {x,y-120});
+        const QString held = "(120){4}4h[#0.75],(240){4}2,";
+        QTRY_COMPARE(document.chartText(), held);
+        QCOMPARE(commits.count(), 1);
+        QTRY_VERIFY(controller.mapReady() && findItem(tracks.get(), "visualHoldTail_0"));
+        auto* body = findItem(tracks.get(), "visualHoldBody_0");
+        QVERIFY(body && qAbs(body->height()-120) < 1);
+        QTest::mousePress(&window, Qt::LeftButton, {}, {x,y-120});
+        QTest::mouseMove(&window, {x,y-80});
+        QCOMPARE(document.chartText(), held);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {x,y-80});
+        QTRY_COMPARE(document.chartText(), "(120){4}4h[4:1],(240){4}2,");
+        QCOMPARE(commits.count(), 2);
+        disc->forceActiveFocus();
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), held);
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setTool("touch");
+        if (!controller.defaultFirework()) controller.toggleModifier("f");
+        const auto field = controller.playfield({400,400}, 1);
+        const auto pad = [&](const QString& id) { return disc->mapToScene(controller.targetCenter(field, 9, id)).toPoint(); };
+        QTest::mouseMove(&window, pad("B4"));
+        QTRY_COMPARE(disc->property("hoverPad").toString(), "B4");
+        QTest::mouseClick(&window, Qt::LeftButton, {}, pad("B4"));
+        QTRY_COMPARE(document.chartText(), "(120){4}B4f,(240){4}2,");
+        QTRY_VERIFY(controller.mapReady());
+        controller.setTool("touch_hold");
+        controller.setDurationPreset("[8:1]");
+        QTest::mouseClick(&window, Qt::LeftButton, {}, pad("C"));
+        const QString chord = "(120){4}B4f/Chf[8:1],(240){4}2,";
+        QTRY_COMPARE(document.chartText(), chord);
+        QTRY_VERIFY(controller.mapReady());
+        auto* tail = findItem(tracks.get(), "visualHoldTail_1");
+        QVERIFY(tail);
+        const auto handle = tail->mapToScene(tail->boundingRect().center()).toPoint();
+        QVERIFY(handle.x() >= tracks->property("touchLeft").toReal());
+        QTest::mousePress(&window, Qt::LeftButton, {}, handle);
+        QTest::mouseMove(&window, {handle.x(),y-80});
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {handle.x(),y-80});
+        QTRY_COMPARE(document.chartText(), "(120){4}B4f/Chf[4:1],(240){4}2,");
+        disc->forceActiveFocus();
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chord);
+        QTRY_VERIFY(controller.mapReady());
+        QTest::mouseClick(&window, Qt::RightButton, {}, pad("B4"));
+        QTRY_COMPARE(document.chartText(), "(120){4}Chf[8:1],(240){4}2,");
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chord);
+        QTRY_VERIFY(controller.mapReady());
+        tail = findItem(tracks.get(), "visualHoldTail_1");
+        QVERIFY(tail);
+        const auto stale = tail->mapToScene(tail->boundingRect().center()).toPoint();
+        const int beforeStaleDrag = commits.count();
+        QTest::mousePress(&window, Qt::LeftButton, {}, stale);
+        QTest::mouseMove(&window, stale - QPoint(0,40));
+        document.setChartText("(100){8}E3f,");
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 1);
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, stale - QPoint(0,40));
+        QCOMPARE(commits.count(), beforeStaleDrag);
+        QCOMPARE(document.chartText(), "(100){8}E3f,");
+    }
+
+    void crowdedTempoLabels()
+    {
+        document.setChartText("(120){32},(140){32},(160){32},(180){32},");
+        QTRY_COMPARE(controller.tempos().size(), 4);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        QVERIFY(tracks);
+        QQuickWindow window;
+        window.resize(360,400);
+        tracks->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* badge = findItem(tracks.get(), "visualTempoBadge_0");
+        QVERIFY(badge && !findItem(tracks.get(), "visualTempoBadge_1"));
+        auto* list = findItem(tracks.get(), "visualTempoGroupList");
+        QVERIFY(list && !list->isVisible());
+        QTest::mouseMove(&window, {180,30});
+        QTest::mouseMove(&window, badge->mapToScene(badge->boundingRect().center()).toPoint());
+        QTRY_VERIFY(list->isVisible());
+        QCOMPARE(list->property("count").toInt(), 4);
+        tracks->setProperty("pixelsPerSecond", 600);
+        QTRY_VERIFY(findItem(tracks.get(), "visualTempoBadge_1") && findItem(tracks.get(), "visualTempoBadge_3"));
     }
 
     void tempoBadgeGestures()
@@ -646,6 +771,23 @@ private slots:
         const bool previous = controller.defaultBreak();
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(check));
         QCOMPARE(controller.defaultBreak(), !previous);
+        auto* hold = findItem(area.get(), "visualTool_Hold");
+        auto* touch = findItem(area.get(), "visualTool_Touch");
+        auto* slide = findItem(area.get(), "visualTool_Slide");
+        QVERIFY(hold && hold->isEnabled() && touch && touch->isEnabled() && slide && !slide->isEnabled());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, center(hold));
+        QCOMPARE(controller.tool(), "hold");
+        QTest::mouseClick(&window, Qt::LeftButton, {}, center(touch));
+        QCOMPARE(controller.tool(), "touch");
+        frame.clear();
+        window.update();
+        QTRY_VERIFY(!frame.isEmpty());
+        auto* touchHold = findItem(area.get(), "visualSubtool_touch_hold");
+        QVERIFY(touchHold && touchHold->isVisible());
+        QTest::mouseClick(&window, Qt::LeftButton, {}, center(touchHold));
+        QCOMPARE(controller.tool(), "touch_hold");
+        auto* firework = findItem(area.get(), "visualModifier_f");
+        QVERIFY(firework && firework->isVisible());
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(exit));
         QVERIFY(!controller.enabled());
     }

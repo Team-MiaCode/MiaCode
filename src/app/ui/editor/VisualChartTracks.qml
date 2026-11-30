@@ -19,7 +19,9 @@ Item {
     readonly property real waveformPeak: timeline?.waveformPeak ?? 0
     readonly property int gutter: Math.min(88, Math.max(76, width * 0.16))
     readonly property int header: 27
-    readonly property real laneWidth: Math.max(1, (width - gutter) / 8)
+    readonly property real touchWidth: Math.min(64, Math.max(30, (width - gutter) * 0.14))
+    readonly property real touchLeft: width - touchWidth
+    readonly property real laneWidth: Math.max(1, (touchLeft - gutter) / 8)
     readonly property real lockY: header + (height - header) * 0.82
     property string iconSkinRevision: ""
     property real transportEnd: 0
@@ -54,34 +56,31 @@ Item {
         pannedSecond = Math.max(Math.min(0, controller.firstSeconds), Math.min(end, second))
     }
 
-    // Buffer one lane width so resizing and scrolling never clip a visible note head.
-    readonly property point range: {
-        const count = controller?.slotCount
-        const margin = laneWidth / pixelsPerSecond
-        return visible && count ? controller.rowRange(startSecond - margin, endSecond + margin) : Qt.point(0, 0)
-    }
     readonly property var rows: {
-        const count = controller?.slotCount
-        return count && range.y ? controller.rows(range.x, range.y) : []
+        const epoch = controller?.mapEpoch
+        const margin = headSize / pixelsPerSecond
+        return visible && controller?.mapReady ? controller.visibleRows(startSecond - margin, endSecond + margin) : []
     }
     function yAt(second) { return lockY - (second - anchor) * pixelsPerSecond }
     function laneAt(x) {
-        return x >= gutter && x < width ? 1 + Math.floor((x - gutter) / laneWidth) : 0
+        if (x < gutter || x >= width) return 0
+        return x >= touchLeft ? 9 : 1 + Math.floor((x - gutter) / laneWidth)
     }
-    function track(note) {
-        if (note.key >= 1 && note.key <= 8) return note.key
-        return Number((note.touchPad || "").slice(1)) || 0
-    }
+    function laneX(key) { return key === 9 ? touchLeft + touchWidth / 2 : gutter + (key - 0.5) * laneWidth }
+    function acceptsLane(key) { return controller?.tool.startsWith("touch") ? key === 9 : key >= 1 && key <= 8 }
     // The provider caches the alpha-tight crop of each composed skin sprite.
     readonly property real headSize: laneWidth * 0.54
     function sprite(icon) { return "image://noteicon/" + icon + "?skin=" + iconSkinRevision }
     readonly property var markers: {
         const result = []
         for (const row of rows) {
+            const touches = row.notes.filter(n => n.touchPad)
+            let t = 0
             for (const note of row.notes) {
-                const lane = track(note)
-                const x = lane ? gutter + (lane - 0.5) * laneWidth : gutter / 2
-                result.push({note, row, x})
+                const width = note.touchPad ? touchWidth / touches.length : laneWidth
+                const x = note.touchPad ? touchLeft + (++t - 0.5) * width : laneX(note.key)
+                const size = note.touchPad ? Math.min(headSize, width * 0.94) : headSize
+                result.push({note, row, x, size, sustain: note.kind === "hold" || note.kind === "touch_hold"})
             }
         }
         return result
@@ -90,8 +89,8 @@ Item {
         let nearest = []
         let best = Infinity
         for (const m of markers) {
-            const dy = Math.abs(yAt(m.row.second) - y)
-            if (Math.abs(m.x - x) > headSize / 2 || dy > headSize / 2) continue
+            const dy = Math.abs(yAt(m.note.second) - y)
+            if (Math.abs(m.x - x) > m.size / 2 || dy > m.size / 2) continue
             if (dy < best) {
                 nearest = [m]
                 best = dy
@@ -101,8 +100,30 @@ Item {
         }
         if (!nearest.length) return null
         // Coincident heads share the lane center; each keeps a slice of the hit area.
-        const fraction = (x - nearest[0].x) / headSize + 0.5
+        const fraction = (x - nearest[0].x) / nearest[0].size + 0.5
         return nearest[Math.min(nearest.length - 1, Math.floor(fraction * nearest.length))]
+    }
+    function tailX(m) {
+        // Separate the handle from its head when the length is zero or very short.
+        return m.x + (Math.abs(m.note.endSecond - m.note.second) * pixelsPerSecond < m.size * 0.7 ? m.size * 0.55 : 0)
+    }
+    function tailAt(x, y) {
+        let best = null
+        let distance = Infinity
+        for (const m of markers) {
+            if (!m.sustain || !m.note.editable) continue
+            const dx = Math.abs(x - tailX(m))
+            const dy = Math.abs(y - yAt(m.note.endSecond))
+            if (dx <= Math.max(6, m.size * 0.28) && dy <= 6 && dx + dy < distance) {
+                best = m
+                distance = dx + dy
+            }
+        }
+        return best
+    }
+    function bodyAt(x, y) {
+        return markers.find(m => m.sustain && Math.abs(x - m.x) <= Math.max(2, m.size * 0.22)
+            && y >= yAt(m.note.endSecond) && y <= yAt(m.note.second))
     }
     function placementAt(y) {
         const epoch = controller?.mapEpoch
@@ -121,7 +142,8 @@ Item {
     readonly property int hoverLane: pointer.containsMouse ? laneAt(pointer.mouseX) : 0
     readonly property var hoverGuide: {
         if (controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
-                || hitAt(pointer.mouseX, pointer.mouseY)) return null
+                || !acceptsLane(hoverLane) || tailAt(pointer.mouseX, pointer.mouseY) || hitAt(pointer.mouseX, pointer.mouseY)
+                || bodyAt(pointer.mouseX, pointer.mouseY)) return null
         return placementAt(pointer.mouseY)
     }
     readonly property var waveformRows: {
@@ -132,8 +154,8 @@ Item {
     function drawWaveform(ctx) {
         const count = waveformRows.length
         if (!count) return
-        const center = (gutter + width) / 2
-        const scale = (width - gutter) * 0.375 / waveformPeak
+        const center = (gutter + touchLeft) / 2
+        const scale = (touchLeft - gutter) * 0.375 / waveformPeak
         const step = (height - header) / count
         ctx.beginPath()
         ctx.moveTo(center, height)
@@ -161,6 +183,10 @@ Item {
             ctx.fillStyle = ink
             ctx.fillText(String(lane + 1), x + laneWidth / 2, header / 2)
         }
+        ctx.fillStyle = lineColor
+        ctx.fillRect(touchLeft, header, 1, height - header)
+        ctx.fillStyle = ink
+        ctx.fillText("T", laneX(9), header / 2)
         if (!controller?.enabled || height <= header) return
         ctx.save()
         ctx.beginPath()
@@ -236,19 +262,64 @@ Item {
         Image {
             objectName: "visualHoverGhost"
             visible: !!root.hoverGuide
-            width: root.headSize
+            width: root.hoverLane === 9 ? Math.min(root.touchWidth * 0.94, root.headSize) : root.headSize
             height: width
-            x: root.gutter + (root.hoverLane - 0.5) * root.laneWidth - width / 2
+            x: root.laneX(root.hoverLane) - width / 2
             y: root.yAt(root.hoverGuide?.second ?? 0) - root.header - height / 2
             source: {
                 if (!visible) return ""
                 const each = root.rows.some(r => Math.abs(r.second - root.hoverGuide.second) < 1e-7 && r.notes.length > 0)
-                return root.sprite("tap" + (root.controller.defaultBreak ? "_break" : each ? "_each" : "")
+                if (root.hoverLane === 9) return root.sprite(root.controller.tool + (each ? "_each" : ""))
+                return root.sprite(root.controller.tool + (root.controller.defaultBreak ? "_break" : each ? "_each" : "")
                     + (root.controller.defaultEx ? "_ex" : ""))
             }
             fillMode: Image.PreserveAspectFit
             opacity: 0.4
             mipmap: true
+        }
+        Repeater {
+            model: root.markers.filter(m => m.sustain)
+            delegate: Item {
+                id: lengthBar
+                required property var modelData
+                readonly property var m: modelData
+                readonly property color tint: m.note.isBreak ? "#ff7950" : m.row.notes.length > 1
+                    ? "#ffe15b" : m.note.touchPad ? "#69dbcf" : "#fa89bf"
+                readonly property real topY: root.yAt(m.note.endSecond) - root.header
+                readonly property real bottomY: root.yAt(m.note.second) - root.header
+                Rectangle {
+                    objectName: "visualHoldBody_" + lengthBar.m.note.noteId
+                    width: Math.max(3, lengthBar.m.size * 0.43)
+                    x: lengthBar.m.x - width / 2
+                    y: Math.max(-8, lengthBar.topY)
+                    height: Math.max(0, Math.min(root.height, lengthBar.bottomY) - y)
+                    radius: width * 0.3
+                    color: lengthBar.tint
+                    opacity: lengthBar.m.note.editable ? 0.78 : 0.4
+                    border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.25)
+                    border.width: lengthBar.m.note.isEx ? 2 : 1
+                }
+                Rectangle {
+                    objectName: "visualHoldTail_" + lengthBar.m.note.noteId
+                    width: Math.max(10, lengthBar.m.size * 0.54)
+                    height: 7
+                    radius: 3
+                    x: root.tailX(lengthBar.m) - width / 2
+                    y: lengthBar.topY - height / 2
+                    color: lengthBar.tint
+                    border.color: "white"
+                }
+            }
+        }
+        Rectangle {
+            visible: root.holding && Number.isFinite(pointer.draftEnd)
+            x: pointer.draftX - width / 2
+            y: root.yAt(Number.isFinite(pointer.draftEnd) ? pointer.draftEnd : pointer.headTime) - root.header
+            width: Math.max(5, root.headSize * 0.45)
+            height: Math.max(3, root.yAt(pointer.headTime) - root.header - y)
+            color: "#748ae2e1"
+            border.color: "white"
+            radius: 3
         }
         Repeater {
             model: root.markers
@@ -258,8 +329,8 @@ Item {
                 readonly property var note: modelData.note
                 readonly property string sprite: root.sprite(note.icon)
                 x: modelData.x - width / 2
-                y: root.yAt(modelData.row.second) - root.header - height / 2
-                width: root.headSize
+                y: root.yAt(note.second) - root.header - height / 2
+                width: modelData.size
                 height: width
                 Image {
                     objectName: "visualNote_" + head.note.noteId
@@ -271,8 +342,12 @@ Item {
                 }
                 Text {
                     anchors.centerIn: parent
-                    visible: !head.note.icon
-                    text: "?"
+                    visible: !!head.note.touchPad || !head.note.icon
+                    text: head.note.sensorId || "?"
+                    font.pixelSize: Math.max(8, Math.min(12, head.width * 0.6))
+                    font.bold: true
+                    style: Text.Outline
+                    styleColor: "#17202a"
                     color: root.muted
                 }
                 Rectangle {
@@ -303,6 +378,16 @@ Item {
         preventStealing: true
         property int downId: -1
         property point down
+        property bool tailHandle: false
+        property bool drawLength: false
+        property real headTime: 0
+        property real draftX: 0
+        property real draftEnd: NaN
+        function updateDraft(y) {
+            if (!(tailHandle || drawLength) || Math.abs(y - down.y) < Qt.styleHints.startDragDistance && !Number.isFinite(draftEnd)) return
+            const target = root.controller.guideAt(root.anchor + (root.lockY - y) / root.pixelsPerSecond, root.subdivision)
+            if (target.second !== undefined) draftEnd = Math.max(headTime, target.second)
+        }
         property real wheelRemainder: 0
         property bool zoomWheel: false
         onWheel: event => {
@@ -331,6 +416,9 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             downId = -1
+            draftEnd = NaN
+            tailHandle = false
+            drawLength = false
             down = Qt.point(mouse.x, mouse.y)
             if (mouse.y < root.header) return
             if (root.controller.playbackReadOnly) {
@@ -340,14 +428,22 @@ Item {
                 }
                 return
             }
-            const hit = root.hitAt(mouse.x, mouse.y)
+            const head = root.hitAt(mouse.x, mouse.y)
+            const tail = root.tailAt(mouse.x, mouse.y)
+            // At a shared endpoint the head center selects the new note; the handle edges resize the preceding hold.
+            const hit = head && (!tail || head !== tail && Math.abs(head.x - mouse.x) < Math.min(4, head.size / 4))
+                ? head : tail || head || root.bodyAt(mouse.x, mouse.y)
+            tailHandle = !!tail && hit === tail && mouse.button === Qt.LeftButton
             if (!hit) {
                 if (mouse.button === Qt.RightButton) return
                 const key = root.laneAt(mouse.x)
                 const target = root.placementAt(mouse.y)
                 if (!target) return
                 if (!key) root.controller.seekGrid(target.second)
-                else {
+                else if (root.acceptsLane(key)) {
+                    headTime = target.second
+                    draftX = root.laneX(key)
+                    drawLength = root.controller.tool === "hold" || root.controller.tool === "touch_hold"
                     root.heldSecond = root.anchor
                     root.holding = true
                     if (target.slotId !== undefined) root.controller.pressSlot(target.slotId, -1, key)
@@ -355,13 +451,17 @@ Item {
                 }
                 return
             }
+            headTime = hit.note.second
+            draftX = hit.x
             downId = hit.note.noteId
             root.heldSecond = root.anchor
             root.holding = true
             root.controller.pressSlot(hit.row.slotId, downId, root.laneAt(mouse.x))
         }
         onPositionChanged: mouse => {
-            if (root.holding && (pressedButtons & Qt.LeftButton) && downId >= 0)
+            if (!root.holding || !(pressedButtons & Qt.LeftButton)) return
+            if (tailHandle || drawLength) updateDraft(mouse.y)
+            else if (downId >= 0)
                 root.controller.move(root.laneAt(mouse.x))
         }
         onReleased: mouse => {
@@ -370,10 +470,41 @@ Item {
                 if (Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
                     root.controller.releaseDelete()
                 else root.controller.cancelGesture()
-            } else root.controller.release(root.laneAt(mouse.x))
+            } else {
+                updateDraft(mouse.y)
+                if (Number.isFinite(draftEnd)) root.controller.releaseTail(draftEnd)
+                else root.controller.release(tailHandle ? 0 : root.laneAt(mouse.x))
+            }
             root.holding = false
         }
         onCanceled: { root.controller?.cancelGesture(); root.holding = false }
+    }
+    readonly property var tempoPoints: controller?.tempos ?? []
+    readonly property var tempoGroups: {
+        const groups = []
+        if (!visible || !controller?.mapReady) return groups
+        let lo = 0, hi = tempoPoints.length
+        while (lo < hi) {
+            const mid = Math.floor((lo + hi) / 2)
+            if (tempoPoints[mid].second < startSecond) lo = mid + 1
+            else hi = mid
+        }
+        for (let i = lo; i < tempoPoints.length; ++i) {
+            const point = tempoPoints[i]
+            if (point.second > endSecond) break
+            const y = Math.max(header + 10, Math.min(height - 10, yAt(point.second)))
+            const last = groups[groups.length - 1]
+            if (last && last.centerY - y < 22) last.members.push(point)
+            else groups.push(Object.assign({centerY: y, members: [point]}, point))
+        }
+        return groups
+    }
+    property var expandedGroup: null
+    onTempoGroupsChanged: expandedGroup = null
+    Timer {
+        id: closeGroup
+        interval: 220
+        onTriggered: if (!groupHover.hovered) root.expandedGroup = null
     }
     property var editingTempo: null
     Timer {
@@ -408,6 +539,7 @@ Item {
             }
         }
         function onMapChanged() {
+            root.holding = false
             singleClick.stop()
             root.finishTempo(false)
         }
@@ -422,7 +554,7 @@ Item {
             id: badges
             anchors.fill: parent
             Repeater {
-                model: root.visible ? root.controller?.tempos ?? [] : []
+                model: root.tempoGroups
                 delegate: Rectangle {
                     id: tempoBadge
                     required property var modelData
@@ -438,7 +570,8 @@ Item {
                     Text {
                         anchors.fill: parent
                         anchors.margins: 2
-                        text: tempoBadge.modelData.bpm + " BPM"
+                        text: tempoBadge.modelData.bpm + " BPM" + (tempoBadge.modelData.members.length > 1
+                            ? " +" + (tempoBadge.modelData.members.length - 1) : "")
                         font.pixelSize: 11
                         minimumPixelSize: 8
                         fontSizeMode: Text.Fit
@@ -485,7 +618,19 @@ Item {
                 draggingView = true
                 root.panTo(pressAnchor + delta / root.pixelsPerSecond)
             }
-            onPositionChanged: mouse => { if (pressedButtons & Qt.LeftButton) panDrag(mouse.y) }
+            onPositionChanged: mouse => {
+                if (pressedButtons & Qt.LeftButton) {
+                    root.expandedGroup = null
+                    panDrag(mouse.y)
+                } else {
+                    const group = badges.childAt(mouse.x, mouse.y)?.modelData
+                    if (group && group.members.length > 1) {
+                        closeGroup.stop()
+                        root.expandedGroup = group
+                    } else closeGroup.restart()
+                }
+            }
+            onExited: closeGroup.restart()
             onReleased: mouse => { if (mouse.button === Qt.LeftButton) panDrag(mouse.y) }
             onClicked: event => {
                 if (draggingView || pressEpoch !== root.controller.mapEpoch) return
@@ -540,6 +685,62 @@ Item {
                     root.forceActiveFocus()
                 }
                 onEditingFinished: root.finishTempo(true)
+            }
+        }
+    }
+    Rectangle {
+        id: groupList
+        visible: !!root.expandedGroup
+        x: root.gutter - 3
+        width: 108
+        height: Math.min(root.height - root.header, 190, (root.expandedGroup?.members.length ?? 0) * 24 + 4)
+        y: Math.max(root.header, Math.min(root.height - height, (root.expandedGroup?.centerY ?? 0) - 12))
+        color: "#ee292536"
+        border.color: "#c8a5e8"
+        radius: 4
+        HoverHandler {
+            id: groupHover
+            onHoveredChanged: if (hovered) closeGroup.stop(); else closeGroup.restart()
+        }
+        ListView {
+            objectName: "visualTempoGroupList"
+            anchors.fill: parent
+            anchors.margins: 2
+            clip: true
+            model: root.expandedGroup?.members ?? []
+            delegate: Rectangle {
+                id: entry
+                required property var modelData
+                width: ListView.view.width
+                height: 24
+                color: menuAction.containsMouse ? "#654383" : "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    text: entry.modelData.bpm + " BPM"
+                    color: "white"
+                    font.pixelSize: 12
+                }
+                MouseArea {
+                    id: menuAction
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        const point = entry.modelData
+                        if (mouse.button === Qt.RightButton) {
+                            if (!point.initial) root.controller.activateTempo(point.index, point.epoch, true)
+                        } else {
+                            singleClick.point = point
+                            singleClick.restart()
+                        }
+                    }
+                    onDoubleClicked: mouse => {
+                        if (mouse.button === Qt.LeftButton) {
+                            root.editTempo(entry.modelData)
+                            root.expandedGroup = null
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,5 +1,7 @@
 #include "editor/VisualChartEdit.h"
 
+#include "core/chart/model/ChartNoteSyntax.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -54,6 +56,96 @@ SimaiTextEditTransaction VisualChartEdit::addGridTap(simai::ChartBeat beat, int 
     if (isBreak) tap += 'b';
     if (isEx) tap += 'x';
     return insertMoment(beat, division, tap, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::addHold(simai::ChartBeat beat, int division, int key,
+    const QString& duration, bool isBreak, bool isEx) const
+{
+    if (!validKey(key) || !simai::isEditDuration(duration)) return {};
+    QString token = QString::number(key);
+    if (isBreak) token += 'b';
+    if (isEx) token += 'x';
+    return insertMoment(beat, division, token + 'h' + duration, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::addTouch(simai::ChartBeat beat, int division,
+    const QString& sensor, bool firework) const
+{
+    if (!simai::isTouchSensor(sensor)) return {};
+    return insertMoment(beat, division, firework ? sensor + 'f' : sensor, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::addTouchHold(simai::ChartBeat beat, int division,
+    const QString& sensor, const QString& duration, bool firework) const
+{
+    if (!simai::isTouchSensor(sensor) || !simai::isEditDuration(duration)) return {};
+    return insertMoment(beat, division, sensor + (firework ? "hf" : "h") + duration, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::resizeDuration(int id, QStringView kind, const QString& duration) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->kind != kind || !simai::isEditDuration(duration)) return {};
+    const auto r = n->duration;
+    if (QStringView(currentText).sliced(r.start, r.end - r.start) == duration) return {};
+    return replace(r.start, r.end, duration);
+}
+
+SimaiTextEditTransaction VisualChartEdit::resizeHold(int id, const QString& duration) const
+{
+    return resizeDuration(id, u"hold", duration);
+}
+
+SimaiTextEditTransaction VisualChartEdit::resizeTouchHold(int id, const QString& duration) const
+{
+    return resizeDuration(id, u"touch_hold", duration);
+}
+
+SimaiTextEditTransaction VisualChartEdit::moveHoldKey(int id, int key) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->kind != "hold" || !validKey(key) || n->key == key) return {};
+    return replace(n->address.start, n->address.end, QString::number(key));
+}
+
+SimaiTextEditTransaction VisualChartEdit::moveTouchSensor(int id, const QString& sensor) const
+{
+    const auto* n = editableNote(id);
+    if (!n || !n->kind.startsWith("touch") || !simai::isTouchSensor(sensor)) return {};
+    const auto r = n->address;
+    if (QStringView(currentText).sliced(r.start, r.end - r.start) == sensor) return {};
+    return replace(r.start, r.end, sensor);
+}
+
+SimaiTextEditTransaction VisualChartEdit::toggleHoldModifier(int id, QChar modifier) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->kind != "hold" || (modifier != 'b' && modifier != 'x')) return {};
+    const int start = n->address.end;
+    const auto flags = QStringView(currentText).sliced(start, n->duration.start - start);
+    const int index = flags.indexOf(modifier);
+    return index < 0 ? replace(start, start, modifier) : replace(start + index, start + index + 1, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::toggleTouchFireworks(int id) const
+{
+    const auto* n = editableNote(id);
+    if (!n || !n->kind.startsWith("touch")) return {};
+    const int start = n->address.end, end = n->duration.start;
+    const int index = QStringView(currentText).sliced(start, end - start).indexOf(u'f');
+    return index < 0 ? replace(end, end, "f") : replace(start + index, start + index + 1, {});
+}
+
+SimaiTextEditTransaction VisualChartEdit::removeHold(int id) const
+{
+    const auto* n = editableNote(id);
+    return n && n->kind == "hold" ? removeNote(id) : SimaiTextEditTransaction{};
+}
+
+SimaiTextEditTransaction VisualChartEdit::removeTouch(int id) const
+{
+    const auto* n = editableNote(id);
+    return n && n->kind.startsWith("touch") ? removeNote(id) : SimaiTextEditTransaction{};
 }
 
 SimaiTextEditTransaction VisualChartEdit::setTempo(simai::ChartBeat beat, int division, double bpm) const
@@ -152,7 +244,7 @@ SimaiTextEditTransaction VisualChartEdit::transformSlot(int slotId, chart_transf
     bool changed = false;
     for (int i = slot.firstNote; i <= last; ++i) {
         const auto& note = map.notes.at(i);
-        if (!note.editable) continue;
+        if (!note.editable || note.kind != "tap") continue;
         const int key = chart_transform::transformedButtonLane(note.key, op);
         text[note.range.start - start] = QChar('0' + key);
         changed |= key != note.key;
@@ -161,6 +253,12 @@ SimaiTextEditTransaction VisualChartEdit::transformSlot(int slotId, chart_transf
 }
 
 SimaiTextEditTransaction VisualChartEdit::removeTap(int id) const
+{
+    const auto* n = editableNote(id);
+    return n && n->kind == "tap" ? removeNote(id) : SimaiTextEditTransaction{};
+}
+
+SimaiTextEditTransaction VisualChartEdit::removeNote(int id) const
 {
     const auto* note = editableNote(id);
     if (!note) return {};
@@ -185,14 +283,14 @@ SimaiTextEditTransaction VisualChartEdit::removeTap(int id) const
 SimaiTextEditTransaction VisualChartEdit::moveTapKey(int id, int newKey) const
 {
     const auto* note = editableNote(id);
-    if (!note || !validKey(newKey) || note->key == newKey) return {};
+    if (!note || note->kind != "tap" || !validKey(newKey) || note->key == newKey) return {};
     return replace(note->range.start, note->range.start + 1, QString::number(newKey));
 }
 
 SimaiTextEditTransaction VisualChartEdit::toggleTapModifier(int id, QChar modifier) const
 {
     const auto* note = editableNote(id);
-    if (!note || (modifier != 'b' && modifier != 'x')) return {};
+    if (!note || note->kind != "tap" || (modifier != 'b' && modifier != 'x')) return {};
     const auto range = note->range;
     const QString spelling = currentText.mid(range.start, range.end - range.start);
     const int index = spelling.indexOf(modifier);

@@ -3914,12 +3914,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>In development</translation>
     </message>
     <message id="visual.selected">
-        <source>Selected Tap</source>
-        <translation>Selected Tap</translation>
+        <source>Selected note</source>
+        <translation>Selected note</translation>
     </message>
     <message id="visual.defaults">
-        <source>New Tap defaults</source>
-        <translation>New Tap defaults</translation>
+        <source>New note defaults</source>
+        <translation>New note defaults</translation>
+    </message>
+    <message id="visual.duration">
+        <source>Default duration</source>
+        <translation>Default duration</translation>
+    </message>
+    <message id="visual.one_grid">
+        <source>1 grid</source>
+        <translation>1 grid</translation>
+    </message>
+    <message id="visual.firework">
+        <source>Fireworks (F)</source>
+        <translation>Fireworks (F)</translation>
     </message>
     <message id="visual.break">
         <source>Break (B)</source>
@@ -3930,8 +3942,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Ex (X)</translation>
     </message>
     <message id="visual.delete">
-        <source>Delete selected Tap</source>
-        <translation>Delete selected Tap</translation>
+        <source>Delete selected note</source>
+        <translation>Delete selected note</translation>
     </message>
     <message id="visual.deselect">
         <source>Deselect</source>
@@ -3954,8 +3966,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Visual editor</translation>
     </message>
     <message id="editor.visual_chart.hint">
-        <source>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</source>
-        <translation>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</translation>
+        <source>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</source>
+        <translation>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

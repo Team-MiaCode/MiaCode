@@ -44,7 +44,8 @@ bool checkReadOnly()
     const auto parsed = SimaiParser::parseForTimeline(text, {}, map, 0);
     if (map.beatSlots.size() != 5 || map.notes.size() != 8 || parsed.noteMarkers.size() != 7)
         return false;
-    for (const auto& note : map.notes) if (note.editable) return false;
+    for (int i = 0; i < map.notes.size(); ++i)
+        if (map.notes[i].editable != (i == 2 || i == 3)) return false;
     const auto& first = map.notes[0];
     const auto& branch = map.notes[1];
     return first.key == 5 && branch.key == 5 && first.headBreak && branch.headBreak
@@ -55,10 +56,29 @@ bool checkReadOnly()
         && !map.beatSlots[3].editable && !map.beatSlots[4].editable
         && map.notes[6].parseOrder == -1 && map.notes.last().slotId == -1;
 }
+bool holdAndTouchRanges()
+{
+    const QString source = QStringLiteral("|| 🎵\r\n(120){4}1h/2bh[8:3]/3xh[16:5],C1/C2hf[#0.75]/E8f,");
+    miacode::simai::ChartEditMap map;
+    SimaiParser::parseForTimeline(source, {}, map, 1.25);
+    if (map.notes.size() != 6 || map.beatSlots.size() != 2) return false;
+    const QStringList addresses{"1", "2", "3", "C1", "C2", "E8"};
+    const QStringList durations{"", "[8:3]", "[16:5]", "", "[#0.75]", ""};
+    for (int i = 0; i < map.notes.size(); ++i) {
+        const auto& n = map.notes[i];
+        if (!n.editable || source.mid(n.address.start, n.address.end - n.address.start) != addresses[i]
+            || source.mid(n.duration.start, n.duration.end - n.duration.start) != durations[i]) return false;
+    }
+    return map.notes[0].endSecond == 1.25 && map.notes[1].endSecond == 2.0
+        && map.notes[1].isBreak && map.notes[2].isEx && map.notes[4].endSecond == 2.5
+        && map.notes[4].touchPad == "C" && map.notes[4].isFirework && map.notes[5].isFirework;
+}
+
 }
 
 int main()
 {
+    if (!holdAndTouchRanges()) { qCritical() << "hold and touch source ranges"; return 1; }
     if (!checkSlots()) { qCritical() << "slot ranges, UTF-16, BPM, meter or first offset"; return 1; }
     if (!checkReadOnly()) { qCritical() << "read-only branch or malformed range"; return 1; }
     return 0;

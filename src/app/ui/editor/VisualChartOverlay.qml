@@ -18,6 +18,67 @@ Item {
         return controller?.targetCenter(field, key, pad) ?? Qt.point(0, 0)
     }
 
+    readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
+    readonly property string hoverPad: touchTool && pointer.containsMouse
+        ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
+    readonly property var sensors: {
+        const pads = ["C"]
+        for (const ring of ["A", "B", "D", "E"])
+            for (let lane = 1; lane <= 8; ++lane) pads.push(ring + lane)
+        return pads
+    }
+    Repeater {
+        model: root.touchTool ? root.sensors : []
+        delegate: Text {
+            required property string modelData
+            readonly property point at: root.center(9, modelData)
+            x: at.x - width / 2
+            y: at.y - height / 2
+            text: modelData
+            color: root.ink
+            opacity: root.hoverPad === modelData ? 1 : 0.68
+            style: Text.Outline
+            styleColor: "#22373b"
+            font.pixelSize: root.badgeSize * 0.42
+        }
+    }
+    Canvas {
+        id: sensorHighlight
+        anchors.fill: parent
+        visible: !!root.hoverPad
+        readonly property string pad: root.hoverPad
+        readonly property rect field: root.field
+        onPadChanged: requestPaint()
+        onFieldChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            if (!pad) return
+            const center = root.center(9, pad)
+            const radius = root.controller.sensorRadius(field, pad)
+            ctx.beginPath()
+            for (let i = 0; i < 48; ++i) {
+                const angle = i * 2 * Math.PI / 48
+                const dx = Math.cos(angle), dy = Math.sin(angle)
+                // Clip the outline at the native nearest-pad boundary.
+                let lo = 0, hi = radius
+                for (let j = 0; j < 7; ++j) {
+                    const r = (lo + hi) / 2
+                    if (root.controller.sensorAt(field, Qt.point(center.x + r * dx, center.y + r * dy)) === pad) lo = r
+                    else hi = r
+                }
+                if (i) ctx.lineTo(center.x + lo * dx, center.y + lo * dy)
+                else ctx.moveTo(center.x + lo * dx, center.y + lo * dy)
+            }
+            ctx.closePath()
+            ctx.fillStyle = "#5471e1cf"
+            ctx.strokeStyle = root.accent
+            ctx.lineWidth = 2
+            ctx.fill()
+            ctx.stroke()
+        }
+    }
+
     // Keep stacked taps and shared slide heads individually selectable.
     function noteCenter(index) {
         const n = slotNotes[index]
@@ -32,7 +93,7 @@ Item {
     }
 
     Repeater {
-        model: root.controller?.mapReady ? 8 : 0
+        model: root.controller?.mapReady && !root.touchTool ? 8 : 0
         delegate: Rectangle {
             required property int index
             readonly property point at: root.center(index + 1, "")
@@ -66,7 +127,7 @@ Item {
             border.color: selected ? root.ink : modelData.editable ? root.accent : root.muted
             Text {
                 anchors.centerIn: parent
-                text: badge.modelData.touchPad || (badge.modelData.key || "?")
+                text: badge.modelData.sensorId || (badge.modelData.key || "?")
                 color: root.ink
                 font.bold: true
                 font.pixelSize: root.badgeSize * 0.46
@@ -88,6 +149,7 @@ Item {
     }
 
     MouseArea {
+        id: pointer
         enabled: !root.controller?.playbackReadOnly
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -96,35 +158,43 @@ Item {
         property point down
         property bool moved: false
         property int downNote: -1
+        property bool sensorGesture: false
         onPressed: mouse => {
             root.forceActiveFocus()
             down = Qt.point(mouse.x, mouse.y)
             moved = false
             downNote = -1
+            sensorGesture = root.touchTool
             for (let i = markers.count - 1; i >= 0; --i) {
                 const badge = markers.itemAt(i)
                 if (badge && badge.contains(badge.mapFromItem(root, down))) {
                     downNote = badge.modelData.noteId
+                    sensorGesture = !!badge.modelData.touchPad
                     break
                 }
             }
-            if (mouse.button === Qt.LeftButton || downNote >= 0)
-                root.controller?.press(downNote, root.controller.ringKey(root.field, down))
+            if (mouse.button === Qt.LeftButton || downNote >= 0) {
+                const pad = sensorGesture ? root.controller.sensorAt(root.field, down) : ""
+                root.controller.press(downNote, sensorGesture ? (pad ? 9 : 0) : root.controller.ringKey(root.field, down), pad)
+            }
         }
         onPositionChanged: mouse => {
             if (!pressedButtons) return
             const p = Qt.point(mouse.x, mouse.y)
             moved = moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance
-            if (moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
+            if (!sensorGesture && moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
         }
         onReleased: mouse => {
             if (mouse.button === Qt.RightButton) {
                 if (!moved && downNote >= 0 && Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
                     root.controller?.releaseDelete()
                 else root.controller?.cancelGesture()
-            } else if (mouse.button === Qt.LeftButton)
-                root.controller?.release(!moved && downNote >= 0 ? 0
-                    : root.controller.ringKey(root.field, Qt.point(mouse.x, mouse.y)))
+            } else if (mouse.button === Qt.LeftButton) {
+                const p = Qt.point(mouse.x, mouse.y)
+                const pad = sensorGesture ? root.controller.sensorAt(root.field, p) : ""
+                if (!moved && downNote >= 0) root.controller.release(0)
+                else root.controller.release(sensorGesture ? (pad ? 9 : 0) : root.controller.ringKey(root.field, p), pad)
+            }
         }
         onCanceled: root.controller?.cancelGesture()
     }
@@ -138,6 +208,7 @@ Item {
         case Qt.Key_Delete: case Qt.Key_Backspace: return "delete"
         case Qt.Key_B: return "b"
         case Qt.Key_X: return "x"
+        case Qt.Key_F: return "f"
         }
         return ""
     }

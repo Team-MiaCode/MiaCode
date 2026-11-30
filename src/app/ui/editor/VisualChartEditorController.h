@@ -27,6 +27,9 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(int slotCount READ slotCount NOTIFY mapChanged)
     Q_PROPERTY(double playheadSecond READ playheadSecond NOTIFY playheadChanged)
     Q_PROPERTY(double slotSecond READ slotSecond NOTIFY slotChanged)
+    Q_PROPERTY(QString tool READ tool WRITE setTool NOTIFY toolChanged)
+    Q_PROPERTY(QString durationPreset READ durationPreset WRITE setDurationPreset NOTIFY defaultsChanged)
+    Q_PROPERTY(bool defaultFirework READ defaultFirework NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultBreak READ defaultBreak NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultEx READ defaultEx NOTIFY defaultsChanged)
     Q_PROPERTY(int selectedNote READ selectedNote NOTIFY selectionChanged)
@@ -60,6 +63,15 @@ public:
     QVariantList notes() const;
     int slotCount() const { return map_.beatSlots.size(); }
     double slotSecond() const { return slot_ < 0 ? 0 : map_.beatSlots.at(slot_).second; }
+    QString tool() const { return tool_; }
+    void setTool(const QString& tool);
+    QString durationPreset() const { return durationPreset_; }
+    void setDurationPreset(const QString& duration);
+    bool defaultFirework() const { return defaultFirework_; }
+    Q_INVOKABLE QVariantList visibleRows(double start, double end) const;
+    Q_INVOKABLE void releaseTail(double targetSecond);
+    Q_INVOKABLE QString sensorAt(QRectF field, QPointF point) const;
+    Q_INVOKABLE double sensorRadius(QRectF field, const QString& pad) const;
     bool defaultBreak() const { return defaultBreak_; }
     bool defaultEx() const { return defaultEx_; }
     Q_INVOKABLE QVariantList rows(int first, int count) const;
@@ -71,9 +83,9 @@ public:
     Q_INVOKABLE void transformSlot(const QString& action);
     int selectedNote() const { return selected_; }
     int dragKey() const { return dragKey_; }
-    Q_INVOKABLE void press(int noteId, int key);
+    Q_INVOKABLE void press(int noteId, int key, const QString& sensor = QStringLiteral("C"));
     Q_INVOKABLE void move(int key);
-    Q_INVOKABLE void release(int key);
+    Q_INVOKABLE void release(int key, const QString& sensor = {});
     Q_INVOKABLE void cancelGesture();
     Q_INVOKABLE void removeSelected();
     Q_INVOKABLE void toggleModifier(const QString& modifier);
@@ -87,6 +99,7 @@ signals:
     void playbackReadOnlyChanged();
     void enabledChanged();
     void defaultsChanged();
+    void toolChanged();
     void seekRequested(double second);
     void slotChanged();
     void mapChanged();
@@ -104,7 +117,13 @@ private:
     double timeOf(GridIndex index, int div) const;
     simai::ChartBeat beatOf(GridIndex index, int div) const;
     simai::ChartBeat currentBeat() const;
-    void beginGridPress(simai::ChartBeat beat, double second, int key);
+    void beginGridPress(simai::ChartBeat beat, double second, int key, const QString& sensor = QStringLiteral("C"));
+    bool placementKey(int key) const;
+    QVector<double> rowEndSeconds_;
+    QVector<double> latestEndSeconds_;
+    QString tool_ = QStringLiteral("tap");
+    QString durationPreset_;
+    bool defaultFirework_ = false;
     int division_ = 4;
     int mapEpoch_ = 0;
     QVariantList notesForSlot(int slot) const;
@@ -134,7 +153,10 @@ private:
         int key;
         simai::ChartBeat beat;
         int division = 4;
+        QString sensor;
     };
+    QString durationAt(const Press& gesture, std::optional<double> tail) const;
+    void finishPress(int key, const QString& sensor, std::optional<double> tail);
     std::optional<Press> press_;
     struct Selection {
         simai::ChartEditVersion version;

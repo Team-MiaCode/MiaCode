@@ -3,6 +3,7 @@
 #include "app/services/AnalysisService.h"
 #include "common/PixelGeometry.h"
 #include "core/scene/PreviewSceneConstants.h"
+#include "core/chart/model/ChartNoteSyntax.h"
 #include "core/scene/PreviewSceneGeometry.h"
 #include "core/scene/PreviewSceneMath.h"
 
@@ -61,6 +62,17 @@ void VisualChartEditorController::refreshSnapshot()
     selected_ = -1;
     dragKey_ = 0;
     map_ = available ? parsed.editMap : simai::ChartEditMap{};
+    rowEndSeconds_.clear();
+    latestEndSeconds_.clear();
+    double latest = -std::numeric_limits<double>::infinity();
+    for (const auto& slot : map_.beatSlots) {
+        double end = slot.second;
+        for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i)
+            end = std::max(end, map_.notes.at(i).endSecond);
+        rowEndSeconds_.append(end);
+        latest = std::max(latest, end);
+        latestEndSeconds_.append(latest);
+    }
     slot_ = nearestSlot();
     if (restore_ && available && restore_->version == version && slot_ == restore_->slot && inSlot(restore_->note))
         selected_ = restore_->note;
@@ -129,6 +141,44 @@ QVariantList VisualChartEditorController::rows(int first, int count) const
                                   {"notes", notesForSlot(id)}});
     }
     return result;
+}
+
+QVariantList VisualChartEditorController::visibleRows(double start, double end) const
+{
+    QVariantList result;
+    const auto first = std::lower_bound(latestEndSeconds_.cbegin(), latestEndSeconds_.cend(), start);
+    for (int i = int(first - latestEndSeconds_.cbegin()); i < slotCount(); ++i) {
+        const auto& slot = map_.beatSlots.at(i);
+        if (slot.second > end) break;
+        if (rowEndSeconds_.at(i) >= start)
+            result.append(QVariantMap{{"slotId", i}, {"second", slot.second}, {"notes", notesForSlot(i)}});
+    }
+    return result;
+}
+
+void VisualChartEditorController::setTool(const QString& value)
+{
+    if (playbackReadOnly() || (value != "tap" && value != "hold" && value != "touch" && value != "touch_hold")) return;
+    cancelGesture();
+    restore_.reset();
+    tool_ = value;
+    selected_ = -1;
+    emit selectionChanged();
+    emit toolChanged();
+}
+
+void VisualChartEditorController::setDurationPreset(const QString& value)
+{
+    if (playbackReadOnly() || value == durationPreset_
+        || (!value.isEmpty() && value != "[4:1]" && value != "[8:1]" && value != "[4:2]")) return;
+    cancelGesture();
+    durationPreset_ = value;
+    emit defaultsChanged();
+}
+
+bool VisualChartEditorController::placementKey(int key) const
+{
+    return tool_.startsWith("touch") ? key == 9 : key >= 1 && key <= 8;
 }
 
 QPoint VisualChartEditorController::rowRange(double start, double end) const
@@ -270,14 +320,14 @@ double VisualChartEditorController::stepSecond(double second, int div, int steps
     return second;
 }
 
-void VisualChartEditorController::beginGridPress(simai::ChartBeat beat, double second, int key)
+void VisualChartEditorController::beginGridPress(simai::ChartBeat beat, double second, int key, const QString& sensor)
 {
-    if (playbackReadOnly() || !beat.d || key < 1 || key > 8 || !enabled_ || map_.version != liveVersion()) return;
+    if (playbackReadOnly() || !beat.d || !placementKey(key) || !enabled_ || map_.version != liveVersion()) return;
     const auto version = map_.version;
     seekGrid(second);
     if (playbackReadOnly() || version != map_.version || version != liveVersion()) return;
-    if (slot_ >= 0) { press(-1, key); return; }
-    press_ = Press{version, -1, -1, key, beat, division_};
+    if (slot_ >= 0) { press(-1, key, sensor); return; }
+    press_ = Press{version, -1, -1, key, beat, division_, sensor};
     selected_ = -1;
     emit selectionChanged();
 }
@@ -396,35 +446,39 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
         }
         if (icon == "star") icon = "slide";
         result.append(QVariantMap{{"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
-            {"touchPad", note.touchPad}, {"editable", note.editable}, {"isBreak", note.isBreak}, {"isEx", note.isEx}});
+            {"touchPad", note.touchPad}, {"sensorId", note.touchPad.isEmpty() ? QString()
+                : map_.source.mid(note.address.start, note.address.end - note.address.start)},
+            {"second", note.second}, {"endSecond", note.endSecond}, {"firework", note.isFirework},
+            {"editable", note.editable}, {"isBreak", note.isBreak}, {"isEx", note.isEx}});
     }
     return result;
 }
 
-void VisualChartEditorController::press(int id, int key)
+void VisualChartEditorController::press(int id, int key, const QString& sensor)
 {
     cancelGesture();
     if (playbackReadOnly() || !enabled_ || !mapReady() || map_.version != liveVersion()) return;
     if (slot_ < 0 || (id < 0 && std::abs(playhead_ - slotSecond()) > 1e-7)) {
         const auto index = nearestGrid(playhead_, division_);
-        if (id < 0 && index.section >= 0) beginGridPress(beatOf(index, division_), timeOf(index, division_), key);
+        if (id < 0 && index.section >= 0) beginGridPress(beatOf(index, division_), timeOf(index, division_), key, sensor);
         return;
     }
     const auto& slot = map_.beatSlots.at(slot_);
     if (!inSlot(id)) {
         if (id != -1) return;
-        if (key < 1 || key > 8) {
+        if (!placementKey(key) || (key == 9 && !simai::isTouchSensor(sensor))) {
             selected_ = -1;
             emit selectionChanged();
             return;
         }
         // A press just outside a note badge still hits the occupied lane.
         for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
-            if (map_.notes.at(i).key == key) { id = i; break; }
+            const auto& n = map_.notes.at(i);
+            if (key == 9 ? n.touchPad == sensor : n.touchPad.isEmpty() && n.key == key) { id = i; break; }
         }
     }
     selected_ = id;
-    if (id >= 0 || slot.editable) press_ = Press{map_.version, slot_, id, key, slot.beat, division_};
+    if (id >= 0 || slot.editable) press_ = Press{map_.version, slot_, id, key, slot.beat, division_, sensor};
     emit selectionChanged();
 }
 
@@ -432,31 +486,94 @@ void VisualChartEditorController::move(int key)
 {
     if (!press_ || !inSlot(press_->note)) return;
     const auto& note = map_.notes.at(press_->note);
-    const int target = note.editable && key >= 1 && key <= 8 && key != note.key ? key : 0;
+    const int target = note.editable && note.touchPad.isEmpty() && key >= 1 && key <= 8 && key != note.key ? key : 0;
     if (dragKey_ == target) return;
     dragKey_ = target;
     emit selectionChanged();
 }
 
-void VisualChartEditorController::release(int key)
+QString VisualChartEditorController::durationAt(const Press& gesture, std::optional<double> tail) const
+{
+    if (!tail && !durationPreset_.isEmpty()) return durationPreset_;
+    const auto next = std::upper_bound(map_.sections.cbegin(), map_.sections.cend(), gesture.beat,
+        [](auto beat, const auto& s) { return beat < s.beat; });
+    if (next == map_.sections.cbegin()) return {};
+    const auto& section = *(next - 1);
+    const double head = gesture.note >= 0 ? map_.notes.at(gesture.note).second
+        : section.second + (gesture.beat - section.beat).wholeNotes() * 240.0 / section.bpm;
+    auto endBeat = gesture.beat + section.gridStep(gesture.division);
+    double end = head;
+    if (tail) {
+        const auto target = nearestGrid(*tail, gesture.division);
+        if (target.section < 0) return {};
+        endBeat = beatOf(target, gesture.division);
+        end = *tail <= head ? head : std::max(head, timeOf(target, gesture.division));
+        if (gesture.note >= 0 && std::abs(end - map_.notes.at(gesture.note).endSecond) < 1e-8) return {};
+    } else {
+        if (!endBeat.d) return {};
+        const auto afterEnd = std::upper_bound(next - 1, map_.sections.cend(), endBeat,
+            [](auto beat, const auto& s) { return beat < s.beat; });
+        const auto& endSection = *(afterEnd - 1);
+        end = endSection.second + (endBeat - endSection.beat).wholeNotes() * 240.0 / endSection.bpm;
+    }
+    const double seconds = end - head;
+    if (seconds <= 1e-8) return QStringLiteral("");
+    const auto length = endBeat - gesture.beat;
+    // Simai fractions use the head BPM for the entire hold, including after a tempo change.
+    if (length.d && length.d <= std::numeric_limits<int>::max() && length.n <= std::numeric_limits<int>::max()
+        && std::abs(length.wholeNotes() * 240.0 / section.bpm - seconds) < 1e-8)
+        return QString("[%1:%2]").arg(length.d).arg(length.n);
+    return QString("[#%1]").arg(QString::number(seconds, 'g', 16));
+}
+
+void VisualChartEditorController::release(int key, const QString& sensor)
+{
+    finishPress(key, sensor, std::nullopt);
+}
+
+void VisualChartEditorController::releaseTail(double targetSecond)
+{
+    if (press_ && std::isfinite(targetSecond)) finishPress(press_->key, {}, targetSecond);
+    else cancelGesture();
+}
+
+void VisualChartEditorController::finishPress(int key, const QString& sensor, std::optional<double> tail)
 {
     if (!press_) return;
     const auto gesture = *press_;
     press_.reset();
     dragKey_ = 0;
-    if (enabled_ && gesture.slot == slot_ && gesture.version == map_.version && gesture.version == liveVersion()) {
-        const auto* difficulty = workspace_.document().difficulty(gesture.version.difficultyId);
-        if (difficulty) {
-            const editor::VisualChartEdit edit{map_, difficulty->chart, gesture.version};
-            if (gesture.note >= 0) {
-                submit(edit.moveTapKey(gesture.note, key), gesture.note);
-            } else if (key == gesture.key && gesture.slot < 0) {
-                submit(edit.addGridTap(gesture.beat, gesture.division, key, defaultBreak_, defaultEx_), -1);
-            } else if (key == gesture.key) {
-                const auto& slot = map_.beatSlots.at(slot_);
-                submit(edit.addTap(slot_, key, defaultBreak_, defaultEx_), slot.firstNote + slot.noteCount);
+    if (enabled_ && !playbackReadOnly() && gesture.slot == slot_
+        && gesture.version == map_.version && gesture.version == liveVersion()) {
+        const editor::VisualChartEdit edit{map_, map_.source, gesture.version};
+        editor::SimaiTextEditTransaction tx;
+        int selection = gesture.note;
+        if (gesture.note >= 0) {
+            const auto& note = map_.notes.at(gesture.note);
+            if (tail && (note.kind == "hold" || note.kind == "touch_hold")) {
+                const auto duration = durationAt(gesture, tail);
+                if (!duration.isNull()) tx = note.kind == "hold" ? edit.resizeHold(selection, duration)
+                                                               : edit.resizeTouchHold(selection, duration);
+            } else if (!tail && !note.touchPad.isEmpty() && !sensor.isEmpty() && sensor != note.touchPad)
+                tx = edit.moveTouchSensor(selection, sensor);
+            else if (!tail && note.kind == "hold") tx = edit.moveHoldKey(selection, key);
+            else if (!tail) tx = edit.moveTapKey(selection, key);
+        } else if (key == gesture.key && placementKey(key) && (sensor.isEmpty() || sensor == gesture.sensor)) {
+            if (tool_ == "tap" && !tail)
+                tx = edit.addGridTap(gesture.beat, gesture.division, key, defaultBreak_, defaultEx_);
+            else if (tool_ == "hold" || tool_ == "touch_hold") {
+                const auto duration = durationAt(gesture, tail);
+                if (!duration.isNull()) tx = tool_ == "hold"
+                    ? edit.addHold(gesture.beat, gesture.division, key, duration, defaultBreak_, defaultEx_)
+                    : edit.addTouchHold(gesture.beat, gesture.division, gesture.sensor, duration, defaultFirework_);
+            } else if (tool_ == "touch" && !tail)
+                tx = edit.addTouch(gesture.beat, gesture.division, gesture.sensor, defaultFirework_);
+            if (gesture.slot >= 0) {
+                const auto& slot = map_.beatSlots.at(gesture.slot);
+                selection = slot.firstNote + slot.noteCount;
             }
         }
+        submit(tx, selection);
     }
     followPlayhead();
     emit selectionChanged();
@@ -488,22 +605,31 @@ void VisualChartEditorController::removeSelected()
 {
     if (press_ || !inSlot(selected_)) return;
     const auto* difficulty = workspace_.document().difficulty(map_.version.difficultyId);
-    if (difficulty) submit(editor::VisualChartEdit{map_, difficulty->chart, liveVersion()}.removeTap(selected_), -1);
+    if (!difficulty) return;
+    const editor::VisualChartEdit edit{map_, difficulty->chart, liveVersion()};
+    const auto& note = map_.notes.at(selected_);
+    if (!note.touchPad.isEmpty()) submit(edit.removeTouch(selected_), -1);
+    else if (note.kind == "hold") submit(edit.removeHold(selected_), -1);
+    else submit(edit.removeTap(selected_), -1);
 }
 
 void VisualChartEditorController::toggleModifier(const QString& modifier)
 {
     if (playbackReadOnly() || !enabled_ || press_ || !mapReady() || map_.version != liveVersion()
-        || (modifier != "b" && modifier != "x")) return;
+        || (modifier != "b" && modifier != "x" && modifier != "f")) return;
     if (!inSlot(selected_)) {
-        bool& value = modifier == "b" ? defaultBreak_ : defaultEx_;
+        if (tool_.startsWith("touch") != (modifier == "f")) return;
+        bool& value = modifier == "f" ? defaultFirework_ : modifier == "b" ? defaultBreak_ : defaultEx_;
         value = !value;
         emit defaultsChanged();
         return;
     }
     const auto* difficulty = workspace_.document().difficulty(map_.version.difficultyId);
-    if (difficulty) submit(editor::VisualChartEdit{map_, difficulty->chart, liveVersion()}
-        .toggleTapModifier(selected_, modifier.front()), selected_);
+    if (!difficulty) return;
+    const editor::VisualChartEdit edit{map_, difficulty->chart, liveVersion()};
+    if (modifier == "f") submit(edit.toggleTouchFireworks(selected_), selected_);
+    else if (map_.notes.at(selected_).kind == "hold") submit(edit.toggleHoldModifier(selected_, modifier.front()), selected_);
+    else submit(edit.toggleTapModifier(selected_, modifier.front()), selected_);
 }
 
 void VisualChartEditorController::transformSlot(const QString& action)
@@ -547,6 +673,18 @@ QPointF VisualChartEditorController::targetCenter(QRectF field, int key, const Q
     const auto logical = pad.isEmpty() ? center + scene::laneUnitVector(key) * scene::kLogicalDistanceEdge
                                        : scene::touchPadLogicalPoint(pad);
     return scene::mapLogicalPointToRect(logical, field);
+}
+
+QString VisualChartEditorController::sensorAt(QRectF field, QPointF point) const
+{
+    if (field.width() <= 0 || !field.contains(point)) return {};
+    return scene::touchPadTokenAtLogicalPoint((point - field.topLeft()) * (scene::kLogicalCanvasSize / field.width()));
+}
+
+double VisualChartEditorController::sensorRadius(QRectF field, const QString& pad) const
+{
+    return scene::mapLogicalLengthToRect(pad == "C" ? scene::kTouchPadCenterHitRadiusLogical
+                                                    : scene::kTouchPadHitRadiusLogical, field);
 }
 
 int VisualChartEditorController::ringKey(QRectF field, QPointF point) const

@@ -1,5 +1,8 @@
 #include "core/chart/parser/ChartEditMapBuilder.h"
 #include "core/chart/model/TimelineMarkerOffset.h"
+#include "core/chart/model/ChartNoteSyntax.h"
+
+#include <algorithm>
 
 namespace miacode::simai {
 
@@ -43,7 +46,27 @@ void ChartEditMapBuilder::notePart(int offsetInToken, int length, const Timeline
         note.headEx = marker->headEx;
         note.headMine = marker->headMine;
         note.trackMine = marker->trackMine;
-        note.editable = marker->type == QLatin1String("tap") && !marker->isMine && !marker->tapUsesStarMaterial;
+        note.second = marker->second + firstSeconds_;
+        const bool hold = note.kind == "hold" || note.kind == "touch_hold";
+        const bool touch = note.kind == "touch" || note.kind == "touch_hold";
+        note.endSecond = hold ? marker->endSecond + firstSeconds_ : note.second;
+        const QStringView token = QStringView(map_.source).sliced(note.range.start, length);
+        const int addressSize = touch && token.size() > 1 && token[1].isDigit() ? 2 : 1;
+        note.address = {note.range.start, note.range.start + addressSize};
+        const auto bracket = token.indexOf(u'[');
+        const int durationStart = bracket < 0 ? length : int(bracket);
+        note.duration = {note.range.start + durationStart, note.range.end};
+        note.editable = note.kind == "tap" && !note.isMine && !note.starTap;
+        if ((hold || touch) && note.range.start == note.token.start && note.range.end == note.token.end
+            && !note.isMine && !note.starTap && durationStart >= addressSize
+            && (!touch || isTouchSensor(token.first(addressSize).toString().toUpper()))
+            && isEditDuration(token.sliced(durationStart))) {
+            const auto flags = token.sliced(addressSize, durationStart - addressSize);
+            const QStringView allowed = touch ? QStringView(u"hf") : QStringView(u"hbx");
+            note.editable = std::all_of(flags.begin(), flags.end(), [&](QChar c) {
+                return allowed.contains(c) && flags.count(c) == 1;
+            }) && flags.contains(u'h') == hold;
+        }
     } else {
         valid_ = false;
     }

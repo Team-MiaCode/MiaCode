@@ -24,6 +24,10 @@ struct ChartEditNote {
     ChartSourceRange range;
     ChartSourceRange token; // enclosing shorthand or shared-head expression
     ChartSourceRange separatorBefore; // separator before this token, if any
+    ChartSourceRange address; // key digit or source sensor, including C1/C2 aliases
+    ChartSourceRange duration; // brackets included, or an empty insertion point after the modifiers
+    double second = 0;
+    double endSecond = 0;
     int slotId = -1;
     int parseOrder = -1; // joins the playback marker after time/lane sorting
     int key = 0;

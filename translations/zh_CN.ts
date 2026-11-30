@@ -3914,12 +3914,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>开发中</translation>
     </message>
     <message id="visual.selected">
-        <source>Selected Tap</source>
-        <translation>选中 Tap 的属性</translation>
+        <source>Selected note</source>
+        <translation>选中音符的属性</translation>
     </message>
     <message id="visual.defaults">
-        <source>New Tap defaults</source>
-        <translation>新建 Tap 的默认属性</translation>
+        <source>New note defaults</source>
+        <translation>新建音符的默认属性</translation>
+    </message>
+    <message id="visual.duration">
+        <source>Default duration</source>
+        <translation>默认时长</translation>
+    </message>
+    <message id="visual.one_grid">
+        <source>1 grid</source>
+        <translation>一格</translation>
+    </message>
+    <message id="visual.firework">
+        <source>Fireworks (F)</source>
+        <translation>烟花（F）</translation>
     </message>
     <message id="visual.break">
         <source>Break (B)</source>
@@ -3930,8 +3942,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>保护 Ex（X）</translation>
     </message>
     <message id="visual.delete">
-        <source>Delete selected Tap</source>
-        <translation>删除选中 Tap</translation>
+        <source>Delete selected note</source>
+        <translation>删除选中音符</translation>
     </message>
     <message id="visual.deselect">
         <source>Deselect</source>
@@ -3954,8 +3966,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>可视化制谱</translation>
     </message>
     <message id="editor.visual_chart.hint">
-        <source>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</source>
-        <translation>在键轨或圆盘上点空位添加 Tap，拖动换键，右键删除。</translation>
+        <source>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</source>
+        <translation>选 Hold 后在键轨向上拖出长条，拖尾端改时长；选 Touch 后点圆盘触区放置，右键音符可删除。</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>

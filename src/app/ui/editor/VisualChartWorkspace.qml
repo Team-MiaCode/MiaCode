@@ -21,7 +21,9 @@ FocusScope {
     property Item backgroundSource
     readonly property var panelColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
-    readonly property bool hasTaps: controller?.notes.some(n => n.editable) ?? false
+    readonly property bool hasTaps: controller?.notes.some(n => n.editable && n.kind === "tap") ?? false
+    readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
+    readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
     readonly property bool visualChartCanvas: true
     readonly property var position: {
         const epoch = controller?.mapEpoch
@@ -40,6 +42,7 @@ FocusScope {
         case Qt.Key_Delete: case Qt.Key_Backspace: return "delete"
         case Qt.Key_B: return "b"
         case Qt.Key_X: return "x"
+        case Qt.Key_F: return "f"
         }
         return ""
     }
@@ -260,10 +263,11 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 55
                                 Layout.maximumHeight: 55
-                                enabled: index === 0 && !root.controller?.playbackReadOnly
-                                selected: enabled
+                                objectName: "visualTool_" + modelData
+                                enabled: index !== 2 && root.canEdit
+                                selected: index === 3 ? root.touchTool : modelData.toLowerCase() === root.controller?.tool
                                 Accessible.name: modelData
-                                onClicked: root.controller.press(-1, 0)
+                                onClicked: root.controller.tool = modelData.toLowerCase()
                                 contentItem: Column {
                                     spacing: 0
                                     Text {
@@ -277,7 +281,7 @@ FocusScope {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         color: tool.enabled ? root.panelColors.text.primary : root.panelColors.text.secondary
-                                        text: tool.modelData + (tool.index === 0 ? "" : " · " + qsTrId("visual.pending"))
+                                        text: tool.modelData + (tool.index !== 2 ? "" : " · " + qsTrId("visual.pending"))
                                         font.pixelSize: Theme.compactFontSize
                                     }
                                 }
@@ -299,16 +303,56 @@ FocusScope {
                             onClicked: root.controller.press(-1, 0)
                         }
                     }
+                    RowLayout {
+                        visible: root.touchTool
+                        enabled: root.canEdit
+                        Layout.fillWidth: true
+                        Repeater {
+                            model: ["touch", "touch_hold"]
+                            delegate: PanelButton {
+                                required property string modelData
+                                Layout.fillWidth: true
+                                text: modelData === "touch" ? "Touch" : "Touch Hold"
+                                objectName: "visualSubtool_" + modelData
+                                selected: root.controller?.tool === modelData
+                                onClicked: root.controller.tool = modelData
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        visible: root.controller?.tool === "hold" || root.controller?.tool === "touch_hold"
+                        enabled: root.canEdit
+                        Layout.fillWidth: true
+                        PanelCaption { text: qsTrId("visual.duration") }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Repeater {
+                                model: ["", "[4:1]", "[8:1]", "[4:2]"]
+                                delegate: PanelButton {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    leftPadding: 0
+                                    rightPadding: 0
+                                    text: modelData || qsTrId("visual.one_grid")
+                                    selected: root.controller?.durationPreset === modelData
+                                    onClicked: root.controller.durationPreset = modelData
+                                }
+                            }
+                        }
+                    }
                     Repeater {
-                        model: ["b", "x"]
+                        model: root.touchProperties ? ["f"] : ["b", "x"]
                         delegate: AppCheckBox {
                             colorScheme: root.panelColors
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
                             enabled: root.canEdit && (!root.selected || root.selected.editable)
-                            text: qsTrId(modelData === "b" ? "visual.break" : "visual.ex")
+                            text: qsTrId(modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
                             checked: modelData === "b" ? (root.selected?.isBreak ?? root.controller?.defaultBreak ?? false)
+                                : modelData === "f" ? (root.selected?.firework ?? root.controller?.defaultFirework ?? false)
                                 : (root.selected?.isEx ?? root.controller?.defaultEx ?? false)
                             onClicked: root.controller.toggleModifier(modelData)
                         }

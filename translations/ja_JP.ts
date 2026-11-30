@@ -3914,12 +3914,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>開発中</translation>
     </message>
     <message id="visual.selected">
-        <source>Selected Tap</source>
-        <translation>選択中の Tap</translation>
+        <source>Selected note</source>
+        <translation>選択したノーツの属性</translation>
     </message>
     <message id="visual.defaults">
-        <source>New Tap defaults</source>
-        <translation>新規 Tap の初期設定</translation>
+        <source>New note defaults</source>
+        <translation>新規ノーツの既定値</translation>
+    </message>
+    <message id="visual.duration">
+        <source>Default duration</source>
+        <translation>既定の長さ</translation>
+    </message>
+    <message id="visual.one_grid">
+        <source>1 grid</source>
+        <translation>1マス</translation>
+    </message>
+    <message id="visual.firework">
+        <source>Fireworks (F)</source>
+        <translation>花火（F）</translation>
     </message>
     <message id="visual.break">
         <source>Break (B)</source>
@@ -3930,8 +3942,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Ex（X）</translation>
     </message>
     <message id="visual.delete">
-        <source>Delete selected Tap</source>
-        <translation>選択した Tap を削除</translation>
+        <source>Delete selected note</source>
+        <translation>選択したノーツを削除</translation>
     </message>
     <message id="visual.deselect">
         <source>Deselect</source>
@@ -3954,8 +3966,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>ビジュアル編集</translation>
     </message>
     <message id="editor.visual_chart.hint">
-        <source>Edit on the tracks or the ring. Click an empty key to add a tap, drag to move it, or right-click to delete it.</source>
-        <translation>レーンまたは円盤の空き位置をクリックして Tap を追加し、ドラッグで移動、右クリックで削除します。</translation>
+        <source>Drag up on a key track to draw a hold. Drag its tail to resize, click a pad in Touch mode to place a touch, or right-click a note to delete it.</source>
+        <translation>Hold を選び、レーンを上にドラッグして配置します。末端をドラッグして長さを変更し、Touch は盤面のセンサーをクリックして配置します。右クリックで削除できます。</translation>
     </message>
     <message id="editor.visual_chart.readonly">
         <source>Read only</source>
