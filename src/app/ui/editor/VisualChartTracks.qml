@@ -49,6 +49,11 @@ Item {
         if (target !== cursor) controller.seekGrid(target)
     }
 
+    function panTo(second) {
+        const end = transportEnd > cursor ? transportEnd : Infinity
+        pannedSecond = Math.max(Math.min(0, controller.firstSeconds), Math.min(end, second))
+    }
+
     // Buffer one lane width so resizing and scrolling never clip a visible note head.
     readonly property point range: {
         const count = controller?.slotCount
@@ -308,11 +313,7 @@ Item {
                 const pixels = event.pixelDelta.y || event.pixelDelta.x
                 const angle = event.angleDelta.y || event.angleDelta.x
                 const distance = pixels || angle / 120 * (root.height - root.header) / 4
-                if (!pressed && distance) {
-                    const end = root.transportEnd > root.cursor ? root.transportEnd : Infinity
-                    root.pannedSecond = Math.max(Math.min(0, root.controller.firstSeconds),
-                        Math.min(end, root.anchor + distance / root.pixelsPerSecond))
-                }
+                if (!pressed && distance) root.panTo(root.anchor + distance / root.pixelsPerSecond)
                 event.accepted = true
                 return
             }
@@ -402,51 +403,90 @@ Item {
         width: root.gutter
         height: Math.max(0, root.height - y)
         clip: true
-        Repeater {
-            model: root.visible ? root.controller?.tempos ?? [] : []
-            delegate: Rectangle {
-                id: tempoBadge
-                required property var modelData
-                objectName: "visualTempoBadge_" + modelData.index
-                visible: modelData.second >= root.startSecond && modelData.second <= root.endSecond
-                width: root.gutter - 21
-                height: 20
-                x: root.gutter - width - 2
-                y: Math.max(0, Math.min(parent.height - height, root.yAt(modelData.second) - root.header - height / 2))
-                radius: height / 2
-                color: modelData.initial ? "#22596b" : "#654383"
-                border.color: modelData.initial ? "#82cdd8" : "#c8a5e8"
-                Text {
-                    anchors.fill: parent
-                    anchors.margins: 2
-                    text: tempoBadge.modelData.bpm + " BPM"
-                    font.pixelSize: 11
-                    minimumPixelSize: 8
-                    fontSizeMode: Text.Fit
-                    font.weight: Font.DemiBold
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    color: "#ffffff"
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: event => {
-                        singleClick.stop()
-                        if (event.button === Qt.RightButton) {
-                            if (!tempoBadge.modelData.initial)
-                                root.controller.activateTempo(tempoBadge.modelData.index, tempoBadge.modelData.epoch, true)
-                        } else {
-                            // Seeking moves this badge. Wait until a second click has been ruled out.
-                            singleClick.point = tempoBadge.modelData
-                            singleClick.restart()
-                        }
-                    }
-                    onDoubleClicked: event => {
-                        if (event.button === Qt.LeftButton) root.editTempo(tempoBadge.modelData)
+        Item {
+            id: badges
+            anchors.fill: parent
+            Repeater {
+                model: root.visible ? root.controller?.tempos ?? [] : []
+                delegate: Rectangle {
+                    id: tempoBadge
+                    required property var modelData
+                    objectName: "visualTempoBadge_" + modelData.index
+                    visible: modelData.second >= root.startSecond && modelData.second <= root.endSecond
+                    width: root.gutter - 21
+                    height: 20
+                    x: root.gutter - width - 2
+                    y: Math.max(0, Math.min(parent.height - height, root.yAt(modelData.second) - root.header - height / 2))
+                    radius: height / 2
+                    color: modelData.initial ? "#22596b" : "#654383"
+                    border.color: modelData.initial ? "#82cdd8" : "#c8a5e8"
+                    Text {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        text: tempoBadge.modelData.bpm + " BPM"
+                        font.pixelSize: 11
+                        minimumPixelSize: 8
+                        fontSizeMode: Text.Fit
+                        font.weight: Font.DemiBold
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: "#ffffff"
                     }
                 }
             }
+        }
+        MouseArea {
+            id: railPointer
+            anchors.fill: parent
+            hoverEnabled: true
+            preventStealing: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: pressed && draggingView ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            property real pressY: 0
+            property real pressAnchor: 0
+            property int pressEpoch: -1
+            property var point: null
+            property bool draggingView: false
+            onPressed: mouse => {
+                point = badges.childAt(mouse.x, mouse.y)?.modelData ?? null
+                if (!point && root.hitAt(mouse.x, mouse.y + root.header)) {
+                    mouse.accepted = false
+                    return
+                }
+                singleClick.stop()
+                pressY = mouse.y
+                pressAnchor = root.anchor
+                pressEpoch = root.controller.mapEpoch
+                draggingView = false
+            }
+            function panDrag(y) {
+                if (pressEpoch !== root.controller.mapEpoch) return
+                const delta = y - pressY
+                if (!draggingView && Math.abs(delta) < Qt.styleHints.startDragDistance) return
+                draggingView = true
+                root.panTo(pressAnchor + delta / root.pixelsPerSecond)
+            }
+            onPositionChanged: mouse => { if (pressedButtons & Qt.LeftButton) panDrag(mouse.y) }
+            onReleased: mouse => { if (mouse.button === Qt.LeftButton) panDrag(mouse.y) }
+            onClicked: event => {
+                if (draggingView || pressEpoch !== root.controller.mapEpoch) return
+                root.forceActiveFocus()
+                if (event.button === Qt.RightButton) {
+                    if (point && !point.initial) root.controller.activateTempo(point.index, point.epoch, true)
+                } else if (point) {
+                    // Seeking moves the badge. Wait for a possible double-click.
+                    singleClick.point = point
+                    singleClick.restart()
+                } else {
+                    const target = root.placementAt(event.y + root.header)
+                    if (target) root.controller.seekGrid(target.second)
+                }
+            }
+            onDoubleClicked: event => {
+                if (point && !draggingView && event.button === Qt.LeftButton && pressEpoch === root.controller.mapEpoch)
+                    root.editTempo(point)
+            }
+            onCanceled: { draggingView = false; point = null; pressEpoch = -1 }
         }
         Rectangle {
             visible: !!root.editingTempo

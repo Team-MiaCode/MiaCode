@@ -11,6 +11,7 @@
 #include <QSignalSpy>
 #include <QScopedValueRollback>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QTest>
 #include <QtTest/qtestwheel.h>
 #include <QQuickImageProvider>
@@ -590,6 +591,55 @@ private slots:
         QCOMPARE(area->property("zoom").toDouble(), 0.5);
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(document.documentRevision(), revision);
+    }
+
+    void tempoRailDrag_data()
+    {
+        QTest::addColumn<bool>("onBadge");
+        QTest::newRow("empty rail") << false;
+        QTest::newRow("tempo badge") << true;
+    }
+
+    void tempoRailDrag()
+    {
+        QFETCH(bool, onBadge);
+        document.setChartText("(120){4}1,(180){4}2,");
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
+            {"width", 360}, {"height", 427}, {"transportEnd", 6}, {"ink", "white"}, {"muted", "gray"},
+            {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(360, 427);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* badge = findItem(tracks.get(), "visualTempoBadge_1");
+        QVERIFY(badge);
+        const QPoint start = onBadge ? badge->mapToScene(badge->boundingRect().center()).toPoint() : QPoint(10, 180);
+        const auto anchor = [&] { return tracks->property("anchor").toDouble(); };
+        controller.press(0, 1);
+        controller.release(1);
+        const auto revision = document.documentRevision();
+        const auto tempos = controller.tempos();
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, start);
+        QTest::mouseMove(window.get(), start + QPoint(0, 45));
+        QTRY_COMPARE(anchor(), 1.70);
+        QTest::mouseMove(window.get(), start - QPoint(0, 35));
+        QTRY_COMPARE(anchor(), 0.90);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, start - QPoint(0, 35));
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+        QCOMPARE(anchor(), 0.90);
+        QCOMPARE(seeks.size(), 0);
+        QCOMPARE(edits.size(), 0);
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(controller.selectedNote(), 0);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(controller.tempos(), tempos);
     }
 
     void shiftWheelPansView()
