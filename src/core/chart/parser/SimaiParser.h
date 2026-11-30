@@ -6,6 +6,8 @@
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/chart/model/TimelineData.h"
 
+namespace miacode::simai { struct ChartEditMap; }
+
 struct SimaiMessage {
     int line = 1;
     int col = 1;
@@ -60,6 +62,10 @@ public:
     static SimaiParseResult parseForTimeline(
         const QString& text,
         const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata());
+    // Source mapping is opt-in. Existing playback and export callers keep chart-relative times.
+    static SimaiParseResult parseForTimeline(
+        const QString& text, const miacode::simai::SimaiTimingMetadata& timingMetadata,
+        miacode::simai::ChartEditMap& editMap, double firstSeconds);
     static SimaiParseResult validateSyntax(
         const QString& text,
         const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata());

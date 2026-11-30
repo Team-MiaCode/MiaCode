@@ -1,0 +1,25 @@
+#pragma once
+
+#include "core/chart/model/ChartEditMap.h"
+#include "editor/SimaiTextEditPolicy.h"
+
+namespace miacode::editor {
+
+// Construct at command delivery with the live workspace identity and text.
+// A rejected command returns a transaction with hasEdit == false.
+struct VisualChartEdit {
+    const simai::ChartEditMap& map;
+    const QString& currentText;
+    simai::ChartEditVersion currentVersion;
+
+    SimaiTextEditTransaction addTap(int slotId, int key) const;
+    SimaiTextEditTransaction removeTap(int noteId) const;
+    SimaiTextEditTransaction moveTapKey(int noteId, int newKey) const;
+    SimaiTextEditTransaction toggleTapModifier(int noteId, QChar modifier) const;
+
+private:
+    bool current() const;
+    const simai::ChartEditNote* editableNote(int noteId) const;
+};
+
+} // namespace miacode::editor

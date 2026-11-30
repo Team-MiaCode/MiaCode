@@ -609,6 +609,7 @@ void parseToken(ParseState* state, const QString& token, int lineNumber, int col
         for (int i = 0; i < token.size(); ++i) {
             miacode::task::CancellationScope::checkpoint();
             parseTapOrHoldToken(state, token.mid(i, 1), lineNumber, column + i, groupIndices);
+            if (state->editMap) state->editMap->notePart(i, 1, &state->result.noteMarkers.constLast());
         }
         return;
     }
@@ -731,9 +732,12 @@ void markOpenIntervalMatches(
 SimaiParseResult parseInternal(
     const QString& text,
     bool strictMode,
-    const miacode::simai::SimaiTimingMetadata& timingMetadata)
+    const miacode::simai::SimaiTimingMetadata& timingMetadata,
+    miacode::simai::ChartEditMapBuilder* editMap = nullptr)
 {
     ParseState state;
+    state.editMap = editMap;
+    int lineStart = 0;
     state.strictMode = strictMode;
     applyInitialTimingMetadata(&state, timingMetadata);
 
@@ -769,7 +773,10 @@ SimaiParseResult parseInternal(
         const int parsedTokenColumn = tokenColumn;
         const int parsedTokenEndCol = tokenColumn + token.size() - 1;
         const int noteCountBefore = state.result.noteMarkers.size();
+        if (editMap) editMap->beginToken(lineStart + tokenColumn - 1, token.size());
         parseToken(&state, token, lineNumber, tokenColumn, &currentGroup);
+        if (editMap) editMap->finishToken(state.result.noteMarkers.size() > noteCountBefore
+            ? &state.result.noteMarkers.constLast() : nullptr);
         if (state.result.noteMarkers.size() > noteCountBefore) {
             warnMissingExplicitSubdivision(&state);
             pendingLineEndNoteCol = parsedTokenColumn;
@@ -858,6 +865,7 @@ SimaiParseResult parseInternal(
     };
     for (int lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
         miacode::task::CancellationScope::checkpoint();
+        if (editMap && lineIndex > 0) lineStart += lines.at(lineIndex - 1).size() + 1;
         QString line = lines.at(lineIndex);
         if (line.endsWith('\r')) {
             line.chop(1);
@@ -906,6 +914,7 @@ SimaiParseResult parseInternal(
 
             if (ch == QChar('(')) {
                 flushToken(lineNumber);
+                if (editMap) editMap->timingDirective();
                 int close = line.indexOf(')', i + 1);
                 if (close < 0) {
                     appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kUnterminatedBpmBlock());
@@ -932,6 +941,7 @@ SimaiParseResult parseInternal(
 
             if (ch == QChar('{')) {
                 flushToken(lineNumber);
+                if (editMap) editMap->timingDirective();
                 int close = line.indexOf('}', i + 1);
                 if (close < 0) {
                     appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kUnterminatedBeatBlock());
@@ -985,6 +995,7 @@ SimaiParseResult parseInternal(
                 // through to the generic invalid-token path.
                 if (ch == QChar('<') && line.mid(i, 4) == QStringLiteral("<HS*")) {
                     flushToken(lineNumber);
+                    if (editMap) editMap->timingDirective();
                     const int close = line.indexOf('>', i + 4);
                     if (close < 0) {
                         appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kUnterminatedHsBracket());
@@ -1026,6 +1037,7 @@ SimaiParseResult parseInternal(
                     continue;
                 }
                 flushToken(lineNumber);
+                if (editMap) editMap->separator(lineStart + i, 1);
                 clearPendingLineEndNote();
                 if (strictMode) {
                     pendingSeparatorCol = i + 1;
@@ -1052,6 +1064,7 @@ SimaiParseResult parseInternal(
                     continue;
                 }
                 flushToken(lineNumber);
+                if (editMap) editMap->separator(lineStart + i, runEnd - i);
                 clearPendingLineEndNote();
                 finalizeEachGroup(&state, currentGroup);
                 currentGroup.clear();
@@ -1083,6 +1096,7 @@ SimaiParseResult parseInternal(
                 marker.sourceCol = qMax(1, i + 1);
                 marker.major = false;
                 state.result.beatMarkers.append(marker);
+                if (editMap) editMap->finishSlot(lineStart + i, marker.second, state.result.errors.size());
                 state.result.durationSeconds = qMax(state.result.durationSeconds, state.second);
                 state.second += noteStepSeconds(state.bpm, state.beats);
                 advanceMeasureLinesTo(state.second);
@@ -1119,6 +1133,7 @@ SimaiParseResult parseInternal(
         eachOperandPending = false;
 
         flushToken(lineNumber);
+        if (editMap) editMap->endLine();
         warnLineEndNoteMissingComma(lineNumber, lineIndex + 1);
         finalizeEachGroup(&state, currentGroup);
         currentGroup.clear();
@@ -1126,6 +1141,7 @@ SimaiParseResult parseInternal(
 
     warnMissingExplicitSubdivision(&state);
 
+    if (editMap) editMap->finishBody();
     if (strictMode) {
         runStrictFormatChecks(&state, lines);
     }
@@ -1494,6 +1510,14 @@ SimaiParseResult SimaiParser::parseForTimeline(
     MC_OP("SimaiParser::parseForTimeline");
     _mc_op_.note(QStringLiteral("text_len=%1").arg(text.size()));
     return parseInternal(text, false, timingMetadata);
+}
+
+SimaiParseResult SimaiParser::parseForTimeline(
+    const QString& text, const miacode::simai::SimaiTimingMetadata& timingMetadata,
+    miacode::simai::ChartEditMap& editMap, double firstSeconds)
+{
+    miacode::simai::ChartEditMapBuilder builder(editMap, text, firstSeconds);
+    return parseInternal(text, false, timingMetadata, &builder);
 }
 
 SimaiParseResult SimaiParser::validateSyntax(

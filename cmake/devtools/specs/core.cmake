@@ -97,6 +97,18 @@ miacode_add_dev_tool(muri_spec TEST
     INCLUDES src
 )
 
+miacode_add_dev_tool(chart_edit_map_spec TEST
+    SOURCES src/tools/simai_parser/ChartEditMapSpec.cpp
+    LIBS miacode_chart Qt6::Core
+    INCLUDES src
+)
+
+miacode_add_dev_tool(visual_chart_edit_spec TEST
+    SOURCES src/tools/editor/VisualChartEditSpec.cpp
+    LIBS miacode_editor_core Qt6::Core
+    INCLUDES src
+)
+
 miacode_add_dev_tool(touch_pad_authoring_edit_spec TEST
     SOURCES
         src/tools/editor/TouchPadAuthoringEditSpec.cpp

@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QString>
+#include <QVector>
+
+namespace miacode::simai {
+
+// IDs are vector indices local to this published version.
+struct ChartEditVersion {
+    quint64 revision = 0;
+    quint64 documentOpenGeneration = 0;
+    int difficultyId = 0;
+    bool operator==(const ChartEditVersion&) const = default;
+};
+
+struct ChartSourceRange {
+    int start = 0;
+    int end = 0; // exclusive UTF-16 offset within the difficulty body
+};
+
+struct ChartEditNote {
+    ChartSourceRange range;
+    ChartSourceRange token; // enclosing shorthand or shared-head expression
+    ChartSourceRange separatorBefore; // separator before this token, if any
+    int slotId = -1;
+    int parseOrder = -1; // joins the playback marker after time/lane sorting
+    int key = 0;
+    int endKey = 0;
+    QString kind;
+    QString touchPad;
+    bool isBreak = false;
+    bool isEx = false;
+    bool isMine = false;
+    bool isFirework = false;
+    bool starTap = false;
+    bool doubleStarTap = false;
+    bool headBreak = false;
+    bool trackBreak = false;
+    bool headEx = false;
+    bool headMine = false;
+    bool trackMine = false;
+    bool editable = false;
+};
+
+struct BeatSlot {
+    ChartSourceRange range; // between real commas, excluding the terminating comma
+    double second = 0.0; // media time including &first
+    int insertionPoint = 0;
+    int firstNote = 0;
+    int noteCount = 0;
+    bool editable = false;
+};
+
+struct ChartEditMap {
+    ChartEditVersion version;
+    QString source;
+    QVector<BeatSlot> beatSlots;
+    QVector<ChartEditNote> notes;
+};
+
+} // namespace miacode::simai

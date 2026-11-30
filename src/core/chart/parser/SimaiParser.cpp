@@ -1,4 +1,5 @@
 #include "core/chart/parser/SimaiParser.h"
+#include "core/chart/parser/ChartEditMapBuilder.h"
 
 #include "common/TaskCancellation.h"
 
@@ -40,6 +41,7 @@ constexpr double kTouchOnSlideThresholdSeconds = 24.0 / kJudgeTps;
 constexpr double kTimelineEpsilon = 1e-6;
 
 struct ParseState {
+    miacode::simai::ChartEditMapBuilder* editMap = nullptr;
     double bpm = kDefaultBpm;
     int beats = kDefaultBeats;
     double second = 0.0;

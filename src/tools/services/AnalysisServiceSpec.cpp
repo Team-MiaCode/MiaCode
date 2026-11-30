@@ -77,7 +77,17 @@ bool verifyProductionPublicationDropsStaleWork(QTextStream& out)
         oldAvailable = oldAvailable
             || (publication.revision == opened.revision && publication.available);
     }
-    return expect(opened.accepted && edited.accepted && openedPending && editedPending,
+    const auto& map = service.parsedSnapshot().editMap;
+    const bool publishedMap = map.version.revision == edited.revision
+        && map.version.documentOpenGeneration == workspace.snapshot().documentOpenGeneration
+        && map.version.difficultyId == 5 && map.notes.size() == 1 && map.notes.first().key == 3
+        && map.beatSlots.size() == 1 && map.beatSlots.first().second == 1.25;
+    const auto metadataEdit = workspace.updateDocumentField(miacode::ChartWorkspaceDocumentField::Title,
+                                                            QStringLiteral("new title"));
+    return expect(publishedMap && metadataEdit
+                      && service.parsedSnapshot().editMap.version.revision == workspace.snapshot().revision,
+                  QStringLiteral("edit map follows parse publication and metadata-only reuse"), out)
+        && expect(opened.accepted && edited.accepted && openedPending && editedPending,
                   QStringLiteral("each workspace identity atomically publishes pending before analysis"), out)
         && expect(!oldAvailable,
                   QStringLiteral("a completed old worker never publishes after a newer identity is requested"), out)
