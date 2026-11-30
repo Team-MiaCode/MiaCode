@@ -4,6 +4,7 @@
 #include "timeline/quick/TimelineQuickStateBridge.h"
 #include "tools/ui/TestDocumentBridge.h"
 
+#include <QInputMethodEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
@@ -94,12 +95,96 @@ private slots:
 
     void init()
     {
+        workspace.setPlaybackReadOnly(false);
         controller.setEnabled(false);
         QVERIFY(workspace.openSource("&first=1.25\n&inote_5=(120){4}12/3h[4:1]/7x,,8,", {}, 5).accepted);
         controller.setPlayhead(1.25);
         controller.setEnabled(true);
         QTRY_COMPARE(controller.slotId(), 0);
         QCOMPARE(source->editorText(), document.chartText());
+    }
+
+    void playbackDiscardsDragAndProtectsHistory()
+    {
+        const auto original = document.chartText();
+        controller.transformSlot("rotate_cw_45");
+        QTRY_COMPARE(controller.slotId(), 0);
+        const auto edited = document.chartText();
+        QVERIFY(edited != original && source->canUndo());
+        controller.press(0, 2);
+        controller.move(5);
+        QCOMPARE(controller.dragKey(), 5);
+
+        const auto revision = document.documentRevision();
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QSignalSpy history(&controller, &VisualChartEditorController::historyRequested);
+        workspace.setPlaybackReadOnly(true);
+        QVERIFY(controller.playbackReadOnly() && source->property("readonly").toBool());
+        QCOMPARE(controller.dragKey(), 0);
+        controller.removeSelected();
+        controller.toggleModifier("b");
+        controller.transformSlot("mirror_lr");
+        controller.setStartBpm(155);
+        controller.setPointBpm(145);
+        controller.setOffset(3);
+        controller.press(0, 2);
+        controller.releaseDelete();
+        controller.setPlayhead(1.75);
+        QCOMPARE(controller.slotId(), 1);
+        controller.press(-1, 6);
+        controller.release(6);
+        controller.requestHistory(false);
+        source->undo();
+        document.setMetadataFirst("4");
+        document.setChartText("8,");
+        QVERIFY(!workspace.replaceSource("&inote_5=7,").accepted);
+        QKeyEvent typed(QEvent::KeyPress, Qt::Key_5, Qt::NoModifier, "5");
+        QCoreApplication::sendEvent(source.get(), &typed);
+        QInputMethodEvent ime;
+        ime.setCommitString("8");
+        QCoreApplication::sendEvent(source.get(), &ime);
+        QCOMPARE(history.size(), 0);
+        QCOMPARE(edits.size(), 0);
+        QCOMPARE(document.chartText(), edited);
+        QCOMPARE(source->editorText(), edited);
+        QCOMPARE(document.documentRevision(), revision);
+
+        workspace.setPlaybackReadOnly(false);
+        controller.release(5);
+        QCOMPARE(edits.size(), 0);
+        QVERIFY(!source->property("readonly").toBool());
+        controller.requestHistory(false);
+        QCOMPARE(document.chartText(), original);
+        controller.requestHistory(true);
+        QCOMPARE(document.chartText(), edited);
+    }
+
+    void playbackLockFollowsDifficultyAndCancelsComposition()
+    {
+        QVERIFY(workspace.addDifficulty(6));
+        QVERIFY(workspace.replaceDifficultyChart(6, "7,"));
+        document.selectDifficulty(5);
+        const auto original = document.chartText();
+        QInputMethodEvent preedit("8", {});
+        QCoreApplication::sendEvent(source.get(), &preedit);
+        QVERIFY(source->imeComposing());
+        QCOMPARE(document.chartText(), original);
+        workspace.setPlaybackReadOnly(true);
+        QVERIFY(!source->imeComposing());
+        QCOMPARE(source->send(SCI_GETLENGTH), original.toUtf8().size());
+        QCOMPARE(source->editorText(), original);
+        QCOMPARE(document.chartText(), original);
+        document.selectDifficulty(6);
+        QCOMPARE(source->editorText(), "7,");
+        QVERIFY(source->property("readonly").toBool());
+        document.selectDifficulty(5);
+        QCOMPARE(source->editorText(), original);
+        QVERIFY(source->property("readonly").toBool());
+        workspace.setPlaybackReadOnly(false);
+        document.selectDifficulty(6);
+        QVERIFY(!source->property("readonly").toBool());
+        document.setChartText("8,");
+        QCOMPARE(source->editorText(), "8,");
     }
 
     void slotTransform_data()
@@ -389,6 +474,14 @@ private slots:
         };
         openEditor(badge(1));
         QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(window.get(), Qt::Key_9);
+        workspace.setPlaybackReadOnly(true);
+        QTRY_VERIFY(!input->isVisible());
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, center(badge(1)));
+        workspace.setPlaybackReadOnly(false);
+        QCOMPARE(document.documentRevision(), revision);
+        openEditor(badge(1));
+        QTRY_VERIFY(input->hasActiveFocus());
         QTest::keyClick(window.get(), Qt::Key_2);
         QTest::keyClick(window.get(), Qt::Key_0);
         QTest::keyClick(window.get(), Qt::Key_5);
@@ -517,6 +610,14 @@ private slots:
             QTest::keySequence(window.get(), QKeySequence::SelectAll);
             for (const auto digit : digits) QTest::keyClick(window.get(), digit);
         };
+        enter(start, {Qt::Key_9, Qt::Key_0});
+        const auto revision = document.documentRevision();
+        workspace.setPlaybackReadOnly(true);
+        QVERIFY(!start->isEnabled() && !offset->isEnabled() && !apply->isEnabled());
+        QCOMPARE(start->property("text").toString(), "120");
+        workspace.setPlaybackReadOnly(false);
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(start->isEnabled());
         enter(start, {Qt::Key_1, Qt::Key_5, Qt::Key_0});
         QTest::keyClick(window.get(), Qt::Key_Return);
         QTRY_COMPARE(controller.initialBpm(), 150.0);

@@ -14,6 +14,7 @@ namespace miacode::ui {
 class VisualChartEditorController final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool playbackReadOnly READ playbackReadOnly NOTIFY playbackReadOnlyChanged)
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(bool mapReady READ mapReady NOTIFY mapChanged)
     Q_PROPERTY(int mapEpoch READ mapEpoch NOTIFY mapChanged)
@@ -31,6 +32,7 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(int selectedNote READ selectedNote NOTIFY selectionChanged)
     Q_PROPERTY(int dragKey READ dragKey NOTIFY selectionChanged)
 public:
+    bool playbackReadOnly() const;
     VisualChartEditorController(ChartWorkspace& workspace, AnalysisService& analysis, QObject* parent = nullptr);
     bool enabled() const { return enabled_; }
     void setEnabled(bool value);
@@ -82,6 +84,7 @@ public:
     Q_INVOKABLE int ringKey(QRectF field, QPointF point) const;
 
 signals:
+    void playbackReadOnlyChanged();
     void enabledChanged();
     void defaultsChanged();
     void seekRequested(double second);

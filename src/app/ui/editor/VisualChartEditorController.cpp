@@ -19,7 +19,19 @@ VisualChartEditorController::VisualChartEditorController(ChartWorkspace& workspa
     : QObject(parent), workspace_(workspace), analysis_(analysis)
 {
     connect(&workspace_, &ChartWorkspace::changed, this, &VisualChartEditorController::refreshSnapshot);
+    connect(&workspace_, &ChartWorkspace::playbackReadOnlyChanged, this, [this] {
+        if (playbackReadOnly()) {
+            restore_.reset();
+            cancelGesture();
+        }
+        emit playbackReadOnlyChanged();
+    });
     connect(&analysis_, &AnalysisService::parseReady, this, &VisualChartEditorController::refreshSnapshot);
+}
+
+bool VisualChartEditorController::playbackReadOnly() const
+{
+    return workspace_.playbackReadOnly();
 }
 
 simai::ChartEditVersion VisualChartEditorController::liveVersion() const
@@ -260,10 +272,10 @@ double VisualChartEditorController::stepSecond(double second, int div, int steps
 
 void VisualChartEditorController::beginGridPress(simai::ChartBeat beat, double second, int key)
 {
-    if (!beat.d || key < 1 || key > 8 || !enabled_ || map_.version != liveVersion()) return;
+    if (playbackReadOnly() || !beat.d || key < 1 || key > 8 || !enabled_ || map_.version != liveVersion()) return;
     const auto version = map_.version;
     seekGrid(second);
-    if (version != map_.version || version != liveVersion()) return;
+    if (playbackReadOnly() || version != map_.version || version != liveVersion()) return;
     if (slot_ >= 0) { press(-1, key); return; }
     press_ = Press{version, -1, -1, key, beat, division_};
     selected_ = -1;
@@ -359,7 +371,7 @@ void VisualChartEditorController::seekSlot(int id)
 void VisualChartEditorController::pressSlot(int slot, int noteId, int key)
 {
     const auto version = map_.version;
-    if (slot < 0 || slot >= slotCount()) return;
+    if (playbackReadOnly() || slot < 0 || slot >= slotCount()) return;
     if (slot != slot_ || playhead_ != map_.beatSlots.at(slot).second) seekSlot(slot);
     if (slot == slot_ && version == map_.version) press(noteId, key);
 }
@@ -392,7 +404,7 @@ QVariantList VisualChartEditorController::notesForSlot(int id) const
 void VisualChartEditorController::press(int id, int key)
 {
     cancelGesture();
-    if (!enabled_ || !mapReady() || map_.version != liveVersion()) return;
+    if (playbackReadOnly() || !enabled_ || !mapReady() || map_.version != liveVersion()) return;
     if (slot_ < 0 || (id < 0 && std::abs(playhead_ - slotSecond()) > 1e-7)) {
         const auto index = nearestGrid(playhead_, division_);
         if (id < 0 && index.section >= 0) beginGridPress(beatOf(index, division_), timeOf(index, division_), key);
@@ -481,7 +493,7 @@ void VisualChartEditorController::removeSelected()
 
 void VisualChartEditorController::toggleModifier(const QString& modifier)
 {
-    if (!enabled_ || press_ || !mapReady() || map_.version != liveVersion()
+    if (playbackReadOnly() || !enabled_ || press_ || !mapReady() || map_.version != liveVersion()
         || (modifier != "b" && modifier != "x")) return;
     if (!inSlot(selected_)) {
         bool& value = modifier == "b" ? defaultBreak_ : defaultEx_;
@@ -508,7 +520,7 @@ void VisualChartEditorController::transformSlot(const QString& action)
 
 void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection)
 {
-    if (!transaction.hasEdit) return;
+    if (playbackReadOnly() || !transaction.hasEdit) return;
     // The bridge commits synchronously. The workspace change clears the old
     // gesture immediately, then parseReady may restore this one selected item.
     const auto version = map_.version;
@@ -521,7 +533,7 @@ void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction&
 
 void VisualChartEditorController::requestHistory(bool redo)
 {
-    if (enabled_) { cancelGesture(); emit historyRequested(redo); }
+    if (enabled_ && !playbackReadOnly()) { cancelGesture(); emit historyRequested(redo); }
 }
 
 QRectF VisualChartEditorController::playfield(QSizeF size, double scale) const

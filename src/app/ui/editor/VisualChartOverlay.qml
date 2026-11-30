@@ -88,6 +88,7 @@ Item {
     }
 
     MouseArea {
+        enabled: !root.controller?.playbackReadOnly
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
@@ -129,6 +130,7 @@ Item {
     }
 
     function editKey(event) {
+        if (controller?.playbackReadOnly) return ""
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""

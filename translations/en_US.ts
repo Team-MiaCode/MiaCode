@@ -3845,6 +3845,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Classic editor</source>
         <translation>Classic editor</translation>
     </message>
+    <message id="visual.playback_readonly">
+        <source>Pause preview to edit</source>
+        <translation>Pause preview to edit</translation>
+    </message>
     <message id="visual.tracks">
         <source>Key tracks</source>
         <translation>Key tracks</translation>

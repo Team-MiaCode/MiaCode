@@ -261,6 +261,7 @@ Item {
 
     component DifficultyHeaderField: Item {
         id: fieldGroup
+        enabled: !root.documentSession.playbackReadOnly
 
         required property string labelText
         required property string value
@@ -298,8 +299,10 @@ Item {
                     ? Math.max(0, fieldGroup.width - x)
                     : editorWidth
             text: fieldGroup.value
+            onEnabledChanged: if (!enabled && root.documentSession.playbackReadOnly)
+                text = Qt.binding(() => fieldGroup.value)
             onTextEdited: if (!fieldGroup.commitOnEditingFinished) fieldGroup.committed(text)
-            onEditingFinished: if (fieldGroup.commitOnEditingFinished) fieldGroup.committed(text)
+            onEditingFinished: if (fieldGroup.commitOnEditingFinished && !root.documentSession.playbackReadOnly) fieldGroup.committed(text)
         }
     }
 
@@ -430,6 +433,7 @@ Item {
 
         ColumnLayout {
             id: metadataColumn
+            enabled: !root.documentSession.playbackReadOnly
             x: Theme.dialogPadding
             y: Theme.dialogPadding
             width: Math.max(0, parent.width - 2 * Theme.dialogPadding)
@@ -726,7 +730,9 @@ Item {
                 backgroundColor: Theme.colors.background.panel
                 outlined: true
                 text: field.value
-                onEditingFinished: field.committed(text)
+                onEnabledChanged: if (!enabled && root.documentSession.playbackReadOnly)
+                    text = Qt.binding(() => field.value)
+                onEditingFinished: if (!root.documentSession.playbackReadOnly) field.committed(text)
             }
             RowLayout {
                 id: trailingSlot

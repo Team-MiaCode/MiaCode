@@ -203,11 +203,22 @@ bool verifyTouchAuthoringDoesNotNeedEditorFocus(QTextStream& err)
                        && requests.first().at(5).toInt() == 4,
                    QStringLiteral("the touch request carries the published anchor and caret"), err);
 
+    // Playback can start and pause again before a queued pad click is delivered.
+    ok &= require(controller.requestTouchPadAuthoring("A1", ','), QStringLiteral("queue paused pad click"), err);
+    controller.setTouchPadReadOnly(true);
+    ok &= require(!controller.requestTouchPadAuthoring("A2", ','), QStringLiteral("reject playing pad click"), err);
+    controller.setTouchPadReadOnly(false);
+    flush();
+    ok &= require(requests.count() == 1, QStringLiteral("discard the interrupted pad gesture"), err);
+    controller.setTouchPadControlHold(true);
+    flush();
+    holds.clear();
+
     // IME composition still owns the caret, focused or not.
     controller.setEditorContext(kDifficulty, kRevision, 4, 4, false, true, 1, 5, false);
     flush();
     ok = ok
-        && require(holds.count() == 2 && !holds.last().at(0).toBool()
+        && require(holds.count() == 1 && !holds.last().at(0).toBool()
                        && !controller.requestTouchPadAuthoring(QStringLiteral("B7"), QLatin1Char('/')),
                    QStringLiteral("IME composition releases the hold and refuses touch clicks"), err);
     return ok;

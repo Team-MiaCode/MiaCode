@@ -86,6 +86,7 @@ void miacode::runtime::PlaybackCoordinator::cancelPreviewStartupSync(const char*
         state_.previewStartupRequestedSecond_ = 0.0;
         state_.previewStartupVisualSecond_ = 0.0;
         playbackState_.previewStartupPreparedSecond_ = 0.0;
+        syncPlaybackEditLock();
     }
     if (hadPendingPause) {
         appendPreviewPlaybackLog(
@@ -581,7 +582,7 @@ void miacode::runtime::PlaybackCoordinator::finalizeQtPreviewPlaybackStart(doubl
         playbackState_.pauseSecond_, effectiveStartSecond, playbackState_.playing_, "finalize_qt_preview_playback_start");
     playbackState_.qtPreviewElapsed_.restart();
     state_.qtPreviewTimelineElapsed_.restart();
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), true);
+    setPlayingFlag(true);
     services_.editorSync().setPlaybackActive(true);
     services_.analysis().setDiagnosticsDeferred(true);
     if (state_.previewSfxRuntime_ != nullptr) {
@@ -693,7 +694,7 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(PauseSec
     clearPreviewPlayingRetainedSeek();
     pausePreviewStageMediaRoutePlayback();
     stopQtPreviewTimers();
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
     services_.editorSync().setPlaybackActive(false);
     services_.analysis().setDiagnosticsDeferred(false);
     miacode::runtime::shared::writePreviewPauseSecond(
@@ -1108,7 +1109,7 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackForReanchor()
     // Spec: pause-for-reanchor lands in 暂停-R, so request R-centring.
     state_.qtPreviewPendingTimelineCenterView_ = true;
     state_.qtPreviewTimelineDirty_ = true;
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
     services_.editorSync().setPlaybackActive(false);
     services_.analysis().setDiagnosticsDeferred(false);
     if (state_.scene_ != nullptr) {
@@ -1172,7 +1173,7 @@ void miacode::runtime::PlaybackCoordinator::anchorQtPreviewPlaybackToSecond(doub
     state_.qtPreviewPendingTimelineSecond_ = clampedSecond;
     state_.qtPreviewPendingTimelineCenterView_ = centerView;
     state_.qtPreviewTimelineDirty_ = true;
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
     services_.editorSync().setPlaybackActive(false);
     services_.analysis().setDiagnosticsDeferred(false);
     if (state_.scene_ != nullptr) {
@@ -1221,7 +1222,7 @@ void miacode::runtime::PlaybackCoordinator::updatePauseButtonAppearance()
 {
     // The play/pause presentation changed, and the QML transport's button reads
     // the same condition this one does — playing_ OR the export
-    // intro's lead-in. setPreviewPlayingFlag announces the first; nothing
+    // intro's lead-in. setPlayingFlag announces the first; nothing
     // announced the second, so the intro played with the transport still
     // showing a play button. The QML shell listens to the notification below;
     // there is no legacy widget presentation to update here.

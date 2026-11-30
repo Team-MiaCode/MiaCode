@@ -79,6 +79,13 @@ ChartWorkspace::ChartWorkspace(QObject* parent)
 {
 }
 
+void ChartWorkspace::setPlaybackReadOnly(bool value)
+{
+    if (playbackReadOnly_ == value) return;
+    playbackReadOnly_ = value;
+    emit playbackReadOnlyChanged(value);
+}
+
 ChartWorkspacePreflightResult ChartWorkspace::preflightSource(
     const QString& source, SimaiValidationLocale locale)
 {
@@ -142,7 +149,7 @@ ChartWorkspaceResult ChartWorkspace::openSource(
 
 ChartWorkspaceResult ChartWorkspace::replaceSource(const QString& source)
 {
-    if (!hasDocument_) return reject();
+    if (playbackReadOnly_ || !hasDocument_) return reject();
     const ChartWorkspacePreflightResult preflight =
         preflightSource(source, SimaiValidationLocale::English);
     if (!preflight.accepted) return reject(preflight.issues);
@@ -160,7 +167,7 @@ ChartWorkspaceResult ChartWorkspace::replaceSource(const QString& source)
 
 ChartWorkspaceResult ChartWorkspace::replaceActiveDifficultyChart(const QString& chartText)
 {
-    if (!hasDocument_) return reject();
+    if (playbackReadOnly_ || !hasDocument_) return reject();
     SimaiDifficultyData* difficulty = document_.difficulty(activeDifficultyId_);
     if (difficulty == nullptr) return reject();
     if (difficulty->chart == chartText) return acceptWithoutChange();
@@ -176,7 +183,7 @@ ChartWorkspaceResult ChartWorkspace::replaceActiveDifficultyChart(const QString&
 bool ChartWorkspace::updateDocumentField(
     ChartWorkspaceDocumentField field, const QString& value)
 {
-    if (!hasDocument_) return false;
+    if (playbackReadOnly_ || !hasDocument_) return false;
     if (field == ChartWorkspaceDocumentField::Designer && unifiedDesignerEnabled_) {
         return unifyDesigners(value);
     }
@@ -217,7 +224,7 @@ ChartWorkspaceResult ChartWorkspace::replaceExtraFields(const QString& value)
 ChartWorkspaceResult ChartWorkspace::replaceExtraFields(
     const QString& value, const QString& clockCount)
 {
-    if (!hasDocument_) return reject();
+    if (playbackReadOnly_ || !hasDocument_) return reject();
 
     const QVector<SimaiPropertyIssue> propertyIssues =
         SimaiDocument::invalidPropertyLineNumbers(value);
@@ -247,7 +254,7 @@ ChartWorkspaceResult ChartWorkspace::replaceExtraFields(
 bool ChartWorkspace::updateDifficultyField(
     int difficultyId, ChartWorkspaceDifficultyField field, const QString& value)
 {
-    if (!hasDocument_) return false;
+    if (playbackReadOnly_ || !hasDocument_) return false;
     SimaiDifficultyData* difficulty = document_.difficulty(difficultyId);
     if (difficulty == nullptr) return false;
     if (field == ChartWorkspaceDifficultyField::Designer && unifiedDesignerEnabled_) {
@@ -281,7 +288,7 @@ bool ChartWorkspace::selectDifficulty(int difficultyId)
 
 bool ChartWorkspace::addDifficulty(int difficultyId)
 {
-    if (!hasDocument_ || !SimaiDocument::isDifficultyId(difficultyId)
+    if (playbackReadOnly_ || !hasDocument_ || !SimaiDocument::isDifficultyId(difficultyId)
         || document_.difficulty(difficultyId) != nullptr) {
         return false;
     }
@@ -298,7 +305,7 @@ bool ChartWorkspace::addDifficulty(int difficultyId)
 
 bool ChartWorkspace::removeDifficulty(int difficultyId)
 {
-    if (!hasDocument_ || document_.difficulty(difficultyId) == nullptr) return false;
+    if (playbackReadOnly_ || !hasDocument_ || document_.difficulty(difficultyId) == nullptr) return false;
     document_.removeDifficulty(difficultyId);
     if (activeDifficultyId_ == difficultyId) {
         activeDifficultyId_ = resolveOpenDifficultyId(document_, 0);
@@ -310,7 +317,7 @@ bool ChartWorkspace::removeDifficulty(int difficultyId)
 
 bool ChartWorkspace::unifyDesigners(const QString& canonicalName)
 {
-    if (!hasDocument_) return false;
+    if (playbackReadOnly_ || !hasDocument_) return false;
     bool changed = document_.designer != canonicalName;
     document_.designer = canonicalName;
     const QVector<QPair<int, QString>> designerSlots = document_.perDifficultyDesigners();
@@ -337,7 +344,7 @@ bool ChartWorkspace::setUnifiedDesignerEnabled(bool enabled)
 
 bool ChartWorkspace::setDesignerForSlot(int difficultyId, const QString& name)
 {
-    if (!hasDocument_ || !SimaiDocument::isDifficultyId(difficultyId)) return false;
+    if (playbackReadOnly_ || !hasDocument_ || !SimaiDocument::isDifficultyId(difficultyId)) return false;
     if (unifiedDesignerEnabled_) return unifyDesigners(name);
     if (document_.designerForSlot(difficultyId) == name) return false;
     document_.setDesignerForSlot(difficultyId, name);
@@ -348,7 +355,7 @@ bool ChartWorkspace::setDesignerForSlot(int difficultyId, const QString& name)
 
 bool ChartWorkspace::upsertExtraField(const QString& key, const QString& value)
 {
-    if (!hasDocument_ || key.trimmed().isEmpty()) return false;
+    if (playbackReadOnly_ || !hasDocument_ || key.trimmed().isEmpty()) return false;
     QVector<SimaiRawField> fields = document_.extraFields;
     bool found = false;
     for (SimaiRawField& field : fields) {
@@ -371,7 +378,7 @@ bool ChartWorkspace::upsertExtraField(const QString& key, const QString& value)
 
 bool ChartWorkspace::replaceDifficultyChart(int difficultyId, const QString& chartText)
 {
-    if (!hasDocument_) return false;
+    if (playbackReadOnly_ || !hasDocument_) return false;
     SimaiDifficultyData* difficulty = document_.difficulty(difficultyId);
     if (difficulty == nullptr) return false;
     if (difficulty->chart == chartText) return false;
@@ -414,7 +421,7 @@ ChartWorkspaceResult ChartWorkspace::closeDocument()
 
 ChartWorkspaceResult ChartWorkspace::revertDifficultyChart(int difficultyId)
 {
-    if (!hasDocument_) return reject();
+    if (playbackReadOnly_ || !hasDocument_) return reject();
     if (difficultyId <= 0) {
         if (sourceText_ == savedSourceText_) return acceptWithoutChange();
         document_ = savedDocument_;

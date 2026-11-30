@@ -171,6 +171,7 @@ private:
     void seekPreviewToCaret();
     QRectF positionToRectangle(int position) const;
     void synchronizeDocument();
+    void syncPlaybackReadOnly();
     void textMutated();
     void refreshDecorations();
     void refreshDiagnostics();

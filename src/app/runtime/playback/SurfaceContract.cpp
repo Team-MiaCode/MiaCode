@@ -83,7 +83,7 @@ void miacode::runtime::PlaybackCoordinator::pausePlayback()
     if (state_.playing_ || state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_) {
         pauseQtPreviewPlaybackExact();
     }
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+    setTransportState(PlaybackTransportState::Paused);
     updatePauseButtonAppearance();
 }
 
@@ -149,7 +149,7 @@ void miacode::runtime::PlaybackCoordinator::seek(double second)
     }
     seekPreviewToSecond(second, true);
     if (!state_.playing_ && !exportIntroLeadInPlaying()) {
-        playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+        setTransportState(PlaybackTransportState::Paused);
     }
 }
 
@@ -168,7 +168,7 @@ void miacode::runtime::PlaybackCoordinator::beginScrub()
     if (state_.playing_) {
         pauseQtPreviewPlaybackExact();
     }
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Scrubbing;
+    setTransportState(PlaybackTransportState::Scrubbing);
 }
 
 void miacode::runtime::PlaybackCoordinator::updateScrub(double second, bool centerView)
@@ -235,7 +235,7 @@ void miacode::runtime::PlaybackCoordinator::endScrub(double second, bool centerV
         ui_.previewSeekDebounceTimer_->stop();
     }
     seekPreviewToSecond(clampedSecond, centerView);
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+    setTransportState(PlaybackTransportState::Paused);
     const double appliedSecond = state_.pauseSecond_;
     const double misalignDelta = clampedSecond - appliedSecond;
     if (qAbs(misalignDelta) > kScrubMisalignWarnSeconds) {
@@ -510,7 +510,7 @@ void miacode::runtime::PlaybackCoordinator::prepareForShutdown()
     // the forwarded call re-arm a flag we had already zeroed.
     preview_.preparePreviewForShutdown();
 
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
 
     state_.qtPreviewAwaitingFrameSwap_ = false;
     state_.qtPreviewAwaitingFrameSwapSinceMs_ = -1;

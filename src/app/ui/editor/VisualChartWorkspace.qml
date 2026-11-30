@@ -11,6 +11,7 @@ FocusScope {
     required property var timeline
     readonly property alias previewHost: preview
     readonly property alias codeHost: code
+    readonly property bool canEdit: !!controller?.mapReady && !controller.playbackReadOnly
     property bool codeOpen: false
     property real zoom: 1
     property string iconSkinRevision: ""
@@ -30,7 +31,7 @@ FocusScope {
         if (visible) tracks.forceActiveFocus()
     }
     function shortcut(event) {
-        if (code.activeFocus || !visible || root.Window.window?.activeFocusItem instanceof TextInput) return ""
+        if (!canEdit || code.activeFocus || !visible || root.Window.window?.activeFocusItem instanceof TextInput) return ""
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
@@ -85,7 +86,8 @@ FocusScope {
         Layout.preferredWidth: 75
         Layout.minimumWidth: 0
         Layout.alignment: Qt.AlignVCenter
-        enabled: root.controller?.mapReady ?? false
+        enabled: root.canEdit
+        onEnabledChanged: if (!enabled) resetValue()
         color: root.panelColors.text.primary
         backgroundColor: root.panelColors.background.control
         validator: DoubleValidator {
@@ -103,7 +105,7 @@ FocusScope {
         onModelValueChanged: resetValue()
         onEditingFinished: {
             if (!applyOnFinish) return
-            if (draftEpoch === root.controller.mapEpoch && acceptableInput && (allowNegative || Number(text) > 0))
+            if (root.canEdit && draftEpoch === root.controller.mapEpoch && acceptableInput && (allowNegative || Number(text) > 0))
                 committed(Number(text))
             resetValue()
         }
@@ -256,7 +258,7 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 55
                                 Layout.maximumHeight: 55
-                                enabled: index === 0
+                                enabled: index === 0 && !root.controller?.playbackReadOnly
                                 selected: enabled
                                 Accessible.name: modelData
                                 onClicked: root.controller.press(-1, 0)
@@ -273,7 +275,7 @@ FocusScope {
                                         width: parent.width
                                         horizontalAlignment: Text.AlignHCenter
                                         color: tool.enabled ? root.panelColors.text.primary : root.panelColors.text.secondary
-                                        text: tool.modelData + (tool.enabled ? "" : " · " + qsTrId("visual.pending"))
+                                        text: tool.modelData + (tool.index === 0 ? "" : " · " + qsTrId("visual.pending"))
                                         font.pixelSize: Theme.compactFontSize
                                     }
                                 }
@@ -284,12 +286,13 @@ FocusScope {
                     RowLayout {
                         Layout.fillWidth: true
                         PanelCaption {
-                            text: root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
+                            text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
+                                : root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
                                                 : qsTrId("visual.defaults")
                         }
                         PanelButton {
                             implicitWidth: contentItem.implicitWidth + 8
-                            visible: !!root.selected
+                            visible: root.canEdit && !!root.selected
                             text: qsTrId("visual.deselect")
                             onClicked: root.controller.press(-1, 0)
                         }
@@ -301,7 +304,7 @@ FocusScope {
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
-                            enabled: root.controller?.mapReady && (!root.selected || root.selected.editable)
+                            enabled: root.canEdit && (!root.selected || root.selected.editable)
                             text: qsTrId(modelData === "b" ? "visual.break" : "visual.ex")
                             checked: modelData === "b" ? (root.selected?.isBreak ?? root.controller?.defaultBreak ?? false)
                                 : (root.selected?.isEx ?? root.controller?.defaultEx ?? false)
@@ -310,7 +313,7 @@ FocusScope {
                     }
                     PanelButton {
                         Layout.fillWidth: true
-                        enabled: !!root.selected?.editable
+                        enabled: root.canEdit && !!root.selected?.editable
                         text: qsTrId("visual.delete")
                         onClicked: root.controller.removeSelected()
                     }
@@ -333,7 +336,7 @@ FocusScope {
                                 rightPadding: 2
                                 Tooltip { visible: parent.hovered; text: parent.text }
                                 objectName: "visualTransform_" + modelData
-                                enabled: root.hasTaps
+                                enabled: root.canEdit && root.hasTaps
                                 text: qsTrId((modelData.startsWith("mirror_") ? "visual." : "action.transform.") + modelData)
                                 onClicked: root.controller.transformSlot(modelData)
                             }
@@ -378,7 +381,7 @@ FocusScope {
                             objectName: "visualApplyBpm"
                             text: qsTrId("visual.set_short")
                             Accessible.name: qsTrId("visual.set_bpm")
-                            enabled: root.controller?.mapReady && pointBpm.acceptableInput && Number(pointBpm.text) > 0
+                            enabled: root.canEdit && pointBpm.acceptableInput && Number(pointBpm.text) > 0
                                 && (pointBpm.draftEpoch < 0 || pointBpm.draftEpoch === root.controller.mapEpoch)
                             onClicked: {
                                 root.controller.setPointBpm(Number(pointBpm.text))
@@ -390,8 +393,8 @@ FocusScope {
                             objectName: "visualDeleteBpm"
                             text: qsTrId("metadata.delete")
                             Accessible.name: qsTrId("visual.remove_bpm")
-                            enabled: root.controller?.tempos.some(t => !t.initial
-                                && Math.abs(t.second - root.controller.playheadSecond) < 1e-7) ?? false
+                            enabled: root.canEdit && root.controller.tempos.some(t => !t.initial
+                                && Math.abs(t.second - root.controller.playheadSecond) < 1e-7)
                             onClicked: root.controller.removePointBpm()
                         }
                     }

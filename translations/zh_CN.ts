@@ -3845,6 +3845,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Classic editor</source>
         <translation>返回经典编辑器</translation>
     </message>
+    <message id="visual.playback_readonly">
+        <source>Pause preview to edit</source>
+        <translation>暂停预览后可编辑</translation>
+    </message>
     <message id="visual.tracks">
         <source>Key tracks</source>
         <translation>键轨时间轴</translation>

@@ -353,6 +353,9 @@ public:
     double authoritativeAudioClockSecond() const;
 
 private:
+    void syncPlaybackEditLock();
+    void setPlayingFlag(bool playing);
+    void setTransportState(PlaybackTransportState state);
     bool bottomTabsTabVisibleFromState(RuntimeContext::BottomTabsTabId tabId) const;
     static QString bottomTabsTabIdToString(RuntimeContext::BottomTabsTabId tabId);
     static RuntimeContext::BottomTabsTabId bottomTabsTabIdFromString(const QString& tabId);

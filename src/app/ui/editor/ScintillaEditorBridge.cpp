@@ -248,13 +248,17 @@ void ScintillaEditorBridge::setDocumentSession(DocumentModel* value)
     if (documentSession_) disconnect(documentSession_, nullptr, this, nullptr);
     documentSession_ = value;
     if (value) {
+        connect(value, &DocumentModel::playbackReadOnlyChanged, this, &ScintillaEditorBridge::syncPlaybackReadOnly);
         connect(value, &DocumentModel::chartTextChanged, this, &ScintillaEditorBridge::synchronizeDocument);
         connect(value, &DocumentModel::documentStateChanged, this, &ScintillaEditorBridge::synchronizeDocument);
         connect(value, &DocumentModel::documentReplaced, this, &ScintillaEditorBridge::synchronizeDocument);
         connect(value, &DocumentModel::syntaxIssuesChanged, this, &ScintillaEditorBridge::refreshDiagnostics);
     }
     synchronizeDocument();
-    if (ready_) refreshDiagnostics();
+    if (ready_) {
+        syncPlaybackReadOnly();
+        refreshDiagnostics();
+    }
     scheduleOverviewProjectionRefresh(OverviewAllDirty);
     emit bindingsChanged();
 }
@@ -389,6 +393,27 @@ int ScintillaEditorBridge::cursorColumn() const
 {
     return cursorPosition() - document_.utf16Position(send(SCI_POSITIONFROMLINE, cursorLine() - 1)) + 1;
 }
+void ScintillaEditorBridge::syncPlaybackReadOnly()
+{
+    if (!ready_) return;
+    const bool locked = documentSession_ && documentSession_->playbackReadOnly();
+    if (locked) {
+        if (controller_) controller_->closeCompletion();
+        if (imeComposing_) {
+            QScopedValueRollback guard(handlingIme_, true);
+            QInputMethodEvent cancel;
+            ScintillaQuick_item::inputMethodEvent(&cancel);
+            // Tentative undo may omit the removed bytes from its notification.
+            document_.refresh();
+            QGuiApplication::inputMethod()->reset();
+            imeComposing_ = false;
+            emit imeComposingChanged();
+            publishContext(false);
+        }
+    }
+    send(SCI_SETREADONLY, locked);
+}
+
 void ScintillaEditorBridge::synchronizeDocument()
 {
     if (!ready_ || !documentSession_ || synchronizing_ || handlingIme_) return;
@@ -419,7 +444,13 @@ void ScintillaEditorBridge::synchronizeDocument()
         reportedAnchor_ = reportedCaret_ = -1;
         wheelRemainder_ = 0;
     }
+    // SCI_SETREADONLY belongs to the native document. Release the departing
+    // buffer before switching so cached difficulty tabs can be refreshed.
+    if (send(SCI_GETREADONLY) && (identityChanged || document_.text() != documentSession_->chartText()))
+        send(SCI_SETREADONLY, 0);
     document_.activate(scope, documentSession_->chartText());
+    if (bool(send(SCI_GETREADONLY)) != documentSession_->playbackReadOnly())
+        send(SCI_SETREADONLY, documentSession_->playbackReadOnly());
     if (identityChanged && miacode::debug_options::runtimeDebugOutputEnabled()) {
         miacode::debug_log::appendLine(miacode::debug_log::Channel::Runtime,
             QStringLiteral("editor/document_bound"),
@@ -438,7 +469,8 @@ void ScintillaEditorBridge::synchronizeDocument()
 }
 void ScintillaEditorBridge::textMutated()
 {
-    if (!ready_ || synchronizing_ || handlingIme_) return;
+    if (!ready_ || synchronizing_ || handlingIme_ || imeComposing_
+        || (documentSession_ && documentSession_->playbackReadOnly())) return;
     if (documentSession_) {
         QScopedValueRollback guard(synchronizing_, true);
         documentSession_->setChartText(document_.text());
@@ -778,6 +810,7 @@ void ScintillaEditorBridge::setVisualChartController(VisualChartEditorController
 
 void ScintillaEditorBridge::undo()
 {
+    if (send(SCI_GETREADONLY)) return;
     QGuiApplication::inputMethod()->commit();
     if (controller_) controller_->closeCompletion();
     document_.undo();
@@ -786,6 +819,7 @@ void ScintillaEditorBridge::undo()
 }
 void ScintillaEditorBridge::redo()
 {
+    if (send(SCI_GETREADONLY)) return;
     QGuiApplication::inputMethod()->commit();
     if (controller_) controller_->closeCompletion();
     send(SCI_REDO);
@@ -838,7 +872,7 @@ bool ScintillaEditorBridge::applyEditorTransaction(const miacode::editor::SimaiT
     if (!result.error.isEmpty() && documentSession_) {
         qWarning().noquote() << "MiaCode editor:" << result.error;
     }
-    if (!result.consumed) return false;
+    if (!result.consumed || send(SCI_GETREADONLY)) return false;
     const auto& tx = result.transaction;
     if (!tx.firstMetadata.isNull() && documentSession_) {
         const int token = nextTouchToken_++;
@@ -1063,7 +1097,7 @@ void ScintillaEditorBridge::wheelEvent(QWheelEvent* event)
 }
 void ScintillaEditorBridge::inputMethodEvent(QInputMethodEvent* event)
 {
-    if (controller_ && controller_->imeInputDisabled()) { event->accept(); return; }
+    if ((documentSession_ && documentSession_->playbackReadOnly()) || (controller_ && controller_->imeInputDisabled())) { event->accept(); return; }
     {
         QScopedValueRollback guard(handlingIme_, true);
         imeComposing_ = !event->preeditString().isEmpty() && event->commitString().isEmpty();

@@ -120,7 +120,7 @@ Item {
     }
     readonly property int hoverLane: pointer.containsMouse ? laneAt(pointer.mouseX) : 0
     readonly property var hoverGuide: {
-        if (!visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
+        if (controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
                 || hitAt(pointer.mouseX, pointer.mouseY)) return null
         return placementAt(pointer.mouseY)
     }
@@ -333,6 +333,13 @@ Item {
             downId = -1
             down = Qt.point(mouse.x, mouse.y)
             if (mouse.y < root.header) return
+            if (root.controller.playbackReadOnly) {
+                if (mouse.button === Qt.LeftButton && !root.laneAt(mouse.x)) {
+                    const target = root.placementAt(mouse.y)
+                    if (target) root.controller.seekGrid(target.second)
+                }
+                return
+            }
             const hit = root.hitAt(mouse.x, mouse.y)
             if (!hit) {
                 if (mouse.button === Qt.RightButton) return
@@ -376,6 +383,7 @@ Item {
         onTriggered: if (point) root.controller.activateTempo(point.index, point.epoch, false)
     }
     function editTempo(point) {
+        if (controller.playbackReadOnly) return
         singleClick.stop()
         editingTempo = point
         bpmInput.text = String(point.bpm)
@@ -387,11 +395,18 @@ Item {
         if (!point) return
         const value = Number(bpmInput.text)
         editingTempo = null
-        if (apply && bpmInput.acceptableInput && value > 0)
+        if (apply && !controller.playbackReadOnly && bpmInput.acceptableInput && value > 0)
             controller.setBadgeBpm(point.index, point.epoch, value)
     }
     Connections {
         target: root.controller
+        function onPlaybackReadOnlyChanged() {
+            if (root.controller.playbackReadOnly) {
+                root.holding = false
+                if (railPointer.pressedButtons & Qt.RightButton) railPointer.pressEpoch = -1
+                root.finishTempo(false)
+            }
+        }
         function onMapChanged() {
             singleClick.stop()
             root.finishTempo(false)
@@ -448,6 +463,10 @@ Item {
             property var point: null
             property bool draggingView: false
             onPressed: mouse => {
+                if (mouse.button === Qt.RightButton && root.controller.playbackReadOnly) {
+                    mouse.accepted = false
+                    return
+                }
                 point = badges.childAt(mouse.x, mouse.y)?.modelData ?? null
                 if (!point && root.hitAt(mouse.x, mouse.y + root.header)) {
                     mouse.accepted = false

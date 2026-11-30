@@ -103,6 +103,7 @@ Rectangle {
             }
             AppTextField {
                 id: replacementField
+                enabled: !root.editor.readonly
                 x: searchArea.wide || searchArea.paired
                     ? queryField.x + queryField.width + controls.gap : 0
                 y: searchArea.wide
@@ -187,6 +188,7 @@ Rectangle {
             }
             AppButton {
                 id: replaceButton
+                enabled: !root.editor.readonly
                 x: actionArea.mode <= 1
                     ? nextButton.x + nextButton.width + controls.gap : 0
                 y: actionArea.mode <= 1
@@ -198,6 +200,7 @@ Rectangle {
             }
             AppButton {
                 id: replaceAllButton
+                enabled: !root.editor.readonly
                 x: actionArea.mode <= 2
                     ? replaceButton.x + replaceButton.width + controls.gap : 0
                 y: actionArea.mode <= 1 ? 0
