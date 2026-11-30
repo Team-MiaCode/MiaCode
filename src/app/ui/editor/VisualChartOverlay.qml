@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 
 Item {
     id: root
@@ -91,20 +92,46 @@ Item {
             ? root.controller.ringKey(root.field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0) : drawing ? root.controller.dragKey : (root.selectedSlide?.endKey ?? 0)
         readonly property string shape: drawing ? root.controller.inferredSlideShape(start, end)
             : (root.selectedSlide?.slideShape ?? "")
-        function branchPaths(notes) {
+        readonly property var segments: {
             const result = []
-            for (const note of notes)
-                for (const s of note.segments)
-                    for (const path of root.controller.slidePaths(root.field, s.start, s.shape, s.end)) result.push(path)
+            if (root.selectedSlide) {
+                for (const note of root.slotNotes) {
+                    if (note.groupFirst !== root.selectedSlide.groupFirst) continue
+                    note.segments.forEach((s, index) => result.push({id: note.noteId, index,
+                        paths: root.controller.slidePaths(root.field, s.start, s.shape, s.end)}))
+                }
+            }
             return result
         }
-        readonly property var paths: drawing ? (shape ? root.controller.slidePaths(root.field, start, shape, end) : [])
-            : branchPaths(root.selectedSlide ? [root.selectedSlide] : [])
-        readonly property var siblings: root.selectedSlide ? branchPaths(root.slotNotes.filter(n =>
-            n.groupFirst === root.selectedSlide.groupFirst && (drawing || n.noteId !== root.selectedSlide.noteId))) : []
-        readonly property var activeSegment: root.selectedSlide?.segments[root.controller?.segmentIndex ?? 0]
-        readonly property var focusPaths: !drawing && activeSegment && root.selectedSlide.segments.length > 1
-            ? root.controller.slidePaths(root.field, activeSegment.start, activeSegment.shape, activeSegment.end) : []
+        function pathsFor(active) {
+            const result = []
+            for (const s of segments)
+                if ((s.id === root.selectedSlide?.noteId) === active) result.push(...s.paths)
+            return result
+        }
+        readonly property var paths: drawing ? (shape ? root.controller.slidePaths(root.field, start, shape, end) : []) : pathsFor(true)
+        readonly property var siblings: drawing ? pathsFor(false).concat(pathsFor(true)) : pathsFor(false)
+        readonly property var focusPaths: !drawing && (root.selectedSlide?.segments.length ?? 0) > 1
+            ? segments.find(s => s.id === root.selectedSlide.noteId && s.index === root.controller.segmentIndex)?.paths ?? [] : []
+        function hitSegment(p) {
+            let hit = null
+            let best = Math.pow(Math.max(7, root.badgeSize * 0.35), 2)
+            for (const segment of segments) {
+                for (const line of segment.paths) {
+                    for (let i = 1; i < line.length; ++i) {
+                        const a = line[i - 1], b = line[i]
+                        const dx = b.x - a.x, dy = b.y - a.y
+                        const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+                        const distance = (p.x - a.x - u * dx) ** 2 + (p.y - a.y - u * dy) ** 2
+                        if (distance < best || (distance === best && segment.id === root.selectedSlide.noteId)) {
+                            best = distance
+                            hit = segment
+                        }
+                    }
+                }
+            }
+            return hit
+        }
         onFocusPathsChanged: requestPaint()
         onSiblingsChanged: requestPaint()
         onPathsChanged: requestPaint()
@@ -216,6 +243,44 @@ Item {
         font.pixelSize: root.badgeSize * 1.35
     }
 
+    component SlideAnchor: Rectangle {
+        id: anchor
+        required property bool tail
+        readonly property point at: {
+            const note = root.selectedSlide
+            if (!note) return Qt.point(0, 0)
+            const p = root.center(tail ? note.endKey : note.key, "")
+            if (!tail || note.key !== note.endKey) return p
+            // Separate the two handles on a loop that returns to its head.
+            const dx = root.field.x + root.field.width / 2 - p.x, dy = root.field.y + root.field.height / 2 - p.y
+            const offset = width * 1.15 / (Math.hypot(dx, dy) || 1)
+            return Qt.point(p.x + dx * offset, p.y + dy * offset)
+        }
+        readonly property bool draggable: !!root.selectedSlide?.editable && (!tail || root.selectedSlide.kind !== "wifi")
+        readonly property bool hovered: pointer.containsMouse && contains(mapFromItem(pointer, pointer.mouseX, pointer.mouseY))
+        visible: !!root.selectedSlide && !slidePreview.drawing
+        x: at.x - width / 2
+        y: at.y - height / 2
+        width: root.badgeSize * 1.12
+        height: width
+        radius: width / 2
+        color: tail ? "#214b60" : "#32554f"
+        border.width: hovered ? 3 : 2
+        border.color: tail ? "#ffd979" : root.accent
+        Text {
+            anchors.centerIn: parent
+            text: anchor.tail ? String(root.selectedSlide?.endKey ?? "") : "★"
+            color: anchor.border.color
+            font.bold: true
+            font.pixelSize: root.badgeSize * 0.56
+        }
+        ToolTip.visible: visible && draggable && hovered && pointer.enabled && !pointer.pressed
+        ToolTip.delay: 500
+        ToolTip.text: qsTrId(tail ? "visual.drag_extend" : "visual.drag_branch")
+    }
+    SlideAnchor { id: headAnchor; objectName: "visualDiscHeadAnchor"; tail: false }
+    SlideAnchor { id: tailAnchor; objectName: "visualDiscTailAnchor"; tail: true }
+
     MouseArea {
         id: pointer
         enabled: !root.controller?.playbackReadOnly
@@ -228,6 +293,7 @@ Item {
         property int downNote: -1
         property bool sensorGesture: false
         property bool slideGesture: false
+        property bool segmentHit: false
         property bool completingSlide: false
         property int endKeyPressed: 0
         onPressed: mouse => {
@@ -236,6 +302,7 @@ Item {
             moved = false
             downNote = -1
             slideGesture = false
+            segmentHit = false
             completingSlide = root.pendingSlide
             if (completingSlide) {
                 endKeyPressed = root.controller.ringKey(root.field, down)
@@ -243,12 +310,31 @@ Item {
                 return
             }
             sensorGesture = root.touchTool
+            if (mouse.button === Qt.LeftButton && root.selectedSlide) {
+                for (const anchor of [headAnchor, tailAnchor]) {
+                    if (anchor.draggable && anchor.contains(anchor.mapFromItem(root, down))) {
+                        slideGesture = true
+                        sensorGesture = false
+                        root.controller.beginSlideAnchor(anchor.tail)
+                        return
+                    }
+                }
+            }
             for (let i = markers.count - 1; i >= 0; --i) {
                 const badge = markers.itemAt(i)
                 if (badge && badge.contains(badge.mapFromItem(root, down))) {
                     downNote = badge.modelData.noteId
                     sensorGesture = !!badge.modelData.touchPad
                     break
+                }
+            }
+            if (mouse.button === Qt.LeftButton && downNote < 0 && root.selectedSlide?.editable) {
+                const segment = slidePreview.hitSegment(down)
+                if (segment) {
+                    if (segment.id !== root.selectedSlide.noteId) root.controller.selectBranch(segment.id)
+                    root.controller.selectSegment(segment.index)
+                    segmentHit = true
+                    return
                 }
             }
             if (mouse.button === Qt.RightButton && downNote < 0) root.controller.cancelPlacement()
@@ -261,12 +347,13 @@ Item {
             }
         }
         onPositionChanged: mouse => {
-            if (completingSlide || !pressedButtons) return
+            if (segmentHit || completingSlide || !pressedButtons) return
             const p = Qt.point(mouse.x, mouse.y)
             moved = moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance
             if ((!sensorGesture || slideGesture) && moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
         }
         onReleased: mouse => {
+            if (segmentHit) { segmentHit = false; return }
             if (completingSlide) {
                 completingSlide = false
                 const key = root.controller.ringKey(root.field, Qt.point(mouse.x, mouse.y))

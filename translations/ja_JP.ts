@@ -3953,6 +3953,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Branch %1</source>
         <translation>分岐 %1</translation>
     </message>
+    <message id="visual.slide_properties">
+        <source>Slide properties</source>
+        <translation>スライド属性</translation>
+    </message>
+    <message id="visual.delete_slide">
+        <source>Delete entire slide</source>
+        <translation>スライド全体を削除</translation>
+    </message>
+    <message id="visual.same_division">
+        <source>Use grid</source>
+        <translation>分割に合わせる</translation>
+    </message>
+    <message id="visual.drag_branch">
+        <source>Drag to add a shared-head branch</source>
+        <translation>ドラッグで分岐を追加</translation>
+    </message>
+    <message id="visual.drag_extend">
+        <source>Drag to extend the chain</source>
+        <translation>ドラッグで次の区間を追加</translation>
+    </message>
     <message id="visual.segment">
         <source>Segment %1</source>
         <translation>区間 %1</translation>

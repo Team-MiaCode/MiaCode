@@ -116,12 +116,14 @@ public:
     bool defaultSlideBreak() const { return defaultSlideBreak_; }
     QString slidePreset() const { return slideDen_ ? QString("%1:%2").arg(slideDen_).arg(slideNum_) : QString(); }
     Q_INVOKABLE void beginSlideStroke(int key, int hitNote);
+    Q_INVOKABLE void beginSlideAnchor(bool tail);
+    Q_INVOKABLE void removeSelectedSlideGroup();
     Q_INVOKABLE void finishSlideStroke(int end, bool dragged);
     Q_INVOKABLE bool slideShapeAllowed(int start, const QString& shape, int end) const;
     Q_INVOKABLE QString inferredSlideShape(int start, int end) const;
     Q_INVOKABLE QVariantList slidePaths(QRectF field, int start, const QString& shape, int end) const;
     Q_INVOKABLE void setSlideShape(const QString& shape);
-    Q_INVOKABLE bool slideEndpointsAllowed(int start, int end) const;
+    Q_INVOKABLE bool slideEndpointsAllowed(int start, int end, int segment = -1) const;
     Q_INVOKABLE void setSlideEndpoints(int start, int end);
     Q_INVOKABLE void setSustainDuration(int den, int num);
     Q_INVOKABLE void setSlideDuration(int den, int num);
@@ -182,6 +184,7 @@ private:
     int nearestSlot() const;
     simai::ChartEditVersion liveVersion() const;
     bool inSlot(int id) const;
+    void startSlidePress(int key, int noteId, int extensionNote);
     void submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
                 std::optional<simai::ChartBeat> appendedBeat = {}, int nextSegment = -1, bool restoreBox = false);
 

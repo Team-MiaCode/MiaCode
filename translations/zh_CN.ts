@@ -3953,17 +3953,37 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Branch %1</source>
         <translation>分支 %1</translation>
     </message>
+    <message id="visual.slide_properties">
+        <source>Slide properties</source>
+        <translation>Slide 属性</translation>
+    </message>
+    <message id="visual.delete_slide">
+        <source>Delete entire slide</source>
+        <translation>删除整条 Slide</translation>
+    </message>
+    <message id="visual.same_division">
+        <source>Use grid</source>
+        <translation>同分音</translation>
+    </message>
+    <message id="visual.drag_branch">
+        <source>Drag to add a shared-head branch</source>
+        <translation>拖出加共头分支</translation>
+    </message>
+    <message id="visual.drag_extend">
+        <source>Drag to extend the chain</source>
+        <translation>拖出续接下一段</translation>
+    </message>
     <message id="visual.segment">
         <source>Segment %1</source>
         <translation>段 %1</translation>
     </message>
     <message id="visual.add_branch">
         <source>+ Branch</source>
-        <translation>+ 共头分支</translation>
+        <translation>+ 分支</translation>
     </message>
     <message id="visual.extend">
         <source>Extend</source>
-        <translation>续接</translation>
+        <translation>续接下一段</translation>
     </message>
     <message id="visual.shorten">
         <source>Trim end</source>
@@ -3999,7 +4019,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="visual.slide_break">
         <source>Slide Break</source>
-        <translation>滑条绝赞 (Slide Break)</translation>
+        <translation>滑条绝赞</translation>
     </message>
     <message id="visual.slide_head_break">
         <source>Head Break (B)</source>

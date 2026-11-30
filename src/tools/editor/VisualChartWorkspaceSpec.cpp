@@ -651,6 +651,60 @@ private slots:
         controller.setDivision(4);
     }
 
+    void discSegmentsAndSlideDeletion()
+    {
+        const QString chart = "(120){4}8/1-5-3[4:1]*-7[8:1]/2,";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 4);
+        controller.pressSlot(0, 1, 1);
+        controller.release(0);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 410}, {"height", 410}});
+        TimelineQuickStateBridge timeline;
+        auto panel = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 1100}, {"height", 900}});
+        QVERIFY(disc && panel);
+        QQuickWindow window;
+        window.resize(410, 410);
+        disc->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        const auto field = controller.playfield({410, 410}, 1.0);
+        const auto pick = [&](int start, int end) {
+            const auto paths = controller.slidePaths(field, start, "-", end);
+            QVERIFY(!paths.isEmpty());
+            const auto line = paths.first().toList();
+            QVERIFY(!line.isEmpty());
+            QTest::mouseClick(&window, Qt::LeftButton, {}, line[line.size() / 2].toPointF().toPoint());
+        };
+        pick(5, 3);
+        QCOMPARE(controller.selectedNote(), 1);
+        QCOMPARE(controller.segmentIndex(), 1);
+        QVERIFY(findItem(panel.get(), "visualSegment_1")->property("selected").toBool());
+        pick(1, 7);
+        QCOMPARE(controller.selectedNote(), 2);
+        QCOMPARE(controller.segmentIndex(), 0);
+        QCOMPARE(edits.count(), 0);
+
+        for (const QString name : {"visualDiscHeadAnchor", "visualDiscTailAnchor"}) {
+            auto* anchor = findItem(disc.get(), name);
+            QVERIFY(anchor && anchor->isVisible() && anchor->property("draggable").toBool());
+        }
+        auto* dropBranch = findItem(panel.get(), "visualRemoveBranch");
+        QVERIFY(dropBranch && dropBranch->isVisible() && QMetaObject::invokeMethod(dropBranch, "click"));
+        QTRY_COMPARE(document.chartText(), "(120){4}8/1-5-3[4:1]/2,");
+        QCOMPARE(edits.count(), 1);
+        controller.requestHistory(false);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == chart);
+        controller.pressSlot(0, 2, 1);
+        controller.release(0);
+        auto* dropGroup = findItem(panel.get(), "visualDeleteSlide");
+        QVERIFY(dropGroup && dropGroup->isVisible() && QMetaObject::invokeMethod(dropGroup, "click"));
+        QTRY_COMPARE(document.chartText(), "(120){4}8/2,");
+        QCOMPARE(edits.count(), 2);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
     void complexDiscGestures()
     {
         const QString original = "(120){4}1-3[4:1]/8,";
@@ -1190,7 +1244,7 @@ private slots:
         auto* straight = findItem(area.get(), "visualSlideShape_-");
         auto* wifi = findItem(area.get(), "visualSlideShape_w");
         auto* curve = findItem(area.get(), "visualSlideShape_pp");
-        QVERIFY(straight && !straight->isEnabled() && wifi && !wifi->isEnabled());
+        QVERIFY(!straight && !wifi);
         QVERIFY(curve && curve->isEnabled() && curve->isVisible());
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(curve));
         QTRY_VERIFY(controller.selectedNote() == 4 && document.chartText().contains("pp5"));
@@ -1228,7 +1282,7 @@ private slots:
         invokeButton("visualBranch_0");
         QCOMPARE(controller.selectedNote(), 4);
         invokeButton("visualBranch_1");
-        invokeButton("visualRemoveNote");
+        invokeButton("visualRemoveBranch");
         QTRY_VERIFY(controller.mapReady() && document.chartText() == solo);
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(hold));
         QCOMPARE(controller.tool(), "hold");
@@ -1597,13 +1651,16 @@ private slots:
                 QVERIFY(QMetaObject::invokeMethod(preset, "click"));
                 QCOMPARE(tool == "slide" ? controller.slidePreset() : controller.durationPreset().sliced(1, ratio.size()), ratio);
             }
-            auto* grid = findItem(area.get(), "visualUseDivisionDuration");
+            auto* grid = findItem(area.get(), tool == "slide" ? "visualSlideDivisionDuration" : "visualUseDivisionDuration");
             QVERIFY(grid && grid->isVisible());
             QVERIFY(QMetaObject::invokeMethod(grid, "click"));
             for (const int div : {1, 12, 16, 24, 32, 37, 384}) {
                 area->setProperty("subdivision", div);
                 QCOMPARE(controller.division(), div);
-                QVERIFY(grid->property("text").toString().endsWith(QString(" (%1:1)").arg(div)));
+                if (tool == "slide")
+                    QVERIFY(grid->property("hint").toString().endsWith(QString(" %1:1").arg(div)));
+                else
+                    QVERIFY(grid->property("text").toString().endsWith(QString(" (%1:1)").arg(div)));
                 QVERIFY(grid->property("selected").toBool());
             }
             controller.seekSlot(1);
@@ -1808,7 +1865,7 @@ private slots:
         const auto change = [&](int segment, const QString& button, Qt::Key key, const QString& expected) {
             auto* chip = findItem(area.get(), "visualSegment_" + QString::number(segment));
             QVERIFY(chip && chip->isVisible());
-            QCOMPARE(chip->property("text").toString(), segment ? "- 2" : "^ 6");
+            QCOMPARE(chip->property("text").toString(), segment ? "-" : "^");
             QVERIFY(QMetaObject::invokeMethod(chip, "click"));
             QCOMPARE(controller.segmentIndex(), segment);
             auto* picker = findItem(area.get(), button);
@@ -1825,8 +1882,8 @@ private slots:
             controller.pressSlot(0, 0, 4);
             controller.release(0);
         };
-        change(0, "visualSlideStartKey", Qt::Key_Up, "(120){4}3^6-2[4:1],");
-        change(1, "visualSlideEndKey", Qt::Key_Up, "(120){4}4^6-1[4:1],");
+        change(0, "visualLaneNode_0", Qt::Key_Up, "(120){4}3^6-2[4:1],");
+        change(1, "visualLaneNode_2", Qt::Key_Up, "(120){4}4^6-1[4:1],");
 
         // A wifi can still be moved in a single choice while keeping its two keys opposite.
         const QString wifi = "(120){4}1w5[4:1],";
@@ -1834,7 +1891,7 @@ private slots:
         QTRY_VERIFY(controller.mapReady() && controller.notes().first().toMap()["kind"] == "wifi");
         controller.pressSlot(0, 0, 1);
         controller.release(0);
-        auto* start = findItem(area.get(), "visualSlideStartKey");
+        auto* start = findItem(area.get(), "visualLaneNode_0");
         QVERIFY(start && start->isVisible());
         const auto before = edits.count();
         start->forceActiveFocus();
@@ -1920,7 +1977,7 @@ private slots:
         auto* add = findItem(area.get(), "visualAddBranch");
         QVERIFY(list && add && list->clip() && list->width() > 0);
         const QPointF addAt = add->mapToScene(QPointF());
-        QVERIFY(list->mapToScene({list->width(), 0}).x() <= addAt.x());
+        QVERIFY(list->mapToScene({0, 0}).y() >= addAt.y() + add->height());
         QVERIFY(list->property("contentWidth").toReal() > list->width());
         controller.selectBranch(11);
         QTRY_VERIFY(list->property("contentX").toReal() > 0);

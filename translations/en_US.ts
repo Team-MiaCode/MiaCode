@@ -3953,6 +3953,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Branch %1</source>
         <translation>Branch %1</translation>
     </message>
+    <message id="visual.slide_properties">
+        <source>Slide properties</source>
+        <translation>Slide properties</translation>
+    </message>
+    <message id="visual.delete_slide">
+        <source>Delete entire slide</source>
+        <translation>Delete entire slide</translation>
+    </message>
+    <message id="visual.same_division">
+        <source>Use grid</source>
+        <translation>Use grid</translation>
+    </message>
+    <message id="visual.drag_branch">
+        <source>Drag to add a shared-head branch</source>
+        <translation>Drag to add a shared-head branch</translation>
+    </message>
+    <message id="visual.drag_extend">
+        <source>Drag to extend the chain</source>
+        <translation>Drag to extend the chain</translation>
+    </message>
     <message id="visual.segment">
         <source>Segment %1</source>
         <translation>Segment %1</translation>

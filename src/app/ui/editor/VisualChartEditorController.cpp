@@ -671,7 +671,20 @@ void VisualChartEditorController::beginSlideStroke(int key, int hitNote)
     const bool extend = inSlot(selected_) && map_.notes[selected_].editable && !map_.notes[selected_].segments.isEmpty()
         && map_.notes[selected_].endKey == key && map_.notes[selected_].key != key;
     const int extensionNote = extend ? selected_ : -1;
-    press(hitNote < 0 && extend ? extensionNote : hitNote, key);
+    startSlidePress(key, hitNote < 0 && extend ? extensionNote : hitNote, extensionNote);
+}
+
+void VisualChartEditorController::beginSlideAnchor(bool tail)
+{
+    if (!inSlot(selected_)) return;
+    const auto& note = map_.notes.at(selected_);
+    if (!note.editable || note.slideShape.isEmpty() || (tail && note.kind == "wifi")) return;
+    startSlidePress(tail ? note.endKey : note.key, selected_, tail ? selected_ : -1);
+}
+
+void VisualChartEditorController::startSlidePress(int key, int noteId, int extensionNote)
+{
+    press(noteId, key);
     if (!press_) return;
     press_->extensionNote = extensionNote;
     if (inSlot(press_->note) && !map_.notes.at(press_->note).editable) {
@@ -689,7 +702,7 @@ void VisualChartEditorController::finishSlideStroke(int end, bool dragged)
     const auto gesture = secondClick ? *pending_ : *press_;
     cancelGesture();
     if (gesture.slot != slot_ || gesture.version != liveVersion() || gesture.version != map_.version
-        || playbackReadOnly() || !enabled_ || tool_ != "slide") { cancelPlacement(); return; }
+        || playbackReadOnly() || !enabled_ || (tool_ != "slide" && !(dragged && inSlot(gesture.note)))) { cancelPlacement(); return; }
     if (end < 1 || end > 8) return;
     if (!secondClick && !dragged) {
         pending_ = gesture;
@@ -763,9 +776,10 @@ void VisualChartEditorController::setSlideShape(const QString& shape)
     submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.updateSlideShape(selected_, shape, segment_), selected_);
 }
 
-bool VisualChartEditorController::slideEndpointsAllowed(int start, int end) const
+bool VisualChartEditorController::slideEndpointsAllowed(int start, int end, int segment) const
 {
-    return inSlot(selected_) && editor::VisualChartEdit{map_, map_.source, liveVersion()}.updateSegmentEndpoints(selected_, segment_, start, end).hasEdit;
+    return inSlot(selected_) && editor::VisualChartEdit{map_, map_.source, liveVersion()}
+        .updateSegmentEndpoints(selected_, segment < 0 ? segment_ : segment, start, end).hasEdit;
 }
 
 void VisualChartEditorController::setSlideEndpoints(int start, int end)
@@ -1103,6 +1117,13 @@ void VisualChartEditorController::cancelGesture()
     dragKey_ = 0;
     followPlayhead();
     emit selectionChanged();
+}
+
+void VisualChartEditorController::removeSelectedSlideGroup()
+{
+    if (press_ || !inSlot(selected_) || map_.notes.at(selected_).slideShape.isEmpty()) return;
+    const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
+    submit(edit.removeSelection({selected_}), -1);
 }
 
 void VisualChartEditorController::removeSelected()

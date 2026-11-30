@@ -24,7 +24,7 @@ FocusScope {
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
-    readonly property bool slideProperties: selected ? !!selected.slideShape : controller?.tool === "slide"
+    readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
     readonly property bool visualChartCanvas: true
     readonly property var position: {
@@ -107,34 +107,56 @@ FocusScope {
             focused: chip.visualFocus
         }
     }
-    component EndpointPicker: AppComboBox {
-        required property bool startKey
-        readonly property int lane: (startKey ? root.segment?.start : root.segment?.end) ?? 0
-        // S, Z and wifi always join opposite keys. Show the whole pair before moving either end.
-        readonly property bool oppositePair: ["s", "z", "w"].includes(root.segment?.shape)
+    component LaneNode: AppComboBox {
+        id: node
+        required property int nodeIndex
+        readonly property var parts: root.selected?.segments ?? []
+        readonly property int segmentIndex: Math.max(0, nodeIndex === root.controller?.segmentIndex
+            && nodeIndex < parts.length ? nodeIndex : nodeIndex - 1)
+        readonly property var part: parts[segmentIndex]
+        readonly property bool startKey: nodeIndex === segmentIndex
+        readonly property int lane: part ? (startKey ? part.start : part.end) : 0
+        readonly property bool oppositePair: ["s", "z", "w"].includes(part?.shape)
         function pair(key) {
-            const other = oppositePair ? (key + 3) % 8 + 1 : (startKey ? root.segment.end : root.segment.start)
+            const other = oppositePair ? (key + 3) % 8 + 1 : (startKey ? part.end : part.start)
             return startKey ? [key, other] : [other, key]
         }
-        readonly property var choices: {
-            if (!root.segment) return []
-            return [1, 2, 3, 4, 5, 6, 7, 8].filter(key => {
-                const ends = pair(key)
-                return key === lane || root.controller.slideEndpointsAllowed(ends[0], ends[1])
-            })
-        }
-        Accessible.name: qsTrId(startKey ? "visual.slide_start" : "visual.slide_end")
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        Layout.preferredWidth: 1
+        readonly property var choices: part ? [1, 2, 3, 4, 5, 6, 7, 8].filter(key => {
+            const ends = pair(key)
+            return key === lane || root.controller.slideEndpointsAllowed(ends[0], ends[1], segmentIndex)
+        }) : []
+        readonly property int epoch: root.controller?.mapEpoch ?? -1
+        readonly property int noteId: root.selected?.noteId ?? -1
+        onEpochChanged: if (popup.visible) popup.close()
+        onNoteIdChanged: if (popup.visible) popup.close()
+        onSegmentIndexChanged: if (popup.visible) popup.close()
+        objectName: "visualLaneNode_" + nodeIndex
+        Accessible.name: qsTrId(startKey ? "visual.slide_start" : "visual.slide_end") + " " + lane
         compact: true
+        implicitWidth: implicitHeight
+        leftPadding: 0
+        rightPadding: 0
+        indicator: null
+        background: Rectangle {
+            radius: height / 2
+            color: node.hovered || node.popup.visible ? root.panelColors.buttonState.hover : root.panelColors.background.elevated
+            border.color: node.visualFocus || node.popup.visible ? root.panelColors.accent.focus : root.panelColors.toggle.border
+        }
+        contentItem: Text {
+            text: node.displayText
+            color: root.panelColors.text.primary
+            font: node.font
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
         model: oppositePair ? choices.map(key => pair(key).join(" → ")) : choices
         currentIndex: choices.indexOf(lane)
         displayText: lane ? String(lane) : ""
         onActivated: i => {
             const key = choices[i]
-            if (root.segment && key && key !== lane) {
+            if (part && key && key !== lane) {
                 const ends = pair(key)
+                root.controller.selectSegment(segmentIndex)
                 root.controller.setSlideEndpoints(ends[0], ends[1])
             }
         }
@@ -406,10 +428,28 @@ FocusScope {
                     RowLayout {
                         Layout.fillWidth: true
                         PanelCaption {
-                            text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
+                            text: root.slideProperties ? qsTrId("visual.slide_properties")
+                                : root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                 : root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
                                     + (root.selected.durationLabel ? " · " + root.selected.durationLabel : "")
                                 : qsTrId("visual.defaults")
+                        }
+                        spacing: 3
+                        PathButton {
+                            objectName: "visualAddBranch"
+                            visible: root.slideProperties && !!root.selected?.editable
+                            enabled: root.canEdit
+                            text: qsTrId("visual.add_branch")
+                            onClicked: root.controller.addBranch()
+                        }
+                        PathButton {
+                            objectName: "visualDeleteSlide"
+                            visible: root.slideProperties && !!root.selected?.editable
+                            enabled: root.canEdit
+                            text: qsTrId("metadata.delete")
+                            Accessible.name: qsTrId("visual.delete_slide")
+                            Tooltip { visible: parent.hovered; text: parent.Accessible.name }
+                            onClicked: root.controller.removeSelectedSlideGroup()
                         }
                         PanelButton {
                             objectName: "visualDeselect"
@@ -424,7 +464,7 @@ FocusScope {
                         }
                     }
                     RowLayout {
-                        visible: root.touchTool
+                        visible: root.touchTool && !root.slideProperties
                         enabled: root.canEdit
                         Layout.fillWidth: true
                         Repeater {
@@ -444,12 +484,10 @@ FocusScope {
                         enabled: root.canEdit && (!root.selected || root.selected.editable)
                         Layout.fillWidth: true
                         RowLayout {
-                            visible: !!root.selected?.editable && !!root.segment
+                            visible: !!root.selected?.editable && (root.selected?.branchCount ?? 0) > 1
                             Layout.fillWidth: true
                             ListView {
                                 id: branchList
-                                visible: (root.selected?.branchCount ?? 0) > 1
-                                onCountChanged: Qt.callLater(revealCurrent)
                                 objectName: "visualBranchPicker"
                                 orientation: ListView.Horizontal
                                 boundsBehavior: Flickable.StopAtBounds
@@ -457,38 +495,29 @@ FocusScope {
                                 spacing: 3
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
-                                Layout.preferredWidth: 1
-                                Layout.preferredHeight: addBranch.implicitHeight + 9
+                                Layout.preferredHeight: Theme.controlMinHeight + 6
                                 model: root.selected?.branchCount ?? 0
                                 currentIndex: root.selected ? root.selected.noteId - root.selected.groupFirst : -1
-                                onCurrentIndexChanged: if (currentIndex >= 0) Qt.callLater(revealCurrent)
+                                onCountChanged: Qt.callLater(revealCurrent)
+                                onCurrentIndexChanged: Qt.callLater(revealCurrent)
                                 function revealCurrent() {
                                     if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
                                 }
-                                delegate: PanelButton {
+                                delegate: PathButton {
                                     required property int index
                                     objectName: "visualBranch_" + index
-                                    text: String(index + 1)
-                                    Accessible.name: qsTrId("visual.branch").arg(index + 1)
-                                    implicitWidth: Math.max(implicitHeight, contentItem.implicitWidth + 12)
-                                    leftPadding: 5
-                                    rightPadding: 5
-                                    Tooltip { visible: parent.hovered; text: parent.Accessible.name }
+                                    text: qsTrId("visual.branch").arg(index + 1)
                                     selected: branchList.currentIndex === index
                                     onClicked: root.controller.selectBranch(root.selected.groupFirst + index)
                                 }
                                 ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                             }
-                            PanelButton {
-                                id: addBranch
-                                implicitWidth: contentItem.implicitWidth + 16
-                                leftPadding: 8
-                                rightPadding: 8
-                                objectName: "visualAddBranch"
-                                text: branchList.visible ? "+" : qsTrId("visual.add_branch")
-                                Accessible.name: qsTrId("visual.add_branch")
+                            PathButton {
+                                objectName: "visualRemoveBranch"
+                                text: "−"
+                                Accessible.name: qsTrId("visual.remove_branch")
                                 Tooltip { visible: parent.hovered; text: parent.Accessible.name }
-                                onClicked: root.controller.addBranch()
+                                onClicked: root.controller.removeSelected()
                             }
                         }
                         Flow {
@@ -498,40 +527,42 @@ FocusScope {
                             Layout.minimumWidth: 0
                             Layout.preferredWidth: 1
                             Layout.preferredHeight: implicitHeight
-                            spacing: 4
-                            Text {
-                                text: String(root.selected?.key ?? "")
-                                height: extendButton.height
-                                verticalAlignment: Text.AlignVCenter
-                                color: root.panelColors.text.heading
-                                font.family: Theme.uiFont
-                                font.bold: true
-                            }
+                            spacing: 2
+                            LaneNode { nodeIndex: 0 }
                             Repeater {
-                                model: root.selected?.segments ?? []
+                                model: root.selected?.segments.length ?? 0
                                 delegate: Row {
-                                    id: node
+                                    id: leg
                                     required property int index
-                                    required property var modelData
-                                    spacing: 2
-                                    Text {
-                                        text: "→"
-                                        height: segmentButton.height
-                                        verticalAlignment: Text.AlignVCenter
-                                        color: root.panelColors.text.secondary
+                                    spacing: 1
+                                    PanelButton {
+                                        id: link
+                                        objectName: "visualSegment_" + leg.index
+                                        text: root.selected?.segments[leg.index]?.shape ?? ""
+                                        Accessible.name: qsTrId("visual.segment").arg(leg.index + 1) + " " + text
+                                        selected: root.controller?.segmentIndex === leg.index
+                                        implicitWidth: contentItem.implicitWidth + 4
+                                        leftPadding: 2
+                                        rightPadding: 2
+                                        contentItem: Row {
+                                            spacing: 2
+                                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 4; height: 1; color: linkLabel.color }
+                                            Text {
+                                                id: linkLabel
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: link.text
+                                                color: link.selected ? root.panelColors.accent.focus : root.panelColors.text.primary
+                                                font: link.font
+                                            }
+                                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 4; height: 1; color: linkLabel.color }
+                                        }
+                                        onClicked: root.controller.selectSegment(leg.index)
                                     }
+                                    LaneNode { nodeIndex: leg.index + 1 }
                                     PathButton {
-                                        id: segmentButton
-                                        objectName: "visualSegment_" + node.index
-                                        text: node.modelData.shape + " " + node.modelData.end
-                                        Accessible.name: qsTrId("visual.segment").arg(node.index + 1) + " " + text
-                                        selected: root.controller.segmentIndex === node.index
-                                        onClicked: root.controller.selectSegment(node.index)
-                                    }
-                                    PathButton {
-                                        visible: node.index > 0 && node.index === (root.selected?.segments.length ?? 0) - 1
+                                        visible: leg.index > 0 && leg.index + 1 === (root.selected?.segments.length ?? 0)
                                         objectName: visible ? "visualShortenChain" : ""
-                                        text: "×"
+                                        text: "⌫"
                                         Accessible.name: qsTrId("visual.shorten")
                                         Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                                         onClicked: root.controller.shortenChain()
@@ -539,45 +570,41 @@ FocusScope {
                                 }
                             }
                             PathButton {
-                                id: extendButton
                                 objectName: "visualExtendChain"
                                 enabled: root.selected?.kind !== "wifi"
-                                text: "+ " + qsTrId("visual.extend")
+                                text: "+"
+                                Accessible.name: qsTrId("visual.extend")
+                                Tooltip { visible: parent.hovered; text: parent.Accessible.name }
                                 onClicked: root.controller.extendChain()
                             }
                         }
-                        PanelCaption { text: root.selected ? qsTrId("visual.slide_shape") : qsTrId("visual.slide_draw") }
                         GridLayout {
-                            columns: 6
+                            readonly property var allowed: !root.segment || !root.selected?.editable ? [] :
+                                ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w",
+                                 "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"].filter(shape =>
+                                    (shape !== "w" || root.selected.segments.length === 1)
+                                    && root.controller.slideShapeAllowed(root.segment.start, shape, root.segment.end))
+                            visible: allowed.length > 0
+                            columns: Math.max(1, Math.ceil(allowed.length / Math.max(1, Math.ceil(allowed.length / 6))))
                             uniformCellWidths: true
                             Layout.fillWidth: true
                             rowSpacing: 2
                             columnSpacing: 2
                             Repeater {
-                                model: ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w"].concat(root.segment ?
-                                    ["V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"].filter(s =>
-                                        root.controller.slideShapeAllowed(root.segment.start, s, root.segment.end)) : [])
-                                delegate: PanelButton {
+                                model: parent.allowed
+                                delegate: PathButton {
                                     required property string modelData
                                     objectName: "visualSlideShape_" + modelData
                                     text: modelData
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
+                                    Layout.minimumWidth: 0
                                     leftPadding: 0
                                     rightPadding: 0
-                                    enabled: !!root.segment && !!root.selected.editable && (modelData !== "w" || root.selected.segments.length === 1)
-                                        && root.controller.slideShapeAllowed(root.segment.start, modelData, root.segment.end)
                                     selected: root.segment?.shape === modelData
                                     onClicked: root.controller.setSlideShape(modelData)
                                 }
                             }
-                        }
-                        RowLayout {
-                            visible: !!root.segment
-                            Layout.fillWidth: true
-                            EndpointPicker { objectName: "visualSlideStartKey"; startKey: true }
-                            Text { text: "→"; color: root.panelColors.text.secondary }
-                            EndpointPicker { objectName: "visualSlideEndKey"; startKey: false }
                         }
                     }
                     ColumnLayout {
@@ -612,7 +639,7 @@ FocusScope {
                             denField.resetValue()
                             numField.resetValue()
                         }
-                        PanelCaption { text: root.slideProperties ? qsTrId("visual.slide_duration") : qsTrId("visual.duration") }
+                        PanelCaption { visible: !root.slideProperties; text: qsTrId("visual.duration") }
                         FocusScope {
                             Layout.fillWidth: true
                             Layout.preferredHeight: fractionFields.implicitHeight
@@ -641,6 +668,15 @@ FocusScope {
                                     onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
                                 }
                                 PanelCaption { Layout.fillWidth: false; text: "]" }
+                                PathButton {
+                                    objectName: "visualSlideDivisionDuration"
+                                    visible: root.slideProperties
+                                    text: qsTrId("visual.same_division")
+                                    readonly property string hint: qsTrId("visual.current_division") + " " + root.subdivision + ":1"
+                                    Tooltip { visible: parent.hovered; text: parent.hint }
+                                    selected: !root.selected && !fractionEditor.signature
+                                    onClicked: root.controller.useDivisionDuration()
+                                }
                             }
                         }
                         RowLayout {
@@ -649,7 +685,14 @@ FocusScope {
                             Repeater {
                                 model: ["8:1", "16:3", "4:1", "2:1"]
                                 delegate: PanelButton {
+                                    id: preset
                                     required property string modelData
+                                    Binding {
+                                        target: preset.background
+                                        property: "cornerRadius"
+                                        when: root.slideProperties
+                                        value: preset.height / 2
+                                    }
                                     objectName: (root.slideProperties ? "visualSlideDuration_" : "visualSustainDuration_") + modelData
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
@@ -671,27 +714,64 @@ FocusScope {
                         }
                         PanelButton {
                             Layout.fillWidth: true
+                            visible: !root.slideProperties
                             objectName: "visualUseDivisionDuration"
                             text: qsTrId("visual.current_division") + " (" + root.subdivision + ":1)"
                             selected: !root.selected && !fractionEditor.signature
                             onClicked: root.controller.useDivisionDuration()
                         }
                     }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: root.slideProperties
+                        enabled: root.canEdit && (!root.selected || root.selected.editable)
+                        spacing: 2
+                        Repeater {
+                            model: root.slideProperties ? ["b", "x", "trackBreak"] : []
+                            delegate: PathButton {
+                                id: modifier
+                                required property string modelData
+                                objectName: "visualModifier_" + modelData
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: modelData === "trackBreak" ? 4 : 6
+                                leftPadding: 1
+                                rightPadding: 1
+                                selected: modelData === "b" ? (root.selected?.headBreak ?? root.controller.defaultBreak)
+                                    : modelData === "x" ? (root.selected?.isEx ?? root.controller.defaultEx)
+                                    : (root.selected?.slideBreak ?? root.controller.defaultSlideBreak)
+                                text: qsTrId(modelData === "b" ? "visual.slide_head_break"
+                                    : modelData === "x" ? "visual.slide_head_ex" : "visual.slide_break")
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.checked: selected
+                                contentItem: Text {
+                                    text: modifier.text
+                                    font: modifier.font
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 9
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    color: modifier.selected ? "#102524" : root.panelColors.text.primary
+                                }
+                                background: Rectangle {
+                                    radius: height / 2
+                                    color: modifier.selected ? root.panelColors.accent.focus : root.panelColors.background.control
+                                    border.color: modifier.hovered || modifier.visualFocus ? root.panelColors.accent.focus : root.panelColors.toggle.border
+                                }
+                                onClicked: root.controller.toggleModifier(modelData)
+                            }
+                        }
+                    }
                     Repeater {
-                        model: root.slideProperties ? ["b", "x", "trackBreak"] : root.touchProperties ? ["f"] : ["b", "x"]
+                        model: root.slideProperties ? [] : root.touchProperties ? ["f"] : ["b", "x"]
                         delegate: AppCheckBox {
                             colorScheme: root.panelColors
                             required property string modelData
                             Layout.fillWidth: true
                             objectName: "visualModifier_" + modelData
                             enabled: root.canEdit && (!root.selected || root.selected.editable)
-                            text: qsTrId(modelData === "trackBreak" ? "visual.slide_break"
-                                : modelData === "b" && root.slideProperties ? "visual.slide_head_break"
-                                : modelData === "x" && root.slideProperties ? "visual.slide_head_ex"
-                                : modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
-                            checked: modelData === "trackBreak" ? (root.selected?.slideBreak ?? root.controller?.defaultSlideBreak ?? false)
-                                : modelData === "b" ? ((root.slideProperties ? root.selected?.headBreak : root.selected?.isBreak)
-                                    ?? root.controller?.defaultBreak ?? false)
+                            text: qsTrId(modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
+                            checked: modelData === "b" ? (root.selected?.isBreak ?? root.controller?.defaultBreak ?? false)
                                 : modelData === "f" ? (root.selected?.firework ?? root.controller?.defaultFirework ?? false)
                                 : (root.selected?.isEx ?? root.controller?.defaultEx ?? false)
                             onClicked: root.controller.toggleModifier(modelData)
@@ -700,6 +780,7 @@ FocusScope {
                     PanelButton {
                         Layout.fillWidth: true
                         enabled: root.canEdit && !!root.selected?.editable
+                        visible: !root.slideProperties
                         objectName: "visualRemoveNote"
                         text: root.selected?.branchCount > 1 ? qsTrId("visual.remove_branch") : qsTrId("visual.delete")
                         onClicked: root.controller.removeSelected()
