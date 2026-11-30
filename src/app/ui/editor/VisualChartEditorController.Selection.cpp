@@ -53,6 +53,7 @@ void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
     selectionPinned_ = false;
     followPlayhead();
     selected_ = -1;
+    cancelPlacement();
     boxNotes_ = std::move(valid);
     emit selectionChanged();
 }

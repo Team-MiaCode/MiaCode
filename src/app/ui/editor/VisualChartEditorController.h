@@ -36,6 +36,8 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(QList<int> boxNotes READ boxNotes NOTIFY selectionChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(int segmentIndex READ segmentIndex NOTIFY selectionChanged)
+    Q_PROPERTY(int placementStartKey READ placementStartKey NOTIFY placementChanged)
+    Q_PROPERTY(double placementStartSecond READ placementStartSecond NOTIFY placementChanged)
     Q_PROPERTY(int slideStrokeStart READ slideStrokeStart NOTIFY selectionChanged)
     Q_PROPERTY(bool defaultSlideBreak READ defaultSlideBreak NOTIFY defaultsChanged)
     Q_PROPERTY(QString slidePreset READ slidePreset NOTIFY defaultsChanged)
@@ -86,7 +88,7 @@ public:
     Q_INVOKABLE void seekSlot(int slot);
     Q_INVOKABLE void pressSlot(int slot, int noteId, int key);
     Q_INVOKABLE void releaseDelete();
-    Q_INVOKABLE void transformSlot(const QString& action);
+    Q_INVOKABLE void transformSelected(const QString& action);
     const QList<int>& boxNotes() const { return boxNotes_; }
     bool canPaste() const;
     int segmentIndex() const { return segment_; }
@@ -99,9 +101,15 @@ public:
     Q_INVOKABLE void extendChain();
     Q_INVOKABLE void shortenChain();
     int selectedNote() const { return selected_; }
+    int placementStartKey() const { return pending_ ? pending_->key : 0; }
+    double placementStartSecond() const;
+    Q_INVOKABLE void cancelPlacement();
+    Q_INVOKABLE void parkHoldStart();
+    Q_INVOKABLE void finishHoldPlacement(const QVariantMap& target);
+    Q_INVOKABLE void useDivisionDuration();
     int slideStrokeStart() const { return press_ && press_->slideStroke ? press_->key : 0; }
     bool defaultSlideBreak() const { return defaultSlideBreak_; }
-    QString slidePreset() const { return QString("%1:%2").arg(slideDen_).arg(slideNum_); }
+    QString slidePreset() const { return slideDen_ ? QString("%1:%2").arg(slideDen_).arg(slideNum_) : QString(); }
     Q_INVOKABLE void beginSlideStroke(int key, int hitNote);
     Q_INVOKABLE void finishSlideStroke(int end, bool dragged);
     Q_INVOKABLE bool slideShapeAllowed(int start, const QString& shape, int end) const;
@@ -126,6 +134,7 @@ public:
     Q_INVOKABLE int ringKey(QRectF field, QPointF point) const;
 
 signals:
+    void placementChanged();
     void clipboardChanged();
     void playbackReadOnlyChanged();
     void enabledChanged();
@@ -158,6 +167,7 @@ private:
     bool defaultSlideBreak_ = false;
     int slideDen_ = 4;
     int slideNum_ = 1;
+    int slideDenominator() const { return slideDen_ ? slideDen_ : division_; }
     int division_ = 4;
     int mapEpoch_ = 0;
     QVariantList notesForSlot(int slot) const;
@@ -198,6 +208,8 @@ private:
     QString durationAt(const Press& gesture, std::optional<double> tail) const;
     void finishPress(int key, const QString& sensor, std::optional<double> tail);
     std::optional<Press> press_;
+    std::optional<Press> pending_; // Between clicks, independent of transport navigation.
+
     struct Selection {
         simai::ChartEditVersion version;
         int slot;

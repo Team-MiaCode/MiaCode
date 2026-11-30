@@ -114,7 +114,12 @@ miacode_add_dev_tool(visual_chart_precision_spec TEST
     LIBS miacode_editor_core miacode_scene miacode_analysis Qt6::Quick Qt6::Test
     INCLUDES src
 )
-set_tests_properties(visual_chart_editor_controller_spec visual_chart_precision_spec PROPERTIES
+miacode_add_dev_tool(visual_chart_placement_spec TEST
+    SOURCES src/tools/editor/VisualChartPlacementSpec.cpp ${visual_controller_spec_sources}
+    LIBS miacode_editor_core miacode_scene miacode_analysis Qt6::Quick Qt6::Test
+    INCLUDES src
+)
+set_tests_properties(visual_chart_editor_controller_spec visual_chart_precision_spec visual_chart_placement_spec PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 target_compile_definitions(visual_chart_editor_controller_spec PRIVATE
     "MIACODE_SOURCE_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")

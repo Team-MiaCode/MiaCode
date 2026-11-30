@@ -23,7 +23,6 @@ FocusScope {
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
-    readonly property bool hasTaps: controller?.notes.some(n => n.editable && n.kind === "tap") ?? false
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
     readonly property bool slideProperties: selected ? !!selected.slideShape : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
@@ -38,6 +37,7 @@ FocusScope {
     }
     function shortcut(event) {
         if (!canEdit || code.activeFocus || !visible || root.Window.window?.activeFocusItem instanceof TextInput) return ""
+        if (event.key === Qt.Key_Escape && controller.placementStartKey) return "cancel"
         if (hasBox && event.matches(StandardKey.Copy)) return "copy"
         if (hasBox && event.matches(StandardKey.Cut)) return "cut"
         if (controller.canPaste && event.matches(StandardKey.Paste)) return "paste"
@@ -58,7 +58,8 @@ FocusScope {
         if (!action) return
         e.accepted = true
         if (e.isAutoRepeat) return
-        if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
+        if (action === "cancel") controller.cancelPlacement()
+        else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
         else if (action === "paste") controller.pasteBox()
         else if (action === "delete") controller.removeSelected()
@@ -495,28 +496,6 @@ FocusScope {
                                 onClicked: root.controller.setSlideEndpoints(startLane.currentIndex + 1, endLane.currentIndex + 1)
                             }
                         }
-                        PanelCaption { text: qsTrId("visual.slide_duration") }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Repeater {
-                                model: ["4:1", "8:1", "4:2", "2:1"]
-                                delegate: PanelButton {
-                                    required property string modelData
-                                    objectName: "visualSlideDuration_" + modelData
-                                    text: modelData
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    leftPadding: 0
-                                    rightPadding: 0
-                                    selected: (root.selected?.slideDuration ?? root.controller?.slidePreset) === modelData
-                                    onClicked: {
-                                        const pair = modelData.split(":")
-                                        root.controller.setSlideDuration(Number(pair[0]), Number(pair[1]))
-                                    }
-                                }
-                            }
-                        }
                     }
                     ColumnLayout {
                         id: fractionEditor
@@ -550,7 +529,7 @@ FocusScope {
                             denField.resetValue()
                             numField.resetValue()
                         }
-                        PanelCaption { visible: fractionEditor.sustain; text: qsTrId("visual.duration") }
+                        PanelCaption { text: root.slideProperties ? qsTrId("visual.slide_duration") : qsTrId("visual.duration") }
                         FocusScope {
                             Layout.fillWidth: true
                             Layout.preferredHeight: fractionFields.implicitHeight
@@ -582,28 +561,37 @@ FocusScope {
                             }
                         }
                         RowLayout {
-                            visible: fractionEditor.sustain
                             Layout.fillWidth: true
                             spacing: 2
                             Repeater {
-                                model: root.selected ? ["4:1", "8:1", "4:2"] : ["", "4:1", "8:1", "4:2"]
+                                model: ["8:1", "16:3", "4:1", "2:1"]
                                 delegate: PanelButton {
                                     required property string modelData
+                                    objectName: (root.slideProperties ? "visualSlideDuration_" : "visualSustainDuration_") + modelData
                                     Layout.fillWidth: true
                                     Layout.preferredWidth: 1
                                     leftPadding: 0
                                     rightPadding: 0
-                                    text: modelData || qsTrId("visual.one_grid")
-                                    selected: fractionEditor.signature === modelData
+                                    text: modelData
+                                    selected: {
+                                        const [den, num] = modelData.split(":").map(Number)
+                                        return !!fractionEditor.pair[0] && Number(fractionEditor.pair[1]) * den
+                                            === Number(fractionEditor.pair[0]) * num
+                                    }
                                     onClicked: {
-                                        if (!modelData) root.controller.durationPreset = ""
-                                        else {
-                                            const pair = modelData.split(":")
-                                            root.controller.setSustainDuration(Number(pair[0]), Number(pair[1]))
-                                        }
+                                        const [den, num] = modelData.split(":").map(Number)
+                                        if (root.slideProperties) root.controller.setSlideDuration(den, num)
+                                        else root.controller.setSustainDuration(den, num)
                                     }
                                 }
                             }
+                        }
+                        PanelButton {
+                            Layout.fillWidth: true
+                            objectName: "visualUseDivisionDuration"
+                            text: qsTrId("visual.current_division") + " (" + root.subdivision + ":1)"
+                            selected: !root.selected && !fractionEditor.signature
+                            onClicked: root.controller.useDivisionDuration()
                         }
                     }
                     Repeater {
@@ -652,9 +640,9 @@ FocusScope {
                                 rightPadding: 2
                                 Tooltip { visible: parent.hovered; text: parent.text }
                                 objectName: "visualTransform_" + modelData
-                                enabled: root.canEdit && (root.hasBox || root.hasTaps)
+                                enabled: root.canEdit && (root.hasBox || !!root.selected?.editable)
                                 text: qsTrId((modelData.startsWith("mirror_") ? "visual." : "action.transform.") + modelData)
-                                onClicked: root.controller.transformSlot(modelData)
+                                onClicked: root.controller.transformSelected(modelData)
                             }
                         }
                     }

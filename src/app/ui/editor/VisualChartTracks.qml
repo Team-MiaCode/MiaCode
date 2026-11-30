@@ -6,7 +6,7 @@ Item {
     objectName: "visualChartTracks"
     readonly property bool visualChartCanvas: true
     property bool boxTool: false
-    onBoxToolChanged: if (boxTool) closeTouches()
+    onBoxToolChanged: if (boxTool) { controller?.cancelPlacement(); closeTouches() }
     required property var controller
     required property var timeline
     required property real pixelsPerSecond
@@ -188,6 +188,9 @@ Item {
         }
         return nearest
     }
+    readonly property bool pendingHold: controller?.tool === "hold" && controller.placementStartKey > 0
+    readonly property var pendingTail: pendingHold && pointer.containsMouse && hoverLane >= 1 && hoverLane <= 8
+        ? placementAt(pointer.mouseY) : null
     function placementAt(y) {
         const epoch = controller?.mapEpoch
         if (!controller?.mapReady || y < header || y >= height) return null
@@ -206,7 +209,7 @@ Item {
     readonly property var hoverMarker: pointer.containsMouse && pointer.mouseY >= header
         ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
     readonly property var hoverGuide: {
-        if (boxTool || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
+        if (pendingHold || boxTool || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
                 || controller?.tool === "slide" || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
     }
@@ -338,15 +341,14 @@ Item {
         }
         Image {
             objectName: "visualHoverGhost"
-            visible: !!root.hoverGuide && root.controller?.tool !== "hold"
-            width: root.hoverLane === 9 ? Math.min(root.touchWidth * 0.94, root.headSize) : root.headSize
+            visible: !!root.hoverGuide && root.controller?.tool === "tap"
+            width: root.headSize
             height: width
             x: root.laneX(root.hoverLane) - width / 2
             y: root.yAt(root.hoverGuide?.second ?? 0) - root.header - height / 2
             source: {
                 if (!visible) return ""
                 const each = root.rows.some(r => Math.abs(r.second - root.hoverGuide.second) < 1e-7 && r.notes.length > 0)
-                if (root.hoverLane === 9) return root.sprite(root.controller.tool + (each ? "_each" : ""))
                 return root.sprite(root.controller.tool + (root.controller.defaultBreak ? "_break" : each ? "_each" : "")
                     + (root.controller.defaultEx ? "_ex" : ""))
             }
@@ -437,6 +439,30 @@ Item {
                     border.width: lengthBar.m.note.isEx ? 2 : 1
                 }
             }
+        }
+        HoldStrip {
+            id: pendingStrip
+            objectName: "visualPendingHold"
+            visible: root.pendingHold
+            opacity: 0.65
+            width: root.headSize
+            centerX: root.laneX(root.controller?.placementStartKey ?? 1)
+            readonly property real start: root.controller?.placementStartSecond ?? 0
+            headY: root.yAt(start) - root.header
+            tailY: root.yAt(Math.max(start, root.pendingTail?.second ?? start)) - root.header
+            icon: "hold" + (root.controller?.defaultBreak ? "_break" : "") + (root.controller?.defaultEx ? "_ex" : "")
+        }
+        Rectangle {
+            objectName: "visualHoldStartAnchor"
+            visible: root.pendingHold
+            x: pendingStrip.centerX - width / 2
+            y: pendingStrip.headY - height / 2
+            width: root.headSize + 6
+            height: width
+            radius: width / 2
+            color: "transparent"
+            border.color: root.accent
+            border.width: 2
         }
         HoldStrip {
             visible: root.holding && pointer.drawLength && pointer.ringHold && Number.isFinite(pointer.draftEnd)
@@ -597,6 +623,8 @@ Item {
         }
         property int downId: -1
         property point down
+        property var holdEndpoint: null
+        property int endpointEpoch: -1
         property bool dragged: false
         property bool tailHandle: false
         property bool sharedHead: false
@@ -642,6 +670,7 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             downId = -1
+            holdEndpoint = null
             dragged = false
             draftEnd = NaN
             tailHandle = false
@@ -665,6 +694,16 @@ Item {
                 root.closeTouches()
                 return
             }
+            const lane = root.laneAt(mouse.x)
+            if (mouse.button === Qt.RightButton && root.controller.tool === "slide" && root.controller.placementStartKey) {
+                root.controller.cancelPlacement()
+                return
+            }
+            if (root.pendingHold && mouse.button === Qt.LeftButton && lane >= 1 && lane <= 8) {
+                endpointEpoch = root.controller.mapEpoch
+                holdEndpoint = root.placementAt(mouse.y)
+                return
+            }
             const head = root.hitAt(mouse.x, mouse.y)
             const tail = root.tailAt(mouse.x, mouse.y)
             // At a shared endpoint the head center selects the new note; the handle edges resize the preceding hold.
@@ -681,17 +720,18 @@ Item {
             tailHandle = !!tail && hit === tail && mouse.button === Qt.LeftButton
             sharedHead = tailHandle && !tail.members && head?.note.noteId === tail.note.noteId
             if (!hit) {
-                if (mouse.button === Qt.RightButton) return
-                const key = root.laneAt(mouse.x)
+                if (mouse.button === Qt.RightButton) { root.controller.cancelPlacement(); return }
+                const key = lane
                 const target = root.placementAt(mouse.y)
                 if (!target) return
-                if (!key || root.controller.tool === "slide") root.controller.seekGrid(target.second)
+                if (!key || root.controller.tool === "slide" || (key === 9 && root.controller.tool.startsWith("touch")))
+                    root.controller.seekGrid(target.second)
                 else if (root.acceptsLane(key)) {
                     ringHold = key < 9 && root.controller.tool === "hold"
                     draftEach = (target.notes?.length ?? 0) > 0
                     headTime = target.second
                     draftX = root.laneX(key)
-                    drawLength = root.controller.tool === "hold" || root.controller.tool === "touch_hold"
+                    drawLength = ringHold
                     root.heldSecond = root.anchor
                     root.holding = true
                     if (target.slotId !== undefined) root.controller.pressSlot(target.slotId, -1, key)
@@ -726,6 +766,13 @@ Item {
         }
         onReleased: mouse => {
             if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
+            if (holdEndpoint) {
+                if (endpointEpoch === root.controller.mapEpoch && mouse.button === Qt.LeftButton
+                        && Math.hypot(mouse.x - down.x, mouse.y - down.y) <= root.dragThreshold)
+                    root.controller.finishHoldPlacement(holdEndpoint)
+                holdEndpoint = null
+                return
+            }
             if (!root.holding) return
             if (mouse.button === Qt.RightButton) {
                 if (Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
@@ -735,6 +782,10 @@ Item {
                 dragged = dragged || Math.hypot(mouse.x - down.x, mouse.y - down.y) > root.dragThreshold
                 updateDraft(mouse.y)
                 if (Number.isFinite(draftEnd)) root.controller.releaseTail(draftEnd)
+                else if (drawLength) {
+                    if (dragged) root.controller.cancelGesture()
+                    else root.controller.parkHoldStart()
+                }
                 else root.controller.release(tailHandle || (downId >= 0 && !dragged) ? 0 : root.laneAt(mouse.x))
             }
             root.holding = false
@@ -860,6 +911,7 @@ Item {
             property int pressEpoch: -1
             property var point: null
             property bool draggingView: false
+            property bool cancelledPlacement: false
             onPressed: mouse => {
                 if (mouse.button === Qt.RightButton && root.controller.playbackReadOnly) {
                     mouse.accepted = false
@@ -870,6 +922,9 @@ Item {
                     mouse.accepted = false
                     return
                 }
+                cancelledPlacement = mouse.button === Qt.RightButton && root.controller.placementStartKey > 0
+                    && (!point || root.controller.tool === "slide")
+                if (cancelledPlacement) { root.controller.cancelPlacement(); return }
                 singleClick.stop()
                 pressY = mouse.y
                 pressAnchor = root.anchor
@@ -898,7 +953,7 @@ Item {
             onExited: closeGroup.restart()
             onReleased: mouse => { if (mouse.button === Qt.LeftButton) panDrag(mouse.y) }
             onClicked: event => {
-                if (draggingView || pressEpoch !== root.controller.mapEpoch) return
+                if (cancelledPlacement || draggingView || pressEpoch !== root.controller.mapEpoch) return
                 root.forceActiveFocus()
                 if (event.button === Qt.RightButton) {
                     if (point && !point.initial) root.controller.activateTempo(point.index, point.epoch, true)
@@ -1157,7 +1212,8 @@ Item {
         }
     }
     Keys.onEscapePressed: event => {
-        event.accepted = !!touchGroup
+        event.accepted = !!touchGroup || !!controller?.placementStartKey
+        controller?.cancelPlacement()
         closeTouches()
     }
     onActiveFocusChanged: if (!activeFocus) { pointer.boxing = false; controller?.cancelGesture(); holding = false }

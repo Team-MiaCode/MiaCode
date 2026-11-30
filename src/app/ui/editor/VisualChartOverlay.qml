@@ -79,14 +79,16 @@ Item {
         }
     }
 
+    readonly property bool pendingSlide: controller?.tool === "slide" && controller.placementStartKey > 0
     readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
     Canvas {
         id: slidePreview
         objectName: "visualSlidePreview"
         anchors.fill: parent
-        readonly property bool drawing: (root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved
-        readonly property int start: drawing ? root.controller.slideStrokeStart : (root.selectedSlide?.key ?? 0)
-        readonly property int end: drawing ? root.controller.dragKey : (root.selectedSlide?.endKey ?? 0)
+        readonly property bool drawing: root.pendingSlide || ((root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved)
+        readonly property int start: root.pendingSlide ? root.controller.placementStartKey : drawing ? root.controller.slideStrokeStart : (root.selectedSlide?.key ?? 0)
+        readonly property int end: root.pendingSlide ? (pointer.containsMouse
+            ? root.controller.ringKey(root.field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0) : drawing ? root.controller.dragKey : (root.selectedSlide?.endKey ?? 0)
         readonly property string shape: drawing ? root.controller.inferredSlideShape(start, end)
             : (root.selectedSlide?.slideShape ?? "")
         function branchPaths(notes) {
@@ -201,6 +203,19 @@ Item {
         border.color: root.accent
     }
 
+    Text {
+        objectName: "visualSlideStartAnchor"
+        visible: root.pendingSlide
+        readonly property point at: root.center(root.controller?.placementStartKey || 1, "")
+        x: at.x - width / 2
+        y: at.y - height / 2
+        text: "★"
+        color: root.accent
+        style: Text.Outline
+        styleColor: "#183942"
+        font.pixelSize: root.badgeSize * 1.35
+    }
+
     MouseArea {
         id: pointer
         enabled: !root.controller?.playbackReadOnly
@@ -213,12 +228,20 @@ Item {
         property int downNote: -1
         property bool sensorGesture: false
         property bool slideGesture: false
+        property bool completingSlide: false
+        property int endKeyPressed: 0
         onPressed: mouse => {
             root.forceActiveFocus()
             down = Qt.point(mouse.x, mouse.y)
             moved = false
             downNote = -1
             slideGesture = false
+            completingSlide = root.pendingSlide
+            if (completingSlide) {
+                endKeyPressed = root.controller.ringKey(root.field, down)
+                if (mouse.button === Qt.RightButton) root.controller.cancelPlacement()
+                return
+            }
             sensorGesture = root.touchTool
             for (let i = markers.count - 1; i >= 0; --i) {
                 const badge = markers.itemAt(i)
@@ -228,6 +251,7 @@ Item {
                     break
                 }
             }
+            if (mouse.button === Qt.RightButton && downNote < 0) root.controller.cancelPlacement()
             if (mouse.button === Qt.LeftButton || downNote >= 0) {
                 const pad = sensorGesture ? root.controller.sensorAt(root.field, down) : ""
                 const key = root.controller.ringKey(root.field, down)
@@ -237,12 +261,19 @@ Item {
             }
         }
         onPositionChanged: mouse => {
-            if (!pressedButtons) return
+            if (completingSlide || !pressedButtons) return
             const p = Qt.point(mouse.x, mouse.y)
             moved = moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance
             if ((!sensorGesture || slideGesture) && moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
         }
         onReleased: mouse => {
+            if (completingSlide) {
+                completingSlide = false
+                const key = root.controller.ringKey(root.field, Qt.point(mouse.x, mouse.y))
+                if (root.pendingSlide && mouse.button === Qt.LeftButton && key > 0 && key === endKeyPressed)
+                    root.controller.finishSlideStroke(key, false)
+                return
+            }
             if (mouse.button === Qt.RightButton) {
                 if (!moved && downNote >= 0 && Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
                     root.controller?.releaseDelete()
@@ -261,6 +292,7 @@ Item {
 
     function editKey(event) {
         if (controller?.playbackReadOnly) return ""
+        if (event.key === Qt.Key_Escape && controller?.placementStartKey) return "cancel"
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
@@ -278,7 +310,8 @@ Item {
         if (!op) return
         event.accepted = true
         if (event.isAutoRepeat) return
-        if (op === "undo" || op === "redo") controller.requestHistory(op === "redo")
+        if (op === "cancel") controller.cancelPlacement()
+        else if (op === "undo" || op === "redo") controller.requestHistory(op === "redo")
         else if (op === "delete") controller.removeSelected()
         else controller.toggleModifier(op)
     }

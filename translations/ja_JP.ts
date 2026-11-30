@@ -3925,9 +3925,9 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Duration</source>
         <translation>長さ</translation>
     </message>
-    <message id="visual.one_grid">
-        <source>1 grid</source>
-        <translation>1マス</translation>
+    <message id="visual.current_division">
+        <source>Current subdivision</source>
+        <translation>現在の分音</translation>
     </message>
     <message id="visual.box_tool">
         <source>Box select</source>
@@ -4038,8 +4038,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>上下反転</translation>
     </message>
     <message id="visual.transform">
-        <source>Transform taps in this slot</source>
-        <translation>この拍の Tap を変換</translation>
+        <source>Transform selected notes</source>
+        <translation>選択したノーツを変換</translation>
     </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
