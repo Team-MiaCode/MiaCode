@@ -3865,6 +3865,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>BPM at cursor</source>
         <translation>BPM at cursor</translation>
     </message>
+    <message id="visual.set_short">
+        <source>Set</source>
+        <translation>Set</translation>
+    </message>
     <message id="visual.set_bpm">
         <source>Set BPM here</source>
         <translation>Set BPM here</translation>

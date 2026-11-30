@@ -65,6 +65,15 @@ FocusScope {
     component PanelButton: AppButton {
         colorScheme: root.panelColors
     }
+    component CompactButton: PanelButton {
+        font.pixelSize: Theme.compactFontSize
+        leftPadding: 6
+        rightPadding: 6
+        Layout.minimumWidth: 36
+        Layout.preferredWidth: Math.min(60, Math.max(40, contentItem.implicitWidth + leftPadding + rightPadding))
+        Layout.maximumWidth: 60
+        Layout.alignment: Qt.AlignVCenter
+    }
     component RhythmField: AppTextField {
         id: field
         property real modelValue
@@ -74,6 +83,8 @@ FocusScope {
         signal committed(real value)
         Layout.fillWidth: true
         Layout.preferredWidth: 75
+        Layout.minimumWidth: 0
+        Layout.alignment: Qt.AlignVCenter
         enabled: root.controller?.mapReady ?? false
         color: root.panelColors.text.primary
         backgroundColor: root.panelColors.background.control
@@ -127,11 +138,11 @@ FocusScope {
                     transportEnd: root.transportEnd
                     onZoomSteps: steps => root.zoom = Math.max(0.5, Math.min(5, (Math.round(root.zoom * 100) + 10 * steps) / 100))
                     subdivision: root.subdivision
-                    ink: Theme.colors.text.primary
-                    muted: Theme.colors.text.secondary
-                    lineColor: Theme.separatorColor
-                    panelColor: Theme.colors.background.panel
-                    accent: Theme.colors.accent.focus
+                    ink: root.panelColors.text.primary
+                    muted: root.panelColors.text.secondary
+                    lineColor: root.panelColors.toggle.border
+                    panelColor: root.panelColors.background.panel
+                    accent: root.panelColors.accent.focus
                 }
             }
             Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: Theme.separatorColor }
@@ -332,15 +343,18 @@ FocusScope {
                     PanelCaption { text: qsTrId("visual.rhythm") }
                     GridLayout {
                         columns: 2
+                        uniformCellWidths: true
+                        columnSpacing: 6
+                        rowSpacing: 2
                         Layout.fillWidth: true
-                        PanelCaption { text: qsTrId("visual.start_bpm") }
+                        PanelCaption { text: qsTrId("visual.start_bpm"); font.pixelSize: Theme.compactFontSize }
+                        PanelCaption { text: qsTrId("visual.first"); font.pixelSize: Theme.compactFontSize }
                         RhythmField {
                             objectName: "visualStartBpm"
                             modelValue: root.controller?.initialBpm ?? 120
                             Accessible.name: qsTrId("visual.start_bpm")
                             onCommitted: v => root.controller.setStartBpm(v)
                         }
-                        PanelCaption { text: qsTrId("visual.first") }
                         RhythmField {
                             objectName: "visualFirst"
                             modelValue: root.controller?.firstSeconds ?? 0
@@ -348,7 +362,11 @@ FocusScope {
                             Accessible.name: qsTrId("visual.first")
                             onCommitted: v => root.controller.setOffset(v)
                         }
-                        PanelCaption { text: qsTrId("visual.point_bpm") }
+                    }
+                    PanelCaption { text: qsTrId("visual.point_bpm"); font.pixelSize: Theme.compactFontSize }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
                         RhythmField {
                             id: pointBpm
                             objectName: "visualPointBpm"
@@ -356,26 +374,26 @@ FocusScope {
                             applyOnFinish: false
                             Accessible.name: qsTrId("visual.point_bpm")
                         }
-                    }
-                    PanelButton {
-                        objectName: "visualApplyBpm"
-                        Layout.fillWidth: true
-                        text: qsTrId("visual.set_bpm")
-                        enabled: root.controller?.mapReady && pointBpm.acceptableInput && Number(pointBpm.text) > 0
-                            && (pointBpm.draftEpoch < 0 || pointBpm.draftEpoch === root.controller.mapEpoch)
-                        onClicked: {
-                            root.controller.setPointBpm(Number(pointBpm.text))
-                            pointBpm.resetValue()
-                            tracks.forceActiveFocus()
+                        CompactButton {
+                            objectName: "visualApplyBpm"
+                            text: qsTrId("visual.set_short")
+                            Accessible.name: qsTrId("visual.set_bpm")
+                            enabled: root.controller?.mapReady && pointBpm.acceptableInput && Number(pointBpm.text) > 0
+                                && (pointBpm.draftEpoch < 0 || pointBpm.draftEpoch === root.controller.mapEpoch)
+                            onClicked: {
+                                root.controller.setPointBpm(Number(pointBpm.text))
+                                pointBpm.resetValue()
+                                tracks.forceActiveFocus()
+                            }
                         }
-                    }
-                    PanelButton {
-                        objectName: "visualDeleteBpm"
-                        Layout.fillWidth: true
-                        text: qsTrId("visual.remove_bpm")
-                        enabled: root.controller?.tempos.some(t => !t.initial
-                            && Math.abs(t.second - root.controller.playheadSecond) < 1e-7) ?? false
-                        onClicked: root.controller.removePointBpm()
+                        CompactButton {
+                            objectName: "visualDeleteBpm"
+                            text: qsTrId("metadata.delete")
+                            Accessible.name: qsTrId("visual.remove_bpm")
+                            enabled: root.controller?.tempos.some(t => !t.initial
+                                && Math.abs(t.second - root.controller.playheadSecond) < 1e-7) ?? false
+                            onClicked: root.controller.removePointBpm()
+                        }
                     }
                     Item { implicitHeight: 4 }
                 }

@@ -3865,6 +3865,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>BPM at cursor</source>
         <translation>現在位置の BPM</translation>
     </message>
+    <message id="visual.set_short">
+        <source>Set</source>
+        <translation>設定</translation>
+    </message>
     <message id="visual.set_bpm">
         <source>Set BPM here</source>
         <translation>ここに BPM を設定</translation>

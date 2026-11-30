@@ -204,8 +204,25 @@ QVariantMap VisualChartEditorController::positionAt(double second) const
 QVariantMap VisualChartEditorController::guideData(GridIndex index, int div) const
 {
     if (index.section < 0) return {};
+    const auto& section = map_.sections.at(index.section);
+    const qint64 inBar = index.tick % div;
+    const qint64 quarters = 4 * inBar * section.meterNumerator;
+    const qint64 denominator = qint64(div) * section.meterDenominator;
+    QString level;
+    QString label;
+    if (!inBar) {
+        level = QStringLiteral("bar");
+        label = QString::number(section.firstMeasure + index.tick / div);
+    } else if (quarters % denominator == 0) {
+        level = QStringLiteral("quarter");
+        label = QStringLiteral(".") + QString::number(1 + quarters / denominator);
+    } else if (2 * quarters % denominator == 0) {
+        level = QStringLiteral("eighth");
+    } else {
+        level = div % 3 == 0 ? QStringLiteral("triplet") : QStringLiteral("fine");
+    }
     return {{"second", timeOf(index, div)}, {"section", index.section}, {"tick", index.tick},
-            {"division", div}, {"epoch", mapEpoch_}};
+            {"division", div}, {"epoch", mapEpoch_}, {"level", level}, {"label", label}};
 }
 
 QVariantMap VisualChartEditorController::guideAt(double second, int div) const
@@ -264,6 +281,9 @@ void VisualChartEditorController::pressGuide(const QVariantMap& guide, int key)
 QVariantList VisualChartEditorController::tempos() const
 {
     QVariantList result;
+    if (mapReady() && (map_.tempos.isEmpty() || map_.tempos.first().beat.n))
+        result.append(QVariantMap{{"second", firstSeconds()}, {"bpm", initialBpm()}, {"initial", true},
+                                  {"index", -1}, {"epoch", mapEpoch_}});
     for (int i = 0; i < map_.tempos.size(); ++i) {
         const auto& tempo = map_.tempos.at(i);
         // Multiple directives at one instant have only one effective BPM.
@@ -291,10 +311,22 @@ void VisualChartEditorController::removePointBpm()
 
 void VisualChartEditorController::activateTempo(int index, int epoch, bool remove)
 {
-    if (!enabled_ || mapEpoch_ != epoch || index < 0 || index >= map_.tempos.size()) return;
+    if (!mapReady() || mapEpoch_ != epoch || index < -1 || index >= map_.tempos.size()) return;
+    if (index == -1) {
+        if (!remove) seekGrid(firstSeconds());
+        return;
+    }
     const auto tempo = map_.tempos.at(index);
     if (remove) submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.removeTempo(tempo.beat), -1);
     else seekGrid(tempo.second);
+}
+
+void VisualChartEditorController::setBadgeBpm(int index, int epoch, double bpm)
+{
+    if (!mapReady() || mapEpoch_ != epoch || index < -1 || index >= map_.tempos.size()) return;
+    if (index == -1) { setStartBpm(bpm); return; }
+    const auto beat = map_.tempos.at(index).beat;
+    submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.setTempo(beat, division_, bpm), -1);
 }
 
 void VisualChartEditorController::setOffset(double value)

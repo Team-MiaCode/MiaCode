@@ -7,12 +7,14 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QQuickItemGrabResult>
 #include <QSignalSpy>
 #include <QScopedValueRollback>
 #include <QStandardPaths>
 #include <QTest>
 #include <QtTest/qtestwheel.h>
 #include <QQuickImageProvider>
+#include <algorithm>
 #include <memory>
 
 using namespace miacode;
@@ -48,6 +50,20 @@ class VisualChartWorkspaceSpec final : public QObject
         for (auto* child : parent->childItems())
             if (auto* item = findItem(child, name)) return item;
         return nullptr;
+    }
+
+    static int laneX(const QQuickItem* tracks, int lane)
+    {
+        return qRound(tracks->property("gutter").toReal() + (lane - 0.5) * tracks->property("laneWidth").toReal());
+    }
+
+    static QRect visiblePixels(const QImage& image)
+    {
+        QRect bounds;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixelColor(x, y).alpha() > 8) bounds |= QRect(x, y, 1, 1);
+        return bounds;
     }
 
     std::unique_ptr<QQuickItem> surface(const QString& name, QVariantMap properties)
@@ -134,7 +150,7 @@ private slots:
             const auto field = controller.playfield({400,400}, 1);
             return disc->mapToScene(controller.targetCenter(field, lane, {})).toPoint();
         };
-        QTest::mouseClick(&window, Qt::LeftButton, {}, {60, y});
+        QTest::mouseClick(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 1), y});
         QCOMPARE(controller.selectedNote(), 0);
         const QString original = document.chartText();
         QTest::mouseClick(&window, Qt::RightButton, {}, key(1));
@@ -142,17 +158,17 @@ private slots:
         QCOMPARE(document.chartText(), QString(original).replace("12/", "2/"));
         controller.requestHistory(false);
         QTRY_COMPARE(controller.notes().size(), 4);
-        QTest::mouseClick(&window, Qt::RightButton, {}, {100, y});
+        QTest::mouseClick(&window, Qt::RightButton, {}, {laneX(tracks.get(), 2), y});
         QTRY_COMPARE(controller.slotId(), 0);
         QCOMPARE(document.chartText(), QString(original).replace("12/", "1/"));
         QTest::mouseClick(&window, Qt::RightButton, {}, key(3));
         QCOMPARE(document.chartText(), QString(original).replace("12/", "1/"));
         const auto revision = document.documentRevision();
-        QTest::mousePress(&window, Qt::LeftButton, {}, {60, y});
-        QTest::mouseMove(&window, {260, y});
+        QTest::mousePress(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 1), y});
+        QTest::mouseMove(&window, {laneX(tracks.get(), 6), y});
         QTRY_COMPARE(controller.dragKey(), 6);
         QCOMPARE(document.documentRevision(), revision);
-        QTest::mouseRelease(&window, Qt::LeftButton, {}, {260, y});
+        QTest::mouseRelease(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 6), y});
         QTRY_COMPARE(controller.selectedNote(), 0);
         QVERIFY(document.chartText().contains("6/3h"));
         QCOMPARE(document.documentRevision(), revision + 1);
@@ -162,7 +178,7 @@ private slots:
         controller.toggleModifier("b");
         controller.toggleModifier("x");
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
-        QTest::mouseClick(&window, Qt::LeftButton, {}, {180, y});
+        QTest::mouseClick(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 4), y});
         QTRY_COMPARE(controller.selectedNote(), 3);
         QVERIFY(document.chartText().contains(",4bx,"));
         QCOMPARE(edits.size(), 1);
@@ -180,7 +196,7 @@ private slots:
 
     void trackAppearance()
     {
-        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6[4:1],";
+        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6[4:1],{32}1b,2x,";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 2);
         TimelineQuickModel parser;
@@ -209,24 +225,47 @@ private slots:
         };
         QImage image;
         // Verify the actual QML image provider and its composed EX sprites.
-        const QStringList expected{"tap_each_ex", "hold_each", "tap_break_ex", "tap_each", "tap", "slide"};
+        const QStringList expected{"tap_each_ex", "hold_each", "tap_break_ex", "tap_each", "tap", "slide", "tap_break", "tap_ex"};
         auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("noteicon"));
-        for (int i = 0; i < expected.size(); ++i) {
-            auto* icon = findItem(tracks.get(), "visualNote_" + QString::number(i));
-            QVERIFY(icon);
-            QCOMPARE(icon->property("source").toUrl().path(), "/" + expected.at(i));
-            QTRY_COMPARE(icon->property("status").toInt(), 1); // Image.Ready
-            const auto sprite = provider->requestImage(expected.at(i), nullptr, {});
-            QVERIFY(sprite.width() > 1 && sprite.height() > 1);
-            QCOMPARE(icon->opacity() < 1, i == 1 || i == 5);
-        }
+        const auto verifyHeads = [&] {
+            const double laneWidth = tracks->property("laneWidth").toDouble();
+            for (int i = 0; i < expected.size(); ++i) {
+                auto* icon = findItem(tracks.get(), "visualNote_" + QString::number(i));
+                QVERIFY(icon);
+                QCOMPARE(icon->property("source").toUrl().path(), "/" + expected.at(i));
+                QTRY_COMPARE(icon->property("status").toInt(), 1);
+                QCOMPARE(icon->opacity() < 1, i == 1 || i == 5);
+                QVERIFY(icon->width() >= 0.50 * laneWidth && icon->width() <= 0.55 * laneWidth);
+                auto capture = icon->grabToImage(QSize(100, 100));
+                QVERIFY(capture);
+                QTRY_VERIFY(!capture->image().isNull());
+                const auto box = visiblePixels(capture->image());
+                QVERIFY2(qMax(box.width(), box.height()) >= 94, qPrintable(expected.at(i)));
+                // A source pixel in this enlarged grab is a fraction of a logical track pixel.
+                const QPointF offset = QRectF(box).center() - QPointF(50, 50);
+                QVERIFY(qAbs(offset.x()) * icon->width() / 100 <= 1);
+                QVERIFY(qAbs(offset.y()) * icon->height() / 100 <= 1);
+                const auto& map = analysis.parsedSnapshot().editMap;
+                const auto& note = map.notes.at(i);
+                const auto center = icon->mapToItem(tracks.get(), icon->boundingRect().center());
+                QVERIFY(qAbs(center.x() - laneX(tracks.get(), note.key)) < 1);
+                QVERIFY(qAbs(center.y() - (y - (map.beatSlots.at(note.slotId).second - 1.25) * 80)) < 1);
+            }
+        };
+        verifyHeads();
         QVERIFY(provider->requestImage("tap_each_ex", nullptr, {}) != provider->requestImage("tap_each", nullptr, {}));
         QVERIFY(provider->requestImage("tap_break_ex", nullptr, {}) != provider->requestImage("tap_break", nullptr, {}));
         QTRY_VERIFY(!(image = window.grabWindow()).isNull() && pixel(image, 195, y + 1) == QColor("#ef5364"));
-        QCOMPARE(pixel(image, 355, y - 13), QColor(Qt::black));
-        const QColor pulse = pixel(image, 45, y - 29);
-        QCOMPARE(pulse, pixel(image, 355, y - 29));
+        const int gutter = tracks->property("gutter").toInt();
+        const int span = window.width() - gutter;
+        const int centerX = gutter + span / 2;
+        const int inside = qRound(span * 0.35);
+        const int outside = qRound(span * 0.39);
+        const QColor pulse = pixel(image, centerX - inside, y - 32);
+        QCOMPARE(pulse, pixel(image, centerX + inside, y - 32));
         QVERIFY(pulse.green() > pulse.red() && pulse.green() > 35 && pulse.green() < 110);
+        for (const int dx : {-outside, outside}) QCOMPARE(pixel(image, centerX + dx, y - 32), QColor(Qt::black));
+        for (const int dy : {-26, -37}) QCOMPARE(pixel(image, centerX - inside, y + dy), QColor(Qt::black));
         const auto revision = document.documentRevision();
         tracks->setProperty("subdivision", 8);
         const QColor oldGrid = pixel(image, 195, y - 20);
@@ -238,7 +277,139 @@ private slots:
         QTRY_COMPARE(tap->property("source").toUrl().query(), "skin=dx");
         QTRY_COMPARE(tap->property("status").toInt(), 1);
         QVERIFY(sd != provider->requestImage("tap", nullptr, {}));
+        verifyHeads();
         QCOMPARE(document.documentRevision(), revision);
+    }
+
+    void gridAndHover()
+    {
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"subdivision", 16},
+            {"pixelsPerSecond", 120}, {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"},
+            {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(420, 400);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const int y = qRound(tracks->property("lockY").toDouble());
+        const int x = laneX(tracks.get(), 6);
+        const auto colorAt = [&](int offset) {
+            const auto frame = window->grabWindow();
+            const double dpr = frame.devicePixelRatio();
+            return frame.pixelColor(qRound(x * dpr), qRound((y - offset) * dpr));
+        };
+        QTest::mouseMove(window.get(), QPoint(405, 45));
+        QTRY_COMPARE(colorAt(240), QColor("#e9eef5"));
+        QCOMPARE(colorAt(239), QColor("#e9eef5"));
+        QCOMPARE(colorAt(60), QColor("#a3afbf"));
+        QCOMPARE(colorAt(30), QColor("#537f90"));
+        QCOMPARE(colorAt(15), QColor("#454e60"));
+        tracks->setProperty("subdivision", 12);
+        QTRY_COMPARE(colorAt(20), QColor("#716483"));
+        const auto revision = document.documentRevision();
+        auto* ghost = findItem(tracks.get(), "visualHoverGhost");
+        QVERIFY(ghost && !ghost->isVisible());
+        QTest::mouseMove(window.get(), QPoint(x + 4, y - 22));
+        QTRY_VERIFY(ghost->isVisible());
+        QCOMPARE(ghost->opacity(), 0.4);
+        const auto center = ghost->mapToItem(tracks.get(), ghost->boundingRect().center());
+        QVERIFY(qAbs(center.x() - x) <= 1 && qAbs(center.y() - (y - 20)) <= 1);
+        if (!controller.defaultBreak()) controller.toggleModifier("b");
+        if (!controller.defaultEx()) controller.toggleModifier("x");
+        QTRY_COMPARE(ghost->property("source").toUrl().path(), "/tap_break_ex");
+        QTest::mouseMove(window.get(), QPoint(405, 45));
+        QTRY_VERIFY(!ghost->isVisible());
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, QPoint(x + 4, y - 22));
+        QVERIFY(!ghost->isVisible());
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, QPoint(x + 4, y - 22));
+        QTRY_VERIFY(controller.mapReady() && document.chartText().contains("6bx"));
+        const auto& map = analysis.parsedSnapshot().editMap;
+        const auto tap = std::find_if(map.notes.cbegin(), map.notes.cend(), [](const auto& n) { return n.key == 6; });
+        QVERIFY(tap != map.notes.cend());
+        QVERIFY(map.beatSlots.at(tap->slotId).beat == simai::ChartBeat(1, 12));
+    }
+
+    void coincidentHeadTargets()
+    {
+        document.setChartText("(120){4}2h[4:1]/2,");
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(360, 400);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const int x = laneX(tracks.get(), 2);
+        const int y = qRound(tracks->property("lockY").toDouble());
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, QPoint(x - 4, y));
+        QCOMPARE(controller.selectedNote(), 0);
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, QPoint(x - 4, y));
+        QCOMPARE(document.chartText(), "(120){4}2h[4:1]/2,");
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, QPoint(x + 4, y));
+        QCOMPARE(document.chartText(), "(120){4}2h[4:1],");
+    }
+
+    void tempoBadgeGestures()
+    {
+        document.setChartText("(120){4}1,(180){4}2,");
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        TimelineQuickStateBridge timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 150},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(360, 400);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto badge = [&](int index) { return findItem(tracks.get(), "visualTempoBadge_" + QString::number(index)); };
+        const auto center = [](QQuickItem* item) { return item->mapToScene(item->boundingRect().center()).toPoint(); };
+        QVERIFY(badge(0) && badge(1));
+        const auto revision = document.documentRevision();
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, center(badge(0)));
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center(badge(1)));
+        QTRY_COMPARE(controller.playheadSecond(), 1.75);
+        controller.seekGrid(1.25);
+        auto* input = findItem(tracks.get(), "visualInlineBpm");
+        QVERIFY(input);
+        const auto openEditor = [&](QQuickItem* item) {
+            const QPoint pos = center(item);
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, pos);
+            QTest::mouseDClick(window.get(), Qt::LeftButton, {}, pos);
+        };
+        openEditor(badge(1));
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(window.get(), Qt::Key_2);
+        QTest::keyClick(window.get(), Qt::Key_0);
+        QTest::keyClick(window.get(), Qt::Key_5);
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_COMPARE(document.chartText(), "(120){4}1,(205){4}2,");
+        QCOMPARE(document.documentRevision(), revision + 1);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), "(120){4}1,(180){4}2,");
+        QTRY_COMPARE(controller.tempos().size(), 2);
+        openEditor(badge(1));
+        QTRY_VERIFY(input->hasActiveFocus());
+        document.setChartText("(75){4}3,");
+        QTRY_VERIFY(!input->isVisible());
+        QCOMPARE(document.chartText(), "(75){4}3,");
+        document.setChartText("");
+        QTRY_VERIFY(controller.mapReady() && badge(-1));
+        openEditor(badge(-1));
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(window.get(), Qt::Key_9);
+        QTest::keyClick(window.get(), Qt::Key_0);
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_COMPARE(controller.initialBpm(), 90.0);
     }
 
     void workspaceControls()
@@ -331,7 +502,15 @@ private slots:
         auto* start = findItem(area.get(), "visualStartBpm");
         auto* point = findItem(area.get(), "visualPointBpm");
         auto* apply = findItem(area.get(), "visualApplyBpm");
-        QVERIFY(start && point && apply);
+        auto* offset = findItem(area.get(), "visualFirst");
+        auto* remove = findItem(area.get(), "visualDeleteBpm");
+        QVERIFY(start && offset && point && apply && remove);
+        const auto center = [](QQuickItem* item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint(); };
+        QCOMPARE(center(start).y(), center(offset).y());
+        QCOMPARE(center(point).y(), center(apply).y());
+        QCOMPARE(center(apply).y(), center(remove).y());
+        QVERIFY(center(start).x() < center(offset).x() && center(point).x() < center(apply).x()
+            && center(apply).x() < center(remove).x());
         const auto enter = [&](QQuickItem* field, const QList<Qt::Key>& digits) {
             field->forceActiveFocus();
             QTest::keySequence(window.get(), QKeySequence::SelectAll);
@@ -500,7 +679,7 @@ private slots:
         QTest::mouseClick(&window, Qt::LeftButton, {}, {15, y - 50});
         QCOMPARE(controller.playheadSecond(), 1.375);
         QCOMPARE(edits.size(), 0);
-        QTest::mouseClick(&window, Qt::LeftButton, {}, {60, y});
+        QTest::mouseClick(&window, Qt::LeftButton, {}, {laneX(tracks.get(), 1), y});
         QCOMPARE(document.chartText(), "(120){16},1,");
         QCOMPARE(edits.size(), 1);
         controller.requestHistory(false);
@@ -591,7 +770,10 @@ private slots:
         bridge.setWaveformData(audio);
         const auto peaks = bridge.waveformPeaks(0, 1, 4);
         QCOMPARE(peaks.size(), 4);
-        QVERIFY(peaks.first().toDouble() < peaks.last().toDouble());
+        for (int i = 0; i < 4; ++i) QVERIFY(qAbs(peaks[i].toDouble() - (i < 2 ? 0.2 : 0.8)) < 1e-6);
+        const auto padded = bridge.waveformPeaks(-0.25, 1.25, 6);
+        QCOMPARE(padded.first().toDouble(), 0.0);
+        QCOMPARE(padded.last().toDouble(), 0.0);
     }
 };
 

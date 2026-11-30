@@ -3865,6 +3865,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>BPM at cursor</source>
         <translation>当前拍点 BPM</translation>
     </message>
+    <message id="visual.set_short">
+        <source>Set</source>
+        <translation>设置</translation>
+    </message>
     <message id="visual.set_bpm">
         <source>Set BPM here</source>
         <translation>在此拍添加 / 修改 BPM</translation>

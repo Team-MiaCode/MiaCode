@@ -294,15 +294,19 @@ QVariantList TimelineQuickStateBridge::waveformPeaks(double start, double end, i
     QVariantList result;
     if (!waveformData_ || end <= start || samples <= 0) return result;
     const auto* level = miacode::waveform::selectWaveformLevelForVisibleRange(*waveformData_, end - start, samples);
-    if (!level) return result;
+    if (!level || level->secondsPerColumn <= 0) return result;
     const double step = (end - start) / samples;
     for (int i = 0; i < samples; ++i) {
         const double from = start + i * step;
         const double to = from + step;
         float peak = 0;
         if (to > 0 && from < waveformData_->durationSeconds) {
-            const auto range = miacode::waveform::visibleWaveformColumnRange(*level, qMax(0.0, from), to);
-            for (int j = range.first; j < range.second; ++j) {
+            // Each time bin is half-open. The scene renderer's extra column of overscan
+            // would copy the following transient into the preceding pixel row.
+            const double count = double(level->columns.size());
+            const int first = int(std::clamp(std::floor(from / level->secondsPerColumn), 0.0, count));
+            const int end = int(std::clamp(std::ceil(to / level->secondsPerColumn), 0.0, count));
+            for (int j = first; j < end; ++j) {
                 const auto& column = level->columns.at(j);
                 peak = qMax(peak, qMax(qAbs(column.min), qAbs(column.max)));
             }

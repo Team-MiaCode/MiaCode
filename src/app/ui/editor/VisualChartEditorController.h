@@ -52,6 +52,7 @@ public:
     Q_INVOKABLE void setOffset(double value);
     Q_INVOKABLE void setPointBpm(double value);
     Q_INVOKABLE void removePointBpm();
+    Q_INVOKABLE void setBadgeBpm(int index, int epoch, double bpm);
     Q_INVOKABLE void activateTempo(int index, int epoch, bool remove);
     int slotId() const { return slot_; }
     QVariantList notes() const;
