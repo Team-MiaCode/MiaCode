@@ -290,7 +290,7 @@ private slots:
 
     void trackAppearance()
     {
-        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6-8[4:1],{32}1b,2x,";
+        const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6-8[0.25##4:1],{32}1b,2x,";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 2);
         TimelineQuickModel parser;
@@ -637,6 +637,104 @@ private slots:
         QTest::mouseRelease(&window, Qt::LeftButton, {}, key(5));
         QCOMPARE(commits.count(), afterChange);
         QCOMPARE(document.chartText(), chart);
+        controller.setDivision(4);
+    }
+
+    void complexDiscGestures()
+    {
+        const QString original = "(120){4}1-3[4:1]/8,";
+        document.setChartText(original);
+        controller.setTool("slide");
+        QTRY_COMPARE(controller.notes().size(), 2);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
+        QVERIFY(disc);
+        QQuickWindow window;
+        window.resize(400, 400);
+        disc->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto field = controller.playfield({400,400}, 1);
+        const auto key = [&](int k) { return controller.targetCenter(field, k, {}).toPoint(); };
+        const auto stroke = [&](int from, int to) {
+            const auto before = document.documentRevision();
+            QTest::mousePress(&window, Qt::LeftButton, {}, key(from));
+            QTest::mouseMove(&window, key(to));
+            QCOMPARE(document.documentRevision(), before);
+            QTest::mouseRelease(&window, Qt::LeftButton, {}, key(to));
+            QTRY_COMPARE(document.documentRevision(), before + 1);
+        };
+        stroke(1,5);
+        const QString shared = "(120){4}1-3[4:1]*-5[4:1]/8,";
+        QTRY_COMPARE(document.chartText(), shared);
+        QTRY_COMPARE(controller.selectedNote(), 1);
+        stroke(5,7);
+        QTRY_COMPARE(document.chartText(), "(120){4}1-3[4:1]*-5-7[4:1]/8,");
+        QTRY_COMPARE(controller.segmentIndex(), 1);
+        controller.setSlideShape("p");
+        QTRY_VERIFY(controller.mapReady() && document.chartText().contains("*-5p7"));
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_VERIFY(controller.mapReady() && document.chartText().contains("*-5-7"));
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == shared);
+        QTest::keySequence(&window, QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
+    void boxClipboardAndHistory()
+    {
+        const QString original = "(120){8}1/8,2h[8:1]/C,6,";
+        document.setChartText(original);
+        QTRY_COMPARE(controller.notes().size(), 2);
+        TimelineQuickStateBridge timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1100}, {"height", 800}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1100, 800);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* boxTool = findItem(area.get(), "visualBoxTool");
+        QVERIFY(tracks && boxTool);
+        auto select = [&](Qt::KeyboardModifiers modifiers) {
+            const auto y = tracks->property("lockY").toReal();
+            const auto pps = tracks->property("pixelsPerSecond").toReal();
+            const auto p = tracks->mapToScene({qreal(laneX(tracks, 1) - 5), y + 5}).toPoint();
+            const auto q = tracks->mapToScene({qreal(laneX(tracks, 3)), y - pps / 4 - 5}).toPoint();
+            QTest::mousePress(window.get(), Qt::LeftButton, modifiers, p);
+            QTest::mouseMove(window.get(), q);
+            QTest::mouseRelease(window.get(), Qt::LeftButton, modifiers, q);
+            QTRY_COMPARE(controller.boxNotes(), QList<int>({0,2}));
+        };
+        select(Qt::ShiftModifier);
+        QTest::keySequence(window.get(), QKeySequence::Copy);
+        QTRY_VERIFY(controller.canPaste());
+        const auto rev = document.documentRevision();
+        controller.setDivision(16);
+        controller.seekGrid(1.375); // Unwritten 1/16 between the original first two slots.
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_COMPARE(document.documentRevision(), rev + 1);
+        QTRY_VERIFY(controller.mapReady());
+        QVERIFY(document.chartText().contains("{16}1/8,1,"));
+        QVERIFY(document.chartText().contains("2h[8:1]/C,2h[8:1],"));
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+        QTRY_VERIFY(controller.mapReady());
+        controller.seekSlot(0);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, boxTool->mapToScene(boxTool->boundingRect().center()).toPoint());
+        QVERIFY(tracks->property("boxTool").toBool());
+        select(Qt::NoModifier);
+        controller.transformSlot("mirror_lr");
+        QTRY_COMPARE(document.chartText(), "(120){8}8/8,7h[8:1]/C,6,");
+        QTRY_COMPARE(controller.boxNotes().size(), 2);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
+        select(Qt::NoModifier);
+        QTest::keySequence(window.get(), QKeySequence::Cut);
+        QTRY_COMPARE(document.chartText(), "(120){8}8,C,6,");
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
         controller.setDivision(4);
     }
 
@@ -1070,6 +1168,10 @@ private slots:
         controller.beginSlideStroke(4, -1);
         controller.finishSlideStroke(5, true);
         QTRY_COMPARE(controller.selectedNote(), 4);
+        // Selection reveals the branch and segment rows above the shape grid.
+        frame.clear();
+        window.update();
+        QTRY_VERIFY(!frame.isEmpty());
         auto* straight = findItem(area.get(), "visualSlideShape_-");
         auto* wifi = findItem(area.get(), "visualSlideShape_w");
         auto* curve = findItem(area.get(), "visualSlideShape_pp");
@@ -1091,6 +1193,29 @@ private slots:
         QCOMPARE(controller.notes().last().toMap()["noStar"].toBool(), true);
         QCOMPARE(controller.notes().last().toMap()["slideBreak"].toBool(), true);
         QCOMPARE(controller.notes().last().toMap()["isEx"].toBool(), !x);
+        const auto solo = document.chartText();
+        auto invokeButton = [&](const QString& name) {
+            auto* button = findItem(area.get(), name);
+            QVERIFY(button && button->isEnabled() && button->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        };
+        invokeButton("visualAddBranch");
+        QTRY_COMPARE(controller.selectedNote(), 5);
+        const auto shared = document.chartText();
+        QVERIFY(shared.contains('*'));
+        invokeButton("visualExtendChain");
+        QTRY_COMPARE(controller.segmentIndex(), 1);
+        auto* picker = findItem(area.get(), "visualSegmentPicker");
+        QVERIFY(picker && QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 0)));
+        QCOMPARE(controller.segmentIndex(), 0);
+        invokeButton("visualShortenChain");
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == shared);
+        auto* branches = findItem(area.get(), "visualBranchPicker");
+        QVERIFY(branches && QMetaObject::invokeMethod(branches, "activated", Q_ARG(int, 0)));
+        QCOMPARE(controller.selectedNote(), 4);
+        QVERIFY(QMetaObject::invokeMethod(branches, "activated", Q_ARG(int, 1)));
+        invokeButton("visualRemoveNote");
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == solo);
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(hold));
         QCOMPARE(controller.tool(), "hold");
         QTest::mouseClick(&window, Qt::LeftButton, {}, center(touch));

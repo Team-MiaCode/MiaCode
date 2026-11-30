@@ -33,6 +33,9 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool defaultBreak READ defaultBreak NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultEx READ defaultEx NOTIFY defaultsChanged)
     Q_PROPERTY(int selectedNote READ selectedNote NOTIFY selectionChanged)
+    Q_PROPERTY(QList<int> boxNotes READ boxNotes NOTIFY selectionChanged)
+    Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
+    Q_PROPERTY(int segmentIndex READ segmentIndex NOTIFY selectionChanged)
     Q_PROPERTY(int slideStrokeStart READ slideStrokeStart NOTIFY selectionChanged)
     Q_PROPERTY(bool defaultNoStar READ defaultNoStar NOTIFY defaultsChanged)
     Q_PROPERTY(bool defaultSlideBreak READ defaultSlideBreak NOTIFY defaultsChanged)
@@ -85,6 +88,17 @@ public:
     Q_INVOKABLE void pressSlot(int slot, int noteId, int key);
     Q_INVOKABLE void releaseDelete();
     Q_INVOKABLE void transformSlot(const QString& action);
+    const QList<int>& boxNotes() const { return boxNotes_; }
+    bool canPaste() const;
+    int segmentIndex() const { return segment_; }
+    Q_INVOKABLE void selectBox(int epoch, const QList<int>& ids);
+    Q_INVOKABLE void copyBox(bool cut);
+    Q_INVOKABLE void pasteBox();
+    Q_INVOKABLE void selectBranch(int id);
+    Q_INVOKABLE void selectSegment(int index);
+    Q_INVOKABLE void addBranch();
+    Q_INVOKABLE void extendChain();
+    Q_INVOKABLE void shortenChain();
     int selectedNote() const { return selected_; }
     int slideStrokeStart() const { return press_ && press_->slideStroke ? press_->key : 0; }
     bool defaultNoStar() const { return defaultNoStar_; }
@@ -96,6 +110,7 @@ public:
     Q_INVOKABLE QString inferredSlideShape(int start, int end) const;
     Q_INVOKABLE QVariantList slidePaths(QRectF field, int start, const QString& shape, int end) const;
     Q_INVOKABLE void setSlideShape(const QString& shape);
+    Q_INVOKABLE bool slideEndpointsAllowed(int start, int end) const;
     Q_INVOKABLE void setSlideEndpoints(int start, int end);
     Q_INVOKABLE void setSlideDuration(int den, int num);
     int dragKey() const { return dragKey_; }
@@ -112,6 +127,7 @@ public:
     Q_INVOKABLE int ringKey(QRectF field, QPointF point) const;
 
 signals:
+    void clipboardChanged();
     void playbackReadOnlyChanged();
     void enabledChanged();
     void defaultsChanged();
@@ -153,7 +169,7 @@ private:
     simai::ChartEditVersion liveVersion() const;
     bool inSlot(int id) const;
     void submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
-                std::optional<simai::ChartBeat> appendedBeat = {});
+                std::optional<simai::ChartBeat> appendedBeat = {}, int nextSegment = -1, bool restoreBox = false);
 
     ChartWorkspace& workspace_;
     AnalysisService& analysis_;
@@ -161,6 +177,8 @@ private:
     double playhead_ = 0;
     int slot_ = -1;
     int selected_ = -1;
+    int segment_ = 0;
+    QList<int> boxNotes_;
     int dragKey_ = 0;
     bool enabled_ = false;
     bool gridParked_ = false;
@@ -176,6 +194,7 @@ private:
         int division = 4;
         QString sensor;
         bool slideStroke = false;
+        int extensionNote = -1;
     };
     QString durationAt(const Press& gesture, std::optional<double> tail) const;
     void finishPress(int key, const QString& sensor, std::optional<double> tail);
@@ -185,6 +204,8 @@ private:
         int slot;
         int note;
         std::optional<simai::ChartBeat> appendedBeat;
+        int segment;
+        QList<int> box;
     };
     std::optional<Selection> restore_;
 };

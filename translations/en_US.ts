@@ -3929,6 +3929,46 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>1 grid</source>
         <translation>1 grid</translation>
     </message>
+    <message id="visual.box_tool">
+        <source>Box select</source>
+        <translation>Box select</translation>
+    </message>
+    <message id="visual.box_copy">
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message id="visual.box_cut">
+        <source>Cut</source>
+        <translation>Cut</translation>
+    </message>
+    <message id="visual.box_paste">
+        <source>Paste</source>
+        <translation>Paste</translation>
+    </message>
+    <message id="visual.remove_branch">
+        <source>Delete branch</source>
+        <translation>Delete branch</translation>
+    </message>
+    <message id="visual.branch">
+        <source>Branch %1</source>
+        <translation>Branch %1</translation>
+    </message>
+    <message id="visual.segment">
+        <source>Segment %1</source>
+        <translation>Segment %1</translation>
+    </message>
+    <message id="visual.add_branch">
+        <source>+ Branch</source>
+        <translation>+ Branch</translation>
+    </message>
+    <message id="visual.extend">
+        <source>Extend</source>
+        <translation>Extend</translation>
+    </message>
+    <message id="visual.shorten">
+        <source>Trim end</source>
+        <translation>Trim end</translation>
+    </message>
     <message id="visual.slide_draw">
         <source>Drag between outer keys to draw</source>
         <translation>Drag between outer keys to draw</translation>

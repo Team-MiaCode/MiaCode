@@ -45,7 +45,7 @@ bool checkReadOnly()
     if (map.beatSlots.size() != 5 || map.notes.size() != 8 || parsed.noteMarkers.size() != 7)
         return false;
     for (int i = 0; i < map.notes.size(); ++i)
-        if (map.notes[i].editable != (i == 2 || i == 3)) return false;
+        if (map.notes[i].editable != (i < 4)) return false;
     const auto& first = map.notes[0];
     const auto& branch = map.notes[1];
     return first.key == 5 && branch.key == 5 && first.headBreak && branch.headBreak

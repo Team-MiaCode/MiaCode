@@ -144,6 +144,7 @@ miacode_add_module(miacode_editor_core
         src/editor/TouchPadAuthoringEdit.cpp
         src/editor/TouchPadAuthoringEdit.h
         src/editor/VisualChartEdit.cpp
+        src/editor/VisualChartSelection.cpp
         src/editor/VisualChartEdit.h
     PUBLIC miacode_chart
 )

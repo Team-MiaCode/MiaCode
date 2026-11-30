@@ -80,7 +80,7 @@ private slots:
     void complexReadOnly_data()
     {
         QTest::addColumn<QString>("token");
-        for (const auto& token : QString("1-5[4:1]*q3[4:1] 1-3-5[4:1] 1-3[4:1]-5[4:1] "
+        for (const auto& token : QString("1-5[4:1]*q3[180#4:1] 1-3-5[1##4:1] 1-3[4:1]-5[4:1] "
                                          "1-5[0.25##4:1] 1-5[180#4:1] 1-5[4:1]b 1@-5[4:1] 1-5[4:").split(' '))
             QTest::newRow(qPrintable(token)) << token;
     }

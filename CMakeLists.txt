@@ -903,6 +903,7 @@ qt_add_qml_module(MiaCode
         src/app/ui/layout/ChartLibraryModel.cpp
         src/app/ui/layout/ChartLibraryModel.h
         src/app/ui/editor/VisualChartEditorController.cpp
+        src/app/ui/editor/VisualChartEditorController.Selection.cpp
         src/app/ui/editor/VisualChartEditorController.h
         src/app/ui/editor/EditorController.cpp
         src/app/ui/editor/EditorController.h

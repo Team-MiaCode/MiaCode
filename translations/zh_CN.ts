@@ -3929,6 +3929,46 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>1 grid</source>
         <translation>一格</translation>
     </message>
+    <message id="visual.box_tool">
+        <source>Box select</source>
+        <translation>框选工具</translation>
+    </message>
+    <message id="visual.box_copy">
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message id="visual.box_cut">
+        <source>Cut</source>
+        <translation>剪切</translation>
+    </message>
+    <message id="visual.box_paste">
+        <source>Paste</source>
+        <translation>粘贴</translation>
+    </message>
+    <message id="visual.remove_branch">
+        <source>Delete branch</source>
+        <translation>删除此分支</translation>
+    </message>
+    <message id="visual.branch">
+        <source>Branch %1</source>
+        <translation>分支 %1</translation>
+    </message>
+    <message id="visual.segment">
+        <source>Segment %1</source>
+        <translation>段 %1</translation>
+    </message>
+    <message id="visual.add_branch">
+        <source>+ Branch</source>
+        <translation>+ 共头分支</translation>
+    </message>
+    <message id="visual.extend">
+        <source>Extend</source>
+        <translation>续接下一段</translation>
+    </message>
+    <message id="visual.shorten">
+        <source>Trim end</source>
+        <translation>删除末段</translation>
+    </message>
     <message id="visual.slide_draw">
         <source>Drag between outer keys to draw</source>
         <translation>在圆盘外环拖动起点到终点</translation>

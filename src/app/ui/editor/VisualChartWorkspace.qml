@@ -21,6 +21,8 @@ FocusScope {
     property Item backgroundSource
     readonly property var panelColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
+    readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
+    readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
     readonly property bool hasTaps: controller?.notes.some(n => n.editable && n.kind === "tap") ?? false
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
     readonly property bool slideProperties: selected ? !!selected.slideShape : controller?.tool === "slide"
@@ -36,6 +38,9 @@ FocusScope {
     }
     function shortcut(event) {
         if (!canEdit || code.activeFocus || !visible || root.Window.window?.activeFocusItem instanceof TextInput) return ""
+        if (hasBox && event.matches(StandardKey.Copy)) return "copy"
+        if (hasBox && event.matches(StandardKey.Cut)) return "cut"
+        if (controller.canPaste && event.matches(StandardKey.Paste)) return "paste"
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
@@ -54,6 +59,8 @@ FocusScope {
         e.accepted = true
         if (e.isAutoRepeat) return
         if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
+        else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
+        else if (action === "paste") controller.pasteBox()
         else if (action === "delete") controller.removeSelected()
         else controller.toggleModifier(action)
     }
@@ -177,9 +184,45 @@ FocusScope {
                     width: tools.availableWidth - 2 * Theme.panelPadding
                     x: Theme.panelPadding
                     spacing: 7
-                    PanelCaption {
+                    RowLayout {
                         Layout.topMargin: Theme.panelPadding
-                        text: qsTrId("visual.view")
+                        Layout.fillWidth: true
+                        PanelCaption { text: qsTrId("visual.view") }
+                        PanelButton {
+                            objectName: "visualBoxTool"
+                            text: qsTrId("visual.box_tool")
+                            selected: tracks.boxTool
+                            enabled: root.canEdit
+                            onClicked: tracks.boxTool = !tracks.boxTool
+                        }
+                    }
+                    GridLayout {
+                        columns: 4
+                        columnSpacing: 2
+                        Layout.fillWidth: true
+                        visible: tracks.boxTool || root.hasBox || !!root.controller?.canPaste
+                        Repeater {
+                            model: ["copy", "cut", "paste", "delete"]
+                            delegate: PanelButton {
+                                required property string modelData
+                                objectName: "visualBox_" + modelData
+                                text: qsTrId("visual." + (modelData === "delete" ? "delete" : "box_" + modelData))
+                                enabled: root.canEdit && (modelData === "paste" ? root.controller.canPaste : root.hasBox)
+                                Tooltip {
+                                    visible: parent.hovered
+                                    text: parent.text + " (" + ({copy: "Ctrl+C", cut: "Ctrl+X", paste: "Ctrl+V", delete: "Del"})[parent.modelData] + ")"
+                                }
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                leftPadding: 0
+                                rightPadding: 0
+                                onClicked: {
+                                    if (modelData === "paste") root.controller.pasteBox()
+                                    else if (modelData === "delete") root.controller.removeSelected()
+                                    else root.controller.copyBox(modelData === "cut")
+                                }
+                            }
+                        }
                     }
                     PanelCaption {
                         font.weight: Font.Normal
@@ -268,7 +311,7 @@ FocusScope {
                                 enabled: root.canEdit
                                 selected: index === 3 ? root.touchTool : modelData.toLowerCase() === root.controller?.tool
                                 Accessible.name: modelData
-                                onClicked: root.controller.tool = modelData.toLowerCase()
+                                onClicked: { tracks.boxTool = false; root.controller.tool = modelData.toLowerCase() }
                                 contentItem: Column {
                                     spacing: 0
                                     Text {
@@ -325,6 +368,50 @@ FocusScope {
                         visible: root.slideProperties
                         enabled: root.canEdit
                         Layout.fillWidth: true
+                        RowLayout {
+                            visible: !!root.selected?.editable && !!root.segment
+                            Layout.fillWidth: true
+                            AppComboBox {
+                                objectName: "visualBranchPicker"
+                                Layout.fillWidth: true
+                                compact: true
+                                model: Array.from({length: root.selected?.branchCount ?? 0},
+                                    (_, i) => qsTrId("visual.branch").arg(i + 1))
+                                currentIndex: root.selected ? root.selected.noteId - root.selected.groupFirst : -1
+                                onActivated: i => root.controller.selectBranch(root.selected.groupFirst + i)
+                            }
+                            PanelButton {
+                                objectName: "visualAddBranch"
+                                text: qsTrId("visual.add_branch")
+                                onClicked: root.controller.addBranch()
+                            }
+                        }
+                        RowLayout {
+                            visible: !!root.selected?.editable && !!root.segment
+                            Layout.fillWidth: true
+                            AppComboBox {
+                                objectName: "visualSegmentPicker"
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 38
+                                compact: true
+                                model: (root.selected?.segments ?? []).map((s, i) => qsTrId("visual.segment").arg(i + 1)
+                                    + " " + s.start + s.shape + s.end)
+                                currentIndex: root.controller?.segmentIndex ?? 0
+                                onActivated: i => root.controller.selectSegment(i)
+                            }
+                            PanelButton {
+                                objectName: "visualExtendChain"
+                                enabled: root.selected?.kind !== "wifi"
+                                text: qsTrId("visual.extend")
+                                onClicked: root.controller.extendChain()
+                            }
+                            PanelButton {
+                                objectName: "visualShortenChain"
+                                enabled: (root.selected?.segments.length ?? 0) > 1
+                                text: qsTrId("visual.shorten")
+                                onClicked: root.controller.shortenChain()
+                            }
+                        }
                         PanelCaption { text: root.selected ? qsTrId("visual.slide_shape") : qsTrId("visual.slide_draw") }
                         GridLayout {
                             columns: 6
@@ -333,7 +420,9 @@ FocusScope {
                             rowSpacing: 2
                             columnSpacing: 2
                             Repeater {
-                                model: ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w"]
+                                model: ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w"].concat(root.segment ?
+                                    ["V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"].filter(s =>
+                                        root.controller.slideShapeAllowed(root.segment.start, s, root.segment.end)) : [])
                                 delegate: PanelButton {
                                     required property string modelData
                                     objectName: "visualSlideShape_" + modelData
@@ -342,9 +431,9 @@ FocusScope {
                                     Layout.preferredWidth: 1
                                     leftPadding: 0
                                     rightPadding: 0
-                                    enabled: !!root.selected?.editable && root.controller.slideShapeAllowed(
-                                        root.selected.key, modelData, root.selected.endKey)
-                                    selected: root.selected?.slideShape === modelData
+                                    enabled: !!root.segment && !!root.selected.editable && (modelData !== "w" || root.selected.segments.length === 1)
+                                        && root.controller.slideShapeAllowed(root.segment.start, modelData, root.segment.end)
+                                    selected: root.segment?.shape === modelData
                                     onClicked: root.controller.setSlideShape(modelData)
                                 }
                             }
@@ -357,7 +446,7 @@ FocusScope {
                             AppComboBox {
                                 id: startLane
                                 model: [1, 2, 3, 4, 5, 6, 7, 8]
-                                currentIndex: (endpoints.note?.key ?? 1) - 1
+                                currentIndex: (root.segment?.start ?? 1) - 1
                                 Accessible.name: qsTrId("visual.slide_start")
                                 Layout.fillWidth: true
                             }
@@ -365,14 +454,14 @@ FocusScope {
                             AppComboBox {
                                 id: endLane
                                 model: startLane.model
-                                currentIndex: (endpoints.note?.endKey ?? 1) - 1
+                                currentIndex: (root.segment?.end ?? 1) - 1
                                 Accessible.name: qsTrId("visual.slide_end")
                                 Layout.fillWidth: true
                             }
                             CompactButton {
                                 text: qsTrId("visual.set_short")
-                                enabled: !!endpoints.note?.editable && root.controller.slideShapeAllowed(
-                                    startLane.currentIndex + 1, endpoints.note.slideShape, endLane.currentIndex + 1)
+                                enabled: !!endpoints.note?.editable && root.controller.slideEndpointsAllowed(
+                                    startLane.currentIndex + 1, endLane.currentIndex + 1)
                                 onClicked: root.controller.setSlideEndpoints(startLane.currentIndex + 1, endLane.currentIndex + 1)
                             }
                         }
@@ -447,7 +536,8 @@ FocusScope {
                     PanelButton {
                         Layout.fillWidth: true
                         enabled: root.canEdit && !!root.selected?.editable
-                        text: qsTrId("visual.delete")
+                        objectName: "visualRemoveNote"
+                        text: root.selected?.branchCount > 1 ? qsTrId("visual.remove_branch") : qsTrId("visual.delete")
                         onClicked: root.controller.removeSelected()
                     }
                     Rule { color: root.panelColors.toggle.border }
@@ -469,7 +559,7 @@ FocusScope {
                                 rightPadding: 2
                                 Tooltip { visible: parent.hovered; text: parent.text }
                                 objectName: "visualTransform_" + modelData
-                                enabled: root.canEdit && root.hasTaps
+                                enabled: root.canEdit && (root.hasBox || root.hasTaps)
                                 text: qsTrId((modelData.startsWith("mirror_") ? "visual." : "action.transform.") + modelData)
                                 onClicked: root.controller.transformSlot(modelData)
                             }

@@ -89,7 +89,22 @@ Item {
         readonly property int end: drawing ? root.controller.dragKey : (root.selectedSlide?.endKey ?? 0)
         readonly property string shape: drawing ? root.controller.inferredSlideShape(start, end)
             : (root.selectedSlide?.slideShape ?? "")
-        readonly property var paths: shape ? root.controller.slidePaths(root.field, start, shape, end) : []
+        function branchPaths(notes) {
+            const result = []
+            for (const note of notes)
+                for (const s of note.segments)
+                    for (const path of root.controller.slidePaths(root.field, s.start, s.shape, s.end)) result.push(path)
+            return result
+        }
+        readonly property var paths: drawing ? (shape ? root.controller.slidePaths(root.field, start, shape, end) : [])
+            : branchPaths(root.selectedSlide ? [root.selectedSlide] : [])
+        readonly property var siblings: root.selectedSlide ? branchPaths(root.slotNotes.filter(n =>
+            n.groupFirst === root.selectedSlide.groupFirst && (drawing || n.noteId !== root.selectedSlide.noteId))) : []
+        readonly property var activeSegment: root.selectedSlide?.segments[root.controller?.segmentIndex ?? 0]
+        readonly property var focusPaths: !drawing && activeSegment && root.selectedSlide.segments.length > 1
+            ? root.controller.slidePaths(root.field, activeSegment.start, activeSegment.shape, activeSegment.end) : []
+        onFocusPathsChanged: requestPaint()
+        onSiblingsChanged: requestPaint()
         onPathsChanged: requestPaint()
         onDrawingChanged: requestPaint()
         onPaint: {
@@ -100,7 +115,14 @@ Item {
             ctx.strokeStyle = drawing ? "#7be9dd" : "#9adfff"
             ctx.globalAlpha = drawing ? 0.68 : 0.86
             ctx.lineWidth = Math.max(3, root.badgeSize * 0.18)
-            for (const path of paths) {
+            const all = []
+            for (const collection of [siblings, paths, focusPaths])
+                for (const path of collection) all.push(path)
+            for (let index = 0; index < all.length; ++index) {
+                const path = all[index]
+                const focused = index >= siblings.length + paths.length
+                ctx.globalAlpha = index < siblings.length ? 0.30 : focused ? 1 : focusPaths.length ? 0.50 : drawing ? 0.68 : 0.86
+                if (focused) ctx.strokeStyle = "#fff3a8"
                 if (!path.length) continue
                 ctx.beginPath()
                 ctx.moveTo(path[0].x, path[0].y)

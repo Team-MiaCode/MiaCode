@@ -3929,6 +3929,46 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>1 grid</source>
         <translation>1マス</translation>
     </message>
+    <message id="visual.box_tool">
+        <source>Box select</source>
+        <translation>範囲選択</translation>
+    </message>
+    <message id="visual.box_copy">
+        <source>Copy</source>
+        <translation>コピー</translation>
+    </message>
+    <message id="visual.box_cut">
+        <source>Cut</source>
+        <translation>切取</translation>
+    </message>
+    <message id="visual.box_paste">
+        <source>Paste</source>
+        <translation>貼付</translation>
+    </message>
+    <message id="visual.remove_branch">
+        <source>Delete branch</source>
+        <translation>この分岐を削除</translation>
+    </message>
+    <message id="visual.branch">
+        <source>Branch %1</source>
+        <translation>分岐 %1</translation>
+    </message>
+    <message id="visual.segment">
+        <source>Segment %1</source>
+        <translation>区間 %1</translation>
+    </message>
+    <message id="visual.add_branch">
+        <source>+ Branch</source>
+        <translation>＋分岐</translation>
+    </message>
+    <message id="visual.extend">
+        <source>Extend</source>
+        <translation>区間を追加</translation>
+    </message>
+    <message id="visual.shorten">
+        <source>Trim end</source>
+        <translation>末尾を削除</translation>
+    </message>
     <message id="visual.slide_draw">
         <source>Drag between outer keys to draw</source>
         <translation>外周の始点から終点へドラッグ</translation>

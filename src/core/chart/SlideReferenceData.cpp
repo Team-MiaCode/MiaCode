@@ -26,7 +26,8 @@ const QJsonObject& root()
 bool isStandardShape(int start, const QString& shape, int end)
 {
     if (start < 1 || start > 8 || end < 1 || end > 8) return false;
-    if (shape != "pp" && shape != "qq"
+    const bool turn = shape.size() == 2 && shape[0] == u'V' && shape[1] >= u'1' && shape[1] <= u'8';
+    if (!turn && shape != "pp" && shape != "qq"
         && (shape.size() != 1 || !QStringView(u"-^<>pqszvw").contains(shape.front()))) return false;
     const QString key = QString::number(start) + shape + QString::number(end);
     return root().value(shape == "w" ? "wifi" : "slides").toObject().contains(key);

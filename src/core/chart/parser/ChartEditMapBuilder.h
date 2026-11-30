@@ -30,6 +30,7 @@ private:
     ChartSourceRange token_;
     ChartSourceRange pendingSeparator_;
     int firstNote_ = 0;
+    int tokenFirstNote_ = 0;
     int slotStart_ = 0;
     int previousErrors_ = 0;
     bool recordedPart_ = false;

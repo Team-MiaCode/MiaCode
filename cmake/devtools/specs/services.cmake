@@ -102,6 +102,7 @@ miacode_add_dev_tool(visual_chart_editor_controller_spec TEST
     SOURCES
         src/tools/editor/VisualChartEditorControllerSpec.cpp
         src/app/ui/editor/VisualChartEditorController.cpp
+        src/app/ui/editor/VisualChartEditorController.Selection.cpp
         src/app/services/ChartWorkspace.cpp
         src/app/services/AnalysisService.cpp
     LIBS miacode_editor_core miacode_scene miacode_analysis Qt6::Quick Qt6::Test

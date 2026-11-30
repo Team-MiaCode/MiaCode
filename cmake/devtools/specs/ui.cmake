@@ -157,6 +157,7 @@ miacode_add_dev_tool(visual_chart_workspace_spec TEST
         src/app/ui/editor/ScintillaDslStyler.cpp
         src/app/ui/editor/ScintillaEditorBridge.cpp
         src/app/ui/editor/VisualChartEditorController.cpp
+        src/app/ui/editor/VisualChartEditorController.Selection.cpp
     LIBS miacode_analysis miacode_audio miacode_editor_core miacode_scene miacode_timeline_quick
         ScintillaQuick::ScintillaQuick Qt6::Quick Qt6::Test
     INCLUDES src

@@ -1,0 +1,85 @@
+#include "app/ui/editor/VisualChartEditorController.h"
+
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMimeData>
+#include <algorithm>
+
+namespace miacode::ui {
+namespace {
+
+constexpr auto selectionMime = "application/x-miacode-chart-selection";
+
+editor::ChartClip decodeClip(const QByteArray& data)
+{
+    editor::ChartClip clip;
+    for (const auto& row : QJsonDocument::fromJson(data).array()) {
+        const auto fields = row.toArray();
+        if (fields.size() != 3) return {};
+        bool numOk, denOk;
+        const auto num = fields[0].toString().toLongLong(&numOk);
+        const auto den = fields[1].toString().toLongLong(&denOk);
+        const simai::ChartBeat beat(num, den);
+        const auto chord = fields[2].toString();
+        if (!numOk || !denOk || !beat.d || (clip.isEmpty() ? beat.n != 0 : !(clip.last().beat < beat))
+            || chord.isEmpty() || chord.contains(',') || chord.contains('\n')) return {};
+        clip.append({beat, chord});
+    }
+    return clip;
+}
+
+} // namespace
+
+bool VisualChartEditorController::canPaste() const
+{
+    const auto* clipboard = QGuiApplication::clipboard();
+    const auto* mime = clipboard ? clipboard->mimeData() : nullptr;
+    return mime && mime->hasFormat(selectionMime);
+}
+
+void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
+{
+    if (!enabled_ || playbackReadOnly() || !mapReady() || mapEpoch_ != epoch || map_.version != liveVersion()) return;
+    QList<int> valid;
+    for (int id : ids) {
+        if (id < 0 || id >= map_.notes.size()) return;
+        if (map_.notes[id].editable) valid.append(id);
+    }
+    std::sort(valid.begin(), valid.end());
+    valid.erase(std::unique(valid.begin(), valid.end()), valid.end());
+    cancelGesture();
+    selected_ = -1;
+    boxNotes_ = std::move(valid);
+    emit selectionChanged();
+}
+
+void VisualChartEditorController::copyBox(bool cut)
+{
+    if (press_ || !enabled_ || playbackReadOnly() || boxNotes_.isEmpty()) return;
+    const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
+    const auto clip = edit.copySelection(boxNotes_);
+    auto* clipboard = QGuiApplication::clipboard();
+    if (clip.isEmpty() || !clipboard) return;
+    QJsonArray rows;
+    for (const auto& moment : clip)
+        rows.append(QJsonArray{QString::number(moment.beat.n), QString::number(moment.beat.d), moment.notes});
+    auto* mime = new QMimeData;
+    mime->setData(selectionMime, QJsonDocument(rows).toJson(QJsonDocument::Compact));
+    const auto tx = cut ? edit.removeSelection(boxNotes_) : editor::SimaiTextEditTransaction{};
+    const auto version = map_.version;
+    clipboard->setMimeData(mime);
+    if (cut && version == liveVersion() && map_.version == version) submit(tx, -1);
+}
+
+void VisualChartEditorController::pasteBox()
+{
+    if (!enabled_ || playbackReadOnly() || press_ || !mapReady() || !canPaste()) return;
+    const auto version = map_.version;
+    const auto clip = decodeClip(QGuiApplication::clipboard()->mimeData()->data(selectionMime));
+    if (version != liveVersion() || version != map_.version) return;
+    submit(editor::VisualChartEdit{map_, map_.source, version}.pasteSelection(currentBeat(), division_, clip), -1);
+}
+
+} // namespace miacode::ui

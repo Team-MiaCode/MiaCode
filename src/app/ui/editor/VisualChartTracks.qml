@@ -5,6 +5,8 @@ Item {
     id: root
     objectName: "visualChartTracks"
     readonly property bool visualChartCanvas: true
+    property bool boxTool: false
+    onBoxToolChanged: if (boxTool) closeTouches()
     required property var controller
     required property var timeline
     required property real pixelsPerSecond
@@ -191,7 +193,7 @@ Item {
     readonly property var hoverMarker: pointer.containsMouse && pointer.mouseY >= header
         ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
     readonly property var hoverGuide: {
-        if (controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
+        if (boxTool || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding || !pointer.containsMouse
                 || controller?.tool === "slide" || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
     }
@@ -386,7 +388,9 @@ Item {
                     y: parent.topY
                     color: parent.tint
                     font.pixelSize: 11
-                    text: parent.note.slideShape + parent.note.endKey
+                    width: Math.max(22, root.laneWidth - parent.modelData.bodyWidth)
+                    elide: Text.ElideRight
+                    text: parent.note.segments.map(s => s.shape + s.end).join("")
                 }
             }
         }
@@ -467,8 +471,8 @@ Item {
                 }
                 Rectangle {
                     anchors.fill: parent
-                    visible: head.modelData.members ? head.modelData.members.some(n => n.noteId === root.controller?.selectedNote)
-                        : root.controller?.selectedNote === head.note.noteId
+                    visible: (head.modelData.members ?? [head.note]).some(n => n.noteId === root.controller?.selectedNote
+                        || root.highlightedIds.has(n.noteId))
                     color: "transparent"
                     border.color: root.accent
                     border.width: 2
@@ -524,12 +528,45 @@ Item {
             }
         }
     }
+    function notesInBox(p) {
+        const ids = []
+        for (const m of root.markers) {
+            const y = root.yAt(m.note.second)
+            if (m.x < Math.min(pointer.down.x, p.x) || m.x > Math.max(pointer.down.x, p.x)
+                || y < Math.min(pointer.down.y, p.y) || y > Math.max(pointer.down.y, p.y)) continue
+            for (const note of m.members ?? [m.note]) if (note.editable) ids.push(note.noteId)
+        }
+        return ids
+    }
+    readonly property var highlightedIds: new Set(pointer.boxing ? notesInBox(pointer.boxEnd) : (controller?.boxNotes ?? []))
+    Rectangle {
+        visible: pointer.boxing
+        x: Math.min(pointer.down.x, pointer.boxEnd.x)
+        y: Math.min(pointer.down.y, pointer.boxEnd.y)
+        width: Math.abs(pointer.down.x - pointer.boxEnd.x)
+        height: Math.abs(pointer.down.y - pointer.boxEnd.y)
+        border.color: root.accent
+        color: "#2851c8bb"
+    }
     MouseArea {
         id: pointer
         hoverEnabled: true
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: true
+        property bool boxing: false
+        property int boxEpoch: -1
+        property point boxEnd
+        function finishBox(p) {
+            boxing = false
+            if (boxEpoch !== root.controller.mapEpoch || root.controller.playbackReadOnly) return
+            if (Math.hypot(down.x - p.x, down.y - p.y) < Qt.styleHints.startDragDistance) {
+                const target = root.placementAt(p.y)
+                if (target) root.controller.seekGrid(target.second)
+                return
+            }
+            root.controller.selectBox(boxEpoch, root.notesInBox(p))
+        }
         property int downId: -1
         property point down
         property bool tailHandle: false
@@ -591,6 +628,13 @@ Item {
                 }
                 return
             }
+            if (mouse.button === Qt.LeftButton && (root.boxTool || (mouse.modifiers & Qt.ShiftModifier))) {
+                boxing = true
+                boxEpoch = root.controller.mapEpoch
+                boxEnd = down
+                root.closeTouches()
+                return
+            }
             const head = root.hitAt(mouse.x, mouse.y)
             const tail = root.tailAt(mouse.x, mouse.y)
             // At a shared endpoint the head center selects the new note; the handle edges resize the preceding hold.
@@ -637,7 +681,8 @@ Item {
             root.controller.pressSlot(hit.row.slotId, downId, root.laneAt(mouse.x))
         }
         onPositionChanged: mouse => {
-            if (!pressedButtons && !root.holding && !root.controller.playbackReadOnly) {
+            if (boxing) { boxEnd = Qt.point(mouse.x, mouse.y); return }
+            if (!pressedButtons && !root.holding && !root.boxTool && !(mouse.modifiers & Qt.ShiftModifier) && !root.controller.playbackReadOnly) {
                 const group = root.hoverMarker
                 if (group?.members) root.showTouches(group, mouse.y, false)
                 else if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
@@ -651,6 +696,7 @@ Item {
                 root.controller.move(root.laneAt(mouse.x))
         }
         onReleased: mouse => {
+            if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
             if (!root.holding) return
             if (mouse.button === Qt.RightButton) {
                 if (Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
@@ -664,7 +710,7 @@ Item {
             root.holding = false
         }
         onExited: if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
-        onCanceled: { root.controller?.cancelGesture(); root.holding = false }
+        onCanceled: { boxing = false; root.controller?.cancelGesture(); root.holding = false }
     }
     readonly property var tempoPoints: controller?.tempos ?? []
     readonly property var tempoGroups: {
@@ -1084,5 +1130,5 @@ Item {
         event.accepted = !!touchGroup
         closeTouches()
     }
-    onActiveFocusChanged: if (!activeFocus) { controller?.cancelGesture(); holding = false }
+    onActiveFocusChanged: if (!activeFocus) { pointer.boxing = false; controller?.cancelGesture(); holding = false }
 }

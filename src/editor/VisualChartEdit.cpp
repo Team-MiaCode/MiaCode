@@ -8,9 +8,7 @@
 #include <limits>
 
 namespace miacode::editor {
-namespace {
-
-SimaiTextEditTransaction replace(int start, int end, const QString& text)
+SimaiTextEditTransaction VisualChartEdit::replace(int start, int end, const QString& text)
 {
     SimaiTextEditTransaction tx;
     tx.hasEdit = true;
@@ -21,6 +19,7 @@ SimaiTextEditTransaction replace(int start, int end, const QString& text)
     return tx;
 }
 
+namespace {
 bool validKey(int key) { return key >= 1 && key <= 8; }
 
 } // namespace
@@ -72,21 +71,67 @@ SimaiTextEditTransaction VisualChartEdit::addSlide(simai::ChartBeat beat, int di
     return insertMoment(beat, division, token + QString("[%1:%2]").arg(den).arg(num), {});
 }
 
-SimaiTextEditTransaction VisualChartEdit::updateSlideShape(int id, const QString& shape) const
+SimaiTextEditTransaction VisualChartEdit::updateSlideShape(int id, const QString& shape, int segment) const
 {
     const auto* n = editableNote(id);
-    if (!n || n->slideShape.isEmpty() || shape == n->slideShape
-        || !slide_reference::isStandardShape(n->key, shape, n->endKey)) return {};
-    return replace(n->shapeRange.start, n->shapeRange.end, shape);
+    if (!n || segment < 0 || segment >= n->segments.size() || (shape == "w" && n->segments.size() > 1)) return {};
+    const auto& s = n->segments.at(segment);
+    if (shape == s.shape || !slide_reference::isStandardShape(s.startKey, shape, s.endKey)) return {};
+    return replace(s.shapeRange.start, s.shapeRange.end, shape);
+}
+
+SimaiTextEditTransaction VisualChartEdit::appendSlideBranch(int id, const QString& shape, int end, int den, int num) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->slideShape.isEmpty() || den <= 0 || num <= 0 || !slide_reference::isStandardShape(n->key, shape, end)) return {};
+    return replace(n->token.end, n->token.end, QString("*%1%2[%3:%4]").arg(shape).arg(end).arg(den).arg(num));
+}
+
+SimaiTextEditTransaction VisualChartEdit::appendSlideSegment(int id, const QString& shape, int end) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->slideShape.isEmpty() || n->kind == "wifi" || shape == "w"
+        || !slide_reference::isStandardShape(n->endKey, shape, end)) return {};
+    const int at = n->segments.last().shapeRange.end + 1;
+    return replace(at, at, shape + QString::number(end));
+}
+
+SimaiTextEditTransaction VisualChartEdit::removeLastSegment(int id) const
+{
+    const auto* n = editableNote(id);
+    if (!n || n->segments.size() < 2) return {};
+    const auto r = n->segments.last().shapeRange;
+    return replace(r.start, r.end + 1, {});
 }
 
 SimaiTextEditTransaction VisualChartEdit::updateSlideEndpoints(int id, int start, int end) const
 {
+    return updateSegmentEndpoints(id, -1, start, end);
+}
+
+SimaiTextEditTransaction VisualChartEdit::updateSegmentEndpoints(int id, int segment, int start, int end) const
+{
     const auto* n = editableNote(id);
-    if (!n || n->slideShape.isEmpty() || (start == n->key && end == n->endKey)
-        || !slide_reference::isStandardShape(start, n->slideShape, end)) return {};
-    const auto middle = currentText.mid(n->address.end, n->shapeRange.end - n->address.end);
-    return replace(n->range.start, n->shapeRange.end + 1, QString::number(start) + middle + QString::number(end));
+    if (!n || n->segments.isEmpty() || segment < -1 || segment >= n->segments.size()
+        || !validKey(start) || !validKey(end)) return {};
+    // Segment starts share the preceding segment's end digit. All branches share the head digit.
+    const int from = segment > 0 ? n->segments[segment - 1].shapeRange.end : n->token.start;
+    const int to = segment < 0 ? n->segments.last().shapeRange.end : n->segments[segment].shapeRange.end;
+    if (start == currentText[from].digitValue() && end == currentText[to].digitValue()) return {};
+    const auto newKey = [&](int pos) { return pos == from ? start : pos == to ? end : currentText[pos].digitValue(); };
+    for (int i = n->groupFirst; i < n->groupFirst + n->branchCount; ++i) {
+        int previous = n->token.start;
+        for (const auto& part : map.notes[i].segments) {
+            const int target = part.shapeRange.end;
+            if ((previous == from || previous == to || target == from || target == to)
+                && !slide_reference::isStandardShape(newKey(previous), part.shape, newKey(target))) return {};
+            previous = target;
+        }
+    }
+    QString text = currentText.mid(from, to - from + 1);
+    text.front() = QChar('0' + start);
+    text.back() = QChar('0' + end);
+    return replace(from, to + 1, text);
 }
 
 SimaiTextEditTransaction VisualChartEdit::resizeSlideDuration(int id, int den, int num) const
@@ -101,24 +146,27 @@ SimaiTextEditTransaction VisualChartEdit::toggleSlideModifiers(int id, const QSt
     const auto* n = editableNote(id);
     if (!n || n->slideShape.isEmpty()) return {};
     if (modifier == "trackBreak") {
-        const int pos = n->shapeRange.end + 1;
+        const int pos = n->segments.last().shapeRange.end + 1;
         return replace(pos, pos + int(n->trackBreak), n->trackBreak ? QString() : QStringLiteral("b"));
     }
     if (modifier.size() != 1 || !QStringView(u"bx?!").contains(modifier.front())) return {};
-    const auto flags = QStringView(currentText).sliced(n->address.end, n->shapeRange.start - n->address.end);
+    const auto flags = QStringView(currentText).sliced(n->address.end, n->slideHead.end - n->address.end);
     const int i = int(flags.indexOf(modifier));
     if (i >= 0) return replace(n->address.end + i, n->address.end + i + 1, {});
     if ((modifier == "?" || modifier == "!") && !n->headless.isNull()) {
         const int pos = n->address.end + int(flags.indexOf(n->headless));
         return replace(pos, pos + 1, modifier);
     }
-    return replace(n->shapeRange.start, n->shapeRange.start, modifier);
+    return replace(n->slideHead.end, n->slideHead.end, modifier);
 }
 
 SimaiTextEditTransaction VisualChartEdit::removeSlide(int id) const
 {
     const auto* n = editableNote(id);
-    return n && !n->slideShape.isEmpty() ? removeNote(id) : SimaiTextEditTransaction{};
+    if (!n || n->slideShape.isEmpty()) return {};
+    if (n->branchCount == 1) return removeNote(id);
+    if (id == n->groupFirst) return replace(n->slideHead.end, n->range.end + 1, {});
+    return replace(n->range.start - 1, n->range.end, {});
 }
 
 SimaiTextEditTransaction VisualChartEdit::addHold(simai::ChartBeat beat, int division, int key,
@@ -246,54 +294,14 @@ SimaiTextEditTransaction VisualChartEdit::insertMoment(simai::ChartBeat beat, in
     const auto& slotsInSource = map.beatSlots;
     const auto next = std::lower_bound(slotsInSource.begin(), slotsInSource.end(), beat,
         [](const auto& slot, auto target) { return slot.beat < target; });
-    const auto divisor = [](qint64 d) { return QString("{%1}").arg(d); };
-    if (next != slotsInSource.end() && next->beat == beat) {
-        if (!next->editable) return {};
-        if (!tempo.isEmpty()) {
-            const int at = next->noteCount ? map.notes[next->firstNote].token.start : next->range.end;
-            return replace(at, at, tempo + divisor(next->subdivision));
-        }
-        return replace(next->insertionPoint, next->insertionPoint, (next->noteCount ? "/" + tap : tap));
-    }
-
     const bool append = !(beat < map.endBeat);
-    if (append && !map.tailEditable) return {};
-    if (!append && next == slotsInSource.begin()) return {};
-    const auto* slot = append ? nullptr : &*(next - 1);
-    if (slot && !slot->editable) return {};
-    const auto gap = beat - (append ? map.endBeat : slot->beat);
-    if (!gap.d) return {};
-    const int original = append ? division : slot->subdivision;
-    qint64 fine;
-    if (qMulOverflow(gap.d / std::gcd<qint64>(original, gap.d), qint64(original), &fine)
-        || fine > std::numeric_limits<int>::max()) return {};
-    const auto cells = gap.scaled(fine);
-    if (cells.d != 1 || cells.n > std::numeric_limits<int>::max()) return {};
-    const QString item = tempo.isEmpty() ? tap : tempo + divisor(fine);
-
-    if (append) {
-        const int at = map.appendOffset;
-        QString text;
-        const int line = at ? currentText.lastIndexOf('\n', at - 1) + 1 : 0;
-        const int newline = line ? line - 1 : currentText.indexOf('\n', at);
-        const QString eol = newline > 0 && currentText.at(newline - 1) == '\r' ? "\r\n" : "\n";
-        if (at > line && currentText.mid(line, at - line).contains("||")) text += eol;
-        if (slotsInSource.isEmpty() && map.tempos.isEmpty()) text += "(120)";
-        if ((!map.hasExplicitDivision && slotsInSource.isEmpty()) || map.tailDivision != fine) text += divisor(fine);
-        text += QString(cells.n, ',') + item + ',';
-        if (at == line && at < currentText.size()) text += eol; // Keep a standalone E on its own line.
-        return replace(at, at, text);
+    const simai::BeatSlot* slot = nullptr;
+    if (!append) {
+        if (next != slotsInSource.end() && next->beat == beat) slot = &*next;
+        else if (next != slotsInSource.begin()) slot = &*(next - 1);
+        else return {};
     }
-
-    // Only the enclosing comma interval changes. Copy its spelling (including comments)
-    // verbatim between the new subdivision and the first new comma.
-    const auto old = slot->divisionRange;
-    const int operand = slot->noteCount ? map.notes[slot->firstNote].token.start : slot->range.end;
-    const int start = old.end ? old.start : operand;
-    const int afterDirective = old.end ? old.end : operand;
-    QString text = divisor(fine) + currentText.mid(afterDirective, slot->range.end - afterDirective + 1);
-    text += QString(cells.n - 1, ',') + item + QString(fine / original - cells.n, ',') + divisor(original);
-    return replace(start, slot->range.end + 1, text);
+    return insertInterval(slot, division, {{beat, tempo.isEmpty() ? tap : tempo}}, !tempo.isEmpty());
 }
 
 SimaiTextEditTransaction VisualChartEdit::transformSlot(int slotId, chart_transform::ChartTransformOp op) const

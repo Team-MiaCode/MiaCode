@@ -7,6 +7,41 @@
 
 namespace miacode::simai {
 
+namespace {
+
+void mapSlideBranch(ChartEditNote& note, QStringView branch, const TimelineNoteMarker& marker, double first)
+{
+    const bool hasHead = note.range.start == note.token.start;
+    static const QRegularExpression signature(QStringLiteral(
+        R"(\A(?:([1-8][bx?!]*))?((?:(?:pp|qq|V[1-8]|[-^<>pqszvw])[1-8])+)(b?)\[([0-9]+):([0-9]+)\]\z)"));
+    const auto match = signature.matchView(branch);
+    if (!match.hasMatch() || (match.capturedLength(1) > 0) != hasHead) return;
+    note.slideDen = match.capturedView(4).toInt();
+    note.slideNum = match.capturedView(5).toInt();
+    if (note.slideDen <= 0 || note.slideNum <= 0) return;
+    if (hasHead) note.slideHead = {note.token.start, note.range.start + int(match.capturedEnd(1))};
+
+    int start = note.key;
+    const auto chain = match.capturedView(2);
+    const int offset = note.range.start + int(match.capturedStart(2));
+    for (int i = 0; i < chain.size();) {
+        const int begin = i++;
+        if (chain[begin] == u'V' || ((chain[begin] == u'p' || chain[begin] == u'q') && chain[i] == chain[begin])) ++i;
+        const int end = chain[i].digitValue();
+        note.segments.append({start, end, chain.sliced(begin, i - begin).toString(), {offset + begin, offset + i}});
+        start = end;
+        ++i;
+    }
+    // Require agreement with the actual parser, including its single-segment wifi rule.
+    if (note.segments.size() != marker.slideSegmentKeys.size() || start != marker.endLane) return;
+    note.slideShape = note.segments.first().shape;
+    if (!marker.hasHeadStar) note.headless = marker.headlessImmediate ? u'!' : u'?';
+    note.traceSecond = marker.slideTraceSecond + first;
+    note.editable = true;
+}
+
+} // namespace
+
 ChartEditMapBuilder::ChartEditMapBuilder(ChartEditMap& map, const QString& source, double firstSeconds)
     : map_(map), firstSeconds_(firstSeconds)
 {
@@ -20,6 +55,7 @@ void ChartEditMapBuilder::beginToken(int start, int length)
     if (map_.notes.size() > firstNote_ && pendingSeparator_.start == pendingSeparator_.end)
         valid_ = false; // missing separator between two source tokens
     token_ = {start, start + length};
+    tokenFirstNote_ = map_.notes.size();
     recordedPart_ = false;
 }
 
@@ -59,26 +95,7 @@ void ChartEditMapBuilder::notePart(int offsetInToken, int length, const Timeline
         const int durationStart = bracket < 0 ? length : int(bracket);
         note.duration = {note.range.start + durationStart, note.range.end};
         note.editable = note.kind == "tap" && !note.isMine && !note.starTap;
-        if (slide && note.range.start == note.token.start && note.range.end == note.token.end
-            && marker->slideSegmentKeys.size() == 1) {
-            // The timeline parser has already validated the shape and head flags.
-            // Limit writes to the exact canonical track grammar, even in lenient mode.
-            static const QRegularExpression standard(QStringLiteral(
-                R"(\A[1-8]([bx?!]*)(pp|qq|[-^<>pqszvw])[1-8]b?\[([0-9]+):([0-9]+)\]\z)"));
-            const auto match = standard.matchView(token);
-            if (match.hasMatch()) {
-                note.slideDen = match.capturedView(3).toInt();
-                note.slideNum = match.capturedView(4).toInt();
-                if (note.slideDen > 0 && note.slideNum > 0) {
-                    note.slideShape = match.captured(2);
-                    note.shapeRange = {note.range.start + int(match.capturedStart(2)),
-                                       note.range.start + int(match.capturedEnd(2))};
-                    if (!marker->hasHeadStar) note.headless = marker->headlessImmediate ? u'!' : u'?';
-                    note.traceSecond = marker->slideTraceSecond + firstSeconds_;
-                    note.editable = true;
-                }
-            }
-        }
+        if (slide) mapSlideBranch(note, token, *marker, firstSeconds_);
         if ((hold || touch) && note.range.start == note.token.start && note.range.end == note.token.end
             && !note.isMine && !note.starTap && durationStart >= addressSize
             && (!touch || isTouchSensor(token.first(addressSize).toString().toUpper()))
@@ -99,6 +116,19 @@ void ChartEditMapBuilder::notePart(int offsetInToken, int length, const Timeline
 void ChartEditMapBuilder::finishToken(const TimelineNoteMarker* marker)
 {
     if (!recordedPart_) notePart(0, token_.end - token_.start, marker);
+    auto begin = map_.notes.begin() + tokenFirstNote_;
+    if (begin->kind == "slide" || begin->kind == "wifi") {
+        const auto end = map_.notes.end();
+        const bool complete = std::all_of(begin, end, [](const auto& n) { return n.editable && !n.segments.isEmpty(); });
+        for (auto it = begin; it != end; ++it) {
+            it->editable = complete;
+            it->groupFirst = tokenFirstNote_;
+            it->branchCount = int(end - begin);
+            it->slideHead = begin->slideHead;
+            it->address = {token_.start, token_.start + 1};
+            if (!complete) it->slideShape.clear();
+        }
+    }
     pendingSeparator_ = {};
     lineHasOperand_ = true;
 }

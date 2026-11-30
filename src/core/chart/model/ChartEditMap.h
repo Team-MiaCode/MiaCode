@@ -20,6 +20,13 @@ struct ChartSourceRange {
     int end = 0; // exclusive UTF-16 offset within the difficulty body
 };
 
+struct ChartSlideSegment {
+    int startKey;
+    int endKey;
+    QString shape;
+    ChartSourceRange shapeRange; // The end key immediately follows this range.
+};
+
 struct ChartEditNote {
     ChartSourceRange range;
     ChartSourceRange token; // enclosing shorthand or shared-head expression
@@ -34,8 +41,11 @@ struct ChartEditNote {
     int endKey = 0;
     QString kind;
     QString touchPad;
-    QString slideShape; // Set only for a complete, single standard segment.
-    ChartSourceRange shapeRange;
+    QString slideShape; // First shape of a standard branch.
+    QVector<ChartSlideSegment> segments;
+    ChartSourceRange slideHead; // Shared key and flags. token covers the entire group, range this branch.
+    int groupFirst = -1;
+    int branchCount = 0;
     QChar headless; // '?' or '!', preserving the original head animation
     int slideDen = 0;
     int slideNum = 0;
