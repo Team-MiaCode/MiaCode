@@ -126,17 +126,17 @@ void ChartDropBridge::submitDrop(const QStringList& paths)
     const quint64 requestId = ++nextRequestId_;
     const quint64 requestGeneration = generation_;
     activeRequestId_ = requestId;
-    const auto finished = [this, requestId, requestGeneration](const ChartDropResult& result) {
-        if (released_ || !busy_ || activeRequestId_ != requestId || generation_ != requestGeneration) {
+    const auto finished = [this, guard = QPointer<ChartDropBridge>(this), requestId, requestGeneration](const ChartDropResult& result) {
+        if (!guard || released_ || !busy_ || activeRequestId_ != requestId || generation_ != requestGeneration) {
             return;
         }
         busy_ = false;
         activeRequestId_ = 0;
         emit busyChanged();
-        if (completion_) {
-            completion_(result);
-        }
-        emit dropCompleted(result);
+        if (!guard || released_) return;
+        const auto complete = completion_;
+        if (complete) complete(result);
+        if (guard && !released_) emit dropCompleted(result);
     };
 
     if (!submit_) {

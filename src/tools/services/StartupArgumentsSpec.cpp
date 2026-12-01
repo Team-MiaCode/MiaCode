@@ -14,7 +14,7 @@ int main(int argc, char** argv)
     };
     using miacode::app::entry::startupOpenTargetFromArguments;
     const QString cwd = QDir::cleanPath(QDir::tempPath() + QStringLiteral("/launch dir"));
-    const QString japanese = QStringLiteral("/charts/いとをかし/maidata.txt");
+    const QString japanese = QDir(QDir::tempPath()).absoluteFilePath(QStringLiteral("charts/いとをかし/maidata.txt"));
 
     expect(startupOpenTargetFromArguments({"MiaCode"}, cwd).isEmpty(), "no target means no startup document");
     expect(startupOpenTargetFromArguments({"MiaCode", japanese}, cwd) == japanese,
