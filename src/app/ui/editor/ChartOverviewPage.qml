@@ -53,7 +53,7 @@ Item {
         void rev
         const rows = [
             {
-                icon: Qt.resolvedUrl("icons/folder-open.svg"),
+                icon: Qt.resolvedUrl("icons/file.svg"),
                 label: qsTrId("action.open"),
                 keyText: root.shortcuts.displayText("file.open", "Ctrl+Shift+O")
             },

@@ -750,7 +750,7 @@ Item {
                 target: mainToolBar.documentActionsItem,
                 title: qsTrId("guide.document_actions.title"),
                 features: [
-                    { icon: Qt.resolvedUrl("icons/folder-open.svg"), label: qsTrId("action.open") },
+                    { icon: Qt.resolvedUrl("icons/file.svg"), label: qsTrId("action.open") },
                     { icon: Qt.resolvedUrl("icons/save.svg"), label: qsTrId("action.save") },
                     { icon: Qt.resolvedUrl("icons/undo.svg"), label: qsTrId("qml.undo") },
                     { icon: Qt.resolvedUrl("icons/redo.svg"), label: qsTrId("action.redo") }

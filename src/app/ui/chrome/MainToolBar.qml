@@ -121,13 +121,13 @@ Rectangle {
         ToolBarButton {
             objectName: "openDocumentButton"
             id: openButton
-            iconSource: Qt.resolvedUrl("icons/folder-open.svg")
+            iconSource: Qt.resolvedUrl("icons/file.svg")
             tooltip: qsTrId("action.open")
             onClicked: root.openRequested()
         }
         ToolBarButton {
             objectName: "openCurrentFolderButton"
-            iconSource: Qt.resolvedUrl("icons/folder-arrow-right.svg")
+            iconSource: Qt.resolvedUrl("icons/folder-open.svg")
             tooltip: qsTrId("action.open_current_folder")
             enabled: root.currentFolderAvailable
             onClicked: root.openCurrentFolderRequested()
