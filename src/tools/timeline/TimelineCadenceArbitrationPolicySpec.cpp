@@ -121,8 +121,13 @@ bool verifyRenderCadenceRateGate(QTextStream& err)
                  "half-interval render cadence tick must be rate-limited", err);
     ok &= expect(renderCadenceShouldFlush(1'016'100'000, interval, &lastFlushNs),
                  "one-interval tick within slop must flush", err);
-    ok &= expect(lastFlushNs == 1'016'666'667,
-                 "accepted cadence tick must advance on the phase-locked schedule", err);
+    ok &= expect(lastFlushNs == 1'016'100'000,
+                 "an accepted early tick must not put the cadence marker in the future", err);
+    ok &= expect(!renderCadenceShouldFlush(1'016'666'667, interval, &lastFlushNs),
+                 "the scheduled instant must not double-flush an accepted early tick", err);
+    ok &= expect(renderCadenceShouldFlush(1'034'000'000, interval, &lastFlushNs)
+                     && lastFlushNs == 1'032'766'667,
+                 "a late tick advances exactly one scheduled interval", err);
     ok &= expect(renderCadenceShouldFlush(2'000'000'000, interval, &lastFlushNs),
                  "large cadence gap must flush", err);
     ok &= expect(lastFlushNs == 2'000'000'000,

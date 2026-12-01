@@ -820,11 +820,11 @@ int main(int argc, char** argv)
                    && panel.contains(QStringLiteral("timelineItem.y + Math.max(0, (timelineItem.timelineTop - height) / 2)")),
                QStringLiteral("v2 timeline header keeps labels clear of its QML controls"));
         const int playingFlushStart = timelineTick.indexOf(
-            QStringLiteral("void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition()"));
-        const QString playingFlush = playingFlushStart >= 0
-            ? timelineTick.mid(playingFlushStart, 2600)
-            : QString();
-        expect(!playingFlush.contains(QStringLiteral("|| !timelineTabIsForeground()"))
+            QStringLiteral("void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition("));
+        const int playingFlushEnd = timelineTick.indexOf(QStringLiteral("\n}"), playingFlushStart);
+        const QString playingFlush = timelineTick.mid(playingFlushStart, playingFlushEnd - playingFlushStart);
+        expect(playingFlushStart >= 0 && playingFlushEnd > playingFlushStart
+                   && !playingFlush.contains(QStringLiteral("timelineTabIsForeground()"))
                    && playingFlush.contains(QStringLiteral("syncEditorCursorToPreviewSecond")),
                QStringLiteral("editor follow tick continues while validation or Muri owns the visible bottom tab"));
         expect(editorDisplay.contains(QStringLiteral("hasLegacyBottomPanelHeight"))

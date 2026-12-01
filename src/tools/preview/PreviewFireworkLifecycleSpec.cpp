@@ -37,6 +37,7 @@ bool requireNear(qreal actual, qreal expected, const QString& label, QTextStream
 PreviewFrameState buildStateAt(qreal clipTimeSeconds)
 {
     PreviewFrameState state;
+    state.render.fireworkStyle = PreviewFireworkStyle::Modern;
 
     TimelineNoteMarker marker;
     marker.type = QStringLiteral("touch_hold");
@@ -73,6 +74,7 @@ bool verifySpreadDwellAndTail(QTextStream& err)
     };
     const auto onset = layerAt(0.0);
     bool sawLargeBall = false;
+    bool sawSmallBall = false;
     bool sawSmallBallExit = false;
     bool sawRelease = false;
     for (int frame = 0; frame <= 120; ++frame) {
@@ -81,13 +83,15 @@ bool verifySpreadDwellAndTail(QTextStream& err)
             if (!require(std::isfinite(layer.outerRadius) && layer.outerRadius >= 0.0,
                          QStringLiteral("active firework has a finite radius"), err)) return false;
             sawLargeBall |= layer.drawColorBallBig;
-            sawSmallBallExit |= layer.drawColorBallBig && !layer.drawColorBall;
+            sawSmallBall |= layer.drawColorBall;
+            sawSmallBallExit |= sawSmallBall && layer.drawColorBallBig && !layer.drawColorBall;
         } else if (frame > 0) {
             sawRelease = true;
         }
     }
-    return require(onset.active && onset.drawColorBall,
-                   QStringLiteral("touch triggers the small ball"), err)
+    return require(onset.active && onset.drawColorBallBig && !onset.drawColorBall
+                       && onset.colorBallRadius == 0.0 && layerAt(1.0 / 60.0).drawColorBall,
+                   QStringLiteral("the burst starts immediately and the small ball grows from zero"), err)
         && require(sawLargeBall && sawSmallBallExit && sawRelease,
                    QStringLiteral("firework expands, releases the small ball and finishes"), err);
 }
@@ -97,12 +101,16 @@ bool verifyTouchTriggerClock(QTextStream& err)
     auto state = buildStateAt(2.0);
     state.noteMarkers[0].type = QStringLiteral("touch");
     state.noteMarkers[0].second = 2.0;
-    const auto layer = miacode::preview::scene::buildPreviewJudgeFireworkLayerState(
-        state, miacode::preview::scene::PreviewActiveMarkerView(state.noteMarkers),
-        QRectF(0.0, 0.0, 540.0, 540.0));
-    return require(layer.active && layer.drawColorBall,
-                   QStringLiteral("touch hit triggers the small ball on the same frame"), err)
-        && requireNear(layer.triggerSecond, 2.0, QStringLiteral("touch trigger second"), err);
+    for (auto style : {PreviewFireworkStyle::Standard, PreviewFireworkStyle::Modern}) {
+        state.render.fireworkStyle = style;
+        const auto layer = miacode::preview::scene::buildPreviewJudgeFireworkLayerState(
+            state, miacode::preview::scene::PreviewActiveMarkerView(state.noteMarkers),
+            QRectF(0.0, 0.0, 540.0, 540.0));
+        if (!require(layer.active && layer.clipTimeSeconds == 0.0,
+                     QStringLiteral("touch starts the effect on the hit frame"), err)
+            || !requireNear(layer.triggerSecond, 2.0, QStringLiteral("touch trigger second"), err)) return false;
+    }
+    return true;
 }
 
 bool verifyClipCenterStaysOnPlayfield(QTextStream& err)
