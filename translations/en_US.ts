@@ -4097,6 +4097,102 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Waveform Brightness</source>
         <translation>Waveform Brightness</translation>
     </message>
+    <message id="shell.timeline_audio_visualization">
+        <source>Audio Visualization</source>
+        <translation>Audio Visualization</translation>
+    </message>
+    <message id="shell.timeline_audio_visualization_waveform">
+        <source>Waveform</source>
+        <translation>Waveform</translation>
+    </message>
+    <message id="shell.timeline_audio_visualization_spectrogram">
+        <source>Spectrogram</source>
+        <translation>Spectrogram</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_min_hz">
+        <source>Lowest Frequency</source>
+        <translation>Lowest Frequency</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_max_hz">
+        <source>Highest Frequency</source>
+        <translation>Highest Frequency</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_frequency_range">
+        <source>Frequency Range</source>
+        <translation>Frequency Range</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_floor_db">
+        <source>Loudness Floor</source>
+        <translation>Loudness Floor</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_loudness_range">
+        <source>Loudness Range</source>
+        <translation>Loudness Range</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_reading_help">
+        <source>Kick: a short bright mark at the bottom. Snare: one line from bottom to top. Melody: a horizontal line, higher notes sit higher. Brighter is louder.</source>
+        <translation>Kick: a short bright mark at the bottom. Snare: one line from bottom to top. Melody: a horizontal line, higher notes sit higher. Brighter is louder.</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_drums">
+        <source>Drums</source>
+        <translation>Drums</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_kick">
+        <source>Kick: </source>
+        <translation>Kick: </translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_kick_detail">
+        <source>short bright mark at the bottom</source>
+        <translation>short bright mark at the bottom</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_snare">
+        <source>Snare: </source>
+        <translation>Snare: </translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_snare_detail">
+        <source>one line from bottom to top</source>
+        <translation>one line from bottom to top</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_melody">
+        <source>Melody</source>
+        <translation>Melody</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_instruments">
+        <source>Voice, piano, guitar, strings: </source>
+        <translation>Voice, piano, guitar, strings: </translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_instruments_detail">
+        <source>horizontal line, higher notes sit higher</source>
+        <translation>horizontal line, higher notes sit higher</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_loudness">
+        <source>Loudness: </source>
+        <translation>Loudness: </translation>
+    </message>
+    <message id="shell.timeline_spectrogram_help_loudness_detail">
+        <source>brighter is louder</source>
+        <translation>brighter is louder</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_updating">
+        <source>Recalculating spectrogram</source>
+        <translation>Recalculating spectrogram</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_updated">
+        <source>Spectrogram updated</source>
+        <translation>Spectrogram updated</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_opacity">
+        <source>Spectrogram Opacity</source>
+        <translation>Spectrogram Opacity</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_column_gate_db">
+        <source>Drum Floor</source>
+        <translation>Drum Floor</translation>
+    </message>
+    <message id="shell.timeline_spectrogram_prominence_floor_db">
+        <source>Melody Floor</source>
+        <translation>Melody Floor</translation>
+    </message>
     <message id="shortcut.ui.zoom_out">
         <source>Zoom Out Interface</source>
         <translation>Zoom Out Interface</translation>
