@@ -502,7 +502,7 @@ Item {
                                         focusPolicy: Qt.StrongFocus
                                         text: createsDifficulty ? "" : ((modelData.level ?? "").trim() || modelData.shortName)
                                         Accessible.name: createsDifficulty ? createLabel
-                                            : qsTrId("action.open") + " " + qsTrId("library.difficulty." + modelData.id)
+                                            : qsTrId("action.open") + " " + root.difficultyOptions[modelData.id - 1]
                                         Keys.enabled: createsDifficulty
                                         Keys.onReturnPressed: animateClick()
                                         Keys.onEnterPressed: animateClick()
