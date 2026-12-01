@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>发行渠道</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>使用文档</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>官方网站</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>相关链接</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>发行环境</translation>
@@ -1340,6 +1356,10 @@ Failed: %2</source>
     <message id="dialog.preferences.blur_materials">
         <source>Blur materials</source>
         <translation>模糊材质</translation>
+    </message>
+    <message id="dialog.preferences.animations">
+        <source>Interface animations</source>
+        <translation>界面动画</translation>
     </message>
     <message id="dialog.preferences.interface_layout">
         <source>Interface layout</source>
@@ -3769,6 +3789,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Mute Break star-tail judgement sound</source>
         <translation>静音 Break 星星尾判音</translation>
     </message>
+    <message id="qml.audio_output_device">
+        <source>Output device</source>
+        <translation>输出设备</translation>
+    </message>
+    <message id="qml.audio_output_device_system_default">
+        <source>System default</source>
+        <translation>跟随系统默认</translation>
+    </message>
+    <message id="qml.audio_output_device_unavailable">
+        <source>Unavailable</source>
+        <translation>不可用</translation>
+    </message>
     <message id="qml.navigate_back">
         <source>Back</source>
         <translation>后退</translation>
@@ -4143,11 +4175,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="shortcut.timeline.zoom_in">
         <source>Timeline Zoom In</source>
-        <translation>Timeline 放大</translation>
+        <translation>时间轴放大</translation>
     </message>
     <message id="shortcut.timeline.zoom_out">
         <source>Timeline Zoom Out</source>
-        <translation>Timeline 缩小</translation>
+        <translation>时间轴缩小</translation>
     </message>
     <message id="shortcut.transform.clear_complete_elements">
         <source>Clear Complete Elements</source>
@@ -4156,6 +4188,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="shortcut.transform.reset_tap_notes">
         <source>Reset Tap Notes</source>
         <translation>重置摆键</translation>
+    </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>滚轮向下</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>滚轮向上</translation>
     </message>
     <message id="sidebar.add_difficulty">
         <source>+ Add Diff.</source>
@@ -5382,6 +5422,10 @@ Error: %1</source>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>选择一首歌曲查看详情</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>清除快捷键</translation>
     </message>
 </context>
 <context>

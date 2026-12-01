@@ -87,7 +87,7 @@ miacode::editor::SimaiTextEditResult EditorController::processKey(
     const QString& text, int anchor, int position, const QString& input, int key, int modifiers)
 {
     const auto keyboardModifiers = static_cast<Qt::KeyboardModifiers>(modifiers);
-    if (completion_.active) {
+    if (completion_.active && !commandModifier(keyboardModifiers)) {
         if (key == Qt::Key_Up) {
             moveCompletionSelection(-1);
             auto result = untouched(text, anchor, position);

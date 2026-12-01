@@ -15,7 +15,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "app/services/ExportPagePort.h"
 #include "app/runtime/latency/LatencySandboxController.h"
 #include "core/analysis/MuriAnalyzer.h"
@@ -94,12 +94,19 @@ bool miacode::runtime::DocumentSessionHost::deleteDifficultyField(int difficulty
 
 void miacode::runtime::DocumentSessionHost::setChartBottomTabsMode(bool enabled)
 {
-    session_.setBottomTabsTabVisible(Session::BottomTabsTabId::Timeline, enabled);
-    session_.setBottomTabsTabVisible(Session::BottomTabsTabId::Validation, enabled);
-    session_.setBottomTabsTabVisible(Session::BottomTabsTabId::Muri, enabled);
+    const bool visibilityChanged = state_.timelineTabVisible_ != enabled
+        || state_.validationTabVisible_ != enabled
+        || state_.muriTabVisible_ != enabled;
+    // Publish the mode as one state change, retaining the selected tab on exit.
+    state_.timelineTabVisible_ = enabled;
+    state_.validationTabVisible_ = enabled;
+    state_.muriTabVisible_ = enabled;
 
     if (enabled) {
         session_.setCurrentBottomTabsTabId(Session::BottomTabsTabId::Timeline);
+    }
+    if (visibilityChanged) {
+        emit session_.presentationChanged();
     }
 }
 
@@ -342,7 +349,7 @@ bool miacode::runtime::DocumentSessionHost::switchToDifficultyField(int difficul
     }
     const double previousPreviewTrackDurationSeconds = state_.previewTrackDurationSeconds_;
     const std::shared_ptr<const miacode::waveform::WaveformData> previousWaveformData =
-        state_.timeline_.timelineQuickStateBridge_ != nullptr ? state_.timeline_.timelineQuickStateBridge_->waveformData() : nullptr;
+        state_.timeline_.stateBridge_ != nullptr ? state_.timeline_.stateBridge_->waveformData() : nullptr;
     clearTimelineAndPreview(restoreSwitchView);
     if (restoreSwitchView) {
         // 同一工程内切换难度时保留播放时间与时间轴位置，目标谱面解析完成后替换内容。
@@ -352,8 +359,8 @@ bool miacode::runtime::DocumentSessionHost::switchToDifficultyField(int difficul
         state_.pendingDifficultySwitchPreviewRestore_ = true;
         state_.pendingDifficultySwitchPreviewRestoreDifficultyId_ = difficultyId;
         state_.pendingDifficultySwitchPreviewRestoreSecond_ = restorePreviewSecond;
-        if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-            state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(restorePreviewSecond, false);
+        if (state_.timeline_.stateBridge_ != nullptr) {
+            state_.timeline_.stateBridge_->setPlayheadSeconds(restorePreviewSecond, false);
         }
         if (state_.scene_ != nullptr) {
             state_.scene_->setPlayheadSeconds(restorePreviewSecond, false);
@@ -381,8 +388,8 @@ bool miacode::runtime::DocumentSessionHost::switchToDifficultyField(int difficul
             session_.applicationServices_.workspace().document().videoPath);  // Phase 4c — &video= override
     }
     setChartBottomTabsMode(true);
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setFollowPreviewEnabled(state_.previewFollowEnabled_);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setFollowPreviewEnabled(state_.previewFollowEnabled_);
     }
     // Entering a difficulty re-asserts the correct preview levels. With the latency
     // audition torn down above (onPageLeft), the mode is Normal, so the single
@@ -457,7 +464,7 @@ void miacode::runtime::DocumentSessionHost::loadDocument()
 void miacode::runtime::DocumentSessionHost::clearTimelineAndPreview(bool preservePresentation, bool releaseStorage)
 {
     releaseStorage |= !session_.applicationServices_.workspace().snapshot().hasDocument;
-    state_.timeline_.timelineQuickModel_.clear(releaseStorage);
+    state_.timeline_.model_.clear(releaseStorage);
     state_.timeline_.pendingTimelineSlowRefresh_ = TimelineSlowRefreshRequest();
     state_.timeline_.pendingTimelineAnalysisRefresh_ = TimelineSlowRefreshRequest();
     state_.timeline_.timelineSlowRequestedRevision_ = 0;
@@ -504,10 +511,10 @@ void miacode::runtime::DocumentSessionHost::clearTimelineAndPreview(bool preserv
     state_.qtPreviewPendingTimelineSecond_ = 0.0;
     state_.qtPreviewPendingTimelineCenterView_ = true;
     state_.previewFollowBindingCacheValid_ = false;
-    state_.previewFollowBindingCache_ = TimelineQuickModel::PreviewFollowBinding();
-    state_.timeline_.pendingQuickTimelineCursorSync_ = false;
-    state_.timeline_.pendingQuickTimelineCursorSecond_ = 0.0;
-    state_.timeline_.pendingQuickTimelineCursorCenterView_ = false;
+    state_.previewFollowBindingCache_ = miacode::timeline::model::Model::FollowBinding();
+    state_.timeline_.cursorSyncPending_ = false;
+    state_.timeline_.cursorTarget_ = 0.0;
+    state_.timeline_.centerCursor_ = false;
     state_.pendingPreviewPlaybackStart_ = false;
     state_.pendingPreviewPlaybackResumeFromPause_ = false;
     state_.pendingPreviewPlaybackRevision_ = 0;
@@ -521,11 +528,11 @@ void miacode::runtime::DocumentSessionHost::clearTimelineAndPreview(bool preserv
         state_.previewSfxRuntime_->clearTimeline();
     }
     session_.stopQtPreviewPlayback(preservePresentation);
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
+    if (state_.timeline_.stateBridge_ != nullptr) {
         if (!preservePresentation) {
-            state_.timeline_.timelineQuickStateBridge_->clear();
+            state_.timeline_.stateBridge_->clear();
         }
-        state_.timeline_.timelineQuickStateBridge_->setMuriAnalysisReport(state_.muriAnalysisReport_);
+        state_.timeline_.stateBridge_->setMuriAnalysisReport(state_.muriAnalysisReport_);
     }
     if (state_.scene_ != nullptr) {
         if (!preservePresentation) {

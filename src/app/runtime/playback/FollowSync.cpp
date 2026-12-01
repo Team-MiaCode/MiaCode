@@ -39,7 +39,7 @@ void miacode::runtime::PlaybackCoordinator::updatePreviewFollowDecorationForTime
     bool ensureVisible,
     qint64* resolveElapsedNs,
     qint64* followOverlayElapsedNs,
-    TimelineQuickModel::PreviewFollowSpan* spanOut)
+    miacode::timeline::model::Model::FollowSpan* spanOut)
 {
     if (resolveElapsedNs != nullptr) {
         *resolveElapsedNs = 0;
@@ -48,7 +48,7 @@ void miacode::runtime::PlaybackCoordinator::updatePreviewFollowDecorationForTime
         *followOverlayElapsedNs = 0;
     }
     if (spanOut != nullptr) {
-        *spanOut = TimelineQuickModel::PreviewFollowSpan();
+        *spanOut = miacode::timeline::model::Model::FollowSpan();
     }
     if (!state_.previewFollowEnabled_ || !hasActiveDifficulty()) {
         clearPreviewFollowDecoration();
@@ -57,14 +57,14 @@ void miacode::runtime::PlaybackCoordinator::updatePreviewFollowDecorationForTime
     }
 
     const double anchoredSecond = touchPadAuthoringAnchoredSecond(second);
-    TimelineQuickModel::PreviewFollowBinding binding;
+    miacode::timeline::model::Model::FollowBinding binding;
     bool resolved = cachedPreviewFollowBindingContainsSecond(anchoredSecond);
     if (resolved) {
         binding = state_.previewFollowBindingCache_;
     } else {
         QElapsedTimer timer;
         timer.start();
-        resolved = state_.timeline_.timelineQuickModel_.resolvePreviewFollowBinding(
+        resolved = state_.timeline_.model_.resolvePreviewFollowBinding(
             qMax(0.0, anchoredSecond), &binding);
         if (resolveElapsedNs != nullptr) {
             *resolveElapsedNs = timer.nsecsElapsed();

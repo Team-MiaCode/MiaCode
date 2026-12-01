@@ -8,6 +8,7 @@
 #include "common/OperationLog.h"
 #include "common/ProcessDiagnostics.h"
 #include "common/UiHangWatchdog.h"
+#include "common/ThreadScheduling.h"
 #include "common/DebugOptions.h"
 #include "audio/WaveformCache.h"
 #include "audio/bass/BassPreviewAudioBackend.h"
@@ -132,7 +133,7 @@ QString summarizeTopLevelWindows()
 using namespace miacode::app::entry;
 
 // MiaCode.Preview and MiaCode.Timeline are static QML modules linked from
-// miacode_preview_quick and miacode_timeline_quick; every engine in this
+// miacode_preview_quick and miacode_timeline_view; every engine in this
 // process (UI, preview composite, cover composer, export) resolves them here.
 Q_IMPORT_QML_PLUGIN(MiaCode_PreviewPlugin)
 Q_IMPORT_QML_PLUGIN(MiaCode_TimelinePlugin)
@@ -166,7 +167,9 @@ int main(int argc, char* argv[])
     // B=GPU driver, C=Win10 build too old) on a single run, no --debug
     // required. All output goes to the same beacon file via append.
     runStartupDiagnostic();
+#endif
 
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     // BASS_CONFIG_DEV_DEFAULT only accepts changes before the process's first
     // BASS device enumeration or BASS_Init, and the preview engine is not always
     // first: an uncached chart's waveform decode inits the no-sound device before
@@ -182,6 +185,8 @@ int main(int argc, char* argv[])
             bassDefaultDeviceDisabled ? 1 : 0, bassErrorCode);
         miacode::oplog::appendStartupBeaconLine(buf);
     }
+#endif
+#ifdef Q_OS_WIN
     miacode::oplog::appendStartupBeaconLine("phase=pre_mc_op");
 #endif
 
@@ -352,13 +357,16 @@ int main(int argc, char* argv[])
             miacode::debug_log::Channel::Runtime,
             QStringLiteral("startup/qt_config"),
             QString(
-                "qsg_full_disable=%1 force_basic_render_loop=%2 qsg_render_loop=%3"
+                "qsg_full_disable=%1 force_basic_render_loop=%2 qsg_render_loop=%3 qt_mtl_no_transaction=%4"
             )
                 .arg(qsgFullDisable ? 1 : 0)
                 .arg(forceBasicRenderLoop ? 1 : 0)
                 .arg(qEnvironmentVariable("QSG_RENDER_LOOP").trimmed().isEmpty()
                          ? QStringLiteral("(default)")
                          : qEnvironmentVariable("QSG_RENDER_LOOP").trimmed())
+                .arg(qEnvironmentVariable("QT_MTL_NO_TRANSACTION").trimmed().isEmpty()
+                         ? QStringLiteral("(unset)")
+                         : qEnvironmentVariable("QT_MTL_NO_TRANSACTION").trimmed())
         );
 #ifdef Q_OS_WIN
         miacode::oplog::appendStartupBeaconLine("phase=after_first_runtime_log_append");
@@ -402,7 +410,7 @@ int main(int argc, char* argv[])
 
     QSurfaceFormat format = QSurfaceFormat::defaultFormat();
     // Triple-buffer + vsync keeps two windows at full display refresh without
-    // swapchain stalls; TimelineFramePresentationClock measures real scanout latency.
+    // swapchain stalls; miacode::timeline::view::PresentationClock measures real scanout latency.
     format.setSwapBehavior(QSurfaceFormat::TripleBuffer);
     format.setSwapInterval(1);
     QSurfaceFormat::setDefaultFormat(format);
@@ -578,6 +586,7 @@ int main(int argc, char* argv[])
     // GUI session from here on. Arm the abnormal-exit session marker —
     // CLI export / worker runs above must never touch it (they open
     // charts through the same MainWindow code paths).
+    const miacode::InteractiveThreadSchedulingScope guiScheduling("gui");
     miacode::crash_recovery::setSessionMarkerEnabled(true);
 
     // Install timeline language and encoder probe cache adapters.

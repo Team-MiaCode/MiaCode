@@ -22,11 +22,16 @@ namespace miacode::ui {
 namespace {
 constexpr auto kUiSection = "ui";
 constexpr auto kBlurMaterialsEnabled = "blur_materials_enabled";
+constexpr auto kAnimationsEnabled = "animations_enabled";
 constexpr auto kEfficientSidebarEnabled = "efficient_sidebar_enabled";
 constexpr auto kSidebarVisible = "sidebar_visible";
 constexpr auto kSidebarWidth = "sidebar_width";
 constexpr auto kBottomPanelVisible = "bottom_panel_visible";
 constexpr auto kBottomPanelHeightRatio = "bottom_panel_height_ratio";
+constexpr auto kValidationShowErrors = "validation_show_errors";
+constexpr auto kValidationShowWarnings = "validation_show_warnings";
+constexpr auto kMuriShowErrors = "muri_show_errors";
+constexpr auto kMuriShowWarnings = "muri_show_warnings";
 constexpr auto kPreviewWidthRatio = "preview_width_ratio";
 constexpr auto kPreviewDetached = "preview_detached";
 constexpr auto kPreviewCanvasFreeAspect = "preview_canvas_free_aspect";
@@ -126,6 +131,7 @@ WorkbenchSettings::WorkbenchSettings(QObject* parent)
     efficientSidebarEnabled_ = ui.value(QLatin1String(kEfficientSidebarEnabled)).toBool(false);
     previewDetached_ = ui.value(QLatin1String(kPreviewDetached)).toBool(false);
     blurMaterialsEnabled_ = ui.value(QLatin1String(kBlurMaterialsEnabled)).toBool(true);
+    animationsEnabled_ = ui.value(QLatin1String(kAnimationsEnabled)).toBool(true);
     uiScalePercent_ = qBound(kUiScaleMinimumPercent,
                             ui.value(QLatin1String(kUiScalePercent)).toInt(kUiScaleDefaultPercent),
                             kUiScaleMaximumPercent);
@@ -139,6 +145,10 @@ WorkbenchSettings::WorkbenchSettings(QObject* parent)
                                      jsonDouble(ui, kBottomPanelHeightRatio, legacySettings,
                                                 kLegacyBottomPanelHeightRatio, kBottomPanelDefaultHeightRatio),
                                      kBottomPanelMaximumHeightRatio);
+    validationShowErrors_ = ui.value(QLatin1String(kValidationShowErrors)).toBool(true);
+    validationShowWarnings_ = ui.value(QLatin1String(kValidationShowWarnings)).toBool(true);
+    muriShowErrors_ = ui.value(QLatin1String(kMuriShowErrors)).toBool(true);
+    muriShowWarnings_ = ui.value(QLatin1String(kMuriShowWarnings)).toBool(true);
     previewWidthRatio_ = qBound(kPreviewMinimumWidthRatio,
                                 jsonDouble(ui, kPreviewWidthRatio, legacySettings,
                                            kLegacyPreviewWidthRatio, kPreviewDefaultWidthRatio),
@@ -207,6 +217,16 @@ void WorkbenchSettings::setBlurMaterialsEnabled(bool enabled)
     emit blurMaterialsEnabledChanged();
 }
 
+void WorkbenchSettings::setAnimationsEnabled(bool enabled)
+{
+    if (animationsEnabled_ == enabled) {
+        return;
+    }
+    animationsEnabled_ = enabled;
+    storeUiValue(kAnimationsEnabled, enabled);
+    emit animationsEnabledChanged();
+}
+
 QVariantMap WorkbenchSettings::aboutInfo() const
 {
     QString version = QString::fromLatin1(MIACODE_VERSION_STRING).trimmed();
@@ -231,6 +251,35 @@ QVariantMap WorkbenchSettings::aboutInfo() const
     if (version.isEmpty()) {
         version = QStringLiteral("0.0.0");
     }
+    const bool chineseLocale = PreferenceDocument::resolvedLanguageToken() == QStringLiteral("zh");
+    const QVariantList links{
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("website")},
+            {QStringLiteral("label"), qtTrId("about.link.website")},
+            {QStringLiteral("displayUrl"), chineseLocale
+                ? QStringLiteral("miacode.net")
+                : QStringLiteral("miacode.net/en")},
+            {QStringLiteral("url"), chineseLocale
+                ? QStringLiteral("https://miacode.net/")
+                : QStringLiteral("https://miacode.net/en/")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("docs")},
+            {QStringLiteral("label"), qtTrId("about.link.docs")},
+            {QStringLiteral("displayUrl"), chineseLocale
+                ? QStringLiteral("miacode.net/miacode/quick-start")
+                : QStringLiteral("miacode.net/en/miacode/quick-start")},
+            {QStringLiteral("url"), chineseLocale
+                ? QStringLiteral("https://miacode.net/miacode/quick-start")
+                : QStringLiteral("https://miacode.net/en/miacode/quick-start")},
+        },
+        QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("github")},
+            {QStringLiteral("label"), qtTrId("about.link.github")},
+            {QStringLiteral("displayUrl"), QStringLiteral("github.com/Team-MiaCode/MiaCode")},
+            {QStringLiteral("url"), QStringLiteral("https://github.com/Team-MiaCode/MiaCode")},
+        },
+    };
     return QVariantMap{
         {QStringLiteral("version"), version},
         {QStringLiteral("platform"), releasePlatformDisplay()},
@@ -238,6 +287,7 @@ QVariantMap WorkbenchSettings::aboutInfo() const
         {QStringLiteral("platformLabel"), qtTrId("about.platform")},
         {QStringLiteral("buildTypeLabel"), qtTrId("about.build_type")},
         {QStringLiteral("title"), qtTrId("action.about")},
+        {QStringLiteral("links"), links},
     };
 }
 
@@ -487,6 +537,38 @@ void WorkbenchSettings::setBottomPanelHeightRatio(double value)
     emit bottomPanelHeightRatioChanged();
 }
 
+void WorkbenchSettings::setValidationShowErrors(bool value)
+{
+    if (validationShowErrors_ == value) return;
+    validationShowErrors_ = value;
+    storeUiValue(kValidationShowErrors, value);
+    emit validationFilterChanged();
+}
+
+void WorkbenchSettings::setValidationShowWarnings(bool value)
+{
+    if (validationShowWarnings_ == value) return;
+    validationShowWarnings_ = value;
+    storeUiValue(kValidationShowWarnings, value);
+    emit validationFilterChanged();
+}
+
+void WorkbenchSettings::setMuriShowErrors(bool value)
+{
+    if (muriShowErrors_ == value) return;
+    muriShowErrors_ = value;
+    storeUiValue(kMuriShowErrors, value);
+    emit muriFilterChanged();
+}
+
+void WorkbenchSettings::setMuriShowWarnings(bool value)
+{
+    if (muriShowWarnings_ == value) return;
+    muriShowWarnings_ = value;
+    storeUiValue(kMuriShowWarnings, value);
+    emit muriFilterChanged();
+}
+
 void WorkbenchSettings::setPreviewWidthRatio(double value)
 {
     value = qBound(kPreviewMinimumWidthRatio, value, kPreviewMaximumWidthRatio);
@@ -530,6 +612,14 @@ void WorkbenchSettings::setEditorAppearance(int pointSize, double lineSpacingFac
     }
     codeFont_ = font;
     editorBlockSpacing_ = blockSpacing;
+    emit editorSettingsChanged();
+}
+
+void WorkbenchSettings::setEditorOverwriteModeEnabled(bool enabled)
+{
+    if (editorOverwriteModeEnabled_ == enabled) return;
+    editorOverwriteModeEnabled_ = enabled;
+    storeUiValue("editor_overwrite_mode", enabled);
     emit editorSettingsChanged();
 }
 

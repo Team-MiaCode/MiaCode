@@ -475,7 +475,7 @@ add_executable(MiaCode WIN32 MACOSX_BUNDLE
     src/app/runtime/playback/SessionForwarding.TimelineFlow.cpp
     src/app/runtime/playback/FollowSync.cpp
     src/app/runtime/playback/AnalysisFlow.cpp
-    src/app/runtime/playback/QuickParse.cpp
+    src/app/runtime/playback/TimelineParse.cpp
     src/app/runtime/playback/Layout.cpp
     src/app/runtime/playback/FramePacing.cpp
     src/app/runtime/playback/SessionForwarding.FramePacing.cpp
@@ -531,7 +531,6 @@ add_executable(MiaCode WIN32 MACOSX_BUNDLE
     src/app/ui/theme/UiTheme.cpp
     src/app/ui/chrome/NativeWindowTheme.h
     src/app/ui/chrome/NativeWindowTheme.cpp
-    src/app/ui/chrome/NativeWindowThemePolicy.h
     src/app/runtime/shell/WindowParityMetrics.h
     src/app/runtime/shell/WindowParityMetrics.cpp
     src/app/services/Id3TagReader.h
@@ -647,6 +646,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/components/Tooltip.qml
     src/app/ui/components/HoverChrome.qml
     src/app/ui/components/ChromeRow.qml
+    src/app/ui/components/NavigationIcon.qml
     src/app/ui/components/NavRow.qml
     src/app/ui/components/AppTextField.qml
     src/app/ui/components/AppTextArea.qml
@@ -681,6 +681,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/components/SettingsSection.qml
     src/app/ui/components/JobProgressOverlay.qml
     src/app/ui/components/ImageSequence.qml
+    src/app/ui/chrome/AppWindow.qml
     src/app/ui/chrome/WindowGestureArea.qml
     src/app/ui/chrome/WindowTitleBar.qml
     src/app/ui/chrome/WindowCaptionButtons.qml
@@ -712,6 +713,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/export/CoverLayerList.qml
     src/app/ui/export/CoverExportWindow.qml
     src/app/ui/editor/EditorPane.qml
+    src/app/ui/editor/ChartOverviewPage.qml
     src/app/ui/editor/MetadataDifficultyCard.qml
     src/app/ui/editor/EditorTabBar.qml
     src/app/ui/editor/SourceEditor.qml
@@ -830,7 +832,11 @@ set(MIACODE_UI_ICON_FILES
     src/app/ui/resources/icons/volume-2.svg
     src/app/ui/resources/icons/volume-x.svg
     src/app/ui/resources/icons/close.svg
+    src/app/ui/resources/icons/close-bold.svg
     src/app/ui/resources/icons/toast-error.svg
+    src/app/ui/resources/icons/error-circle-fill.svg
+    src/app/ui/resources/icons/warning-fill.svg
+    src/app/ui/resources/icons/checkmark-circle-fill.svg
     src/app/ui/resources/icons/more.svg
     src/app/ui/resources/icons/metadata.svg
     src/app/ui/resources/icons/metronome.svg
@@ -898,6 +904,7 @@ qt_add_qml_module(MiaCode
         src/app/ui/layout/PageHost.h
         src/app/ui/layout/ChartLibraryModel.cpp
         src/app/ui/layout/ChartLibraryModel.h
+        src/app/ui/editor/EditorKeyInput.cpp
         src/app/ui/editor/EditorController.cpp
         src/app/ui/editor/EditorController.h
         src/app/ui/editor/ScintillaEditorBridge.cpp
@@ -906,6 +913,8 @@ qt_add_qml_module(MiaCode
         src/app/ui/editor/ScintillaDocumentAdapter.h
         src/app/ui/editor/ScintillaDslStyler.cpp
         src/app/ui/editor/ScintillaDslStyler.h
+        src/app/ui/chrome/ShortcutBinding.cpp
+        src/app/ui/chrome/ShortcutBinding.h
         src/app/ui/chrome/ShortcutModel.cpp
         src/app/ui/chrome/ShortcutModel.h
         src/app/ui/chrome/EditorInputContext.cpp
@@ -964,8 +973,8 @@ target_link_libraries(MiaCode PRIVATE
     miacode_audio
     miacode_audio_bass
     miacode_timeline
-    miacode_timeline_quick
-    miacode_timeline_quickplugin
+    miacode_timeline_view
+    miacode_timeline_viewplugin
     miacode_preview_quick
     miacode_preview_quickplugin
     miacode_stage_media
@@ -1083,12 +1092,11 @@ miacode_enable_native_file_dialogs(MiaCode)
 
 if (APPLE)
     target_sources(MiaCode PRIVATE
-        src/app/ui/chrome/NativeWindowThemeMac.h
-        src/app/ui/chrome/NativeWindowThemeMac.mm
         src/app/ui/chrome/WindowChrome.mm
         src/app/ui/pet/PetNativeWindowMac.mm
         src/app/ui/preferences/ApplicationMenuTranslationMac.mm
     )
+    set_source_files_properties(src/app/ui/chrome/WindowChrome.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(MiaCode PRIVATE "-framework AppKit" "-framework QuartzCore")
 endif()
 

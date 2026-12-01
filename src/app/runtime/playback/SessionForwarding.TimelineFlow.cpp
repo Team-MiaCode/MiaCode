@@ -237,7 +237,7 @@ bool Session::seekPreviewToEditorLocation(int difficultyId, int line, int column
     const bool previousSuppressTimelineCursorSync = suppressTimelineCursorSync_;
     suppressTimelineCursorSync_ = true;
     seekPreviewDiscreteToSecond(second, true);
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
+    if (state_.timeline_.stateBridge_ != nullptr) {
         deferTimelineCursorBridgeUpdate(second, false);
     }
     suppressTimelineCursorSync_ = previousSuppressTimelineCursorSync;

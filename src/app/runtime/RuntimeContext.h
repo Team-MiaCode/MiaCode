@@ -20,7 +20,7 @@
 #include "app/services/PlaybackControl.h"
 #include "core/chart/model/TimelineData.h"
 #include "editor/SimaiCompletionCatalog.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
 #include "export/video_export/VideoExportSnapshot.h"
 
@@ -33,7 +33,7 @@ class ExportPagePort;
 }
 class QtPreviewSfxRuntime;
 class QuickShellPreviewCompositeSurface;
-class TimelineQuickStateBridge;
+namespace miacode::timeline::view { class State; }
 
 namespace miacode::preview::scene {
 class PreviewProgressStatsCache;
@@ -110,12 +110,12 @@ public:
 
 
     struct TimelineState {
-        TimelineQuickStateBridge* timelineQuickStateBridge_ = nullptr;
+        miacode::timeline::view::State* stateBridge_ = nullptr;
         bool timelineReady_ = false;
         quint64 deferredTimelineBridgeFlushGeneration_ = 0;
-        bool pendingQuickTimelineCursorSync_ = false;
-        double pendingQuickTimelineCursorSecond_ = 0.0;
-        bool pendingQuickTimelineCursorCenterView_ = false;
+        bool cursorSyncPending_ = false;
+        double cursorTarget_ = 0.0;
+        bool centerCursor_ = false;
         int lastTimelineParseDifficultyId_ = 0;
         QString lastTimelineParseChartText_;
         miacode::simai::SimaiTimingMetadata lastTimelineParseTimingMetadata_;
@@ -124,7 +124,7 @@ public:
         QByteArray latestTimelineNoteMarkerSignature_;
         quint64 latestTimelinePreviewRevision_ = 0;
         bool latestTimelinePreviewSnapshotReady_ = false;
-        TimelineQuickModel timelineQuickModel_;
+        miacode::timeline::model::Model model_;
         TimelineSlowRefreshRequest pendingTimelineSlowRefresh_;
         TimelineSlowRefreshRequest pendingTimelineAnalysisRefresh_;
         quint64 timelineRevision_ = 0;

@@ -29,7 +29,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "app/services/ExportPagePort.h"
 #include "app/services/JobProgressService.h"
 #include "app/services/UiRequestService.h"
@@ -257,6 +257,14 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
                 }
             });
     connect(previewSfxRuntime_,
+            &QtPreviewSfxRuntime::previewPlaybackStarted,
+            this,
+            [this](const QtPreviewSfxRuntime::Completion& completion) {
+                if (playback_ != nullptr) {
+                    playback_->handlePreviewAudioPlaybackStarted(completion);
+                }
+            });
+    connect(previewSfxRuntime_,
             &QtPreviewSfxRuntime::retainedPlaybackCompleted,
             this,
             [this](const QtPreviewSfxRuntime::Completion& completion) {
@@ -280,6 +288,16 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
                 ? runtime->requestDeviceChangeCutoff()
                 : miacode::preview_audio::PreviewAudioDeviceCutoff{};
         });
+    connect(previewSfxRuntime_,
+            &QtPreviewSfxRuntime::commandCompleted,
+            this,
+            [this](const QtPreviewSfxRuntime::Completion&) {
+                if (previewAudioDeviceWatcher_ != nullptr && previewSfxRuntime_ != nullptr) {
+                    previewAudioDeviceWatcher_->setOutputRoutingPolicy(
+                        state_.audioOutputDeviceIdPreference_,
+                        previewSfxRuntime_->activeOutputDeviceId());
+                }
+            });
     connect(previewAudioDeviceWatcher_,
             &PreviewAudioDeviceWatcher::deviceCutoffRequested,
             this,
@@ -288,9 +306,27 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
                     playback_->applyPreviewAudioDeviceCutoff(cutoff);
                 }
             });
+    connect(previewAudioDeviceWatcher_,
+            &PreviewAudioDeviceWatcher::outputRouteInvalidated,
+            this,
+            [this](const PreviewAudioDeviceWatcher::DeviceCutoff& cutoff) {
+                if (playback_ != nullptr) {
+                    playback_->applyPreviewAudioDeviceCutoff(cutoff);
+                }
+            });
+    connect(previewAudioDeviceWatcher_,
+            &PreviewAudioDeviceWatcher::outputDevicesChanged,
+            this,
+            [&notifications = services.shellNotifications()]() {
+                emit notifications.audioOutputDevicesChanged();
+            });
     logStartupStage("preview_audio_device_watcher_created");
     connect(scene_, &PreviewRuntime::visibleHostRefreshRateChanged, this,
             &Session::refreshPreviewFrameRateTimers, Qt::QueuedConnection);
+    connect(&services.shellNotifications(), &miacode::ShellNotifications::presentationChanged,
+            this, [this] {
+                if (playback_ != nullptr) playback_->refreshWindowPresentationRequests();
+            });
 #ifdef Q_OS_MACOS
     connect(scene_, &PreviewRuntime::framePreparing, this, [this] {
         playback_->onPreviewCanvasFramePreparing();
@@ -392,30 +428,30 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
     });
     logStartupStage("preview_runtime_ready");
 
-    state_.timeline_.timelineQuickStateBridge_ = new TimelineQuickStateBridge(this, editorFont());
-    state_.timeline_.timelineQuickStateBridge_->setShowSlideTracks(true);
-    state_.timeline_.timelineQuickStateBridge_->setSkinDirectory(resolvePreviewSkinDir());
-    state_.timeline_.timelineQuickStateBridge_->setViewportLockEnabled(previewViewportLockEnabled_);
-    state_.timeline_.timelineQuickStateBridge_->setFollowProgressEnabled(previewProgressFollowEnabled_);
-    state_.timeline_.timelineQuickStateBridge_->setTimelineSyncEnabled(state_.timeline_.timelineSyncEnabled_);
-    state_.timeline_.timelineQuickStateBridge_->setZoomWheelShortcuts(
+    state_.timeline_.stateBridge_ = new miacode::timeline::view::State(this, editorFont());
+    state_.timeline_.stateBridge_->setShowSlideTracks(true);
+    state_.timeline_.stateBridge_->setSkinDirectory(resolvePreviewSkinDir());
+    state_.timeline_.stateBridge_->setViewportLockEnabled(previewViewportLockEnabled_);
+    state_.timeline_.stateBridge_->setFollowProgressEnabled(previewProgressFollowEnabled_);
+    state_.timeline_.stateBridge_->setTimelineSyncEnabled(state_.timeline_.timelineSyncEnabled_);
+    state_.timeline_.stateBridge_->setZoomWheelShortcuts(
         {miacode::ui::ShortcutRegistry::instance().shortcutText(
             QStringLiteral("timeline.zoom_in"),
             QStringLiteral("Ctrl+WheelUp"))},
         {miacode::ui::ShortcutRegistry::instance().shortcutText(
             QStringLiteral("timeline.zoom_out"),
             QStringLiteral("Ctrl+WheelDown"))});
-    connect(state_.timeline_.timelineQuickStateBridge_,
-            &TimelineQuickStateBridge::renderCadenceTick,
+    connect(state_.timeline_.stateBridge_,
+            &miacode::timeline::view::State::renderCadenceTick,
             this,
             &Session::onTimelineRenderCadenceTick);
-    connect(state_.timeline_.timelineQuickStateBridge_, &TimelineQuickStateBridge::zoomScaleChanged, this, [this](double) {
+    connect(state_.timeline_.stateBridge_, &miacode::timeline::view::State::zoomScaleChanged, this, [this](double) {
         savePortableState();
     });
-    connect(state_.timeline_.timelineQuickStateBridge_, &TimelineQuickStateBridge::waveformBrightnessChanged, this, [this](double) {
+    connect(state_.timeline_.stateBridge_, &miacode::timeline::view::State::waveformBrightnessChanged, this, [this](double) {
         savePortableState();
     });
-    connect(state_.timeline_.timelineQuickStateBridge_, &TimelineQuickStateBridge::measureLineBrightnessChanged, this, [this](double) {
+    connect(state_.timeline_.stateBridge_, &miacode::timeline::view::State::measureLineBrightnessChanged, this, [this](double) {
         savePortableState();
     });
     logStartupStage("timeline_ready");

@@ -6,6 +6,7 @@
 #include "app/runtime/document/DocumentSessionHost.h"
 #include "app/runtime/shell/ShellHost.h"
 
+#include "audio/PreviewAudioDeviceWatcher.h"
 #include "audio/QtPreviewSfxRuntime.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/services/PreferenceDocument.h"
@@ -14,14 +15,14 @@
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 #include "core/scene/PreviewSfxAssets.h"
-#include "timeline/TimelineThemeConfig.h"
+#include "timeline/scene/Theme.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
 #include "app/services/ChartNormalizationPreferences.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -152,28 +153,28 @@ void miacode::runtime::EditorHost::loadPortableState()
         state_.showSlideTracks_ = app.value("show_slide_tracks").toBool(state_.showSlideTracks_);
     }
     applyPortablePreviewSettings(preview);
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
+    if (state_.timeline_.stateBridge_ != nullptr) {
         if (preview.value("timeline_zoom_scale").isDouble()) {
-            state_.timeline_.timelineQuickStateBridge_->setZoomScale(
-                preview.value("timeline_zoom_scale").toDouble(state_.timeline_.timelineQuickStateBridge_->zoomScale())
+            state_.timeline_.stateBridge_->setZoomScale(
+                preview.value("timeline_zoom_scale").toDouble(state_.timeline_.stateBridge_->zoomScale())
             );
         }
         if (preview.value("timeline_waveform_brightness").isDouble()) {
-            state_.timeline_.timelineQuickStateBridge_->setWaveformBrightness(
+            state_.timeline_.stateBridge_->setWaveformBrightness(
                 preview.value("timeline_waveform_brightness").toDouble(
                     miacode::timeline::kTimelineWaveformBrightnessDefault)
             );
         }
         if (preview.value("timeline_measure_line_brightness").isDouble()) {
-            state_.timeline_.timelineQuickStateBridge_->setMeasureLineBrightness(
+            state_.timeline_.stateBridge_->setMeasureLineBrightness(
                 preview.value("timeline_measure_line_brightness").toDouble(
                     miacode::timeline::kTimelineMeasureLineBrightnessDefault)
             );
         }
-        state_.timeline_.timelineQuickStateBridge_->setFollowPreviewEnabled(state_.previewFollowEnabled_);
-        state_.timeline_.timelineQuickStateBridge_->setViewportLockEnabled(state_.previewViewportLockEnabled_);
-        state_.timeline_.timelineQuickStateBridge_->setFollowProgressEnabled(state_.previewProgressFollowEnabled_);
-        state_.timeline_.timelineQuickStateBridge_->setTimelineSyncEnabled(state_.timeline_.timelineSyncEnabled_);
+        state_.timeline_.stateBridge_->setFollowPreviewEnabled(state_.previewFollowEnabled_);
+        state_.timeline_.stateBridge_->setViewportLockEnabled(state_.previewViewportLockEnabled_);
+        state_.timeline_.stateBridge_->setFollowProgressEnabled(state_.previewProgressFollowEnabled_);
+        state_.timeline_.stateBridge_->setTimelineSyncEnabled(state_.timeline_.timelineSyncEnabled_);
     }
     // Re-apply the restored bottom-tabs divider height. The constructor already
     session_.refreshPreviewFrameRateTimers();
@@ -506,6 +507,16 @@ void miacode::runtime::EditorHost::applyPortablePreviewSettings(const QJsonObjec
     state_.softwarePreviewAudioSettings_ = previewAudioSettingsWithBreakSlideTailCheerPreference(
         state_.softwarePreviewAudioSettings_, state_.breakSlideTailCheerMutedPreference_);
     state_.previewAudioSettings_ = state_.softwarePreviewAudioSettings_;
+    state_.audioOutputDeviceIdPreference_ = preview.value("audio_output_device_id").toString().trimmed();
+    if (state_.previewAudioDeviceWatcher_ != nullptr) {
+        state_.previewAudioDeviceWatcher_->setOutputRoutingPolicy(
+            state_.audioOutputDeviceIdPreference_,
+            state_.previewSfxRuntime_ != nullptr ? state_.previewSfxRuntime_->activeOutputDeviceId()
+                                                 : QString());
+    }
+    if (state_.previewSfxRuntime_ != nullptr) {
+        state_.previewSfxRuntime_->setOutputDeviceId(state_.audioOutputDeviceIdPreference_);
+    }
     state_.softwarePreviewTimingSettings_ = PreviewTimingSettings::fromJson(preview.value("timing").toObject());
     state_.softwarePreviewTimingSettings_.normalize();
     state_.previewTimingSettings_ = state_.softwarePreviewTimingSettings_;
@@ -636,18 +647,18 @@ void miacode::runtime::EditorHost::savePortableState() const
     preview.insert("timeline_sync", state_.timeline_.timelineSyncEnabled_);
     preview.insert(
         "timeline_zoom_scale",
-        state_.timeline_.timelineQuickStateBridge_ != nullptr ? state_.timeline_.timelineQuickStateBridge_->zoomScale() : 0.5
+        state_.timeline_.stateBridge_ != nullptr ? state_.timeline_.stateBridge_->zoomScale() : 0.5
     );
     preview.insert(
         "timeline_waveform_brightness",
-        state_.timeline_.timelineQuickStateBridge_ != nullptr
-            ? state_.timeline_.timelineQuickStateBridge_->waveformBrightness()
+        state_.timeline_.stateBridge_ != nullptr
+            ? state_.timeline_.stateBridge_->waveformBrightness()
             : miacode::timeline::kTimelineWaveformBrightnessDefault
     );
     preview.insert(
         "timeline_measure_line_brightness",
-        state_.timeline_.timelineQuickStateBridge_ != nullptr
-            ? state_.timeline_.timelineQuickStateBridge_->measureLineBrightness()
+        state_.timeline_.stateBridge_ != nullptr
+            ? state_.timeline_.stateBridge_->measureLineBrightness()
             : miacode::timeline::kTimelineMeasureLineBrightnessDefault
     );
     miacode::app_preferences::saveChartNormalizationOptionsToPreferences(
@@ -665,6 +676,7 @@ void miacode::runtime::EditorHost::savePortableState() const
         state_.softwarePreviewAudioSettings_, state_.breakSlideTailCheerMutedPreference_);
     preview.insert("audio", storedAudio.toJson());
     preview.insert("break_slide_tail_cheer_muted", state_.breakSlideTailCheerMutedPreference_);
+    preview.insert("audio_output_device_id", state_.audioOutputDeviceIdPreference_);
     preview.insert("timing", state_.softwarePreviewTimingSettings_.toJson());
 
     app.insert("preview", preview);

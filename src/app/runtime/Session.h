@@ -26,7 +26,7 @@
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "core/chart/model/TimelineData.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
 #include "core/analysis/MuriRenderOptions.h"
 #include "core/analysis/MuriTypes.h"
@@ -71,7 +71,7 @@ class QWheelEvent;
 class QWindow;
 class PreviewAudioDeviceWatcher;
 class QtPreviewSfxRuntime;
-class TimelineQuickStateBridge;
+namespace miacode::timeline::view { class State; }
 class QuickShellPreviewCompositeSurface;
 
 namespace miacode::waveform {
@@ -306,6 +306,8 @@ public:
     void applyPreviewAudioSettingsFromUi(const PreviewAudioSettings& settings) override;
     void savePreviewAudioSettingsAsSoftwareDefault() override;
     void restorePreviewAudioSettingsFromSoftwareDefault() override;
+    QString preferredAudioOutputDeviceId() const override;
+    void setPreferredAudioOutputDeviceId(const QString& deviceId) override;
 
     // 预览设置 page. Read as one map, written one key at a time: each of these
     // has its own way of reaching the running preview — a canvas setter, a
@@ -322,6 +324,7 @@ public:
     void invalidateDocumentValidationRevision();
     bool validateActiveDocument();
     void attachRootWindow(QWindow* window);
+    void refreshRootWindowPresentationRequest();
     bool eventFilter(QObject* watched, QEvent* event) override;
     bool rootWindowFrameGeometryAvailable() const;
     QRect rootWindowFrameGeometry() const;
@@ -573,6 +576,10 @@ private:
     miacode::runtime::RuntimeContext runtimeContext_;
     miacode::runtime::RuntimeContext::Ui& ui_ = runtimeContext_.ui;
     miacode::runtime::RuntimeContext::State& state_ = runtimeContext_.state;
+    QObject rootWindowPresentationRequestOwner_;
+    QMetaObject::Connection rootWindowScreenConnection_;
+    QMetaObject::Connection rootWindowRefreshRateConnection_;
+    QMetaObject::Connection rootWindowVisibilityConnection_;
 
     std::unique_ptr<miacode::runtime::EditorHost> editor_;
     std::unique_ptr<miacode::runtime::SettingsHost> settings_;

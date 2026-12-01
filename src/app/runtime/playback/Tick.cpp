@@ -19,8 +19,8 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/TimelineCadenceArbitrationPolicy.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/Cadence.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -38,21 +38,21 @@ using namespace miacode::runtime::playback_detail;
 void miacode::runtime::PlaybackCoordinator::applyQtPreviewPosition(double second, bool centerView)
 {
     const bool playingAtEntry = state_.playing_;
-    const bool quickTimelineBridgeReady =
+    const bool timelineReady =
         !state_.uiFocusBridgeMode_ || state_.timeline_.timelineReady_;
-    const double timelineCadenceSeconds =
-        static_cast<double>(qMax<qint64>(1, timelineTargetFrameIntervalNs())) / 1000000000.0;
     miacode::runtime::shared::writePreviewPauseSecond(
         playbackState_.pauseSecond_, second, playbackState_.playing_, "apply_qt_preview_position");
     const bool timelineShouldCenter = centerView && (!state_.playing_ || state_.previewProgressFollowEnabled_);
     if (!state_.playing_
-        && state_.timeline_.timelineQuickStateBridge_ != nullptr
-        && (state_.qtPreviewLastTimelineSecond_ < 0.0
-            || qAbs(second - state_.qtPreviewLastTimelineSecond_) >= timelineCadenceSeconds)) {
+        && state_.timeline_.stateBridge_ != nullptr
+        && (state_.qtPreviewTimelineDirty_
+            || state_.qtPreviewLastTimelineSecond_ < 0.0
+            || !qFuzzyCompare(second + 1.0, state_.qtPreviewLastTimelineSecond_ + 1.0)
+            || timelineShouldCenter)) {
         state_.qtPreviewPendingTimelineSecond_ = second;
         state_.qtPreviewPendingTimelineCenterView_ = state_.qtPreviewPendingTimelineCenterView_ || timelineShouldCenter;
         state_.qtPreviewTimelineDirty_ = true;
-        if (quickTimelineBridgeReady) {
+        if (timelineReady) {
             flushQtPreviewTimelinePosition();
         }
     }
@@ -129,7 +129,7 @@ void miacode::runtime::PlaybackCoordinator::onTimelineRenderCadenceTick()
             &state_.qtPreviewLastTimelineCadenceFlushNs_)) {
         return;
     }
-    flushQtPreviewTimelinePosition(/*usePresentationLead=*/true);
+    flushQtPreviewTimelinePosition();
 }
 
 void miacode::runtime::PlaybackCoordinator::onTimelineCadenceWatchdogTick()
@@ -146,7 +146,7 @@ void miacode::runtime::PlaybackCoordinator::onTimelineCadenceWatchdogTick()
     flushQtPreviewTimelinePosition();
 }
 
-void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition(bool usePresentationLead)
+void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition()
 {
     if (state_.playing_) {
         miacode::preview_audio::playback_flow::State playbackFlowState;
@@ -161,11 +161,12 @@ void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition(bool 
         if (state_.previewSfxRuntime_ != nullptr && !tickDecision.holdsPendingPlayingSeek) {
             presentedSecond = state_.previewSfxRuntime_->audiblePlaybackSecond(second, state_.previewPlaybackRate_);
         }
-        if (usePresentationLead && state_.timeline_.timelineQuickStateBridge_ != nullptr
+        if (state_.timeline_.stateBridge_ != nullptr
             && !tickDecision.holdsPendingPlayingSeek) {
-            // Project the moving playhead to this window's measured presentation time.
+            // All playback drivers use the same presentation coordinate, including
+            // watchdog and deferred bridge flushes between render-cadence ticks.
             // Chart geometry, waveform samples and editor follow retain audio seconds.
-            presentedSecond += state_.timeline_.timelineQuickStateBridge_->presentationLeadSeconds()
+            presentedSecond += state_.timeline_.stateBridge_->presentationLeadSeconds()
                 * qMax(0.0, state_.previewPlaybackRate_);
             const double duration = previewDurationSeconds();
             if (duration > 0.0) presentedSecond = qMin(presentedSecond, duration);
@@ -176,10 +177,10 @@ void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition(bool 
         // this cadence. Update QSG state whenever the bridge is usable; run
         // the editor follow independently so tab visibility never suppresses
         // it.
-        if (state_.timeline_.timelineQuickStateBridge_ != nullptr && quickTimelineBridgeReady()) {
-            state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(
+        if (state_.timeline_.stateBridge_ != nullptr && timelineReady()) {
+            state_.timeline_.stateBridge_->setPlayheadSeconds(
                 presentedSecond, state_.previewProgressFollowEnabled_);
-            state_.timeline_.timelineQuickStateBridge_->focusPlayhead(false);
+            state_.timeline_.stateBridge_->focusPlayhead(false);
         }
         state_.qtPreviewLastTimelineSecond_ = second;
         // Follow-preview cursor sync runs on the timeline tick (throttled to timeline target
@@ -190,16 +191,15 @@ void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition(bool 
         }
         return;
     }
-    if (state_.timeline_.timelineQuickStateBridge_ == nullptr || !quickTimelineBridgeReady()) {
+    if (state_.timeline_.stateBridge_ == nullptr || !timelineReady()) {
         return;
     }
     if (!state_.qtPreviewTimelineDirty_) {
         return;
     }
-    state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(
+    state_.timeline_.stateBridge_->setPlayheadSeconds(
         state_.qtPreviewPendingTimelineSecond_,
         state_.qtPreviewPendingTimelineCenterView_);
-    state_.timeline_.timelineQuickStateBridge_->focusPlayhead(state_.qtPreviewPendingTimelineCenterView_);
     state_.qtPreviewLastTimelineSecond_ = state_.qtPreviewPendingTimelineSecond_;
     state_.qtPreviewPendingTimelineCenterView_ = false;
     state_.qtPreviewTimelineDirty_ = false;

@@ -66,6 +66,8 @@ public:
         const QString& sfxDir,
         const PreviewAudioSettings& settings);
     bool audioEngineInitialized() const;
+    void setOutputDeviceId(const QString& deviceId);
+    QString activeOutputDeviceId() const;
     AssetSubmission setChartPath(const QString& chartPath);
     void setBackgroundTrackOffsetSeconds(double seconds);
     void setBackgroundTrackPlaybackRate(double rate);
@@ -84,10 +86,10 @@ public:
         double startSecond,
         bool resumeFromPause,
         double playbackRate);
-    void commitPreparedPreviewPlayback();
+    miacode::preview_audio::WorkerPostResult commitPreparedPreviewPlayback();
     void cancelPreparedPreviewPlayback();
     double preparedStartSecond() const;
-    void applyPausedPreviewState(
+    miacode::preview_audio::WorkerPostResult applyPausedPreviewState(
         const QVector<TimelineNoteMarker>& noteMarkers,
         bool noteMarkersChanged,
         double pauseSecond,
@@ -194,6 +196,7 @@ private:
         quint64 assetGeneration = 0;
         quint64 transactionId = 0;
         double offsetSeconds = 0.0;
+        qint64 updatedAtNs = 0;
     };
 
     std::unique_ptr<miacode::preview_audio::PreviewAudioWorker> worker_;

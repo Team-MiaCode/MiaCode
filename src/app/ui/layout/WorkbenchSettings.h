@@ -28,6 +28,10 @@ class WorkbenchSettings final : public QObject
     Q_PROPERTY(int sidebarMaximumContentWidth READ sidebarMaximumContentWidth CONSTANT)
     Q_PROPERTY(bool bottomPanelVisible READ bottomPanelVisible WRITE setBottomPanelVisible NOTIFY bottomPanelVisibleChanged)
     Q_PROPERTY(double bottomPanelHeightRatio READ bottomPanelHeightRatio WRITE setBottomPanelHeightRatio NOTIFY bottomPanelHeightRatioChanged)
+    Q_PROPERTY(bool validationShowErrors READ validationShowErrors WRITE setValidationShowErrors NOTIFY validationFilterChanged)
+    Q_PROPERTY(bool validationShowWarnings READ validationShowWarnings WRITE setValidationShowWarnings NOTIFY validationFilterChanged)
+    Q_PROPERTY(bool muriShowErrors READ muriShowErrors WRITE setMuriShowErrors NOTIFY muriFilterChanged)
+    Q_PROPERTY(bool muriShowWarnings READ muriShowWarnings WRITE setMuriShowWarnings NOTIFY muriFilterChanged)
     Q_PROPERTY(double bottomPanelDefaultHeightRatio READ bottomPanelDefaultHeightRatio CONSTANT)
     Q_PROPERTY(double bottomPanelMinimumHeightRatio READ bottomPanelMinimumHeightRatio CONSTANT)
     Q_PROPERTY(double bottomPanelMaximumHeightRatio READ bottomPanelMaximumHeightRatio CONSTANT)
@@ -46,12 +50,13 @@ class WorkbenchSettings final : public QObject
     Q_PROPERTY(QString activeThemeToken READ activeThemeToken NOTIFY themeChanged)
     Q_PROPERTY(bool darkTheme READ darkTheme NOTIFY themeChanged)
     Q_PROPERTY(bool blurMaterialsEnabled READ blurMaterialsEnabled WRITE setBlurMaterialsEnabled NOTIFY blurMaterialsEnabledChanged)
+    Q_PROPERTY(bool animationsEnabled READ animationsEnabled WRITE setAnimationsEnabled NOTIFY animationsEnabledChanged)
     Q_PROPERTY(QFont codeFont READ codeFont NOTIFY editorSettingsChanged)
     Q_PROPERTY(QString editorFontFamily READ editorFontFamily WRITE setEditorFontFamily NOTIFY editorSettingsChanged)
     Q_PROPERTY(int editorBlockSpacing READ editorBlockSpacing NOTIFY editorSettingsChanged)
     Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY fontSizeChanged)
     Q_PROPERTY(bool editorHalfWidthInputEnabled READ editorHalfWidthInputEnabled NOTIFY editorSettingsChanged)
-    Q_PROPERTY(bool editorOverwriteModeEnabled READ editorOverwriteModeEnabled NOTIFY editorSettingsChanged)
+    Q_PROPERTY(bool editorOverwriteModeEnabled READ editorOverwriteModeEnabled WRITE setEditorOverwriteModeEnabled NOTIFY editorSettingsChanged)
     Q_PROPERTY(bool editorAutoCompletionEnabled READ editorAutoCompletionEnabled NOTIFY editorSettingsChanged)
     Q_PROPERTY(bool editorImeInputDisabled READ editorImeInputDisabled NOTIFY editorSettingsChanged)
     Q_PROPERTY(bool editorAutoWrap READ editorAutoWrap WRITE setEditorAutoWrap NOTIFY editorSettingsChanged)
@@ -79,6 +84,10 @@ public:
     double bottomPanelDefaultHeightRatio() const;
     double bottomPanelMinimumHeightRatio() const;
     double bottomPanelMaximumHeightRatio() const;
+    bool validationShowErrors() const { return validationShowErrors_; }
+    bool validationShowWarnings() const { return validationShowWarnings_; }
+    bool muriShowErrors() const { return muriShowErrors_; }
+    bool muriShowWarnings() const { return muriShowWarnings_; }
     double previewWidthRatio() const;
     double previewDefaultWidthRatio() const;
     bool previewDetached() const;
@@ -96,6 +105,8 @@ public:
     bool darkTheme() const;
     bool blurMaterialsEnabled() const { return blurMaterialsEnabled_; }
     void setBlurMaterialsEnabled(bool enabled);
+    bool animationsEnabled() const { return animationsEnabled_; }
+    void setAnimationsEnabled(bool enabled);
     QFont codeFont() const;
     QString editorFontFamily() const;
     void setEditorFontFamily(const QString& family);
@@ -103,6 +114,7 @@ public:
     int fontSize() const;
     bool editorHalfWidthInputEnabled() const;
     bool editorOverwriteModeEnabled() const;
+    void setEditorOverwriteModeEnabled(bool enabled);
     bool editorAutoCompletionEnabled() const;
     const miacode::editor::SimaiCompletionConfig& editorCompletionConfig() const;
     bool editorImeInputDisabled() const;
@@ -117,6 +129,10 @@ public:
     void setSidebarWidth(int value);
     void setBottomPanelVisible(bool value);
     void setBottomPanelHeightRatio(double value);
+    void setValidationShowErrors(bool value);
+    void setValidationShowWarnings(bool value);
+    void setMuriShowErrors(bool value);
+    void setMuriShowWarnings(bool value);
     void setPreviewWidthRatio(double value);
     void setPreviewDetached(bool value);
     void setPreviewCanvasFreeAspect(bool value);
@@ -139,6 +155,8 @@ signals:
     void sidebarWidthChanged();
     void bottomPanelVisibleChanged();
     void bottomPanelHeightRatioChanged();
+    void validationFilterChanged();
+    void muriFilterChanged();
     void previewWidthRatioChanged();
     void previewDetachedChanged();
     void previewCanvasFreeAspectChanged();
@@ -147,6 +165,7 @@ signals:
     void editorSettingsChanged();
     void themeChanged();
     void blurMaterialsEnabledChanged();
+    void animationsEnabledChanged();
     void uiScalePercentChanged();
 
 private:
@@ -166,9 +185,14 @@ private:
     bool efficientSidebarEnabled_ = false;
     bool sidebarVisible_ = true;
     bool blurMaterialsEnabled_ = true;
+    bool animationsEnabled_ = true;
     int sidebarWidth_ = kSidebarDefaultWidth;
     bool bottomPanelVisible_ = true;
     double bottomPanelHeightRatio_ = kBottomPanelDefaultHeightRatio;
+    bool validationShowErrors_ = true;
+    bool validationShowWarnings_ = true;
+    bool muriShowErrors_ = true;
+    bool muriShowWarnings_ = true;
     double previewWidthRatio_ = kPreviewDefaultWidthRatio;
     bool previewDetached_ = false;
     bool previewCanvasFreeAspect_ = false;

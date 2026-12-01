@@ -135,7 +135,8 @@ void ShortcutRegistry::reload()
 
 QKeySequence ShortcutRegistry::sequence(const QString& id, const QKeySequence& fallback) const
 {
-    return shortcuts_.value(id, fallback);
+    return miacode::input_shortcut::parseGesture(
+        shortcutTexts_.value(id, fallback.toString(QKeySequence::PortableText))).keySequence;
 }
 
 QString ShortcutRegistry::shortcutText(const QString& id, const QString& fallback) const
@@ -206,17 +207,36 @@ bool ShortcutRegistry::setUserShortcut(const QString& id, const QKeySequence& se
 {
     const QKeySequence normalized =
         sequence.toString(QKeySequence::PortableText) == QStringLiteral("Ctrl+Shift++")
-            ? QKeySequence(QStringLiteral("Ctrl+Shift+="))
+            ? QKeySequence(QStringLiteral("Ctrl+Shift+="), QKeySequence::PortableText)
         : sequence.toString(QKeySequence::PortableText) == QStringLiteral("Ctrl+Shift+_")
-            ? QKeySequence(QStringLiteral("Ctrl+Shift+-"))
+            ? QKeySequence(QStringLiteral("Ctrl+Shift+-"), QKeySequence::PortableText)
             : sequence;
     return setUserShortcutText(id, normalized.toString(QKeySequence::PortableText));
 }
 
+bool ShortcutRegistry::acceptsModifierKey(const QString& id)
+{
+    return id == QStringLiteral("preview.pause_display_hold");
+}
+
+bool ShortcutRegistry::acceptsWheel(const QString& id)
+{
+    return id.startsWith(QStringLiteral("transform.")) || id == QStringLiteral("timeline.zoom_in")
+        || id == QStringLiteral("timeline.zoom_out") || id.startsWith(QStringLiteral("ui."))
+        || id == QStringLiteral("editor.normalize_chart")
+        || (id.startsWith(QStringLiteral("preview.")) && !acceptsModifierKey(id));
+}
+
 bool ShortcutRegistry::setUserShortcutText(const QString& id, const QString& shortcutText)
 {
-    const QString normalized = miacode::input_shortcut::normalizeGestureText(shortcutText);
-    if (!editableShortcutIds_.contains(id) || normalized.isEmpty()) {
+    const auto gesture = miacode::input_shortcut::parseGesture(shortcutText);
+    const QString normalized = gesture.canonicalText;
+    const auto key = gesture.keySequence[0].key();
+    const bool modifier = key == Qt::Key_Control || key == Qt::Key_Meta || key == Qt::Key_Alt || key == Qt::Key_Shift;
+    if (!editableShortcutIds_.contains(id) || normalized.isEmpty()
+        || (gesture.isWheel() && !acceptsWheel(id))
+        || (acceptsModifierKey(id) && (gesture.isWheel() || gesture.keySequence.count() != 1))
+        || (modifier && !acceptsModifierKey(id))) {
         return false;
     }
     const PendingShortcut change{normalized, false};
@@ -301,7 +321,7 @@ void ShortcutRegistry::mergeJsonObject(const QJsonObject& root)
             const QString defaultText = parseShortcutTextValue(actionObject.value(QStringLiteral("default")));
             if (!defaultText.isEmpty()) {
                 defaultShortcutTexts_.insert(it.key(), defaultText);
-                defaultShortcuts_.insert(it.key(), QKeySequence(defaultText, QKeySequence::PortableText));
+                defaultShortcuts_.insert(it.key(), miacode::input_shortcut::parseGesture(defaultText).keySequence);
             }
         }
         if (!definitions_.contains(it.key())) {
@@ -316,7 +336,7 @@ void ShortcutRegistry::mergeJsonObject(const QJsonObject& root)
         }
         if (!parsed.isEmpty() || isUnbound(actionObject)) {
             shortcutTexts_.insert(it.key(), parsed);
-            shortcuts_.insert(it.key(), QKeySequence(parsed, QKeySequence::PortableText));
+            shortcuts_.insert(it.key(), miacode::input_shortcut::parseGesture(parsed).keySequence);
             if (actionObject.contains(QStringLiteral("shortcut"))) {
                 userOverrides_.insert(it.key(), parsed);
             }
@@ -334,7 +354,7 @@ void ShortcutRegistry::mergeJsonObject(const QJsonObject& root)
             const QString defaultText = parseShortcutTextValue(shortcutObject.value(QStringLiteral("default")));
             if (!defaultText.isEmpty()) {
                 defaultShortcutTexts_.insert(it.key(), defaultText);
-                defaultShortcuts_.insert(it.key(), QKeySequence(defaultText, QKeySequence::PortableText));
+                defaultShortcuts_.insert(it.key(), miacode::input_shortcut::parseGesture(defaultText).keySequence);
             }
         }
         if (editableShortcutIds_.contains(it.key()) && !definitions_.contains(it.key())) {
@@ -348,7 +368,7 @@ void ShortcutRegistry::mergeJsonObject(const QJsonObject& root)
             });
         }
         shortcutTexts_.insert(it.key(), parsed);
-        shortcuts_.insert(it.key(), QKeySequence(parsed, QKeySequence::PortableText));
+        shortcuts_.insert(it.key(), miacode::input_shortcut::parseGesture(parsed).keySequence);
         if (shortcutObject.contains(QStringLiteral("shortcut"))) {
             userOverrides_.insert(it.key(), parsed);
         }
@@ -358,7 +378,7 @@ void ShortcutRegistry::mergeJsonObject(const QJsonObject& root)
 void ShortcutRegistry::applyRuntimeShortcut(const QString& id, const PendingShortcut& change)
 {
     shortcutTexts_.insert(id, change.text);
-    shortcuts_.insert(id, QKeySequence(change.text, QKeySequence::PortableText));
+    shortcuts_.insert(id, miacode::input_shortcut::parseGesture(change.text).keySequence);
     if (change.reset) {
         userOverrides_.remove(id);
     } else {
