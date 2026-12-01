@@ -729,10 +729,10 @@ void VisualChartEditorController::finishSlideStroke(int end, bool dragged)
     }
     if (inSlot(gesture.note) && !map_.notes[gesture.note].segments.isEmpty()) {
         const auto& n = map_.notes[gesture.note];
-        submit(edit.appendSlideBranch(gesture.note, shape, end, slideDenominator(), slideNum_), n.groupFirst + n.branchCount, {}, 0);
+        submit(edit.appendSlideBranch(gesture.note, shape, end, slideDen_, slideNum_), n.groupFirst + n.branchCount, {}, 0);
         return;
     }
-    submit(edit.addSlide(gesture.beat, gesture.division, gesture.key, shape, end, slideDenominator(), slideNum_,
+    submit(edit.addSlide(gesture.beat, gesture.division, gesture.key, shape, end, slideDen_, slideNum_,
                          defaultBreak_, defaultEx_, false, defaultSlideBreak_), -1, gesture.beat);
 }
 
@@ -761,7 +761,7 @@ void VisualChartEditorController::addBranch()
     if (n.segments.isEmpty()) return;
     const int end = n.endKey % 8 + 1;
     const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
-    submit(edit.appendSlideBranch(selected_, inferredSlideShape(n.key, end), end, slideDenominator(), slideNum_),
+    submit(edit.appendSlideBranch(selected_, inferredSlideShape(n.key, end), end, slideDen_, slideNum_),
            n.groupFirst + n.branchCount, {}, 0);
 }
 
@@ -1008,7 +1008,7 @@ std::pair<int, int> VisualChartEditorController::timelineSlideDuration(simai::Ch
     if (!end.d) return {};
     const auto duration = slideTravel(map_, pending_->beat, end);
     if (!duration.d) return {};
-    if (!duration.n) return {slideDenominator(), slideNum_};
+    if (!duration.n) return {slideDen_, slideNum_};
     if (duration.d > std::numeric_limits<int>::max() || duration.n > std::numeric_limits<int>::max()) return {};
     return {int(duration.d), int(duration.n)};
 }
@@ -1060,21 +1060,6 @@ void VisualChartEditorController::finishHoldPlacement(const QVariantMap& target)
     const auto tx = edit.addHold(start.beat, start.division, start.key, duration, defaultBreak_, defaultEx_);
     cancelPlacement();
     submit(tx, -1);
-}
-
-void VisualChartEditorController::useDivisionDuration()
-{
-    if (!enabled_ || playbackReadOnly() || !mapReady()) return;
-    if (inSlot(selected_)) {
-        if (!map_.notes.at(selected_).slideShape.isEmpty()) setSlideDuration(division_, 1);
-        else setSustainDuration(division_, 1);
-        return;
-    }
-    if (tool_ == "slide") {
-        slideDen_ = 0;
-        slideNum_ = 1;
-        emit defaultsChanged();
-    } else if (tool_ == "hold" || tool_ == "touch_hold") setDurationPreset({});
 }
 
 QString VisualChartEditorController::durationAt(const Press& gesture, std::optional<double> tail) const

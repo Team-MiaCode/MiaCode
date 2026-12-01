@@ -78,6 +78,9 @@ class VisualChartWorkspaceSpec final : public QObject
         return std::unique_ptr<QQuickItem>(item);
     }
 
+public:
+    static void initMain() { qputenv("QT_QUICK_CONTROLS_STYLE", "Basic"); }
+
 public slots:
     void pauseTestTransport() { workspace.setPlaybackReadOnly(false); }
 

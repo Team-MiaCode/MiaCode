@@ -307,7 +307,9 @@ FocusScope {
                             delegate: PanelButton {
                                 required property string modelData
                                 objectName: "visualBox_" + modelData
-                                text: qsTrId("visual." + (modelData === "delete" ? "delete" : "box_" + modelData))
+                                text: modelData === "copy" ? qsTrId("visual.box_copy")
+                                    : modelData === "cut" ? qsTrId("visual.box_cut")
+                                    : modelData === "paste" ? qsTrId("visual.box_paste") : qsTrId("visual.delete")
                                 enabled: root.canEdit && (modelData === "paste" ? root.controller.canPaste : root.hasBox)
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
@@ -540,11 +542,23 @@ FocusScope {
                             boundsBehavior: Flickable.StopAtBounds
                             readonly property int selectedSegment: root.controller?.segmentIndex ?? -1
                             onSelectedSegmentChanged: Qt.callLater(revealSegment)
+                            readonly property int segmentCount: root.selected?.segments.length ?? 0
+                            onSegmentCountChanged: {
+                                if (segmentCount <= 1) {
+                                    wheelScroll.stop()
+                                    cancelFlick()
+                                    contentX = 0
+                                }
+                            }
                             onContentWidthChanged: Qt.callLater(revealSegment)
                             function revealSegment() {
                                 const item = pathLegs.itemAt(selectedSegment)
                                 if (!visible || !item || width <= 0) return
                                 wheelScroll.stop()
+                                if (contentWidth <= width) {
+                                    contentX = 0
+                                    return
+                                }
                                 const left = Math.max(0, item.x - headNode.width)
                                 if (left < contentX) contentX = left
                                 else if (item.x + item.width > contentX + width)

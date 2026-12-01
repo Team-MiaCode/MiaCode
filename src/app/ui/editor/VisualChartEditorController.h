@@ -122,10 +122,9 @@ public:
     Q_INVOKABLE void cancelPlacement();
     Q_INVOKABLE void parkHoldStart();
     Q_INVOKABLE void finishHoldPlacement(const QVariantMap& target);
-    Q_INVOKABLE void useDivisionDuration();
     int slideStrokeStart() const { return press_ && press_->slideStroke ? press_->key : 0; }
     bool defaultSlideBreak() const { return defaultSlideBreak_; }
-    QString slidePreset() const { return slideDen_ ? QString("%1:%2").arg(slideDen_).arg(slideNum_) : QString(); }
+    QString slidePreset() const { return QString("%1:%2").arg(slideDen_).arg(slideNum_); }
     Q_INVOKABLE void beginSlideStroke(int key, int hitNote);
     Q_INVOKABLE void beginSlideAnchor(bool tail);
     Q_INVOKABLE void removeSelectedSlideGroup();
@@ -191,7 +190,6 @@ private:
     bool defaultSlideBreak_ = false;
     int slideDen_ = 4;
     int slideNum_ = 1;
-    int slideDenominator() const { return slideDen_ ? slideDen_ : division_; }
     int division_ = 4;
     int mapEpoch_ = 0;
     QVariantList notesForSlot(int slot) const;

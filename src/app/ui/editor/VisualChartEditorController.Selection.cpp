@@ -87,9 +87,12 @@ void VisualChartEditorController::copyBox(bool cut)
 
 void VisualChartEditorController::pasteBox()
 {
-    if (!enabled_ || playbackReadOnly() || press_ || !mapReady() || !canPaste()) return;
+    if (!enabled_ || playbackReadOnly() || press_ || !mapReady()) return;
     const auto version = map_.version;
-    auto clip = decodeClip(QGuiApplication::clipboard()->mimeData()->data(selectionMime));
+    const auto* clipboard = QGuiApplication::clipboard();
+    const auto* mime = clipboard ? clipboard->mimeData() : nullptr;
+    if (!mime || !mime->hasFormat(selectionMime)) return;
+    auto clip = decodeClip(mime->data(selectionMime));
     const auto beat = currentBeat();
     if (clip.isEmpty() || !beat.d || version != liveVersion() || version != map_.version) return;
     cancelPlacement();
