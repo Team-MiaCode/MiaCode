@@ -44,12 +44,16 @@ public:
         Q_UNUSED(difficultyId);
         return std::nullopt;
     }
-    // Complete on the GUI thread while context lives; nullopt marks a stale snapshot.
+    // Check isCurrent on the GUI thread before publishing shared preview state.
+    // Complete while context lives; nullopt marks a stale workspace snapshot.
     using SeedTaskCallback = std::function<void(std::optional<VideoExportTask>)>;
-    virtual void requestSeedTask(int difficultyId, QObject* context, SeedTaskCallback callback)
+    virtual void requestSeedTask(int difficultyId, QObject* context,
+                                 std::function<bool()> isCurrent, SeedTaskCallback callback)
     {
         Q_UNUSED(context);
-        callback(buildSeedTask(difficultyId));
+        if (isCurrent()) {
+            callback(buildSeedTask(difficultyId));
+        }
     }
 
 

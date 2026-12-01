@@ -24,7 +24,8 @@ public:
     // ---- miacode::ExportEngine ----
     VideoExportTask buildSeedTask(int difficultyId) override;
     std::optional<VideoExportTask> tryBuildCachedSeedTask(int difficultyId) override;
-    void requestSeedTask(int difficultyId, QObject* context, SeedTaskCallback callback) override;
+    void requestSeedTask(int difficultyId, QObject* context,
+                         std::function<bool()> isCurrent, SeedTaskCallback callback) override;
     void applySharedTaskSettings(const VideoExportTask& task) override;
     bool startAudition(int difficultyId, const VideoExportTask& visualTask) override;
     void clearAudition() override;

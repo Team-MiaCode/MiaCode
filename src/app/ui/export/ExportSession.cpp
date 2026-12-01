@@ -727,17 +727,20 @@ void ExportSession::preparePreview(int difficultyId)
         return;
     }
     setPreparationPending(true);
-    sourceEngine->requestSeedTask(difficultyId, this,
-        [this, sourceEngine, difficultyId, generation](std::optional<VideoExportTask> task) {
-            if (!pageSessionActive_ || generation != pagePrepareGeneration_
-                || difficultyId != selectedDifficultyId_ || engine() != sourceEngine) {
+    const auto isCurrent = [this, sourceEngine, difficultyId, generation]() {
+        return pageSessionActive_ && generation == pagePrepareGeneration_
+            && difficultyId == selectedDifficultyId_ && engine() == sourceEngine;
+    };
+    sourceEngine->requestSeedTask(difficultyId, this, isCurrent,
+        [this, difficultyId, isCurrent](std::optional<VideoExportTask> task) {
+            if (!isCurrent()) {
                 return;
             }
             if (!task.has_value()) {
                 // A workspace revision changed during preparation. Re-capture
                 // the latest document without publishing the old result.
-                QTimer::singleShot(0, this, [this, generation, difficultyId]() {
-                    if (pageSessionActive_ && generation == pagePrepareGeneration_)
+                QTimer::singleShot(0, this, [this, difficultyId, isCurrent]() {
+                    if (isCurrent())
                         preparePreview(difficultyId);
                 });
                 return;

@@ -539,16 +539,17 @@ VideoExportTask miacode::runtime::VideoExportHost::buildVideoExportSeedTask(int 
 }
 
 void miacode::runtime::VideoExportHost::requestSeedTask(
-    int difficultyId, QObject* context, SeedTaskCallback callback)
+    int difficultyId, QObject* context, std::function<bool()> isCurrent, SeedTaskCallback callback)
 {
     const auto snapshot = session_.applicationServices_.workspace().snapshot();
     const quint64 sequence = ++seedRequestSequence_;
     auto* watcher = new QFutureWatcher<PreparedSeed>(&session_);
     const QPointer<QObject> receiver(context);
     QObject::connect(watcher, &QFutureWatcherBase::finished, &session_,
-        [this, watcher, receiver, snapshot, sequence, callback = std::move(callback)]() mutable {
+        [this, watcher, receiver, snapshot, sequence,
+         isCurrent = std::move(isCurrent), callback = std::move(callback)]() mutable {
             watcher->deleteLater();
-            if (receiver.isNull()) {
+            if (receiver.isNull() || !isCurrent()) {
                 return;
             }
             const auto current = session_.applicationServices_.workspace().snapshot();
