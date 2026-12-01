@@ -18,6 +18,7 @@
 #include <QFileInfo>
 #include <QPointF>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QTextStream>
 
 #include <algorithm>
@@ -244,13 +245,21 @@ std::shared_ptr<const miacode::preview::scene::PreviewFrameState> PreviewRuntime
     return std::atomic_load_explicit(&publishedFrameState_, std::memory_order_acquire);
 }
 
-void PreviewRuntime::publishFrameStateSnapshot()
+std::shared_ptr<const miacode::preview::scene::PreviewFrameState> PreviewRuntime::sceneFrameStateSnapshot() const
+{
+    return std::atomic_load_explicit(&publishedSceneFrameState_, std::memory_order_acquire);
+}
+
+void PreviewRuntime::publishFrameStateSnapshot(bool sceneFrameChanged)
 {
     auto snapshot =
         std::make_shared<miacode::preview::scene::PreviewFrameState>(frameState_);
     miacode::preview::scene::refreshPreviewFrameStateHudStatsSnapshot(*snapshot);
     std::shared_ptr<const miacode::preview::scene::PreviewFrameState> publishedSnapshot =
         std::move(snapshot);
+    if (sceneFrameChanged) {
+        std::atomic_store_explicit(&publishedSceneFrameState_, publishedSnapshot, std::memory_order_release);
+    }
     std::atomic_store_explicit(
         &publishedFrameState_,
         std::move(publishedSnapshot),
@@ -263,15 +272,49 @@ void PreviewRuntime::setVisibleHostWindow(QQuickWindow* window)
         return;
     }
     visibleHostWindow_ = window;
-    // A new QQuickWindow brings a fresh QRhi + pipeline cache, so any
-    // firework PSO/texture warmed for the previous window is gone. Re-arm
-    // the warm-up for this window; arming is deferred internally until the
-    // skin assets are ready (it's a no-op when they aren't).
+    disconnect(hostScreenConnection_);
     if (window != nullptr) {
-        fireworkWarmupArmed_ = false;
-        fireworkWarmupDone_ = false;
-        fireworkWarmupArmPresentCount_ = -1;
-        fireworkWarmupElapsed_.invalidate();
+        hostScreenConnection_ = connect(window, &QWindow::screenChanged, this,
+                                        &PreviewRuntime::bindVisibleHostScreen);
+        if (!fireworkWarmupByWindow_.contains(window)) {
+            fireworkWarmupByWindow_.insert(window, false);
+            connect(window, &QObject::destroyed, this, [this, window] {
+                fireworkWarmupByWindow_.remove(window);
+            });
+            connect(window, &QQuickWindow::sceneGraphInvalidated, this,
+                    [this, host = QPointer<QQuickWindow>(window)] {
+                if (host.isNull())
+                    return;
+                fireworkWarmupByWindow_.insert(host.data(), false);
+                if (visibleHostWindow_ == host)
+                    resetFireworkWarmupForVisibleHost();
+            }, Qt::QueuedConnection);
+        }
+    }
+    bindVisibleHostScreen();
+    resetFireworkWarmupForVisibleHost();
+}
+
+void PreviewRuntime::bindVisibleHostScreen()
+{
+    disconnect(hostRefreshRateConnection_);
+    QScreen* screen = visibleHostWindow_ != nullptr ? visibleHostWindow_->screen() : nullptr;
+    if (screen != nullptr) {
+        hostRefreshRateConnection_ = connect(screen, &QScreen::refreshRateChanged, this,
+                                              &PreviewRuntime::visibleHostRefreshRateChanged);
+    }
+    emit visibleHostRefreshRateChanged();
+}
+
+void PreviewRuntime::resetFireworkWarmupForVisibleHost()
+{
+    if (fireworkWarmupArmed_ && !fireworkWarmupDone_) {
+        removeFireworkWarmupMarkers();
+        frameState_.sceneContentRevision += 1;
+    }
+    fireworkWarmupArmed_ = false;
+    fireworkWarmupDone_ = fireworkWarmupByWindow_.value(visibleHostWindow_.data());
+    if (visibleHostWindow_ != nullptr) {
         armFireworkPsoWarmupIfReady();
         update();
     }
@@ -313,6 +356,8 @@ void PreviewRuntime::clearVisibleHostWindow(QQuickWindow* window)
     if (visibleHostWindow_ != window) {
         return;
     }
+    disconnect(hostScreenConnection_);
+    disconnect(hostRefreshRateConnection_);
     visibleHostWindow_.clear();
 }
 
@@ -334,6 +379,16 @@ void PreviewRuntime::requestActivate()
 }
 
 void PreviewRuntime::update()
+{
+    requestFrameUpdate(true);
+}
+
+void PreviewRuntime::requestFramePresentation(bool forceWindowUpdate)
+{
+    requestFrameUpdate(false, forceWindowUpdate);
+}
+
+void PreviewRuntime::requestFrameUpdate(bool sceneFrameChanged, bool forceWindowUpdate)
 {
     updateRequestCountTotal_ += 1;
     frameState_.updateRequestCount = updateRequestCountTotal_;
@@ -363,10 +418,14 @@ void PreviewRuntime::update()
             updateRequestIntervalsMs_, updateRequestIntervalCount_, thresholdMs);
     }
     pendingPresentedStatsRefresh_ = true;
-    publishFrameStateSnapshot();
+    publishFrameStateSnapshot(sceneFrameChanged);
     emit frameStateChanged();
     if (visibleHostWindow_ != nullptr) {
-        visibleHostWindow_->requestUpdate();
+        if (forceWindowUpdate) {
+            visibleHostWindow_->update();
+        } else {
+            visibleHostWindow_->requestUpdate();
+        }
     }
 }
 
@@ -394,53 +453,31 @@ void PreviewRuntime::setStageMediaPresentationMode(
     }
 }
 
-void PreviewRuntime::setExternalStageMediaDebugState(
-    miacode::preview::scene::PreviewExternalStageMediaType mediaType,
-    bool videoPlaybackActive,
-    double playbackSecond,
-    double clockDeltaSeconds,
-    qint64 videoFrameAgeMs,
-    bool videoFrameStalled,
-    bool requestUpdate)
+void PreviewRuntime::setExternalStageMediaState(const ExternalStageMediaState& state, bool requestUpdate)
 {
-    frameState_.media.externalMediaType = mediaType;
-    frameState_.media.externalVideoPlaybackActive = videoPlaybackActive;
-    frameState_.media.externalPlaybackSecond = qMax(0.0, playbackSecond);
-    frameState_.media.externalClockDeltaSeconds = clockDeltaSeconds;
-    frameState_.media.externalVideoFrameAgeMs = videoFrameAgeMs;
-    frameState_.media.externalVideoFrameStalled = videoFrameStalled;
+    frameState_.media.externalMediaType = state.mediaType;
+    frameState_.media.externalVideoPlaybackActive = state.videoPlaybackActive;
+    frameState_.media.externalPlaybackSecond = qMax(0.0, state.playbackSecond);
+    frameState_.media.externalClockDeltaSeconds = state.clockDeltaSeconds;
+    frameState_.media.externalVideoFrameAgeMs = state.videoFrameAgeMs;
+    frameState_.media.externalVideoFrameStalled = state.videoFrameStalled;
+    externalStageMediaSeparateSurfaceActive_ = state.separateSurfaceActive;
+    externalStageMediaHasResolvedMedia_ = state.hasResolvedMedia;
+    externalStageMediaHasVideoMedia_ = state.hasVideoMedia;
+    externalStageMediaMediaTypeName_ = state.mediaTypeName.trimmed().isEmpty()
+        ? QStringLiteral("none")
+        : state.mediaTypeName.trimmed();
+    frameState_.media.externalVideoFrameCountTotal = qMax<qint64>(0, state.videoFrameCountTotal);
+    frameState_.media.externalVideoFrameRate = qMax(0.0, state.videoFrameRate);
+    frameState_.media.externalVideoFrameIntervalAvgMs = qMax(0.0, state.videoFrameIntervalAvgMs);
+    frameState_.media.externalVideoFrameIntervalMaxMs = qMax(0.0, state.videoFrameIntervalMaxMs);
+    frameState_.media.externalVideoFrameStallCount = qMax<qint64>(0, state.videoFrameStallCount);
+    frameState_.media.externalVideoDecodeDesc = state.videoDecodeDesc;
     if (requestUpdate) {
         update();
     } else {
         publishFrameStateSnapshot();
     }
-}
-
-void PreviewRuntime::setExternalStageMediaProfileSummary(
-    bool separateSurfaceActive,
-    bool hasResolvedMedia,
-    bool hasVideoMedia,
-    const QString& mediaTypeName,
-    qint64 videoFrameCountTotal,
-    double videoFrameRate,
-    double videoFrameIntervalAvgMs,
-    double videoFrameIntervalMaxMs,
-    qint64 videoFrameStallCount,
-    const QString& videoDecodeDesc)
-{
-    externalStageMediaSeparateSurfaceActive_ = separateSurfaceActive;
-    externalStageMediaHasResolvedMedia_ = hasResolvedMedia;
-    externalStageMediaHasVideoMedia_ = hasVideoMedia;
-    externalStageMediaMediaTypeName_ = mediaTypeName.trimmed().isEmpty()
-        ? QStringLiteral("none")
-        : mediaTypeName.trimmed();
-    frameState_.media.externalVideoFrameCountTotal = qMax<qint64>(0, videoFrameCountTotal);
-    frameState_.media.externalVideoFrameRate = qMax(0.0, videoFrameRate);
-    frameState_.media.externalVideoFrameIntervalAvgMs = qMax(0.0, videoFrameIntervalAvgMs);
-    frameState_.media.externalVideoFrameIntervalMaxMs = qMax(0.0, videoFrameIntervalMaxMs);
-    frameState_.media.externalVideoFrameStallCount = qMax<qint64>(0, videoFrameStallCount);
-    frameState_.media.externalVideoDecodeDesc = videoDecodeDesc;
-    publishFrameStateSnapshot();
 }
 
 void PreviewRuntime::setFramePacingDebugState(
@@ -759,6 +796,18 @@ void PreviewRuntime::setBackgroundBrightnessInner(double brightness)
 void PreviewRuntime::setLayoutSquareScale(double scale)
 {
     frameState_.render.layoutSquareScale = miacode::preview_video::normalizedLayoutSquareScale(scale);
+    update();
+}
+
+void PreviewRuntime::setFireworkStyle(PreviewFireworkStyle style)
+{
+    if (frameState_.render.fireworkStyle == style) return;
+    frameState_.render.fireworkStyle = style;
+    for (bool& warmed : fireworkWarmupByWindow_) warmed = false;
+    removeFireworkWarmupMarkers();
+    fireworkWarmupArmed_ = false;
+    fireworkWarmupDone_ = false;
+    armFireworkPsoWarmupIfReady();
     update();
 }
 
@@ -2025,7 +2074,7 @@ void PreviewRuntime::handlePresentedFrame()
         && fireworkWarmupArmPresentCount_ >= 0) {
         constexpr qint64 kFireworkWarmupMaxPresents = 240;  // backstop ≈ 2-4 s
         const bool fireworkDrawn =
-            fireworkLayerDrawSignal_.load(std::memory_order_acquire) != fireworkWarmupArmDrawSignal_;
+            fireworkLayerDrawSignal_ != fireworkWarmupArmDrawSignal_;
         const bool warmupTimedOut =
             (presentedFrameCountTotal_ - fireworkWarmupArmPresentCount_) >= kFireworkWarmupMaxPresents;
         if (fireworkDrawn || warmupTimedOut) {
@@ -2034,6 +2083,8 @@ void PreviewRuntime::handlePresentedFrame()
             const qint64 warmupPresents =
                 presentedFrameCountTotal_ - fireworkWarmupArmPresentCount_;
             fireworkWarmupDone_ = true;
+            if (visibleHostWindow_ != nullptr)
+                fireworkWarmupByWindow_.insert(visibleHostWindow_.data(), true);
             removeFireworkWarmupMarkers();
             frameState_.sceneContentRevision += 1;
             update();
@@ -2048,7 +2099,7 @@ void PreviewRuntime::handlePresentedFrame()
                     .arg(warmupPresents));
         }
     }
-    publishFrameStateSnapshot();
+    publishFrameStateSnapshot(false);
     emit framePresented();
 }
 
@@ -2065,25 +2116,22 @@ void PreviewRuntime::refreshAssetStateFromRepository()
 
 void PreviewRuntime::armFireworkPsoWarmupIfReady()
 {
-    if (fireworkWarmupDone_ || fireworkWarmupArmed_) {
+    if (visibleHostWindow_ == nullptr || fireworkWarmupDone_ || fireworkWarmupArmed_) {
         return;
     }
-    // Need the core skin AND the firework colour-ball image present, so the
-    // layer takes the textured colour-ball branch — that's what forces Qt
-    // RHI to compile the firework material pipeline *and* upload the texture.
-    // (populateJudgeEffectAssets always supplies a procedural fallback ball,
-    // so this is non-null whenever core assets have loaded; the guard is
-    // belt-and-suspenders against an empty/uninitialised asset state.)
-    if (assets_ == nullptr || !assets_->hasCoreSkinAssetsLoaded()
-        || frameState_.judgeEffect.fireworkColorBallImage.isNull()) {
-        return;  // retried on the next assetsChanged / visible-window bind
+    // Warm the selected style after its textures and particle data are available.
+    const bool fireworkAssetsReady = frameState_.render.fireworkStyle == PreviewFireworkStyle::Standard
+        ? frameState_.judgeEffect.standardFirework.effect != nullptr
+        : !frameState_.judgeEffect.modernFireworkColorBallImage.isNull();
+    if (assets_ == nullptr || !assets_->hasCoreSkinAssetsLoaded() || !fireworkAssetsReady) {
+        return;
     }
     fireworkWarmupArmed_ = true;
     fireworkWarmupArmPresentCount_ = presentedFrameCountTotal_;
     fireworkWarmupElapsed_.restart();
     // Snapshot the layer draw signal: completion needs it to advance past this,
     // i.e. a firework node emitted AFTER this arm (see handlePresentedFrame).
-    fireworkWarmupArmDrawSignal_ = fireworkLayerDrawSignal_.load(std::memory_order_acquire);
+    fireworkWarmupArmDrawSignal_ = fireworkLayerDrawSignal_;
     removeFireworkWarmupMarkers();  // guarantee exactly one synthetic
     appendFireworkWarmupMarker();
     frameState_.sceneContentRevision += 1;
@@ -2131,13 +2179,7 @@ void PreviewRuntime::removeFireworkWarmupMarkers()
 
 void PreviewRuntime::notifyFireworkLayerPresentedNode()
 {
-    // Called on the QSG render thread (from PreviewQuickSceneRoot's direct
-    // frameSwapped hook) once a SWAPPED frame contained a firework node. The node
-    // means the material pipeline was bound (PSO compiled on first use) and the
-    // colour-ball texture sampled (uploaded on first use); the swap means that work
-    // has actually completed rather than merely been recorded. Bump the signal the
-    // GUI-thread completion check reads. Atomic-only: touch no other member here.
-    fireworkLayerDrawSignal_.fetch_add(1, std::memory_order_release);
+    ++fireworkLayerDrawSignal_;
 }
 
 void PreviewRuntime::refreshFireworkWarmupForPlayheadChange()

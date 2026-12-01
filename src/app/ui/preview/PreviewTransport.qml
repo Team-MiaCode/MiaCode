@@ -18,7 +18,7 @@ Item {
     // frequent stop/play pair then moves to the editor-adjacent edge, next to
     // the scrub area, while the lower-frequency options move away from it.
     property bool transportMirrored: false
-    readonly property real topEdgeCenterY: 0.5 / root.Screen.devicePixelRatio
+    readonly property real topEdgeCenterY: 0.5 / (root.Screen.devicePixelRatio * Theme.uiScale)
     signal detachRequested()
     signal dockRequested()
 
@@ -41,7 +41,7 @@ Item {
         y: root.topEdgeCenterY - height / 2
         z: 1
         height: root.topEdgeHighlighted ? Theme.splitHandleActiveThickness
-                                       : 1 / root.Screen.devicePixelRatio
+                                       : 1 / (root.Screen.devicePixelRatio * Theme.uiScale)
         color: root.topEdgeHighlighted ? Theme.colors.accent.focus : Theme.separatorColor
     }
 
@@ -88,8 +88,8 @@ Item {
         root.previewSession.updateScrub(second)
     }
     property bool scrubActive: false
-    property real activeScrubSecond: root.previewSession.positionSeconds
-    readonly property real displayedSeconds: root.dataAvailable
+    property real activeScrubSecond: 0
+    readonly property real displayedSeconds: root.visible && root.dataAvailable
         ? (root.scrubActive ? root.activeScrubSecond : root.previewSession.positionSeconds)
         : 0
 
@@ -160,7 +160,7 @@ Item {
         property: "value"
         // 范围重建时按当前进度定位，涵盖位置数值保持不变的页面切换。
         value: Math.max(progress.from, Math.min(progress.to, root.previewSession.positionSeconds))
-        when: !progress.pressed && !root.scrubActive
+        when: root.visible && !progress.pressed && !root.scrubActive
     }
 
     MouseArea {
@@ -197,10 +197,12 @@ Item {
         spacing: 5
         layoutDirection: root.transportMirrored ? Qt.RightToLeft : Qt.LeftToRight
 
+        // Transport clicks leave keyboard focus where it is, usually the chart editor.
         IconButton {
             id: stopButton
             Layout.preferredWidth: implicitWidth
             Layout.preferredHeight: implicitHeight
+            focusPolicy: Qt.TabFocus
             iconSource: Qt.resolvedUrl("icons/stop.svg")
             tooltip: qsTrId("preview.stop")
             onClicked: root.previewSession.stop()
@@ -209,6 +211,7 @@ Item {
             id: playButton
             Layout.preferredWidth: implicitWidth
             Layout.preferredHeight: implicitHeight
+            focusPolicy: Qt.TabFocus
             iconSource: Qt.resolvedUrl(root.previewSession.playing ? "icons/pause.svg" : "icons/play.svg")
             tooltip: root.previewSession.playing ? qsTrId("preview.pause") : qsTrId("preview.play")
             onClicked: root.previewSession.playing = !root.previewSession.playing
@@ -238,6 +241,7 @@ Item {
                         > root.exportSession.exportStartSeconds
             Layout.preferredWidth: implicitWidth
             Layout.preferredHeight: implicitHeight
+            focusPolicy: Qt.TabFocus
             iconSource: Qt.resolvedUrl("icons/range-play.svg")
             filledIconSource: Qt.resolvedUrl("icons/range-play-active.svg")
             active: root.exportSession.rangePlaybackEnabled

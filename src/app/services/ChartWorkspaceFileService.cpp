@@ -152,7 +152,8 @@ ChartWorkspaceFileService::ChartWorkspaceFileService(ChartWorkspace& workspace)
 {
 }
 
-ChartWorkspaceFileResult ChartWorkspaceFileService::open(const QString& path, ChartDocumentOrigin origin) const
+ChartWorkspaceFileResult ChartWorkspaceFileService::open(
+    const QString& path, ChartDocumentOrigin origin, int preferredDifficultyId) const
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
     QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
@@ -163,6 +164,11 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(const QString& path, Ch
     if (inputInfo.isDir()) {
         normalizedPath = QDir(inputInfo.absoluteFilePath()).filePath(QStringLiteral("maidata.txt"));
     }
+    // A native file dialog's name filter can be bypassed by pasting a path.
+    // Reject unsupported types before reading or parsing their contents.
+    if (!chart_assets::supportedChartFileExtensions().contains(QFileInfo(normalizedPath).suffix().toLower())) {
+        return {false, workspace_->snapshot().revision, QStringLiteral("unsupported_file_type"), {}};
+    }
     QFile file(normalizedPath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return {false, workspace_->snapshot().revision, QStringLiteral("open_failed"), {}};
@@ -172,7 +178,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(const QString& path, Ch
     if (!text || file.error() != QFileDevice::NoError) {
         return {false, workspace_->snapshot().revision, QStringLiteral("decode_failed"), {}};
     }
-    const ChartWorkspaceResult result = workspace_->openSource(*text, normalizedPath, 0, origin);
+    const ChartWorkspaceResult result = workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin);
     return {result.accepted, result.revision,
             result.accepted ? QString() : QStringLiteral("open_failed"), result.issues,
             usedSystemEncoding};

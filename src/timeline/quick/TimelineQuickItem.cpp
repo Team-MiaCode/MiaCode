@@ -1,4 +1,6 @@
 #include "timeline/quick/TimelineQuickItem.h"
+#include "timeline/quick/TimelineFramePresentationClock.h"
+#include "timeline/quick/TimelineNativePresentation.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -49,6 +51,17 @@
 #endif
 
 namespace {
+
+std::shared_ptr<TimelineFramePresentationClock> presentationClockForWindow(QQuickWindow* window)
+{
+    // Editor tabs in the same window consume one presentation history.
+    static QHash<QQuickWindow*, std::weak_ptr<TimelineFramePresentationClock>> clocks;
+    if (auto clock = clocks.value(window).lock()) return clock;
+    auto clock = std::make_shared<TimelineFramePresentationClock>();
+    clocks.insert(window, clock);
+    QObject::connect(window, &QObject::destroyed, [window]() { clocks.remove(window); });
+    return clock;
+}
 
 constexpr double kTimelineKeyHoldAccelerationPerSecond = 1.0;
 constexpr int kTimelineKeyHoldTickIntervalMs = 16;
@@ -460,27 +473,26 @@ QString renderMapWaveformPayload(
         return payload;
     }
 
-    const double phaseCompensationSeconds = qMax(0.0, state.waveformPhaseCompensationSeconds);
     const QPair<int, int> visibleColumns =
         miacode::waveform::visibleWaveformColumnRange(
             *level,
-            qMax(0.0, state.visibleStartSecond + phaseCompensationSeconds),
-            qMax(0.0, state.visibleEndSecond + phaseCompensationSeconds));
+            qMax(0.0, state.visibleStartSecond),
+            qMax(0.0, state.visibleEndSecond));
     const double firstColumnSecond =
         level->secondsPerColumn * static_cast<double>(visibleColumns.first);
-    const double firstColumnRenderedSecond = firstColumnSecond - phaseCompensationSeconds;
+    const double firstColumnRenderedSecond = firstColumnSecond;
     const qreal firstColumnWorldX = renderMapSecondToSceneXExact(state, firstColumnRenderedSecond);
     payload += QStringLiteral(
                    " wave_level=1 wave_spc_ms=%1 wave_cols=%2 "
                    "wave_visible_col_begin=%3 wave_visible_col_end=%4 "
-                   "wave_phase_comp_ms=%5 wave_visible_first_sec=%6 "
+                   "presentation_lead_ms=%5 wave_visible_first_sec=%6 "
                    "wave_visible_first_render_sec=%7 wave_visible_first_world_x=%8 "
                    "wave_visible_first_view_x=%9")
         .arg(level->secondsPerColumn * 1000.0, 0, 'f', 3)
         .arg(level->columns.size())
         .arg(visibleColumns.first)
         .arg(visibleColumns.second)
-        .arg(phaseCompensationSeconds * 1000.0, 0, 'f', 3)
+        .arg(stateBridge->presentationLeadSeconds() * 1000.0, 0, 'f', 3)
         .arg(firstColumnSecond, 0, 'f', 6)
         .arg(firstColumnRenderedSecond, 0, 'f', 6)
         .arg(firstColumnWorldX, 0, 'f', 3)
@@ -505,11 +517,11 @@ QString renderMapWaveformPayload(
     const double playheadColumnCenterSecond =
         playheadColumnStartSecond + (level->secondsPerColumn * 0.5);
     const double playheadColumnStartRenderedSecond =
-        playheadColumnStartSecond - phaseCompensationSeconds;
+        playheadColumnStartSecond;
     const double playheadColumnCenterRenderedSecond =
-        playheadColumnCenterSecond - phaseCompensationSeconds;
+        playheadColumnCenterSecond;
     const double playheadColumnEndRenderedSecond =
-        playheadColumnEndSecond - phaseCompensationSeconds;
+        playheadColumnEndSecond;
     const qreal playheadViewX =
         renderMapSecondToSceneXExact(state, playheadSecond)
         - state.horizontalScrollValue;
@@ -583,7 +595,7 @@ QString renderMapWaveformPayload(
     if (peakColumn >= 0) {
         const double peakCenterSecond =
             (static_cast<double>(peakColumn) + 0.5) * level->secondsPerColumn;
-        const double peakCenterRenderedSecond = peakCenterSecond - phaseCompensationSeconds;
+        const double peakCenterRenderedSecond = peakCenterSecond;
         const qreal peakCenterWorldX = renderMapSecondToSceneXExact(state, peakCenterRenderedSecond);
         const qreal peakCenterViewX =
             peakCenterWorldX - state.horizontalScrollValue;
@@ -831,6 +843,9 @@ TimelineQuickItem::TimelineQuickItem(QQuickItem* parent)
     setAcceptedMouseButtons(Qt::LeftButton);
     setAcceptHoverEvents(true);
     setFocus(true);
+    connect(this, &QQuickItem::visibleChanged, this, [this]() {
+        if (isVisible()) update();
+    });
     heldHorizontalKeyScrollTimer_.setSingleShot(false);
     heldHorizontalKeyScrollTimer_.setInterval(kTimelineKeyHoldTickIntervalMs);
     connect(&heldHorizontalKeyScrollTimer_, &QTimer::timeout, this, &TimelineQuickItem::applyHeldHorizontalKeyScrollTick);
@@ -1056,6 +1071,11 @@ int TimelineQuickItem::timelineTop() const
     return cachedTimelineTop_;
 }
 
+QRectF TimelineQuickItem::noteViewportRect() const
+{
+    return cachedNoteViewportRect_;
+}
+
 int TimelineQuickItem::minimumViewportHeight() const
 {
     return miacode::timeline::TimelineSceneStateBuilder::minimumViewportHeight();
@@ -1151,10 +1171,23 @@ void TimelineQuickItem::syncSourceState()
         cachedTimelineTop_ = nextTimelineTop;
         emit sceneMetricsChanged();
     }
+    syncNoteViewportRect();
     if (!canBecomeReady()) {
         updateReadyState(false);
     }
-    update();
+    if (isVisible()) update();
+}
+
+void TimelineQuickItem::syncNoteViewportRect()
+{
+    const QRectF nextRect = stateBridge_ != nullptr
+        ? stateBridge_->noteViewportRect().intersected(boundingRect())
+        : QRectF();
+    if (cachedNoteViewportRect_ == nextRect) {
+        return;
+    }
+    cachedNoteViewportRect_ = nextRect;
+    emit noteViewportRectChanged();
 }
 
 void TimelineQuickItem::updateReadyState(bool ready)
@@ -1242,7 +1275,6 @@ miacode::timeline::TimelineSceneState TimelineQuickItem::currentSceneState() con
         request.fitViewportHeight = true;
         request.waveformBrightness = stateBridge_->waveformBrightness();
         request.measureLineBrightness = stateBridge_->measureLineBrightness();
-        request.waveformPhaseCompensationSeconds = stateBridge_->waveformPhaseCompensationSeconds();
         request.playbackEntrySeconds = stateBridge_->playbackEntrySeconds();
         request.playheadSeconds = stateBridge_->playheadSeconds();
         request.cursorSeconds = stateBridge_->cursorSeconds();
@@ -1451,14 +1483,11 @@ QSGNode* TimelineQuickItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDat
                 miacode::debug_log::Channel::Runtime,
                 QStringLiteral("timeline/texture_cache"),
                 QStringLiteral(
-                    "action=capacity_flush tex=%1 tex_bytes=%2 pixmaps=%3 tex_limit=%4 "
-                    "tex_byte_limit=%5 pixmap_limit=%6")
+                    "action=capacity_flush tex=%1 tex_bytes=%2 tex_limit=%3 tex_byte_limit=%4")
                     .arg(capacity.textureCount)
                     .arg(capacity.textureBytes)
-                    .arg(capacity.pixmapCount)
                     .arg(capacity.textureCountLimit)
-                    .arg(capacity.textureByteLimit)
-                    .arg(capacity.pixmapCountLimit));
+                    .arg(capacity.textureByteLimit));
         }
         textures_->invalidateAll();
         pendingDprInvalidation_ = false;
@@ -1567,21 +1596,20 @@ QSGNode* TimelineQuickItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDat
                 layerGeomKb[i] = layerStats.geomBytes / 1024;
             }
             int texCount = 0;
-            int texPixCount = 0;
             int texHoldCount = 0;
             int texRotCount = 0;
             quint64 texCreateTotal = 0;
             if (textures_) {
                 textures_->debugCacheStats(
-                    &texCount, &texPixCount, &texHoldCount, &texRotCount, &texCreateTotal);
+                    &texCount, &texHoldCount, &texRotCount, &texCreateTotal);
             }
             miacode::debug_log::appendLine(
                 miacode::debug_log::Channel::Runtime,
                 QStringLiteral("timeline/leak_gauge"),
                 QStringLiteral(
                     "txn=%1 priv_present_mb=%2 d_render_kb=%3 gpu_kb=%4 nodes=%5 gbytes_kb=%6 "
-                    "geom_create=%7 tex=%8 tex_pix=%9 tex_hold=%10 tex_rot=%11 tex_create=%12 "
-                    "layer_nodes=%13 layer_gkb=%14")
+                    "geom_create=%7 tex=%8 tex_hold=%9 tex_rot=%10 tex_create=%11 "
+                    "layer_nodes=%12 layer_gkb=%13")
                     .arg(gaugeTxn)
                     .arg(presentPrivBytes >= 0 ? presentPrivBytes / (1024 * 1024) : -1)
                     .arg((presentPrivBytes >= 0 && pausePrivBytes >= 0)
@@ -1592,7 +1620,6 @@ QSGNode* TimelineQuickItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeDat
                     .arg(total.geomBytes / 1024)
                     .arg(timelineQuickGeometryCreateTotal())
                     .arg(texCount)
-                    .arg(texPixCount)
                     .arg(texHoldCount)
                     .arg(texRotCount)
                     .arg(texCreateTotal)
@@ -1626,6 +1653,8 @@ void TimelineQuickItem::updatePolish()
     if (stateBridge_ != nullptr) {
         stateBridge_->setQuickViewportSize(pendingViewportSize_);
     }
+    // Fractional size changes can keep the same rounded render viewport.
+    syncNoteViewportRect();
 }
 
 void TimelineQuickItem::itemChange(ItemChange change, const ItemChangeData& value)
@@ -1645,30 +1674,36 @@ void TimelineQuickItem::bindRenderCadence(QQuickWindow* window)
         QObject::disconnect(renderCadenceConnection_);
         renderCadenceConnection_ = QMetaObject::Connection();
     }
+    QObject::disconnect(renderFrameSampleConnection_);
+    QObject::disconnect(renderFramePresentConnection_);
+    QObject::disconnect(nativePresentationConnection_);
     boundCadenceWindow_ = window;
     if (window == nullptr) {
         return;
     }
-    // afterAnimating is emitted on the GUI thread once per frame, immediately before the
-    // render thread is asked to synchronise that frame's scene graph. Sampling the playback
-    // clock here means the value we write is picked up by the sync that follows in the same
-    // turn, so sample->present latency is a fixed one frame instead of a free-running timer's
-    // random 0..16.7ms. That variance was the timeline judder: the clock is exact and frames
-    // are delivered on time, but each frame was drawn for a moment that had drifted.
-    //
-    // Deliberately NOT frameSwapped: that fires on the render thread and would need a queued
-    // hop back to the GUI thread, reintroducing a variable delay and racing the next sync.
-    //
-    // No lookahead bias is applied here — the timeline keeps trailing the preview's scene
-    // playhead by the preview's own +1 vsync (previewVisualLookaheadVsyncs, default 1.0). That
-    // offset is intentional and now constant rather than jittering.
+    const auto presentationClock = presentationClockForWindow(window);
+#ifdef Q_OS_MACOS
+    nativePresentationConnection_ = QObject::connect(
+        window, &QQuickWindow::beforeRendering, this,
+        [window, presentationClock]() { observeTimelineNativePresentation(window, presentationClock); },
+        Qt::DirectConnection);
+#endif
+    renderFrameSampleConnection_ = QObject::connect(
+        window, &QQuickWindow::beforeSynchronizing, this,
+        [presentationClock]() { presentationClock->beginRenderFrame(); }, Qt::DirectConnection);
+    renderFramePresentConnection_ = QObject::connect(
+        window, &QQuickWindow::frameSwapped, this,
+        [presentationClock]() { presentationClock->framePresented(); }, Qt::DirectConnection);
+    // Sample on the GUI thread for this frame. Completed frames provide the measured
+    // sample-to-present latency used to project its playhead into presentation time.
     renderCadenceConnection_ = QObject::connect(
         window, &QQuickWindow::afterAnimating, this,
-        [this]() {
-            if (stateBridge_ == nullptr) {
+        [this, presentationClock]() {
+            if (stateBridge_ == nullptr || !isVisible()) {
                 return;
             }
-            stateBridge_->notifyRenderCadenceTick();
+            presentationClock->beginGuiFrame(stateBridge_->playbackCadenceActive());
+            stateBridge_->notifyRenderCadenceTick(presentationClock->presentationLeadSeconds());
             // Keep the loop spinning for as long as playback owns the cadence. The tick above
             // normally dirties this item (renderStateChanged -> syncSourceState -> update),
             // but whether an update() issued inside afterAnimating also queues the NEXT frame
@@ -1833,7 +1868,7 @@ void TimelineQuickItem::wheelEvent(QWheelEvent* event)
         return;
     }
 
-    forceActiveFocus(Qt::MouseFocusReason);
+    // Scrolling leaves keyboard focus where it is, usually the chart editor.
     const int delta = angle != 0 ? angle : pixel;
     appendTimelineQuickInteractionLog(
         QStringLiteral("wheel_scroll"),

@@ -1,4 +1,5 @@
 #include "app/ui/editor/ScintillaEditorBridge.h"
+#include "app/ui/editor/EditorContextMenu.h"
 #include "editor/SimaiCompletionCatalog.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
@@ -43,8 +44,10 @@ ScintillaEditorBridge::ScintillaEditorBridge(QQuickItem* parent)
                      quint32(scintillaquick::rgb_from_color(fill)) | (quint32(fill.alpha()) << 24));
             } else send(SCI_RESETELEMENTCOLOUR, SC_ELEMENT_CARET_LINE_BACK);
         }
+        // Playback indicators also emit CONTENT. Text edits, diagnostics and
+        // display-layout changes own the overview marker projection.
         if (flags & SC_UPDATE_CONTENT)
-            scheduleOverviewProjectionRefresh(OverviewMarkersDirty | OverviewCurrentLineDirty);
+            scheduleOverviewProjectionRefresh(OverviewCurrentLineDirty);
         else if (flags & SC_UPDATE_V_SCROLL)
             scheduleOverviewProjectionRefresh(OverviewCurrentLineDirty);
     });
@@ -469,7 +472,16 @@ void ScintillaEditorBridge::refreshDiagnostics()
     bool overviewRowsChanged = false;
     if (documentSession_ && !documentSession_->validationPending()
         && documentSession_->validationRevision() == documentSession_->documentRevision()) {
-        const QVariantList rows = documentSession_->syntaxIssues();
+        QVector<AnalysisDecoration> rows;
+        const auto issues = documentSession_->syntaxIssues();
+        rows.reserve(issues.size());
+        for (const auto& value : issues) {
+            const auto row = value.toMap();
+            rows.append({row.value(QStringLiteral("line")).toInt(),
+                         row.value(QStringLiteral("column")).toInt(),
+                         row.value(QStringLiteral("endColumn")).toInt(),
+                         row.value(QStringLiteral("severity")) == QStringLiteral("warning")});
+        }
         if (overviewSyntaxRows_ != rows) {
             overviewSyntaxRows_ = rows;
             overviewRowsChanged = true;
@@ -486,7 +498,7 @@ void ScintillaEditorBridge::refreshDiagnostics()
         if (documentSession_ && analysisSession_->available()
             && analysisSession_->difficultyId() == documentSession_->currentDifficultyId()
             && analysisSession_->revision() == documentSession_->documentRevision()) {
-            const QVariantList rows = analysisSession_->muriRows();
+            const auto rows = analysisSession_->muriDecorationRows();
             if (overviewMuriRows_ != rows) {
                 overviewMuriRows_ = rows;
                 overviewRowsChanged = true;
@@ -571,19 +583,18 @@ void ScintillaEditorBridge::refreshOverviewProjection()
         QVector<MarkerInterval> intervals;
         const int documentLineCount = documentSession_ && documentSession_->currentDifficultyId() > 0
             ? int(send(SCI_GETLINECOUNT)) : 0;
-        const auto appendDiagnosticRows = [this, &intervals, documentLineCount](const QVariantList& rows) {
-            for (const QVariant& value : rows) {
-                const QVariantMap row = value.toMap();
-                const int line = row.value(QStringLiteral("line")).toInt();
+        const auto appendDiagnosticRows = [this, &intervals, documentLineCount](const QVector<AnalysisDecoration>& rows) {
+            for (const auto& row : rows) {
+                const int line = row.line;
                 if (line <= 0 || line > documentLineCount) continue;
                 const int logicalLine = line - 1;
                 const int start = document_.lineStart(logicalLine);
                 const int end = document_.utf16Position(send(SCI_GETLINEENDPOSITION, logicalLine));
-                const int column = qMax(1, row.value(QStringLiteral("column")).toInt());
+                const int column = qMax(1, row.column);
                 const int position = start + qMin(column - 1, qMax(0, end - start));
                 const int displayLine = overviewDisplayLineForPosition(position);
                 if (displayLine < 0 || displayLine >= overviewDisplayLineCount_) continue;
-                const int lane = row.value(QStringLiteral("severity")) == QStringLiteral("warning") ? 0 : 2;
+                const int lane = row.warning ? 0 : 2;
                 intervals.append({lane, displayLine, displayLine});
             }
         };
@@ -685,7 +696,9 @@ void ScintillaEditorBridge::revealPosition(int utf16, bool center)
     if (!center && rect.top() >= 0 && rect.bottom() <= height()) return;
     const int first = send(SCI_GETFIRSTVISIBLELINE);
     const qreal displacement = rect.center().y() - height() / 2;
-    scrollVertical(first + qRound(displacement / qMax(1.0, rect.height())));
+    const int target = qBound(0, first + qRound(displacement / qMax(1.0, rect.height())), vertical_scroll_max());
+    // ScintillaQuick rebuilds its render snapshot for an explicit scroll request.
+    if (target != first) scrollVertical(target);
 }
 void ScintillaEditorBridge::applyFollow(bool reveal)
 {
@@ -726,7 +739,8 @@ void ScintillaEditorBridge::undo()
 {
     QGuiApplication::inputMethod()->commit();
     if (controller_) controller_->closeCompletion();
-    send(SCI_UNDO);
+    document_.undo();
+    refreshSelection(true);
     publishTouchUndoAnchor();
 }
 void ScintillaEditorBridge::redo()
@@ -757,6 +771,13 @@ void ScintillaEditorBridge::select(int anchor, int position)
 {
     send(SCI_SETSELECTION, document_.bytePosition(position), document_.bytePosition(anchor));
     refreshSelection(!programmatic_);
+}
+void ScintillaEditorBridge::continueAtFollowCaret()
+{
+    if (!followCaretVisible()) return;
+    // The preview already sits at the follow position; do not publish it back as a seek.
+    QScopedValueRollback guard(programmatic_, true);
+    setCursorPosition(qBound(0, followCaretPosition_, int(document_.text().size())));
 }
 void ScintillaEditorBridge::selectCurrentLine()
 {
@@ -799,7 +820,11 @@ bool ScintillaEditorBridge::applyEditorTransaction(const miacode::editor::SimaiT
         send(SCI_SCROLLCARET);
     }
     if (tx.hasEdit) textMutated();
-    else if (caretChanged) publishContext(!programmatic_);
+    else if (caretChanged) {
+        publishContext(!programmatic_);
+        if (controller_ && !programmatic_)
+            controller_->updateCompletion(document_.text(), cursorPosition());
+    }
     return true;
 }
 void ScintillaEditorBridge::acceptCompletionFromPopup()
@@ -839,6 +864,11 @@ void ScintillaEditorBridge::exportSelectionRange()
 {
     if (syncController_ && documentSession_ && selectionStart() != selectionEnd())
         syncController_->requestSelectionRangeExport(documentSession_->currentDifficultyId(), documentSession_->documentRevision(), selectionStart(), selectionEnd());
+}
+void ScintillaEditorBridge::exportSelectionGif()
+{
+    if (syncController_ && documentSession_ && selectionStart() != selectionEnd())
+        syncController_->requestSelectionRangeExport(documentSession_->currentDifficultyId(), documentSession_->documentRevision(), selectionStart(), selectionEnd(), true);
 }
 bool ScintillaEditorBridge::applyNormalization(const QVariantMap& options)
 {
@@ -933,13 +963,15 @@ void ScintillaEditorBridge::mousePressEvent(QMouseEvent* event)
             event->accept();
             return;
         }
-    }
-    ScintillaQuick_item::mousePressEvent(event);
-    if (event->button() == Qt::RightButton) {
+        prepareEditorContextMenu(*this, event->position());
         emit selectionChanged();
         updatePolish();
         emit contextMenuRequested(event->position().x(), event->position().y());
+        refreshSelection(!programmatic_);
+        event->accept();
+        return;
     }
+    ScintillaQuick_item::mousePressEvent(event);
     refreshSelection(!programmatic_);
 }
 void ScintillaEditorBridge::mouseReleaseEvent(QMouseEvent* event)

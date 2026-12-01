@@ -1,9 +1,12 @@
 #include "timeline/quick/TimelineQuickTextureCache.h"
 
 #include <QDir>
+#include <QPainter>
 #include <QQuickWindow>
 #include <QSGTexture>
 #include <QStringList>
+
+#include <algorithm>
 
 #include "timeline/quick/TimelineQuickLayerUtils.h"
 #include "timeline/quick/TimelineQuickTextureCachePolicy.h"
@@ -31,7 +34,6 @@ namespace {
 // (very high DPR, oversized hold bodies).
 constexpr qsizetype kTimelineCachedTextureEntryLimit = 8192;
 constexpr qint64 kTimelineCachedTextureByteLimit = 64LL * 1024 * 1024;
-constexpr qsizetype kTimelineTransformedPixmapEntryLimit = 8192;
 
 QString normalizedSkinDirectory(const QString& skinDirectory)
 {
@@ -60,10 +62,11 @@ void TimelineQuickTextureCache::clear()
 {
     qDeleteAll(textures_);
     textures_.clear();
+    noteTextureLookup_.clear();
+    holdScaleLookup_.clear();
     textureBytesByKey_.clear();
     textureBytes_ = 0;
-    transformedPixmaps_.clear();
-    holdPixmapParts_.clear();
+    holdTextureParts_.clear();
 }
 
 void TimelineQuickTextureCache::invalidateAll()
@@ -93,10 +96,8 @@ TimelineQuickTextureCacheCapacity TimelineQuickTextureCache::capacitySnapshot() 
     return TimelineQuickTextureCacheCapacity{
         textures_.size(),
         textureBytes_,
-        transformedPixmaps_.size(),
         kTimelineCachedTextureEntryLimit,
         kTimelineCachedTextureByteLimit,
-        kTimelineTransformedPixmapEntryLimit,
     };
 }
 
@@ -108,10 +109,8 @@ bool TimelineQuickTextureCache::capacityFlushRequired() const
     return miacode::timeline::quick::timelineTextureCacheFlushRequired(
         capacity.textureCount,
         capacity.textureBytes,
-        capacity.pixmapCount,
         capacity.textureCountLimit,
-        capacity.textureByteLimit,
-        capacity.pixmapCountLimit);
+        capacity.textureByteLimit);
 }
 
 void TimelineQuickTextureCache::setSkinDirectory(const QString& skinDirectory)
@@ -145,7 +144,6 @@ QSGTexture* TimelineQuickTextureCache::textureForKey(const QString& key, const Q
 
 void TimelineQuickTextureCache::debugCacheStats(
     int* textureCount,
-    int* pixmapCount,
     int* holdPartsCount,
     int* rotatedNoteKeyCount,
     quint64* createTotal) const
@@ -153,11 +151,8 @@ void TimelineQuickTextureCache::debugCacheStats(
     if (textureCount != nullptr) {
         *textureCount = textures_.size();
     }
-    if (pixmapCount != nullptr) {
-        *pixmapCount = transformedPixmaps_.size();
-    }
     if (holdPartsCount != nullptr) {
-        *holdPartsCount = holdPixmapParts_.size();
+        *holdPartsCount = holdTextureParts_.size();
     }
     if (createTotal != nullptr) {
         *createTotal = textureCreateCount_;
@@ -232,49 +227,40 @@ void TimelineQuickTextureCache::removeTextureKeysMatching(const std::function<bo
     textureBytes_ = qMax<qint64>(0, textureBytes_);
 }
 
-QPixmap TimelineQuickTextureCache::transformedNotePixmap(
-    const QString& spriteType,
-    const QSize& targetSize,
-    qreal rotationDegrees,
-    bool mirrorX)
-{
-    const QString key = noteTextureKey(spriteType, targetSize, rotationDegrees, mirrorX);
-    auto it = transformedPixmaps_.find(key);
-    if (it != transformedPixmaps_.end()) {
-        return it.value();
-    }
-
-    if (!targetSize.isValid()) {
-        return QPixmap();
-    }
-    const qreal dpr = effectiveDevicePixelRatio();
-    const QSize pixelSize(
-        qMax(1, qRound(static_cast<qreal>(targetSize.width()) * dpr)),
-        qMax(1, qRound(static_cast<qreal>(targetSize.height()) * dpr)));
-    QPixmap transformed = miacode::timeline::transformNotePixmapToTargetSize(
-        noteAssets_,
-        spriteType,
-        pixelSize,
-        rotationDegrees,
-        mirrorX);
-    if (!transformed.isNull()) {
-        transformed.setDevicePixelRatio(dpr);
-    }
-    transformedPixmaps_.insert(key, transformed);
-    return transformed;
-}
-
 QSGTexture* TimelineQuickTextureCache::noteTexture(
     const QString& spriteType,
     const QSize& targetSize,
     qreal rotationDegrees,
     bool mirrorX)
 {
-    const QPixmap pixmap = transformedNotePixmap(spriteType, targetSize, rotationDegrees, mirrorX);
+    if (!targetSize.isValid()) {
+        return nullptr;
+    }
+    const TimelineQuickNoteTextureKey lookupKey{
+        spriteType, QSize(qMax(1, targetSize.width()), qMax(1, targetSize.height())),
+        miacode::timeline::transformedPixmapRotationTenths(rotationDegrees),
+        qRound(effectiveDevicePixelRatio() * 100.0), mirrorX};
+    if (const auto found = noteTextureLookup_.constFind(lookupKey); found != noteTextureLookup_.constEnd()) {
+        return found.value();
+    }
+    const QString key = noteTextureKey(spriteType, targetSize, rotationDegrees, mirrorX);
+    if (auto it = textures_.constFind(key); it != textures_.constEnd()) {
+        noteTextureLookup_.insert(lookupKey, it.value());
+        return it.value();
+    }
+    const qreal dpr = effectiveDevicePixelRatio();
+    const QSize pixelSize(
+        qMax(1, qRound(static_cast<qreal>(targetSize.width()) * dpr)),
+        qMax(1, qRound(static_cast<qreal>(targetSize.height()) * dpr)));
+    QPixmap pixmap = miacode::timeline::transformNotePixmapToTargetSize(
+        noteAssets_, spriteType, pixelSize, rotationDegrees, mirrorX);
     if (pixmap.isNull()) {
         return nullptr;
     }
-    return textureForKey(noteTextureKey(spriteType, targetSize, rotationDegrees, mirrorX), pixmap.toImage());
+    pixmap.setDevicePixelRatio(dpr);
+    QSGTexture* texture = textureForPixmapKey(key, pixmap);
+    if (texture != nullptr) noteTextureLookup_.insert(lookupKey, texture);
+    return texture;
 }
 
 QSize TimelineQuickTextureCache::noteTargetSize(const QString& spriteType, qreal scale) const
@@ -284,7 +270,13 @@ QSize TimelineQuickTextureCache::noteTargetSize(const QString& spriteType, qreal
 
 qreal TimelineQuickTextureCache::holdScaleForBaseIconScale(const QString& spriteType, qreal baseIconScale) const
 {
-    return miacode::timeline::holdScaleForBaseIconScale(noteAssets_, spriteType, baseIconScale);
+    const QPair<QString, qreal> key(spriteType, baseIconScale);
+    if (const auto found = holdScaleLookup_.constFind(key); found != holdScaleLookup_.constEnd()) {
+        return found.value();
+    }
+    const qreal scale = miacode::timeline::holdScaleForBaseIconScale(noteAssets_, spriteType, baseIconScale);
+    holdScaleLookup_.insert(key, scale);
+    return scale;
 }
 
 TimelineQuickHoldTextureParts TimelineQuickTextureCache::holdTextureParts(
@@ -292,22 +284,9 @@ TimelineQuickHoldTextureParts TimelineQuickTextureCache::holdTextureParts(
     qreal scale)
 {
     const QString key = holdPartsCacheKey(spriteType, scale);
-    auto it = holdPixmapParts_.constFind(key);
-    if (it != holdPixmapParts_.constEnd()) {
-        return TimelineQuickHoldTextureParts{
-            TimelineQuickTextureHandle{
-                textureForPixmapKey(QStringLiteral("hold_left_cap|%1").arg(key), it->parts.leftCap),
-                it->leftCapLogicalSize,
-            },
-            TimelineQuickTextureHandle{
-                textureForPixmapKey(QStringLiteral("hold_right_cap|%1").arg(key), it->parts.rightCap),
-                it->rightCapLogicalSize,
-            },
-            TimelineQuickTextureHandle{
-                textureForKey(QStringLiteral("hold_body|%1").arg(key), it->parts.bodySlice),
-                it->bodySliceLogicalSize,
-            },
-        };
+    auto it = holdTextureParts_.constFind(key);
+    if (it != holdTextureParts_.constEnd()) {
+        return it.value();
     }
 
     const qreal dpr = effectiveDevicePixelRatio();
@@ -315,36 +294,44 @@ TimelineQuickHoldTextureParts TimelineQuickTextureCache::holdTextureParts(
     const QSize pixelTargetSize(
         qMax(1, qRound(static_cast<qreal>(logicalTargetSize.width()) * dpr)),
         qMax(1, qRound(static_cast<qreal>(logicalTargetSize.height()) * dpr)));
-    HoldPixmapPartsCacheEntry entry;
-    entry.parts = miacode::timeline::buildHoldPixmapPartsForTargetSize(noteAssets_, spriteType, pixelTargetSize);
-    if (!entry.parts.leftCap.isNull()) {
-        entry.leftCapLogicalSize = QSizeF(
-            static_cast<qreal>(entry.parts.leftCap.width()) / dpr,
-            static_cast<qreal>(entry.parts.leftCap.height()) / dpr);
-    }
-    if (!entry.parts.rightCap.isNull()) {
-        entry.rightCapLogicalSize = QSizeF(
-            static_cast<qreal>(entry.parts.rightCap.width()) / dpr,
-            static_cast<qreal>(entry.parts.rightCap.height()) / dpr);
-    }
-    if (!entry.parts.bodySlice.isNull()) {
-        entry.bodySliceLogicalSize = QSizeF(
-            static_cast<qreal>(entry.parts.bodySlice.width()) / dpr,
-            static_cast<qreal>(entry.parts.bodySlice.height()) / dpr);
-    }
-    holdPixmapParts_.insert(key, entry);
-    return TimelineQuickHoldTextureParts{
-        TimelineQuickTextureHandle{
-            textureForPixmapKey(QStringLiteral("hold_left_cap|%1").arg(key), entry.parts.leftCap),
-            entry.leftCapLogicalSize,
-        },
-        TimelineQuickTextureHandle{
-            textureForPixmapKey(QStringLiteral("hold_right_cap|%1").arg(key), entry.parts.rightCap),
-            entry.rightCapLogicalSize,
-        },
-        TimelineQuickTextureHandle{
-            textureForKey(QStringLiteral("hold_body|%1").arg(key), entry.parts.bodySlice),
-            entry.bodySliceLogicalSize,
-        },
+    const auto parts = miacode::timeline::buildHoldPixmapPartsForTargetSize(noteAssets_, spriteType, pixelTargetSize);
+    const auto logicalSize = [dpr](const QSize& size) {
+        return size.isEmpty() ? QSizeF()
+            : QSizeF(static_cast<qreal>(size.width()) / dpr, static_cast<qreal>(size.height()) / dpr);
     };
+    const QVector<QImage> images{parts.leftCap.toImage(), parts.rightCap.toImage(), parts.bodySlice};
+    if (std::any_of(images.cbegin(), images.cend(), [](const QImage& image) { return image.isNull(); })) return {};
+    constexpr int padding = 2;
+    const int atlasWidth = images[0].width() + images[1].width() + images[2].width() + padding * 6;
+    const int atlasHeight = qMax(images[0].height(), qMax(images[1].height(), images[2].height())) + padding * 2;
+    QImage atlas(atlasWidth, atlasHeight, QImage::Format_ARGB32_Premultiplied);
+    atlas.fill(Qt::transparent);
+    QPainter painter(&atlas);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    QVector<QRect> rects;
+    int left = padding;
+    for (const QImage& image : images) {
+        const QRect rect(left, padding, image.width(), image.height());
+        painter.drawImage(rect, image, QRect(QPoint(), image.size()));
+        for (int border = 1; border <= padding; ++border) {
+            painter.drawImage(QRect(rect.left() - border, rect.top(), 1, rect.height()), image, QRect(0, 0, 1, image.height()));
+            painter.drawImage(QRect(rect.right() + border, rect.top(), 1, rect.height()), image, QRect(image.width() - 1, 0, 1, image.height()));
+        }
+        painter.drawImage(QRect(rect.left() - padding, 0, rect.width() + padding * 2, padding),
+                          atlas, QRect(rect.left() - padding, rect.top(), rect.width() + padding * 2, 1));
+        painter.drawImage(QRect(rect.left() - padding, rect.bottom() + 1, rect.width() + padding * 2, padding),
+                          atlas, QRect(rect.left() - padding, rect.bottom(), rect.width() + padding * 2, 1));
+        rects.append(rect);
+        left += rect.width() + padding * 2;
+    }
+    painter.end();
+    QSGTexture* texture = textureForKey(QStringLiteral("hold_atlas|%1").arg(key), atlas);
+    if (texture == nullptr) return {};
+    const auto handle = [&](int index) {
+        return TimelineQuickTextureHandle{texture, logicalSize(images[index].size()),
+                                         texture->convertToNormalizedSourceRect(rects[index])};
+    };
+    const TimelineQuickHoldTextureParts textures{handle(0), handle(1), handle(2)};
+    holdTextureParts_.insert(key, textures);
+    return textures;
 }

@@ -47,6 +47,7 @@ class WorkbenchSettings final : public QObject
     Q_PROPERTY(bool darkTheme READ darkTheme NOTIFY themeChanged)
     Q_PROPERTY(bool blurMaterialsEnabled READ blurMaterialsEnabled WRITE setBlurMaterialsEnabled NOTIFY blurMaterialsEnabledChanged)
     Q_PROPERTY(QFont codeFont READ codeFont NOTIFY editorSettingsChanged)
+    Q_PROPERTY(QString editorFontFamily READ editorFontFamily WRITE setEditorFontFamily NOTIFY editorSettingsChanged)
     Q_PROPERTY(int editorBlockSpacing READ editorBlockSpacing NOTIFY editorSettingsChanged)
     Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY fontSizeChanged)
     Q_PROPERTY(bool editorHalfWidthInputEnabled READ editorHalfWidthInputEnabled NOTIFY editorSettingsChanged)
@@ -96,6 +97,8 @@ public:
     bool blurMaterialsEnabled() const { return blurMaterialsEnabled_; }
     void setBlurMaterialsEnabled(bool enabled);
     QFont codeFont() const;
+    QString editorFontFamily() const;
+    void setEditorFontFamily(const QString& family);
     int editorBlockSpacing() const;
     int fontSize() const;
     bool editorHalfWidthInputEnabled() const;
@@ -147,14 +150,14 @@ signals:
     void uiScalePercentChanged();
 
 private:
-    static constexpr int kSidebarDefaultWidth = 190;
+    static constexpr int kSidebarDefaultWidth = 240;
     static constexpr int kUiScaleDefaultPercent = 100;
     static constexpr int kUiScaleMinimumPercent = 75;
     static constexpr int kUiScaleMaximumPercent = 200;
     static constexpr double kBottomPanelDefaultHeightRatio = 0.25;
     static constexpr double kPreviewDefaultWidthRatio = 0.5;
     static constexpr int kSidebarMinimumContentWidth = 120;
-    static constexpr int kSidebarMaximumContentWidth = 272;
+    static constexpr int kSidebarMaximumContentWidth = 400;
     static constexpr double kBottomPanelMinimumHeightRatio = 0.15;
     static constexpr double kBottomPanelMaximumHeightRatio = 0.65;
     static constexpr double kPreviewMinimumWidthRatio = 0.3;

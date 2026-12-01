@@ -95,6 +95,57 @@ bool verifyDifficultyCardProjection()
     return ok;
 }
 
+bool verifyUnsupportedOpenShowsError()
+{
+    QTemporaryDir directory;
+    if (!directory.isValid()) return false;
+    const QString path = directory.filePath(QStringLiteral("非谱面 file.mp4"));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write("synthetic non-chart file") < 0) return false;
+    file.close();
+    miacode::ChartWorkspace workspace;
+    miacode::ChartWorkspaceFileService files(workspace);
+    workspace.openSource(QStringLiteral("&title=keep\n&inote_5=(120){4}1,E\n"));
+    workspace.replaceActiveDifficultyChart(QStringLiteral("(120){4}2,E"));
+    miacode::AnalysisService analysis(workspace);
+    analysis.setDiagnosticsDeferred(true);
+    miacode::ShellNotifications notifications;
+    miacode::UiRequestService requests;
+    FakeBridge fake;
+    miacode::DocumentBridge* bridge = &fake;
+    miacode::PreviewSurface* preview = nullptr;
+    miacode::ui::DocumentModel model(notifications, workspace, files, analysis, requests, bridge, preview);
+    int notices = 0;
+    int replacements = 0;
+    QVariantMap notice;
+    QObject::connect(&requests, &miacode::UiRequestService::noticeRequested,
+        &model, [&](const QString&, const QVariantMap& value) { ++notices; notice = value; });
+    QObject::connect(&model, &miacode::ui::DocumentModel::documentReplaced,
+        &model, [&] { ++replacements; });
+    const auto before = workspace.snapshot();
+    bool ok = expect(!model.openFile(QUrl::fromLocalFile(path)) && notices == 1
+        && notice.value("severity") == QLatin1String("error")
+        && notice.value("title") == qtTrId("document.open_failed")
+        && notice.value("text").toString().startsWith(qtTrId("document.unsupported_file_type"))
+        && notice.value("text").toString().endsWith(QDir::toNativeSeparators(path)),
+        "a pasted unsupported path returns false and presents a file-type error with its path");
+    const auto after = workspace.snapshot();
+    ok &= expect(after.revision == before.revision && after.sourceText == before.sourceText
+        && after.filePath == before.filePath && after.dirty == before.dirty
+        && after.documentOpenGeneration == before.documentOpenGeneration && replacements == 0,
+        "a rejected open never replaces the edited document or publishes it to the runtime");
+    const QString validPath = directory.filePath(QStringLiteral("chart.simai"));
+    QFile validFile(validPath);
+    if (!validFile.open(QIODevice::WriteOnly) || validFile.write("&title=next\n&inote_5=(120){4}1,E\n") < 0)
+        return false;
+    validFile.close();
+    ok &= expect(model.openFile(QUrl::fromLocalFile(validPath)) && notices == 1
+        && workspace.document().title == QLatin1String("next") && replacements == 1,
+        "a supported chart can still be opened after dismissing the error");
+    analysis.shutdown();
+    return ok;
+}
+
 bool verifyRejectedDraftBlocksPersistenceAndLeave()
 {
     QTemporaryDir directory;
@@ -204,8 +255,23 @@ bool verifyPickerDirectories()
     QObject::connect(&requests, &miacode::UiRequestService::fileRequested,
                      [&](const QString& nextId, const QVariantMap& value) { id = nextId; request = value; });
     const auto folder = [&] { return request.value("startFolder").toUrl().toLocalFile(); };
+    int invalidAudioNotices = 0;
+    QObject::connect(&requests, &miacode::UiRequestService::noticeRequested,
+                     [&](const QString&, const QVariantMap&) { ++invalidAudioNotices; });
+    model.createDocumentFromPickedAudio();
+    const auto newFilters = request.value("nameFilters").toStringList();
+    const auto openFilters = model.openFileNameFilters();
+    bool ok = expect(newFilters.size() == 1 && openFilters.size() == 1
+        && openFilters.first() == qtTrId("qml.simai_files_txt_simai"),
+        "new picker offers audio only; open picker offers charts only");
+    requests.submitFileResult(id, QUrl::fromLocalFile(directory.filePath("documents/not_audio.txt")));
+    ok &= expect(invalidAudioNotices == 1 && !QFileInfo::exists(directory.filePath("documents/maidata.txt")),
+                 "new chart rejects a non-audio path without creating a chart");
+    ok &= expect(!model.openChartFile(QUrl::fromLocalFile(directory.filePath("documents/song.mp3")))
+        && invalidAudioNotices == 2 && !QFileInfo::exists(directory.filePath("documents/maidata.txt")),
+        "open chart rejects an audio path without creating a chart");
     model.saveWholeDocument();
-    bool ok = expect(folder() == directory.filePath("documents")
+    ok &= expect(folder() == directory.filePath("documents")
         && request.value("startFile").toUrl().fileName() == QLatin1String("maidata.txt"),
         "first network-preview save uses remembered documents folder and maidata name");
     requests.cancelFileRequest(id);
@@ -233,6 +299,16 @@ bool verifyPickerDirectories()
     model.importChartBackgroundImage();
     ok &= expect(folder() == directory.filePath("images"), "video selection does not overwrite image source history");
     requests.cancelFileRequest(id);
+    root.mkpath("new_chart");
+    const QString audioPath = directory.filePath("new_chart/song.mp3");
+    QFile audio(audioPath);
+    if (!audio.open(QIODevice::WriteOnly) || audio.write("audio fixture") < 0) return false;
+    audio.close();
+    model.createDocumentFromPickedAudio();
+    requests.submitFileResult(id, QUrl::fromLocalFile(audioPath));
+    ok &= expect(QFileInfo::exists(directory.filePath("new_chart/track.mp3"))
+        && QFileInfo::exists(directory.filePath("new_chart/maidata.txt")),
+        "new chart from an audio file creates a track and chart beside it");
     analysis.shutdown();
     return ok;
 }
@@ -243,5 +319,6 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
     app.setApplicationName(QStringLiteral("MiaCodeDocumentModelSaveSpec"));
-    return verifyDifficultyCardProjection() && verifyRejectedDraftBlocksPersistenceAndLeave() && verifyPickerDirectories() ? 0 : 1;
+    return verifyDifficultyCardProjection() && verifyUnsupportedOpenShowsError()
+        && verifyRejectedDraftBlocksPersistenceAndLeave() && verifyPickerDirectories() ? 0 : 1;
 }

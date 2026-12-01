@@ -73,27 +73,27 @@ QString laneLabelForIndex(int laneIndex)
     return QString();
 }
 
-const miacode::timeline::TimelineNoteAssetSet& fallbackSceneNoteAssets()
+const QHash<QString, miacode::timeline::TimelineNoteMetrics>& fallbackSceneNoteMetrics()
 {
-    static const miacode::timeline::TimelineNoteAssetSet assets = miacode::timeline::loadTimelineNoteAssets();
-    return assets;
+    static const auto metrics = miacode::timeline::loadTimelineNoteMetrics();
+    return metrics;
 }
 
-const miacode::timeline::TimelineNoteAssetSet& sceneNoteAssets(const TimelineSceneBuildRequest& request)
+const QHash<QString, miacode::timeline::TimelineNoteMetrics>& sceneNoteMetrics(const TimelineSceneBuildRequest& request)
 {
     if (request.skinDirectory.trimmed().isEmpty()) {
-        return fallbackSceneNoteAssets();
+        return fallbackSceneNoteMetrics();
     }
 
     thread_local QString cachedSkinDirectory;
-    thread_local miacode::timeline::TimelineNoteAssetSet cachedAssets;
+    thread_local QHash<QString, miacode::timeline::TimelineNoteMetrics> cachedMetrics;
     const QString trimmed = request.skinDirectory.trimmed();
     const QString normalized = trimmed.isEmpty() ? QString() : QDir::cleanPath(trimmed);
     if (cachedSkinDirectory != normalized) {
         cachedSkinDirectory = normalized;
-        cachedAssets = miacode::timeline::loadTimelineNoteAssets(normalized);
+        cachedMetrics = miacode::timeline::loadTimelineNoteMetrics(normalized);
     }
-    return cachedAssets.noteIcons.isEmpty() ? fallbackSceneNoteAssets() : cachedAssets;
+    return cachedMetrics.isEmpty() ? fallbackSceneNoteMetrics() : cachedMetrics;
 }
 
 QFont timelineHeaderLabelFont(const QFont& sourceFont)
@@ -470,7 +470,6 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
         request.headerMarkerRightLimit > 0 ? request.headerMarkerRightLimit : request.viewportSize.width();
     state.visibleStartSecond = xToSecond(state, state.timelineLeft);
     state.visibleEndSecond = xToSecond(state, request.viewportSize.width());
-    state.waveformPhaseCompensationSeconds = qMax(0.0, request.waveformPhaseCompensationSeconds);
     state.appearanceRevision = request.appearanceRevision;
     state.layoutRevision = request.layoutRevision;
     state.gridRevision = request.gridRevision;
@@ -590,7 +589,6 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
                 qMax(0.001, state.visibleEndSecond - state.visibleStartSecond),
                 qMax(1, request.viewportSize.width() - state.timelineLeft));
         if (waveformLevel != nullptr && !waveformLevel->columns.isEmpty()) {
-            const double phaseCompensationSeconds = qMax(0.0, request.waveformPhaseCompensationSeconds);
             // Phase 7 — scroll-bucket culling. When the caller has
             // opted in via request.horizontalCullPaddingPx > 0 and
             // bumps revisions per scroll bucket (TimelineQuickItem
@@ -612,8 +610,8 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
             const QPair<int, int> visibleColumns =
                 miacode::waveform::visibleWaveformColumnRange(
                     *waveformLevel,
-                    qMax(0.0, cullStartSecond + phaseCompensationSeconds),
-                    qMax(0.0, cullEndSecond + phaseCompensationSeconds));
+                    qMax(0.0, cullStartSecond),
+                    qMax(0.0, cullEndSecond));
             const qreal centerY = state.timelineTop + state.timelineHeight / 2.0;
             const qreal maxAmplitude = (qMax<qreal>(8.0, state.timelineHeight / 2.0 - 8.0) * 7.0) / 9.0;
             for (int index = visibleColumns.first; index < visibleColumns.second; ++index) {
@@ -621,9 +619,9 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
                 if (qAbs(column.max - column.min) <= 1e-5f) {
                     continue;
                 }
-                // Shift waveform presentation by the host-provided frame interval; cache times stay in audio seconds.
+                // Waveform columns and chart markers share the audio time origin.
                 const double columnStartSecond =
-                    waveformLevel->secondsPerColumn * static_cast<double>(index) - phaseCompensationSeconds;
+                    waveformLevel->secondsPerColumn * static_cast<double>(index);
                 const double columnEndSecond = columnStartSecond + waveformLevel->secondsPerColumn;
                 const qreal x0 = secondToXExact(state, columnStartSecond);
                 qreal x1 = secondToXExact(state, columnEndSecond);
@@ -1149,7 +1147,7 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
             if (!request.showSlideTracks || !isSlideTrack) {
                 return;
             }
-            const auto& noteAssets = sceneNoteAssets(request);
+            const auto& noteMetrics = sceneNoteMetrics(request);
             const int startLane = qBound(1, note.lane, kPlayableLaneCount);
             const int endLane = qBound(1, note.endLane, kPlayableLaneCount);
             const int startY =
@@ -1177,7 +1175,7 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
                     1.0);
             const qreal trackScale = qMin<qreal>(state.contentScale, zoomAdjustedTrackScale);
             const QSize trackTargetSize =
-                miacode::timeline::targetSizeForNoteType(noteAssets, baseTrackType, trackScale);
+                noteMetrics.value(baseTrackType, noteMetrics.value(QStringLiteral("tap"))).targetSize(trackScale);
             if (!trackTargetSize.isValid()) {
                 return;
             }
@@ -1255,8 +1253,9 @@ TimelineSceneState TimelineSceneStateBuilder::build(const TimelineSceneBuildRequ
 
         const bool shouldDrawHead = !isSlideLike || timelineRenderFlagSet(note, TimelineRenderFlagHasHeadStar);
         if (!isHold && shouldDrawHead) {
-            const QSize iconTargetSize =
-                miacode::timeline::targetSizeForNoteType(sceneNoteAssets(request), iconType, baseIconScale);
+            const auto& noteMetrics = sceneNoteMetrics(request);
+            const QSize iconTargetSize = noteMetrics.value(
+                iconType, noteMetrics.value(QStringLiteral("tap"))).targetSize(baseIconScale);
             if (!iconTargetSize.isValid()) {
                 return;
             }
