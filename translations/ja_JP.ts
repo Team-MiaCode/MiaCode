@@ -5320,7 +5320,7 @@ Error: %1</source>
         <translation>影の縦方向オフセット</translation>
     </message>
     <message id="library.title">
-        <source>Chart library</source>
+        <source>Library</source>
         <translation>譜面ライブラリ</translation>
     </message>
     <message id="library.choose_folder">

@@ -5320,8 +5320,8 @@ Error: %1</translation>
         <translation>Shadow Y offset</translation>
     </message>
     <message id="library.title">
-        <source>Chart library</source>
-        <translation>Chart library</translation>
+        <source>Library</source>
+        <translation>Library</translation>
     </message>
     <message id="library.choose_folder">
         <source>Choose folder</source>

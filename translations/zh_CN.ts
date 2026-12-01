@@ -5320,8 +5320,8 @@ Error: %1</source>
         <translation>阴影垂直偏移</translation>
     </message>
     <message id="library.title">
-        <source>Chart library</source>
-        <translation>谱库</translation>
+        <source>Library</source>
+        <translation>谱面库</translation>
     </message>
     <message id="library.choose_folder">
         <source>Choose folder</source>
@@ -5329,7 +5329,7 @@ Error: %1</source>
     </message>
     <message id="library.no_directory">
         <source>No library folder selected</source>
-        <translation>尚未选择谱库目录</translation>
+        <translation>尚未选择谱面库目录</translation>
     </message>
     <message id="library.refresh">
         <source>Refresh</source>
@@ -5361,11 +5361,11 @@ Error: %1</source>
     </message>
     <message id="library.scanning">
         <source>Scanning chart library…</source>
-        <translation>正在读取谱库…</translation>
+        <translation>正在读取谱面库…</translation>
     </message>
     <message id="library.missing_folder">
         <source>Library folder unavailable</source>
-        <translation>找不到谱库目录</translation>
+        <translation>找不到谱面库目录</translation>
     </message>
     <message id="library.open_chart_folder_failed">
         <source>Could not open the chart folder.</source>
