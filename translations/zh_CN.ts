@@ -35,6 +35,10 @@
         <source>GIF export failed: %1</source>
         <translation>GIF 生成失败：%1</translation>
     </message>
+    <message id="toast.visual_paste_too_large">
+        <source>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</source>
+        <translation>选区跨度过大或分音过细，无法粘贴。请缩小选区或选择更近的粘贴位置。</translation>
+    </message>
     <message id="toast.operation_failed">
         <source>%1 failed: %2.</source>
         <translation>%1失败，%2。</translation>

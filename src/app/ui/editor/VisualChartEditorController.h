@@ -153,6 +153,7 @@ public:
 signals:
     void placementChanged();
     void clipboardChanged();
+    void pasteTooLarge();
     void boxSelectionModeChanged();
     void pastePreviewChanged();
     void playbackReadOnlyChanged();

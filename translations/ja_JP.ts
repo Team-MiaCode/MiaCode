@@ -35,6 +35,10 @@
         <source>GIF export failed: %1</source>
         <translation>GIF出力に失敗しました：%1</translation>
     </message>
+    <message id="toast.visual_paste_too_large">
+        <source>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</source>
+        <translation>選択範囲が広すぎるか、拍の分割が細かすぎるため貼り付けできません。範囲を短くするか、より近い位置に貼り付けてください。</translation>
+    </message>
     <message id="toast.operation_failed">
         <source>%1 failed: %2.</source>
         <translation>%1に失敗しました。%2。</translation>

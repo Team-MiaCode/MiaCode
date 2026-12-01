@@ -41,6 +41,9 @@ ApplicationContext::ApplicationContext(miacode::ApplicationServices& services,
         // The authoring cursor can run past the current media while extending a chart.
         if (second >= 0 && second <= preview_.durationSeconds()) preview_.setPositionSeconds(second);
     });
+    connect(&visualChartEditor_, &VisualChartEditorController::pasteTooLarge, this, [this] {
+        services_.uiRequests().postToast(NoticeSeverity::Warning, localizedText("toast.visual_paste_too_large"));
+    });
     followPlayhead();
     net_.setHost(&document_, &services.uiRequests());
     if (auto* netService = services.netService()) {

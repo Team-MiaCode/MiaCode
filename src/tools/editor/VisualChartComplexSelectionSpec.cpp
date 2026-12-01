@@ -89,6 +89,40 @@ private slots:
         apply(edit().removeSelection(chosen));
         QCOMPARE(text, "(120){4}2,, || keep\n8,");
     }
+    void sparsePasteUsesLocalDivisions() {
+        parse("(120){4}7,");
+        const editor::ChartClip clip{{{}, "1"}, {{1,127}, "2"}, {{12701,127}, "3"}};
+        editor::PasteError error;
+        const auto tx = edit().pasteSelection({1,4}, 131, clip, &error);
+        QCOMPARE(error, editor::PasteError::None);
+        QVERIFY(tx.replacementText.size() < 600);
+        apply(tx);
+        QCOMPARE(map.notes.size(), 4);
+        for (int i = 0; i < clip.size(); ++i)
+            QCOMPARE(map.beatSlots[map.notes[i + 1].slotId].beat, simai::ChartBeat(1,4) + clip[i].beat);
+    }
+
+    void unrelatedTupletsWithinOneBar() {
+        parse("(120){1}7,8,");
+        const editor::ChartClip clip{{{}, "1"}, {{1,383}, "2"}, {{191,379}, "3"}};
+        const auto tx = edit().pasteSelection({}, 16, clip);
+        QVERIFY(tx.hasEdit && tx.replacementText.size() < 1200);
+        apply(tx);
+        for (int i = 0; i < clip.size(); ++i)
+            QCOMPARE(map.beatSlots[map.notes[i + 1].slotId].beat, clip[i].beat);
+        QCOMPARE(map.beatSlots[map.notes.last().slotId].beat, simai::ChartBeat(1,1));
+    }
+
+    void extremePasteIsRejectedBeforeAllocation() {
+        parse("(120){4}7,");
+        const auto original = text;
+        const editor::ChartClip clip{{{}, "1"}, {{1,127}, "2"}, {{131000000001LL,131}, "3"}};
+        editor::PasteError error = editor::PasteError::None;
+        QVERIFY(!edit().pasteSelection({1,8}, 16, clip, &error).hasEdit);
+        QCOMPARE(error, editor::PasteError::TooLarge);
+        QCOMPARE(text, original);
+    }
+
     void pasteRejectsWholeOperation() {
         parse("(120){4}7,1//2,");
         const auto original = text;

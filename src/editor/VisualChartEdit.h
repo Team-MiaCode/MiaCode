@@ -12,6 +12,7 @@ struct ChartClipMoment {
     bool operator==(const ChartClipMoment&) const = default;
 };
 using ChartClip = QVector<ChartClipMoment>;
+enum class PasteError { None, TooLarge };
 
 // Construct at command delivery with the live workspace identity and text.
 // A rejected command returns a transaction with hasEdit == false.
@@ -53,18 +54,22 @@ struct VisualChartEdit {
     ChartClip copySelection(QVector<int> ids) const;
     SimaiTextEditTransaction removeSelection(QVector<int> ids) const;
     SimaiTextEditTransaction transformSelection(QVector<int> ids, chart_transform::ChartTransformOp op) const;
-    SimaiTextEditTransaction pasteSelection(simai::ChartBeat beat, int division, const ChartClip& clip) const;
+    SimaiTextEditTransaction pasteSelection(simai::ChartBeat beat, int division, const ChartClip& clip,
+                                            PasteError* error = nullptr) const;
     SimaiTextEditTransaction transformSlot(int slotId, chart_transform::ChartTransformOp op) const;
     SimaiTextEditTransaction removeTap(int noteId) const;
     SimaiTextEditTransaction moveTapKey(int noteId, int newKey) const;
     SimaiTextEditTransaction toggleTapModifier(int noteId, QChar modifier) const;
 
 private:
+    // Bound generated UTF-16 text and the intervening source copied into one undo action.
+    static constexpr qsizetype maxPasteCharacters = 65536;
     static SimaiTextEditTransaction replace(int start, int end, const QString& text);
     SimaiTextEditTransaction joinChanges(QVector<SimaiTextEditTransaction> changes) const;
     QVector<int> selectedOperands(QVector<int> ids) const;
     SimaiTextEditTransaction insertInterval(const simai::BeatSlot* slot, int division,
-                                           const ChartClip& moments, bool tempo) const;
+                                           const ChartClip& moments, bool tempo,
+                                           qsizetype budget = maxPasteCharacters, PasteError* error = nullptr) const;
     SimaiTextEditTransaction insertMoment(simai::ChartBeat beat, int division, const QString& tap,
                                           const QString& tempo) const;
     SimaiTextEditTransaction resizeDuration(int id, QStringView kind, const QString& duration) const;

@@ -35,6 +35,10 @@
         <source>GIF export failed: %1</source>
         <translation>GIF export failed: %1</translation>
     </message>
+    <message id="toast.visual_paste_too_large">
+        <source>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</source>
+        <translation>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</translation>
+    </message>
     <message id="toast.operation_failed">
         <source>%1 failed: %2.</source>
         <translation>%1 failed: %2.</translation>

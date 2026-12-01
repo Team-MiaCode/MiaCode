@@ -6,6 +6,7 @@
 
 #include "app/ui/drop/ChartDropBridge.h"
 
+#include <QClipboard>
 #include <QDropEvent>
 #include <QFile>
 #include <QMimeData>
@@ -167,6 +168,46 @@ private slots:
         QCOMPARE(answered, 1);
         QCOMPARE(completed, destroyBridge ? 0 : 1);
         QVERIFY(!bridge || !bridge->busy());
+    }
+
+    void sparsePasteIsOneUndoOrNoEdit_data()
+    {
+        QTest::addColumn<bool>("extreme");
+        QTest::newRow("segmented") << false;
+        QTest::newRow("over-budget") << true;
+    }
+
+    void sparsePasteIsOneUndoOrNoEdit()
+    {
+        QFETCH(bool, extreme);
+        const auto original = document.chartText();
+        const auto revision = document.documentRevision();
+        auto* mime = new QMimeData;
+        const QByteArray last = extreme ? "131000000001" : "13101";
+        mime->setData("application/x-miacode-chart-selection",
+                      R"([["0","1","5"],["1","127","6"],[")" + last + R"(","131","7"]])");
+        QGuiApplication::clipboard()->setMimeData(mime);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QSignalSpy rejected(&controller, &VisualChartEditorController::pasteTooLarge);
+        controller.pasteBox();
+        QVERIFY(controller.pastePending());
+        controller.confirmPaste();
+        QCOMPARE(rejected.size(), extreme ? 1 : 0);
+        QCOMPARE(edits.size(), extreme ? 0 : 1);
+        if (extreme) {
+            QCOMPARE(document.chartText(), original);
+            QCOMPARE(document.documentRevision(), revision);
+            QVERIFY(!source->canUndo());
+            controller.cancelPlacement();
+        } else {
+            const auto after = document.chartText();
+            QVERIFY(after != original);
+            QCOMPARE(document.documentRevision(), revision + 1);
+            source->undo();
+            QCOMPARE(document.chartText(), original);
+            source->redo();
+            QCOMPARE(document.chartText(), after);
+        }
     }
 
     void playbackDiscardsQueuedTouchPadClick()

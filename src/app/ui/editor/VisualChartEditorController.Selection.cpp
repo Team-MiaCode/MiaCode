@@ -114,9 +114,13 @@ void VisualChartEditorController::confirmPaste()
 {
     if (!paste_ || pasteRows_.isEmpty() || !enabled_ || playbackReadOnly()
         || paste_->version != map_.version || paste_->version != liveVersion()) return;
+    editor::PasteError error;
     const auto tx = editor::VisualChartEdit{map_, map_.source, paste_->version}
-        .pasteSelection(paste_->beat, division_, paste_->clip);
-    if (!tx.hasEdit) return;
+        .pasteSelection(paste_->beat, division_, paste_->clip, &error);
+    if (!tx.hasEdit) {
+        if (error == editor::PasteError::TooLarge) emit pasteTooLarge();
+        return;
+    }
     cancelPaste();
     submit(tx, -1);
 }
