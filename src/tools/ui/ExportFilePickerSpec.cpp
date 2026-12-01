@@ -429,6 +429,10 @@ ApplicationWindow {
         emit notifications.videoExportWorkerRunningChanged(false);
         expect(session.introEnabled(), "successful export re-enables intro even when it was manually disabled");
         session.setActiveTab("batch");
+        expect(session.settingsTab() == "batch", "batch mode selects its settings tab");
+        session.setActiveTab("export");
+        expect(session.settingsTab() == "output", "leaving batch settings selects output");
+        session.setActiveTab("batch");
         seed.batchLaunchSucceeds = true;
         seed.batchResult.canceled = true;
         selectIntro();

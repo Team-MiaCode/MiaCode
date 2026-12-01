@@ -164,16 +164,18 @@ bool verifyPvPreviewTimeline(QTextStream& err)
         return false;
     }
 
-    // The style is a dialog choice; the start belongs to each chart and must
-    // not leak from the dialog task onto another chart's spec.
+    // The export dialog owns the PV segment. The rebuilt snapshot owns the song.
     IntroBannerSpec from;
     from.pvPreview = true;
     from.pvPreviewStartSeconds = 33.0;
     IntroBannerSpec to;
     to.pvPreviewStartSeconds = 12.0;
+    to.jacketPath = QStringLiteral("current-jacket.png");
+    from.jacketPath = QStringLiteral("other-jacket.png");
     copyIntroStyling(from, &to);
-    return require(to.pvPreview && qAbs(to.pvPreviewStartSeconds - 12.0) < 1e-9,
-                   QStringLiteral("dialog styling copy keeps the style and the chart's own start"), err);
+    return require(to.pvPreview && qAbs(to.pvPreviewStartSeconds - 33.0) < 1e-9
+                       && to.jacketPath == QStringLiteral("current-jacket.png"),
+                   QStringLiteral("copy uses the requested export segment and keeps the destination jacket"), err);
 }
 
 }  // namespace

@@ -91,6 +91,11 @@ ApplicationWindow {
         property int selectedDifficultyId: 5
         property string activeTab: "export"
         property string settingsTab: "intro"
+        // Mirror ExportSession::setActiveTab for this view-only fixture.
+        onActiveTabChanged: {
+            if (activeTab === "batch") settingsTab = "batch"
+            else if (settingsTab === "batch") settingsTab = "output"
+        }
         property string unavailableReason: ""
         property bool exportRunning: false
         property string outputPath: "out.mp4"
