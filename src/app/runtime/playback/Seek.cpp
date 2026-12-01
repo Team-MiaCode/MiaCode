@@ -18,7 +18,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -194,8 +194,8 @@ void miacode::runtime::PlaybackCoordinator::applyPausedPreviewVisualSecond(doubl
     state_.qtPreviewPendingTimelineSecond_ = clampedSecond;
     state_.qtPreviewPendingTimelineCenterView_ = centerView;
     state_.qtPreviewTimelineDirty_ = true;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
     }
     applyQtPreviewPosition(clampedSecond, centerView);
     state_.pausedSeekAppliedVisualSecond_ = clampedSecond;

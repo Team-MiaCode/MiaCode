@@ -82,6 +82,8 @@ FocusScope {
     }
     component PanelButton: AppButton {
         colorScheme: root.panelColors
+        // Panel actions keep shortcuts such as Undo in the visual workspace.
+        focusPolicy: Qt.StrongFocus
     }
     component CompactButton: PanelButton {
         font.pixelSize: Theme.compactFontSize

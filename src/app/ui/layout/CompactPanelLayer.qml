@@ -150,17 +150,24 @@ Item {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: 10
+        width: 18
         visible: root.peekEnabled
 
         HoverHandler {
             id: edgePeekHover
+            blocking: false
+            onHoveredChanged: {
+                if (hovered && root.peekEnabled && !root.peekOpen
+                        && root.windowActive && sidebarDrawer.position > 0.01) {
+                    root.openPeek(false)
+                }
+            }
         }
     }
 
     Timer {
         id: peekOpenTimer
-        interval: 180
+        interval: 55
         running: root.peekEnabled && !root.peekOpen && edgePeekHover.hovered && root.windowActive
         onTriggered: {
             if (root.peekEnabled && edgePeekHover.hovered && root.windowActive)
@@ -203,11 +210,11 @@ Item {
         visible: root.peekEnabled && root.peekOpen
 
         enter: Transition {
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.animDuration(140); easing.type: Easing.OutCubic }
         }
         exit: Transition {
             NumberAnimation {
-                duration: root.suppressExitAnimation ? 0 : 160
+                duration: root.suppressExitAnimation ? 0 : Theme.animDuration(160)
                 easing.type: Easing.OutCubic
             }
         }
@@ -228,9 +235,8 @@ Item {
         // 浮层置于 Overlay，背景采样包含工作区，抽屉自身保持在采样源之外。
         background: FloatingCard {
             popup: sidebarDrawer
-            tintColor: Theme.popupTintColor
-            blurRadius: Theme.popupBlurRadius
-            shadowOpacity: Theme.dialogShadowOpacity
+            largeSurface: true
+            shadowVerticalOffset: 0
         }
 
         contentItem: Item {

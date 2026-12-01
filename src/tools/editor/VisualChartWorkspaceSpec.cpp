@@ -1,7 +1,7 @@
 #include "app/ui/editor/ScintillaEditorBridge.h"
 #include "app/ui/preview/NoteImageProvider.h"
-#include "timeline/TimelineQuickModel.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/model/Model.h"
+#include "timeline/view/State.h"
 #include "tools/ui/TestDocumentBridge.h"
 
 #include <QInputMethodEvent>
@@ -111,6 +111,21 @@ private slots:
         controller.setEnabled(true);
         QTRY_COMPARE(controller.slotId(), 0);
         QCOMPARE(source->editorText(), document.chartText());
+    }
+
+    void playbackDiscardsQueuedTouchPadClick()
+    {
+        EditorSyncController sync;
+        sync.setEditorReadiness(5, 1, true);
+        sync.setEditorContext(5, 1, 9, 4, false, false, 1, 5, false);
+        QSignalSpy clicks(&sync, &EditorSyncController::touchPadAuthoringRequested);
+        QVERIFY(sync.requestTouchPadAuthoring("A1", ','));
+        sync.setTouchPadReadOnly(true);
+        QVERIFY(!sync.requestTouchPadAuthoring("A2", ','));
+        sync.setTouchPadReadOnly(false);
+        QVERIFY(sync.requestTouchPadAuthoring("B7", ','));
+        QTRY_COMPARE(clicks.size(), 1);
+        QCOMPARE(clicks.first().first().toString(), "B7");
     }
 
     void playbackDiscardsDragAndProtectsHistory()
@@ -232,7 +247,7 @@ private slots:
 
     void linkedMouseSurfaces()
     {
-        TimelineQuickStateBridge bridge;
+        timeline::view::State bridge;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"pixelsPerSecond", 80},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"panelColor", "black"},
             {"lineColor", "gray"}, {"accent", "cyan"}});
@@ -302,9 +317,9 @@ private slots:
         const QString chart = "(120){4}1x/3h[4:1],2bx/5,3,4-6-8[0.25##4:1],{32}1b,2x,";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 2);
-        TimelineQuickModel parser;
+        timeline::model::Model parser;
         QVERIFY(parser.rebuildFromText(chart, 1.25));
-        TimelineQuickStateBridge bridge;
+        timeline::view::State bridge;
         bridge.setTimelineData(parser.snapshot());
         auto audio = std::make_shared<waveform::WaveformData>();
         audio->durationSeconds = 4;
@@ -394,7 +409,7 @@ private slots:
 
     void gridAndHover()
     {
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"subdivision", 16},
             {"pixelsPerSecond", 120}, {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"},
             {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
@@ -447,7 +462,7 @@ private slots:
     {
         document.setChartText("(120){4}2h[4:1]/2,");
         QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -476,7 +491,7 @@ private slots:
         controller.setTool("hold");
         if (controller.defaultBreak()) controller.toggleModifier("b");
         if (controller.defaultEx()) controller.toggleModifier("x");
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -572,7 +587,7 @@ private slots:
         controller.setTool("slide");
         if (controller.defaultBreak()) controller.toggleModifier("b");
         if (controller.defaultEx()) controller.toggleModifier("x");
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
             {"width", 360}, {"height", 400}, {"subdivision", 8}, {"ink", "white"}, {"muted", "gray"},
             {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
@@ -663,7 +678,7 @@ private slots:
         controller.pressSlot(0, 1, 1);
         controller.release(0);
         auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 410}, {"height", 410}});
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto panel = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 1100}, {"height", 900}});
         QVERIFY(disc && panel);
         QQuickWindow window;
@@ -754,7 +769,7 @@ private slots:
         const QString original = "(120){8}1/8,2h[8:1]/C,6,";
         document.setChartText(original);
         QTRY_COMPARE(controller.notes().size(), 2);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1100}, {"height", 800}});
         auto window = createWindow();
@@ -862,7 +877,7 @@ private slots:
         controller.selectBox(controller.mapEpoch(), {0, 1, 2, 3});
         controller.copyBox(false);
 
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1100}, {"height", 800}, {"subdivision", 8}});
         auto window = createWindow();
@@ -923,7 +938,7 @@ private slots:
     {
         document.setChartText("(120){4}1h/4xh[#0.02]/8bh[4:1],");
         QTRY_COMPARE(controller.notes().size(), 3);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 150},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1034,7 +1049,7 @@ private slots:
         const QString chart = "(120){4}B1h[4:1]/C/B4f/D5hf[8:1]/E2,,A1/B2h[4:1],";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 5);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1116,7 +1131,7 @@ private slots:
     {
         document.setChartText("(120){32},(140){32},(160){32},(180){32},");
         QTRY_COMPARE(controller.tempos().size(), 4);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1142,7 +1157,7 @@ private slots:
     {
         document.setChartText("(120){4}1,(180){4}2,");
         QTRY_COMPARE(controller.tempos().size(), 2);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 150},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1204,7 +1219,7 @@ private slots:
 
     void pointerNavigationPausesWithoutConsumingTheGesture()
     {
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1040}, {"height", 800}});
         auto window = createWindow();
@@ -1269,7 +1284,7 @@ private slots:
 
     void workspaceControls()
     {
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1040}, {"height", 800}});
         QVERIFY(area);
@@ -1421,7 +1436,7 @@ private slots:
 
     void rhythmControls()
     {
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1080}, {"height", 1200}});
         auto window = createWindow();
@@ -1476,7 +1491,7 @@ private slots:
         controller.setTool("hold");
         if (controller.defaultBreak()) controller.toggleModifier("b");
         if (controller.defaultEx()) controller.toggleModifier("x");
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 240},
             {"subdivision", 16}, {"transportEnd", 20}, {"width", 440}, {"height", 400}, {"ink", "white"},
             {"muted", "gray"}, {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1538,7 +1553,7 @@ private slots:
         const bool wasBreak = controller.defaultBreak(), wasEx = controller.defaultEx();
         if (!wasBreak) controller.toggleModifier("b");
         if (!wasEx) controller.toggleModifier("x");
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 240},
             {"width", 480}, {"height", 480}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1597,7 +1612,7 @@ private slots:
         if (controller.defaultBreak()) controller.toggleModifier("b");
         if (controller.defaultEx()) controller.toggleModifier("x");
         if (controller.defaultSlideBreak()) controller.toggleModifier("trackBreak");
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 240},
             {"subdivision", 16}, {"transportEnd", 10}, {"width", 600}, {"height", 600}, {"ink", "white"},
             {"muted", "gray"}, {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1740,7 +1755,7 @@ private slots:
         controller.setTool(tool);
         if (controller.defaultFirework()) controller.toggleModifier("f");
         controller.setDurationPreset("[16:3]");
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1769,7 +1784,7 @@ private slots:
 
     void unifiedDurationPresets()
     {
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 990}, {"height", 900}});
         QVERIFY(area);
         auto* denominator = findItem(area.get(), "visualDurationDen");
@@ -1843,7 +1858,7 @@ private slots:
     {
         document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1]/7-3-8[0.75##8:1],");
         QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 5);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 210},
             {"width", 600}, {"height", 560}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1907,7 +1922,7 @@ private slots:
         const QString chart = "(120){4}4^6-2[2:1]*-8b[4:1],";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 2);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 200},
             {"width", 610}, {"height", 550}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
             {"accent", "cyan"}, {"panelColor", "black"}});
@@ -1997,7 +2012,7 @@ private slots:
         QTRY_COMPARE(controller.notes().size(), 1);
         controller.pressSlot(0, 0, 8);
         controller.release(0);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 960}, {"height", 900}});
         auto window = createWindow();
         QVERIFY(area && window);
@@ -2044,7 +2059,7 @@ private slots:
         QTRY_COMPARE(controller.notes().size(), 1);
         controller.pressSlot(0, 0, 4);
         controller.release(0);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 960}, {"height", 900}});
         auto window = createWindow();
         QVERIFY(area && window);
@@ -2104,7 +2119,7 @@ private slots:
         const QString chart = "(120){4},1h[8:1]/Chf[8:1]/3-7[8:1],";
         document.setChartText(chart);
         QTRY_VERIFY(controller.rows(1, 1).value(0).toMap()["notes"].toList().size() == 3);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 1120}, {"height", 900}});
         auto window = createWindow();
         QVERIFY(area && window);
@@ -2162,7 +2177,7 @@ private slots:
         QTRY_COMPARE(controller.notes().size(), 12);
         controller.pressSlot(0, 0, 1);
         controller.release(0);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)}, {"width", 900}, {"height", 740}});
         auto window = createWindow();
         QVERIFY(area && window);
@@ -2201,9 +2216,9 @@ private slots:
     void scrollAndStep()
     {
         QFETCH(int, division);
-        TimelineQuickModel parser;
+        timeline::model::Model parser;
         QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         timeline.setTimelineData(parser.snapshot());
         auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
             {"width", 1080}, {"height", 800}, {"subdivision", division}});
@@ -2262,7 +2277,7 @@ private slots:
         QFETCH(bool, onBadge);
         document.setChartText("(120){4}1,(180){4}2,");
         QTRY_COMPARE(controller.tempos().size(), 2);
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
             {"width", 360}, {"height", 427}, {"transportEnd", 6}, {"ink", "white"}, {"muted", "gray"},
             {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
@@ -2301,9 +2316,9 @@ private slots:
 
     void shiftWheelPansView()
     {
-        TimelineQuickModel parser;
+        timeline::model::Model parser;
         QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         timeline.setTimelineData(parser.snapshot());
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 100},
             {"width", 360}, {"height", 427}, {"transportEnd", 6}, {"ink", "white"}, {"muted", "gray"},
@@ -2348,9 +2363,9 @@ private slots:
         QTRY_VERIFY(analysis.parsedSnapshot().available
             && analysis.parsedSnapshot().editMap.version.revision == document.documentRevision());
         QCOMPARE(controller.slotCount(), 0);
-        TimelineQuickModel parser;
+        timeline::model::Model parser;
         QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
-        TimelineQuickStateBridge timeline;
+        timeline::view::State timeline;
         timeline.setTimelineData(parser.snapshot());
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 80},
             {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"panelColor", "black"},
@@ -2368,7 +2383,7 @@ private slots:
         QTRY_VERIFY(controller.mapReady() && controller.slotCount() == 0);
         if (controller.defaultBreak()) controller.toggleModifier("b");
         if (controller.defaultEx()) controller.toggleModifier("x");
-        TimelineQuickStateBridge bridge;
+        timeline::view::State bridge;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&bridge)}, {"subdivision", 16},
             {"pixelsPerSecond", 400}, {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"},
             {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
@@ -2450,9 +2465,9 @@ private slots:
 
     void timelineTimingAndWaveform()
     {
-        TimelineQuickModel parser;
+        timeline::model::Model parser;
         QVERIFY(parser.rebuildFromText("(120){4}1,2,3,4,(240){8}5,6,", 1.25));
-        TimelineQuickStateBridge bridge;
+        timeline::view::State bridge;
         bridge.setTimelineData(parser.snapshot());
         QCOMPARE(bridge.musicalPosition(1.75).value("beat").toDouble(), 2.0);
         const auto next = bridge.musicalPosition(3.25);

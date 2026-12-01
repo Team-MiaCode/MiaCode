@@ -12,6 +12,7 @@
 #include "app/services/PreviewPlaybackPort.h"
 #include "audio/PreviewAudioDeviceChangePolicy.h"
 #include "audio/PreviewAudioDeviceCutoff.h"
+#include "audio/PreviewAudioOutputDevice.h"
 #include "app/runtime/playback/PlaybackIdentityGate.h"
 
 class QObject;
@@ -78,9 +79,9 @@ public:
     QString editorText() const;
     void scheduleTimelineRefresh();
     void refreshTimelineMetadata();
-    bool refreshTimelineQuickModelFromCurrentText();
+    bool refreshTimelineModel();
     bool timelineTabIsForeground() const;
-    bool quickTimelineBridgeReady() const;
+    bool timelineReady() const;
     void flushDeferredTimelineBridgeState();
     void onTimelineHeaderNavigateRequested(double second);
     void onTimelineUserInteractionStarted();
@@ -123,7 +124,7 @@ public:
         bool ensureVisible = false,
         qint64* resolveElapsedNs = nullptr,
         qint64* followOverlayElapsedNs = nullptr,
-        TimelineQuickModel::PreviewFollowSpan* spanOut = nullptr);
+        miacode::timeline::model::Model::FollowSpan* spanOut = nullptr);
     void syncEditorCursorToPreviewSecond(
         double second,
         bool centerView = true,
@@ -164,6 +165,7 @@ public:
     void advanceFixedIntervalGateAfterPresent();
     void requestNextPreviewCanvasFrame();
     void refreshPreviewFrameRateTimers();
+    void refreshWindowPresentationRequests();
     void setPreviewCanvasFrameRateMode(PreviewCanvasFrameRateMode mode, bool persistState);
     void setPreviewStageMediaFrameRateMode(PreviewCanvasFrameRateMode mode, bool persistState);
     void setVideoDecodePrefersSoftware(bool preferSoftware, bool persistState);
@@ -236,10 +238,15 @@ public:
     // measurably — the divergence is logged as pause_audio_stall_observed and acted on by
     // nobody, because at a device switch the stalled audio is lost rather than deferred.
     enum class PauseSecondSource { WallClock, AudioPosition, NativeDeviceCutoff };
-    void pauseQtPreviewPlaybackExact(PauseSecondSource pauseSecondSource = PauseSecondSource::WallClock);
+    void pauseQtPreviewPlaybackExact(
+        PauseSecondSource pauseSecondSource = PauseSecondSource::WallClock,
+        bool centerTimeline = true);
     void pausePreviewForAudioDeviceChange(miacode::preview_audio::device_change::Change change);
     void applyPreviewAudioDeviceCutoff(
         const miacode::preview_audio::PreviewAudioDeviceCutoff& cutoff);
+    void handlePreviewAudioPlaybackStarted(
+        const miacode::preview_audio::PreviewAudioCompletion& completion);
+    void pauseOrCancelForOutputDeviceChange();
     void handlePreviewStartupCanvasPresented();
     void handlePreviewStartupVideoPrepared(double second, quint64 transactionId);
     void handlePreviewAudioPrepared(const miacode::preview_audio::PreviewAudioCompletion& completion);
@@ -249,8 +256,8 @@ public:
     void stopQtPreviewPlayback(bool keepPosition = true);
     void applyQtPreviewPosition(double second, bool centerView);
     void syncPausedPreviewMediaTimestamps(double second);
-    void flushQtPreviewTimelinePosition(bool usePresentationLead = false);
-    // Phase-locked sampling entry point: driven by TimelineQuickItem's afterAnimating hook
+    void flushQtPreviewTimelinePosition();
+    // Phase-locked sampling entry point: driven by miacode::timeline::view::TimelineItem's afterAnimating hook
     // (once per timeline frame, GUI thread, just before that frame's scene-graph sync).
     void onTimelineRenderCadenceTick();
     // Fallback entry point for qtPreviewTimelineTimer_, which is now a watchdog: it flushes
@@ -326,6 +333,9 @@ public:
     void applyAudioSettings(const PreviewAudioSettings& settings);
     void saveAudioSettingsAsSoftwareDefault();
     void restoreAudioSettingsFromSoftwareDefault();
+    QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo> availableAudioOutputDevices() const;
+    QString preferredAudioOutputDeviceId() const;
+    void setPreferredAudioOutputDeviceId(const QString& deviceId);
 
     QObject* timelineStateBridge() const;
     void noteTimelineSurfaceReady();
@@ -365,7 +375,7 @@ private:
     void scheduleDeferredTimelineBridgeFlush();
     void invalidatePreviewFollowBindingCache();
     bool cachedPreviewFollowBindingContainsSecond(double second) const;
-    void cachePreviewFollowBinding(const TimelineQuickModel::PreviewFollowBinding& binding);
+    void cachePreviewFollowBinding(const miacode::timeline::model::Model::FollowBinding& binding);
     void cancelPreviewStartupSync(const char* cause);
     void clearPreviewPlayingRetainedSeek();
     void tryCommitPreviewStartupSync();

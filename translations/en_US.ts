@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>Release Channel</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>Documentation</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>Official Website</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>Links</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>Release Platform</translation>
@@ -1340,6 +1356,10 @@ Failed: %2</translation>
     <message id="dialog.preferences.blur_materials">
         <source>Blur materials</source>
         <translation>Blur materials</translation>
+    </message>
+    <message id="dialog.preferences.animations">
+        <source>Interface animations</source>
+        <translation>Interface animations</translation>
     </message>
     <message id="dialog.preferences.interface_layout">
         <source>Interface layout</source>
@@ -3769,6 +3789,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Mute Break star-tail judgement sound</source>
         <translation>Mute Break star-tail judgement sound</translation>
     </message>
+    <message id="qml.audio_output_device">
+        <source>Output device</source>
+        <translation>Output device</translation>
+    </message>
+    <message id="qml.audio_output_device_system_default">
+        <source>System default</source>
+        <translation>System default</translation>
+    </message>
+    <message id="qml.audio_output_device_unavailable">
+        <source>Unavailable</source>
+        <translation>Unavailable</translation>
+    </message>
     <message id="qml.navigate_back">
         <source>Back</source>
         <translation>Back</translation>
@@ -4388,6 +4420,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="shortcut.transform.reset_tap_notes">
         <source>Reset Tap Notes</source>
         <translation>Reset Tap Notes</translation>
+    </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>Wheel Down</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>Wheel Up</translation>
     </message>
     <message id="sidebar.add_difficulty">
         <source>+ Add Diff.</source>
@@ -5614,6 +5654,10 @@ Error: %1</translation>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>Select a song to see its details</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>Clear Shortcut</translation>
     </message>
 </context>
 <context>

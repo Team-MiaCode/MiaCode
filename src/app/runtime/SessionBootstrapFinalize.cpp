@@ -183,7 +183,7 @@ void Session::finishFrameBootstrap(const std::function<void(const QString&)>& lo
     });
 
     // Watchdog, not the visual cadence. The timeline's playback sampling is driven by
-    // TimelineQuickItem's afterAnimating hook (bridge::renderCadenceTick, connected in
+    // miacode::timeline::view::TimelineItem's afterAnimating hook (bridge::renderCadenceTick, connected in
     // MainWindow.FrameBootstrap.cpp), which is phase-locked to the frame being synced.
     // Driving the sample from this free-running timer instead was the timeline judder: the
     // timer's phase drifts against vsync (~2.3us/frame measured), so sample->present latency

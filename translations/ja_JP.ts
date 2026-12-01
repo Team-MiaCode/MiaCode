@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>リリースチャンネル</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>ドキュメント</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>公式サイト</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>リンク</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>リリース環境</translation>
@@ -1340,6 +1356,10 @@ Failed: %2</source>
     <message id="dialog.preferences.blur_materials">
         <source>Blur materials</source>
         <translation>ぼかしマテリアル</translation>
+    </message>
+    <message id="dialog.preferences.animations">
+        <source>Interface animations</source>
+        <translation>インターフェースアニメーション</translation>
     </message>
     <message id="dialog.preferences.interface_layout">
         <source>Interface layout</source>
@@ -3769,6 +3789,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Mute Break star-tail judgement sound</source>
         <translation>Break 星の終端判定音をミュート</translation>
     </message>
+    <message id="qml.audio_output_device">
+        <source>Output device</source>
+        <translation>出力デバイス</translation>
+    </message>
+    <message id="qml.audio_output_device_system_default">
+        <source>System default</source>
+        <translation>システム既定</translation>
+    </message>
+    <message id="qml.audio_output_device_unavailable">
+        <source>Unavailable</source>
+        <translation>利用不可</translation>
+    </message>
     <message id="qml.navigate_back">
         <source>Back</source>
         <translation>後退</translation>
@@ -4375,11 +4407,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="shortcut.timeline.zoom_in">
         <source>Timeline Zoom In</source>
-        <translation>Timeline を拡大</translation>
+        <translation>タイムラインを拡大</translation>
     </message>
     <message id="shortcut.timeline.zoom_out">
         <source>Timeline Zoom Out</source>
-        <translation>Timeline を縮小</translation>
+        <translation>タイムラインを縮小</translation>
     </message>
     <message id="shortcut.transform.clear_complete_elements">
         <source>Clear Complete Elements</source>
@@ -4388,6 +4420,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="shortcut.transform.reset_tap_notes">
         <source>Reset Tap Notes</source>
         <translation>タップノーツをリセット</translation>
+    </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>ホイール下</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>ホイール上</translation>
     </message>
     <message id="sidebar.add_difficulty">
         <source>+ Add Diff.</source>
@@ -5614,6 +5654,10 @@ Error: %1</source>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>曲を選択すると詳細が表示されます</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>ショートカットを解除</translation>
     </message>
 </context>
 <context>

@@ -5,7 +5,7 @@
 #include "app/runtime/ContentDurationConfig.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "core/scene/PreviewProgressStatsCache.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 
 #include <QtCore>
 #ifdef Q_OS_WIN
@@ -18,8 +18,8 @@ using namespace miacode::runtime::shared;
 double miacode::runtime::PlaybackCoordinator::previewContentDurationSeconds() const
 {
     double chartEndSeconds = 0.0;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        chartEndSeconds = qMax(chartEndSeconds, state_.timeline_.timelineQuickStateBridge_->durationSeconds());
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        chartEndSeconds = qMax(chartEndSeconds, state_.timeline_.stateBridge_->durationSeconds());
     }
     return miacode::content_duration::totalContentDurationSeconds(
         chartEndSeconds, state_.previewTrackDurationSeconds_);

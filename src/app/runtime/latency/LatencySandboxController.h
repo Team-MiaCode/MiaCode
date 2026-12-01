@@ -9,7 +9,7 @@
 #include "audio/PreviewAudioSettings.h"
 #include "app/services/LatencyEngine.h"
 #include "core/chart/model/TimelineData.h"
-#include "timeline/TimelineRenderData.h"
+#include "timeline/model/Snapshot.h"
 
 class Session;
 
@@ -97,7 +97,7 @@ private:
     bool hasCachedTimeline_ = false;
     QVector<TimelineNoteMarker> cachedNoteMarkers_;
     QByteArray cachedNoteMarkerSignature_;
-    TimelineRenderSnapshot cachedSnapshot_;
+    miacode::timeline::model::Snapshot cachedSnapshot_;
 };
 
 }  // namespace miacode::latency

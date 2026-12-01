@@ -1,6 +1,6 @@
 #include "app/ui/preview/NoteImageProvider.h"
 
-#include "timeline/TimelineNoteAssets.h"
+#include "timeline/scene/NoteAssets.h"
 #include "core/video/PreviewSkinConfig.h"
 
 #include <QImage>
@@ -104,7 +104,7 @@ public:
 
 private:
     std::function<QString()> skinDirectory_;
-    miacode::timeline::TimelineNoteAssetSet assets_;
+    miacode::timeline::NoteAssets assets_;
     QString cachedSkinDirectory_;
     QHash<QString, QImage> icons_;
 };

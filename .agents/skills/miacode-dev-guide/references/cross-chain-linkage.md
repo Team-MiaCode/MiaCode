@@ -5,10 +5,10 @@
 | 改动 | 必须一起检查的消费者 |
 | --- | --- |
 | note 类型、修饰符、时间语义 | `src/core/chart/parser/`、`src/core/chart/model/` ↔ `src/timeline/` ↔ `src/core/scene/` ↔ `src/preview/` ↔ `src/audio/` ↔ `src/export/video_export/` ↔ `src/core/analysis/`；变换与规范化还需保证语法 round-trip |
-| BPM、拍号、`&first`、offset | `src/core/chart/document/` 的 SimaiTimingMetadata、parser、TimelineQuickModel、播放时钟、导出媒体时间线、延迟检测；`&first` 空值为零，非数值或非有限值无效，导出重建必须失败；明确 chart time 与媒体时间的换算 |
+| BPM、拍号、`&first`、offset | `src/core/chart/document/` 的 SimaiTimingMetadata、parser、miacode::timeline::model::Model、播放时钟、导出媒体时间线、延迟检测；`&first` 空值为零，非数值或非有限值无效，导出重建必须失败；明确 chart time 与媒体时间的换算 |
 | 文档替换、编辑与导航 | ChartWorkspace → revision → AnalysisService / EditorSyncController → runtime 与 QML 投影；完整文档保存点、difficulty 和过期结果丢弃一起验证 |
 | 播放/seek/设备切换 | `src/app/runtime/playback/` ↔ `src/app/runtime/preview/` ↔ `src/app/runtime/timeline/` ↔ `src/audio/`；保持单一音频时钟、代次校验和 worker barrier |
-| 图层、皮肤、绘制顺序 | `src/core/scene/` ↔ `src/preview/quick_scene/` ↔ `src/timeline/quick/` ↔ `src/export/`；导出使用显式帧时间 |
+| 图层、皮肤、绘制顺序 | `src/core/scene/` ↔ `src/preview/quick_scene/` ↔ `src/timeline/view/` ↔ `src/export/`；导出使用显式帧时间 |
 | SFX 事件与混音 | `src/core/scene/PreviewSfxTimeline.h`、`src/core/scene/PreviewSfxTiming.h` ↔ `src/audio/` ↔ `src/export/video_export/VideoExportAudioRenderPlan.cpp` |
 | 导出选项与素材 | QML session / preferences → runtime export snapshot → `src/export/video_export/VideoExportSnapshot.cpp` 序列化 → worker task；预览、视频及封面检查适用的同一设置 |
 | 文件、媒体与资源解析 | `src/core/video/AssetPaths.h`、`src/core/chart/ChartAssetPaths.h`、ChartMediaService ↔ 预览/导出/导入/打包 |

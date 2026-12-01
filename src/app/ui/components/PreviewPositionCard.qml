@@ -22,28 +22,40 @@ AbstractButton {
     Accessible.checkable: true
     Accessible.checked: selected
 
-    background: Rectangle {
-        radius: Theme.controlRadius
-        color: Theme.overlayColor(card.selected ? Theme.colors.state.selected
-             : card.down ? Theme.colors.state.pressed
-             : card.hovered ? Theme.colors.state.hover : Theme.colors.background.control)
-        border.width: card.selected || card.visualFocus ? 2 : 1
-        border.color: card.selected || card.visualFocus
-            ? Theme.colors.accent.primary : Theme.colors.border.control
+    background: HoverChrome {
+        fillBounds: true
+        cornerRadius: Theme.controlRadius
+        baseColor: Theme.colors.background.control
+        stateColors: Theme.colors.buttonState
+        selected: card.selected
+        hovered: card.hovered
+        pressed: card.down
+        focused: card.visualFocus
+        borderWidth: card.selected || card.visualFocus ? 2 : 1
+        borderColor: card.selected ? Theme.colors.accent.primary
+            : card.hovered ? Theme.colors.accent.muted : Theme.colors.border.control
     }
 
     contentItem: Item {
+        transformOrigin: Item.Center
+        scale: card.enabled && card.down && Theme.animationsEnabled ? 0.985 : 1.0
+        Behavior on scale {
+            enabled: Theme.animationsEnabled
+            NumberAnimation { duration: Theme.iconPressDuration; easing.type: Easing.OutCubic }
+        }
         Rectangle {
             id: miniature
             readonly property real contentLeft: miniatureSidebar.x + miniatureSidebar.width + 4
             readonly property real contentWidth: width - contentLeft - 5
             readonly property real paneSpacing: 8
             readonly property real paneWidth: (contentWidth - paneSpacing) / 2
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.margins: 12
+            x: 12
+            y: 12
+            // Keep the miniature in design units and scale its complete scene.
+            width: 176
             height: width * 10 / 16
+            scale: Math.max(0, parent.width - 24) / width
+            transformOrigin: Item.TopLeft
             radius: Theme.compactControlRadius
             color: Theme.surfaceColor(Theme.colors.background.surface)
             border.width: 1

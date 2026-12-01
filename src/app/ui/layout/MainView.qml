@@ -77,7 +77,7 @@ Item {
             if (!Theme.blurMaterialsEnabled || Theme.backgroundActive || !root.visible)
                 return []
             if (Qt.platform.os === "windows")
-                return [{ rect: Qt.rect(0, 0, root.width * scale, root.height * scale) }]
+                return [{ edge: "window" }]
             const top = root.mapToItem(null, 0, 0)
             const regions = [{
                 rect: Qt.rect(top.x, top.y, root.width * scale, chromeHost.height * scale)
@@ -236,17 +236,22 @@ Item {
         }
     }
 
-    // PageHost is the authority for overlay navigation. Keep the activity bar
-    // projection in step with it even when a page is opened by a runtime signal
-    // (for example, exporting a selection from the source editor).
+    // PageHost owns full-workspace overlay navigation (export). Keep the
+    // sidebar projection synced only with the export overlay so switching
+    // editor tabs (including Majdata Net tabs) never hijacks library/tools views.
     function syncSidebarViewToPage() {
         const page = root.pages.activePageId
-        if (page === "export")
-            state.activeSidebarView = "export"
-        else if (page.startsWith("net-"))
-            state.activeSidebarView = "network"
-        else if (state.activeSidebarView !== "tools" && state.activeSidebarView !== "library")
+        if (page === "export") {
+            if (!root.preferences.efficientSidebarEnabled) {
+                state.activeSidebarView = "export"
+                if (!root.compact && !state.sidebarVisible) {
+                    state.sidebarVisible = true
+                    root.preferences.sidebarVisible = true
+                }
+            }
+        } else if (state.activeSidebarView === "export") {
             state.activeSidebarView = "chart"
+        }
     }
 
     function editText(operation) {
@@ -362,10 +367,6 @@ Item {
                 hostWindow: root.hostWindow
                 windowChrome: root.applicationContext.windowChrome
                 platform: root.platform
-                nativeHeight: root.platform.nativeMenuBar
-                    && root.applicationContext.windowChrome
-                    ? root.applicationContext.windowChrome.titleBarHeight / Theme.uiScale
-                    : 0
                 menuCommands: menuCommands
                 shortcuts: root.applicationContext.shortcuts
                 documentSession: root.documentSession
@@ -376,11 +377,8 @@ Item {
                 editorCommandsEnabled: root.editMenuEnabled
                 chartCommandsEnabled: root.chartEditorActive && root.hostWindow.workbenchCommandsAllowed
                 playbackCommandsEnabled: root.hostWindow.playbackCommandsEnabled
-                    && root.hostWindow.workbenchCommandsAllowed
+                    && root.hostWindow.windowCommandsEnabled
                 toolCommandsEnabled: root.documentSession.hasDocument
-                leadingInset: root.applicationContext.windowChrome
-                    ? root.applicationContext.windowChrome.titleBarLeadingInset / Theme.uiScale
-                    : 0
                 leadingToolAreaWidth: root.platform.nativeMenuBar
                     ? mainToolBar.leadingActionsRight : 0
                 trailingToolAreaWidth: root.platform.nativeMenuBar
@@ -403,6 +401,7 @@ Item {
                 windowChrome: root.applicationContext.windowChrome
                 integratedInTitleBar: root.platform.nativeMenuBar
                 titleBarLeadingInset: titleBar.leadingInset
+                titleFullWidth: root.platform.nativeMenuBar ? titleBar.fullTitleWidth : 0
                 previewSettingsVisible: !splitView.previewDetached
                 sidebarActive: root.compact
                                ? compactPanelLayer.peekOpen
@@ -525,6 +524,7 @@ Item {
     Shortcut {
         sequences: [StandardKey.Close]
         enabled: root.editorActive && !root.platform.nativeMenuBar
+            && root.editingCommandsAllowed && !root.shortcutModel.captureActive
         onActivated: splitView.requestCloseActiveEditor()
     }
 
@@ -604,7 +604,7 @@ Item {
         target: root.documentSession
 
         function onDocumentReplaced() {
-            if (!root.documentSession.hasDocument && state.activeSidebarView !== "library")
+            if (!root.documentSession.hasDocument && state.activeSidebarView === "export")
                 state.activeSidebarView = "chart"
             state.resetEditorTabs(root.documentSession.currentDifficultyId)
             // The projection is queued, so this can run while the incoming
@@ -643,11 +643,24 @@ Item {
                 root.pages.activateMetadataPage()
         }
 
+        function onMetadataEditorActivationRequested() {
+            if (root.pages.overlayActive) {
+                pendingDifficultyActivation = 0
+                pendingMetadataActivation = true
+                root.pages.rememberEditorReturnTarget(state.metadataEditorKey)
+                if (!root.pages.leaveOverlayPage())
+                    pendingMetadataActivation = false
+                return
+            }
+            state.openMetadataEditor()
+        }
+
         function onDifficultyEditorActivationRequested(difficultyId) {
             if (root.pages.overlayActive) {
                 // Overlay exit may need an asynchronous unsaved-field answer.
                 // Keep the requested difficulty until the page host confirms
                 // the exit; selecting it here would bypass a cancellation.
+                pendingMetadataActivation = false
                 pendingDifficultyActivation = difficultyId
                 if (!root.pages.leaveOverlayPage())
                     pendingDifficultyActivation = 0
@@ -655,7 +668,7 @@ Item {
             }
             root.commands.selectDifficulty(difficultyId)
             root.pages.ensureDifficultyPageActive(difficultyId)
-            if (state.activeSidebarView !== "library")
+            if (state.activeSidebarView === "export")
                 state.activeSidebarView = "chart"
         }
 
@@ -665,6 +678,7 @@ Item {
     }
 
     property int pendingDifficultyActivation: 0
+    property bool pendingMetadataActivation: false
 
     Connections {
         target: root.pages
@@ -683,19 +697,27 @@ Item {
         }
 
         function onOverlayPageLeft() {
+            if (root.pendingMetadataActivation) {
+                root.pendingMetadataActivation = false
+                state.openMetadataEditor()
+                if (state.activeSidebarView === "export")
+                    state.activeSidebarView = "chart"
+                return
+            }
             if (root.pendingDifficultyActivation <= 0)
                 return
             const difficultyId = root.pendingDifficultyActivation
             root.pendingDifficultyActivation = 0
             root.commands.selectDifficulty(difficultyId)
             root.pages.ensureDifficultyPageActive(difficultyId)
-            if (state.activeSidebarView !== "library")
+            if (state.activeSidebarView === "export")
                 state.activeSidebarView = "chart"
         }
 
         function onNavigationRejected() {
             state.cancelApplicationEditorActivation()
             root.pendingDifficultyActivation = 0
+            root.pendingMetadataActivation = false
             root.syncSidebarViewToPage()
         }
     }

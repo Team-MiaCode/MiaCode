@@ -46,6 +46,22 @@ private slots:
         commits = 0;
     }
 
+    void publishedEditMapTracksWorkspaceIdentity()
+    {
+        const auto edit = workspace.replaceActiveDifficultyChart("(120){4}3,");
+        QVERIFY(edit.accepted);
+        QTRY_COMPARE(analysis.parsedSnapshot().editMap.version.revision, edit.revision);
+        const auto& map = analysis.parsedSnapshot().editMap;
+        QCOMPARE(map.version.documentOpenGeneration, workspace.snapshot().documentOpenGeneration);
+        QCOMPARE(map.version.difficultyId, 5);
+        QCOMPARE(map.notes.size(), 1);
+        QCOMPARE(map.notes.first().key, 3);
+        QCOMPARE(map.beatSlots.size(), 1);
+        QCOMPARE(map.beatSlots.first().second, 1.25);
+        QVERIFY(workspace.updateDocumentField(ChartWorkspaceDocumentField::Title, "renamed"));
+        QCOMPARE(analysis.parsedSnapshot().editMap.version.revision, workspace.snapshot().revision);
+    }
+
     void showsReducedDurations()
     {
         const QString body = "(120){4}1h/2h[8:2]/C2hf[#0.625]/4h[#0.75],(240){4}B3h[#0.625]/8h[32:10],";

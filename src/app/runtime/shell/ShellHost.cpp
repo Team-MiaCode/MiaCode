@@ -9,6 +9,7 @@
 #include "common/CrashRecovery.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
+#include "common/quick/WindowPresentation.h"
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -16,34 +17,36 @@
 #include <QKeyEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QString>
 
 namespace {
 
-struct PauseDisplayHoldKey {
-    int key = Qt::Key_Alt;
-    Qt::KeyboardModifiers pressModifiers = Qt::AltModifier;
+struct HoldKey {
+    int key = 0;
+    Qt::KeyboardModifiers pressModifiers = Qt::NoModifier;
 };
 
-PauseDisplayHoldKey pauseDisplayHoldKey()
+HoldKey holdKey(const QString& id, Qt::Key fallback)
 {
     const QKeySequence sequence = miacode::ui::ShortcutRegistry::instance().sequence(
-        QStringLiteral("preview.pause_display_hold"), QKeySequence(Qt::Key_Alt));
+        id, QKeySequence(fallback));
+    if (sequence.count() != 1) return {};
     const QKeyCombination combination = sequence[0];
-    PauseDisplayHoldKey hold;
+    HoldKey hold;
     hold.key = combination.key();
     switch (hold.key) {
     case Qt::Key_Alt:
-        hold.pressModifiers = Qt::AltModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::AltModifier;
         break;
     case Qt::Key_Control:
-        hold.pressModifiers = Qt::ControlModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::ControlModifier;
         break;
     case Qt::Key_Shift:
-        hold.pressModifiers = Qt::ShiftModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::ShiftModifier;
         break;
     case Qt::Key_Meta:
-        hold.pressModifiers = Qt::MetaModifier;
+        hold.pressModifiers = combination.keyboardModifiers() | Qt::MetaModifier;
         break;
     default:
         hold.pressModifiers = combination.keyboardModifiers();
@@ -62,15 +65,66 @@ void Session::attachRootWindow(QWindow* window)
 {
     QCoreApplication::instance()->removeEventFilter(this);
     setPauseDisplayAltHoldActive(false);
+    QObject::disconnect(rootWindowScreenConnection_);
+    QObject::disconnect(rootWindowRefreshRateConnection_);
+    QObject::disconnect(rootWindowVisibilityConnection_);
+    if (auto presentation = miacode::quick::windowPresentation(
+            qobject_cast<QQuickWindow*>(rootWindow_.data()))) {
+        presentation->setFrameRateRequest(&rootWindowPresentationRequestOwner_, 0.0);
+        presentation->setFrameRateRequest(this, 0.0);
+    }
     rootWindow_ = window;
 
     if (window != nullptr) {
         QCoreApplication::instance()->installEventFilter(this);
+        const auto bindScreen = [this](QScreen* screen) {
+            QObject::disconnect(rootWindowRefreshRateConnection_);
+            if (screen != nullptr) {
+                rootWindowRefreshRateConnection_ = connect(screen, &QScreen::refreshRateChanged,
+                    this, [this] {
+                        refreshRootWindowPresentationRequest();
+                        refreshPreviewFrameRateTimers();
+                    });
+            }
+            refreshRootWindowPresentationRequest();
+            refreshPreviewFrameRateTimers();
+        };
+        rootWindowScreenConnection_ = connect(window, &QWindow::screenChanged, this,
+            bindScreen);
+        rootWindowVisibilityConnection_ = connect(window, &QWindow::visibilityChanged,
+            this, [this] { refreshRootWindowPresentationRequest(); });
+        bindScreen(window->screen());
     }
+    refreshRootWindowPresentationRequest();
+    if (playback_ != nullptr) playback_->refreshWindowPresentationRequests();
 }
 
-bool Session::eventFilter(QObject*, QEvent* event)
+void Session::refreshRootWindowPresentationRequest()
 {
+    auto* root = qobject_cast<QQuickWindow*>(rootWindow_.data());
+    auto presentation = miacode::quick::windowPresentation(root);
+    if (!presentation) {
+        return;
+    }
+    const bool foreground = QGuiApplication::applicationState() == Qt::ApplicationActive;
+    const bool interactive = foreground && root->isVisible() && root->isExposed()
+        && root->visibility() != QWindow::Minimized;
+    presentation->setFrameRateRequest(
+        &rootWindowPresentationRequestOwner_,
+        interactive ? presentation->maximumRefreshRate() : 0.0);
+}
+
+bool Session::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::ApplicationActivate
+        || event->type() == QEvent::ApplicationDeactivate
+        || (watched == rootWindow_.data()
+            && (event->type() == QEvent::Expose
+                || event->type() == QEvent::Show
+                || event->type() == QEvent::Hide
+                || event->type() == QEvent::WindowStateChange))) {
+        refreshRootWindowPresentationRequest();
+    }
     if (event->type() == QEvent::ApplicationDeactivate) {
         setPauseDisplayAltHoldActive(false);
         // Alt+Tab eats the Ctrl release, so leaving the app ends the hold too.
@@ -115,18 +169,32 @@ bool Session::eventFilter(QObject*, QEvent* event)
             }
         }
 
-        const PauseDisplayHoldKey hold = pauseDisplayHoldKey();
-        // A Ctrl pause-display hold key yields to touch authoring, which owns
-        // Ctrl whenever it can author.
-        // An unbound hold key resolves to key 0, which some IME events also carry.
+        const auto modifiers = keyEvent->modifiers()
+            & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+        const auto hold = holdKey(QStringLiteral("preview.pause_display_hold"), Qt::Key_Alt);
+        if (!workbenchAllowed || !focusOnWorkbench
+            || (event->type() == QEvent::KeyRelease
+                && (keyEvent->key() == hold.key || modifiers != hold.pressModifiers))) {
+            setPauseDisplayAltHoldActive(false);
+        }
         if (hold.key != 0 && keyEvent->key() == hold.key && !controlArmsTouchAuthoring) {
+            const bool matches = focusOnWorkbench && workbenchAllowed
+                && modifiers == hold.pressModifiers;
+            if (event->type() == QEvent::ShortcutOverride && matches && !playing_ && !exportPreviewActive_) {
+                event->accept();
+                return true;
+            }
             if (event->type() == QEvent::KeyPress
                 && !keyEvent->isAutoRepeat()
                 && focusOnWorkbench && workbenchAllowed
-                && keyEvent->modifiers() == hold.pressModifiers) {
+                && modifiers == hold.pressModifiers) {
                 setPauseDisplayAltHoldActive(true);
             } else if (event->type() == QEvent::KeyRelease && !keyEvent->isAutoRepeat()) {
                 setPauseDisplayAltHoldActive(false);
+            }
+            if (matches && !playing_ && !exportPreviewActive_) {
+                event->accept();
+                return true;
             }
         }
     }

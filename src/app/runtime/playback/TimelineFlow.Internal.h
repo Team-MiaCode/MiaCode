@@ -4,7 +4,7 @@
 // slices, split out of MainWindow.PreviewTimelineFlow.cpp (god-file decomposition).
 // Only the stateless helpers used by MORE THAN ONE of the resulting translation
 // units live here, relocated verbatim into a named `detail` namespace so the split
-// TUs (TimelineQuickParse / TimelineAnalysisFlow / TimelinePreviewFollowSync + the
+// TUs (TimelineParse / TimelineAnalysisFlow / TimelinePreviewFollowSync + the
 // core TU) can share them without re-declaration. Behaviour is identical to the
 // former anonymous-namespace definitions.
 //
