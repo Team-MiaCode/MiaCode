@@ -145,9 +145,7 @@ void normalizeRunsOnStrippedChart()
            QString::number(report.removedComments));
 }
 
-// The negative-HS sample makes the normalizer move `<HS*N>` onto other notes;
-// the guard must keep the original layout for that difficulty.
-void keepsLayoutWhenNormalizationChangesNotes()
+void normalizesNegativeHsWithoutChangingNotes()
 {
     const QString original = QString::fromUtf8(readFile(QStringLiteral("samples/negative_hs_demo/maidata.txt")));
     expect(!original.isEmpty(), QStringLiteral("negative HS sample is readable from the source tree"));
@@ -157,8 +155,31 @@ void keepsLayoutWhenNormalizationChangesNotes()
     options.stripComments = false;
     options.unifyDesigner = false;
     const DocumentCleanupReport report = cleanupDocument(&document, options);
+    const auto originalNotes = SimaiParser::parseForTimeline(before).noteMarkers;
+    const auto normalizedNotes = SimaiParser::parseForTimeline(document.difficulty(5)->chart).noteMarkers;
+    expect(report.warnings.isEmpty() && report.difficulties.size() == 1 && report.difficulties.first().normalized,
+           QStringLiteral("negative HS sample normalizes successfully"));
+    expect(!originalNotes.isEmpty() && originalNotes.size() == normalizedNotes.size(),
+           QStringLiteral("normalization preserves the negative HS sample's note count"));
+    for (qsizetype i = 0; i < qMin(originalNotes.size(), normalizedNotes.size()); ++i) {
+        expect(originalNotes[i].hsMultiplier == normalizedNotes[i].hsMultiplier,
+               QStringLiteral("each note retains its HS multiplier"));
+    }
+}
+
+void keepsLayoutWhenNormalizationChangesNotes()
+{
+    // 20:2 cannot be represented on a 1/384 grid. Snapping changes the slide tail.
+    SimaiDocument document = SimaiDocument::fromText(QStringLiteral("&inote_5=(120){4}1-5[20:2],2,3,4,\nE"));
+    const QString before = document.difficulty(5)->chart;
+    CleanupOptions options = commentsOnly();
+    options.normalize = true;
+    options.normalization.reduceTo384Grid = true;
+    const DocumentCleanupReport report = cleanupDocument(&document, options);
     expect(document.difficulty(5)->chart == before, QStringLiteral("chart layout is kept"));
-    expect(report.warnings.size() == 1 && !report.difficulties.first().normalized,
+    expect(report.warnings.size() == 1 && report.difficulties.size() == 1
+               && !report.difficulties.first().normalized
+               && report.difficulties.first().normalizeError.contains(QStringLiteral("改变音符")),
            QStringLiteral("guard reports the rejected normalization"), report.warnings.join(QLatin1Char(';')));
 }
 
@@ -266,6 +287,7 @@ int main(int argc, char** argv)
     stripsTimeSignatures();
     rejectsOversizedSubdivision();
     normalizeRunsOnStrippedChart();
+    normalizesNegativeHsWithoutChangingNotes();
     keepsLayoutWhenNormalizationChangesNotes();
     collectsJobsPerSongFolder();
     writesCleanCopyWithMedia();
