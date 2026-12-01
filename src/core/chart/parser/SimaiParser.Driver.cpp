@@ -1016,10 +1016,7 @@ SimaiParseResult parseInternal(
                     const double hs = line.mid(i + 4, close - i - 4).trimmed().toDouble(&hsOk);
                     // Q7: zero is always invalid. Negative is invalid UNLESS the
                     // negative-HS compat switch is on (reverse-flow gimmick).
-                    const bool hsValueValid = hsOk
-                        && hs != 0.0
-                        && (g_allowNegativeHs || hs > 0.0);
-                    if (!hsValueValid) {
+                    if (!hsOk || !miacode::simai::acceptsHsMultiplier(hs)) {
                         appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kInvalidHsValue());
                     } else {
                         state.hs = hs;
@@ -1539,6 +1536,11 @@ SimaiParseResult SimaiParser::validateSyntax(
     _mc_op_.note(QStringLiteral("text_len=%1").arg(text.size()));
     SimaiParseResult result = parseInternal(text, true, timingMetadata);
     return result;
+}
+
+bool miacode::simai::acceptsHsMultiplier(double value)
+{
+    return value != 0.0 && (SimaiParser::allowNegativeHsEnabled() || value > 0.0);
 }
 
 void SimaiParser::setAllowNegativeHsEnabled(bool enabled)
