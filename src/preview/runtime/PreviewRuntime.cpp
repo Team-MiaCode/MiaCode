@@ -1,4 +1,5 @@
 #include "preview/runtime/PreviewRuntime.h"
+#include "common/quick/WindowPresentation.h"
 #include "core/scene/PreviewFireworkWarmupPolicy.h"
 #include "core/scene/TouchPadAuthoringState.h"
 
@@ -247,6 +248,9 @@ void PreviewRuntime::setVisibleHostWindow(QQuickWindow* window)
     if (visibleHostWindow_ == window) {
         return;
     }
+    if (auto presentation = miacode::quick::windowPresentation(visibleHostWindow_)) {
+        presentation->setFrameRateRequest(this, 0.0);
+    }
     visibleHostWindow_ = window;
     disconnect(hostScreenConnection_);
     if (window != nullptr) {
@@ -268,6 +272,7 @@ void PreviewRuntime::setVisibleHostWindow(QQuickWindow* window)
         }
     }
     bindVisibleHostScreen();
+    refreshWindowFrameRateRequest();
     resetFireworkWarmupForVisibleHost();
 }
 
@@ -331,6 +336,9 @@ void PreviewRuntime::clearVisibleHostWindow(QQuickWindow* window)
 {
     if (visibleHostWindow_ != window) {
         return;
+    }
+    if (auto presentation = miacode::quick::windowPresentation(visibleHostWindow_)) {
+        presentation->setFrameRateRequest(this, 0.0);
     }
     disconnect(hostScreenConnection_);
     disconnect(hostRefreshRateConnection_);
@@ -514,7 +522,17 @@ void PreviewRuntime::setFramePacingDebugState(
     frameState_.framePacingUsesDisplayRefresh = usesDisplayRefreshPacing;
     frameState_.framePacingTargetFps = normalizedTargetFps;
     frameState_.displayRefreshRate = normalizedDisplayRefreshRate;
+    refreshWindowFrameRateRequest();
     update();
+}
+
+void PreviewRuntime::refreshWindowFrameRateRequest()
+{
+    if (auto presentation = miacode::quick::windowPresentation(visibleHostWindow_)) {
+        const double target = frameState_.framePacingTargetFps > 0.0
+            ? frameState_.framePacingTargetFps : 60.0;
+        presentation->setFrameRateRequest(this, activePlaybackProfiling_ ? target : 0.0);
+    }
 }
 
 void PreviewRuntime::setPlayheadSeconds(double seconds, bool requestUpdate)
@@ -1562,6 +1580,7 @@ void PreviewRuntime::setActivePlaybackProfilingEnabled(bool enabled)
         return;
     }
     activePlaybackProfiling_ = enabled;
+    refreshWindowFrameRateRequest();
     renderFpsMonitor_.markDiscontinuity();
     if (enabled) {
         // Reset playback-scope accumulators so pause gaps don't leak into the next run.

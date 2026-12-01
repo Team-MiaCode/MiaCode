@@ -165,6 +165,7 @@ public:
     void advanceFixedIntervalGateAfterPresent();
     void requestNextPreviewCanvasFrame();
     void refreshPreviewFrameRateTimers();
+    void refreshWindowPresentationRequests();
     void setPreviewCanvasFrameRateMode(PreviewCanvasFrameRateMode mode, bool persistState);
     void setPreviewStageMediaFrameRateMode(PreviewCanvasFrameRateMode mode, bool persistState);
     void setVideoDecodePrefersSoftware(bool preferSoftware, bool persistState);

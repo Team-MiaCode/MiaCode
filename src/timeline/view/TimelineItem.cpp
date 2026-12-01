@@ -1,6 +1,6 @@
 #include "timeline/view/TimelineItem.h"
 #include "timeline/view/PresentationClock.h"
-#include "timeline/view/NativePresentation.h"
+#include "common/quick/WindowPresentation.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -1591,12 +1591,18 @@ void TimelineItem::bindRenderCadence(QQuickWindow* window)
         return;
     }
     const auto presentationClock = presentationClockForWindow(window);
-#ifdef Q_OS_MACOS
+    const auto nativePresentation = miacode::quick::windowPresentation(window);
     nativePresentationConnection_ = QObject::connect(
-        window, &QQuickWindow::beforeRendering, this,
-        [window, presentationClock]() { observeTimelineNativePresentation(window, presentationClock); },
+        window, &QQuickWindow::afterFrameEnd, this,
+        [nativePresentation, presentationClock]() {
+            const auto sample = presentationClock->renderFrameSample();
+            if (nativePresentation) {
+                nativePresentation->observeFrame([presentationClock, sample](qint64 presentedAtNs) {
+                    presentationClock->recordNativePresentation(sample, presentedAtNs);
+                });
+            }
+        },
         Qt::DirectConnection);
-#endif
     renderFrameSampleConnection_ = QObject::connect(
         window, &QQuickWindow::beforeSynchronizing, this,
         [presentationClock]() { presentationClock->beginRenderFrame(); }, Qt::DirectConnection);

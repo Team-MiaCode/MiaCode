@@ -8,6 +8,7 @@
 #include "common/OperationLog.h"
 #include "common/ProcessDiagnostics.h"
 #include "common/UiHangWatchdog.h"
+#include "common/ThreadScheduling.h"
 #include "common/DebugOptions.h"
 #include "audio/WaveformCache.h"
 #include "audio/bass/BassPreviewAudioBackend.h"
@@ -356,13 +357,16 @@ int main(int argc, char* argv[])
             miacode::debug_log::Channel::Runtime,
             QStringLiteral("startup/qt_config"),
             QString(
-                "qsg_full_disable=%1 force_basic_render_loop=%2 qsg_render_loop=%3"
+                "qsg_full_disable=%1 force_basic_render_loop=%2 qsg_render_loop=%3 qt_mtl_no_transaction=%4"
             )
                 .arg(qsgFullDisable ? 1 : 0)
                 .arg(forceBasicRenderLoop ? 1 : 0)
                 .arg(qEnvironmentVariable("QSG_RENDER_LOOP").trimmed().isEmpty()
                          ? QStringLiteral("(default)")
                          : qEnvironmentVariable("QSG_RENDER_LOOP").trimmed())
+                .arg(qEnvironmentVariable("QT_MTL_NO_TRANSACTION").trimmed().isEmpty()
+                         ? QStringLiteral("(unset)")
+                         : qEnvironmentVariable("QT_MTL_NO_TRANSACTION").trimmed())
         );
 #ifdef Q_OS_WIN
         miacode::oplog::appendStartupBeaconLine("phase=after_first_runtime_log_append");
@@ -582,6 +586,7 @@ int main(int argc, char* argv[])
     // GUI session from here on. Arm the abnormal-exit session marker —
     // CLI export / worker runs above must never touch it (they open
     // charts through the same MainWindow code paths).
+    const miacode::InteractiveThreadSchedulingScope guiScheduling("gui");
     miacode::crash_recovery::setSessionMarkerEnabled(true);
 
     // Install timeline language and encoder probe cache adapters.

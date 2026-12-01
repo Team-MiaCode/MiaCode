@@ -41,31 +41,32 @@ public:
         return {sampledAtNs_.load(std::memory_order_acquire), generation_.load(std::memory_order_acquire)};
     }
 
-    void activateNativePresentation()
+    void recordNativePresentation(FrameSample sample, long long presentedAtNs)
     {
-        if (!nativePresentation_.exchange(true, std::memory_order_acq_rel)) {
-            generation_.fetch_add(1, std::memory_order_acq_rel);
-            leadSeconds_.store(0.0, std::memory_order_release);
-        }
+        recordPresentation(sample, presentedAtNs, true);
     }
 
     void framePresented()
     {
-        if (!nativePresentation_.load(std::memory_order_acquire)) {
-            recordPresentation(frameSample_, nowNs());
+        const auto now = nowNs();
+        const auto lastNative = lastNativeCallbackNs_.load(std::memory_order_acquire);
+        if (lastNative == 0 || now - lastNative > 100'000'000LL) {
+            recordPresentation(frameSample_, now);
         }
         frameSample_.sampledAtNs = -1;
     }
 
     // Native presentation callbacks can arrive after pause, resume or window rebinding.
-    void recordPresentation(FrameSample sample, long long presentedAtNs)
+    void recordPresentation(FrameSample sample, long long presentedAtNs, bool native = false)
     {
         if (sample.sampledAtNs < 0 || presentedAtNs < sample.sampledAtNs) return;
         std::lock_guard<std::mutex> guard(samplesMutex_);
         if (!playing_.load(std::memory_order_acquire)
             || sample.generation != generation_.load(std::memory_order_acquire)) return;
-        if (sample.generation != samplesGeneration_) {
+        if (native) lastNativeCallbackNs_.store(nowNs(), std::memory_order_release);
+        if (sample.generation != samplesGeneration_ || nativeSamples_ != native) {
             samplesGeneration_ = sample.generation;
+            nativeSamples_ = native;
             sampleCount_ = nextSample_ = 0;
             lastPresentedSampleNs_ = -1;
             smoothedLeadSeconds_ = 0.0;
@@ -101,12 +102,13 @@ private:
     std::atomic<long long> sampledAtNs_{-1};
     std::atomic<std::uint64_t> generation_{0};
     std::atomic<bool> playing_{false};
-    std::atomic<bool> nativePresentation_{false};
+    std::atomic<long long> lastNativeCallbackNs_{0};
     std::atomic<double> leadSeconds_{0.0};
     FrameSample frameSample_;
     long long lastSampleNs_ = -1;
     std::mutex samplesMutex_;
     std::uint64_t samplesGeneration_ = 0;
+    bool nativeSamples_ = false;
     long long lastPresentedSampleNs_ = -1;
     std::array<double, 8> samples_{};
     std::size_t sampleCount_ = 0;

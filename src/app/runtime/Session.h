@@ -324,6 +324,7 @@ public:
     void invalidateDocumentValidationRevision();
     bool validateActiveDocument();
     void attachRootWindow(QWindow* window);
+    void refreshRootWindowPresentationRequest();
     bool eventFilter(QObject* watched, QEvent* event) override;
     bool rootWindowFrameGeometryAvailable() const;
     QRect rootWindowFrameGeometry() const;
@@ -575,6 +576,10 @@ private:
     miacode::runtime::RuntimeContext runtimeContext_;
     miacode::runtime::RuntimeContext::Ui& ui_ = runtimeContext_.ui;
     miacode::runtime::RuntimeContext::State& state_ = runtimeContext_.state;
+    QObject rootWindowPresentationRequestOwner_;
+    QMetaObject::Connection rootWindowScreenConnection_;
+    QMetaObject::Connection rootWindowRefreshRateConnection_;
+    QMetaObject::Connection rootWindowVisibilityConnection_;
 
     std::unique_ptr<miacode::runtime::EditorHost> editor_;
     std::unique_ptr<miacode::runtime::SettingsHost> settings_;

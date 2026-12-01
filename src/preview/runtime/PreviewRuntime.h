@@ -284,6 +284,7 @@ signals:
     void touchPadAuthoringClicked(const QString& pad, QChar separator);
 
 private:
+    void refreshWindowFrameRateRequest();
     void requestFrameUpdate(bool sceneFrameChanged, bool forceWindowUpdate = false);
     void publishFrameStateSnapshot(bool sceneFrameChanged = true);
     void handlePresentedFrame();

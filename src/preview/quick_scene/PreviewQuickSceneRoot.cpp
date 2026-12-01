@@ -777,9 +777,6 @@ void PreviewQuickSceneRoot::syncVisibleHostWindowBinding(const char* reason)
         }
 #ifdef Q_OS_MACOS
         const int presentCount = binding->pendingPresentCount.exchange(0, std::memory_order_acquire);
-        if (presentCount <= 0) {
-            return;
-        }
 #else
         constexpr int presentCount = 1;
 #endif
@@ -790,6 +787,9 @@ void PreviewQuickSceneRoot::syncVisibleHostWindowBinding(const char* reason)
         }
         if (!swapTimestampsNs.isEmpty()) {
             runtime_->recordRenderedFrameSwaps(swapTimestampsNs);
+        }
+        if (presentCount <= 0) {
+            return;
         }
         if (binding->fireworkPresented.exchange(false, std::memory_order_acquire)) {
             runtime_->notifyFireworkLayerPresentedNode();

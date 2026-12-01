@@ -235,16 +235,16 @@ Still active:
 - `MIACODE_PREVIEW_DIAG_COMPARE_DUMP_MAX_SAMPLES`
 - `MIACODE_PREVIEW_DIAG_COMPARE_DUMP_DIR`
 
-Preview diagnostics now split these timing sources instead of reporting a single ambiguous FPS number:
+The preview HUD reports user-facing frame-rate metrics; detailed scheduler timings remain in profile files and runtime logs:
 
 - preview HUD:
-  - `Present` is the rolling `frameSwapped` / presented-frame rate
-  - `Tick` is the logical preview-tick rate
-  - `Req` is the `requestUpdate()` cadence seen by the runtime
-  - `Pacing` shows whether the preview is using fixed 60/120 pacing or display-refresh pacing, plus the current screen refresh rate
+  - `FPS` and `1% Low` use the same rolling Qt `frameSwapped` samples from rendered preview frames.
+  - Frame-time readouts use those same samples. The HUD does not expose separate logic-tick, update-request, or Metal presentation rates.
 - preview profile summary:
+  - macOS leaves Qt's transaction-backed Metal presentation active so Core Animation, WindowServer, and ScreenCaptureKit observe the same display-cycle commits. `QT_MTL_NO_TRANSACTION=1` remains an explicit asynchronous-presentation diagnostic override; `startup/qt_config qt_mtl_no_transaction` records its startup value. Native maximum refresh comes from `NSScreen.maximumFramesPerSecond`, including variable-refresh screens where Qt's display-mode query falls back to 60 Hz.
+  - macOS `window/presentation action=frame_rate_request` records a window's requested CADisplayLink rate and interactive activity. The foreground root window keeps an interactive maximum-refresh request active, while playback adds its own per-window request. The Metal observer supplies the timeline's playhead latency compensation; it does not collect a separate preview FPS metric. Drawable acquisition remains owned by Qt. `action=metal_layer` records the effective transaction, display-sync, and drawable-count properties.
   - `present_avg_ms` / `present_max_ms` are now true session-accumulated present intervals
-  - `present_window_*` keeps the last rolling present window for comparison with the on-screen FPS readout
+  - `fps` uses the HUD's Qt frame-swap monitor; `present_window_*` records the GUI callback interval window for scheduler diagnostics.
   - `tick_*`, `update_request_*`, and `ratio.*` rows help distinguish logic pacing from actual present pacing
   - `fixed_timer.soft_late_total`, `fixed_timer.hard_resync_total`, and `fixed_timer.present_missed_slots_total` describe fixed-FPS presentation scheduler drift without implying skipped note logic
   - `fixed_timer.skipped_intervals_total` is retained as a retired compatibility row and should remain `0`; use `fixed_timer.present_missed_slots_total` for display-slot misses and `logic.skipped_ticks_total` for logic skips

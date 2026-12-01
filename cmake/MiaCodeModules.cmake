@@ -32,6 +32,8 @@ miacode_add_module(miacode_base
         src/common/ProcessDiagnostics.cpp
         src/common/ProcessDiagnostics.h
         src/common/TaskCancellation.h
+        src/common/ThreadScheduling.cpp
+        src/common/ThreadScheduling.h
         src/common/UiHangWatchdog.cpp
         src/common/UiHangWatchdog.h
         src/common/UiHangWatchdogPolicy.h
@@ -42,6 +44,22 @@ if (WIN32)
         dxgi         # GpuDevicePolicy adapter enumeration, ProcessDiagnostics VRAM gauge
         avrt         # Mmcss: AvSetMmThreadCharacteristicsW
     )
+endif()
+
+# ---- shared Qt Quick window cadence and native presentation ---------------
+miacode_add_module(miacode_quick_presentation
+    SOURCES src/common/quick/WindowPresentation.h
+    PUBLIC miacode_base Qt6::Quick
+)
+if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    enable_language(OBJCXX)
+    target_sources(miacode_quick_presentation PRIVATE src/common/quick/WindowPresentationMac.mm)
+    set_target_properties(miacode_quick_presentation PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    set_source_files_properties(src/common/quick/WindowPresentationMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(miacode_quick_presentation PRIVATE
+        "-framework AppKit" "-framework Metal" "-framework QuartzCore")
+else()
+    target_sources(miacode_quick_presentation PRIVATE src/common/quick/WindowPresentation.cpp)
 endif()
 
 # ---- chart: document, parser, transforms, note model ----------------------
@@ -374,19 +392,10 @@ miacode_add_module(miacode_timeline_view
         src/timeline/view/PresentationClock.h
         src/timeline/view/State.cpp
         src/timeline/view/State.h
-    PUBLIC miacode_timeline_render Qt6::Qml
+    PUBLIC miacode_timeline_render miacode_quick_presentation Qt6::Qml
 )
 # qmltyperegistrar includes QML_ELEMENT headers by file name only.
 target_include_directories(miacode_timeline_view PRIVATE src/timeline/view)
-if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    enable_language(OBJCXX)
-    target_sources(miacode_timeline_view PRIVATE
-        src/timeline/view/NativePresentation.h
-        src/timeline/view/NativePresentation.mm)
-    set_target_properties(miacode_timeline_view PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(src/timeline/view/NativePresentation.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(miacode_timeline_view PRIVATE "-framework Cocoa" "-framework Metal" "-framework QuartzCore")
-endif()
 if (WIN32)
     target_link_libraries(miacode_timeline_view PRIVATE
         d3d11
@@ -463,7 +472,7 @@ miacode_add_module(miacode_preview_quick
         src/preview/runtime/PreviewSceneAssetLoader.h
         src/preview/runtime/PreviewSceneAssetRepository.cpp
         src/preview/runtime/PreviewSceneAssetRepository.h
-    PUBLIC miacode_scene Qt6::Quick Qt6::Qml
+    PUBLIC miacode_scene miacode_quick_presentation Qt6::Quick Qt6::Qml
     QRC resources/preview_judge_effects.qrc
 )
 if(MIACODE_PREVIEW_MULTIMEDIA)

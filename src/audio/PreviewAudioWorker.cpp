@@ -3,6 +3,7 @@
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 #include "common/Mmcss.h"
+#include "common/ThreadScheduling.h"
 
 #include <algorithm>
 #include <chrono>
@@ -278,6 +279,7 @@ void PreviewAudioWorker::shutdownAndJoin()
 
 void PreviewAudioWorker::run()
 {
+    const miacode::InteractiveThreadSchedulingScope scheduling("preview_audio");
     currentPreviewAudioWorker = this;
     workerThreadId_.store(currentThreadId(), std::memory_order_release);
     publishLifecycle(WorkerLifecycle::Constructing);
