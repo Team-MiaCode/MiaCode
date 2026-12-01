@@ -4198,7 +4198,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>ホイール上</translation>
     </message>
     <message id="sidebar.add_difficulty">
-        <source>+ Add Diff.</source>
+        <source>Add Diff.</source>
         <translation>難易度を追加</translation>
     </message>
     <message id="sidebar.export">

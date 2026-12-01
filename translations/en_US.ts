@@ -4198,8 +4198,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Wheel Up</translation>
     </message>
     <message id="sidebar.add_difficulty">
-        <source>+ Add Diff.</source>
-        <translation>+ Add Diff.</translation>
+        <source>Add Diff.</source>
+        <translation>Add Diff.</translation>
     </message>
     <message id="sidebar.export">
         <source>Export</source>

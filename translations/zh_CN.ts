@@ -4198,7 +4198,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>滚轮向上</translation>
     </message>
     <message id="sidebar.add_difficulty">
-        <source>+ Add Diff.</source>
+        <source>Add Diff.</source>
         <translation>添加难度</translation>
     </message>
     <message id="sidebar.export">
