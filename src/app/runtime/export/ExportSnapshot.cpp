@@ -320,7 +320,8 @@ void miacode::runtime::VideoExportHost::installExportPreviewAuditionScene(int di
     previewState.noteMarkerSignature = session_.state_.timeline_.latestTimelineNoteMarkerSignature_;
     const bool sameSceneMarkers = !previewState.noteMarkerSignature.isEmpty()
         && session_.lastPreviewNoteMarkerSignature_ == previewState.noteMarkerSignature;
-    if (!sameSceneMarkers && session_.state_.timeline_.stateBridge_ != nullptr) {
+    // Identical note markers can still have different measure grids and chart bounds.
+    if (session_.state_.timeline_.stateBridge_ != nullptr) {
         session_.state_.timeline_.stateBridge_->setTimelineData(
             session_.state_.timeline_.model_.snapshot());
     }
