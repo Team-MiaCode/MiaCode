@@ -24,6 +24,7 @@ miacode_add_dev_tool(visual_chart_workspace_spec TEST
         src/tools/editor/VisualChartWorkspaceSpec.cpp
         resources/app_icons.qrc
         src/app/ui/preview/NoteImageProvider.cpp
+        src/app/ui/drop/ChartDropBridge.cpp
         src/app/ui/document/DocumentModel.cpp
         src/app/ui/document/DocumentModel.h
         src/app/ui/preferences/LocaleService.cpp

@@ -4,6 +4,12 @@
 #include "timeline/view/State.h"
 #include "tools/ui/TestDocumentBridge.h"
 
+#include "app/ui/drop/ChartDropBridge.h"
+
+#include <QDropEvent>
+#include <QFile>
+#include <QMimeData>
+#include <QTemporaryDir>
 #include <QInputMethodEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -111,6 +117,56 @@ private slots:
         controller.setEnabled(true);
         QTRY_COMPARE(controller.slotId(), 0);
         QCOMPARE(source->editorText(), document.chartText());
+    }
+
+    void deferredChartDrop_data()
+    {
+        QTest::addColumn<bool>("dirty");
+        QTest::addColumn<bool>("destroyBridge");
+        QTest::newRow("open") << false << false;
+        QTest::newRow("cancel-leave") << true << false;
+        QTest::newRow("destroy-before-answer") << true << true;
+    }
+
+    void deferredChartDrop()
+    {
+        QFETCH(bool, dirty);
+        QFETCH(bool, destroyBridge);
+        QTemporaryDir dir;
+        QFile file(dir.filePath("maidata.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("&title=second\n&inote_5=(120){4}7,\n") > 0);
+        file.close();
+        if (dirty) document.setChartText("(120){4}8,");
+        const auto original = document.chartText();
+        QObject target;
+        int answered = 0, completed = 0;
+        auto bridge = std::make_unique<ChartDropBridge>(target, [] {},
+            [&](const QStringList& paths, quint64 id, quint64 generation, ChartDropBridge::Completion done) {
+                document.handleDroppedFile(paths.first(), [&, done, id, generation] {
+                    ++answered;
+                    done({id, generation, true, true});
+                });
+            }, [&](const ChartDropResult&) { ++completed; });
+        QSignalSpy choice(&requests, &UiRequestService::choiceRequested);
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(file.fileName())});
+        QDropEvent drop({}, Qt::CopyAction, &mime, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(&target, &drop);
+        QVERIFY(drop.isAccepted());
+        if (dirty) {
+            QVERIFY(bridge->busy());
+            QCOMPARE(choice.size(), 1);
+            if (destroyBridge) bridge.reset();
+            requests.submitChoiceResult(choice.first().first().toString(), "cancel");
+            QCOMPARE(document.chartText(), original);
+        } else {
+            QCOMPARE(workspace.snapshot().filePath, file.fileName());
+            QCOMPARE(workspace.document().title, "second");
+        }
+        QCOMPARE(answered, 1);
+        QCOMPARE(completed, destroyBridge ? 0 : 1);
+        QVERIFY(!bridge || !bridge->busy());
     }
 
     void playbackDiscardsQueuedTouchPadClick()
