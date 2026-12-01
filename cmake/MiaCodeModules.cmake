@@ -70,6 +70,8 @@ miacode_add_module(miacode_chart
         src/core/chart/SlideReferenceData.cpp
         src/core/chart/SlideReferenceData.h
         src/core/chart/document/ChartClockCount.h
+        src/core/chart/document/ChartTextFile.cpp
+        src/core/chart/document/ChartTextFile.h
         src/core/chart/document/SimaiDocument.cpp
         src/core/chart/document/SimaiDocument.h
         src/core/chart/document/SimaiTimingMetadata.cpp

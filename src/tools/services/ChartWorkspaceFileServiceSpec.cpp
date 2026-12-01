@@ -1,7 +1,10 @@
 #include "app/services/ChartWorkspaceFileService.h"
 #include "core/chart/ChartAssetPaths.h"
 
+#include "core/chart/document/ChartTextFile.h"
+
 #include <QFile>
+#include <QStringConverter>
 #include <QTemporaryDir>
 #include <QTextStream>
 
@@ -17,6 +20,41 @@ bool writeBytes(const QString& path, const QByteArray& bytes)
 {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+bool verifyChartDecoding(QTextStream& out)
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("maidata.txt");
+    const QByteArray prefix("&title=");
+    const QByteArray suffix("\n&inote_5=(120){4}1,\n");
+    const QByteArray utf8 = QStringLiteral("楽曲").toUtf8();
+    const QByteArray bom = QByteArray::fromHex("efbbbf");
+    const QByteArray legacy = QByteArray::fromHex("d6d0cec4");
+    const QList<QByteArray> samples{prefix + utf8 + suffix, bom + prefix + utf8 + suffix,
+                                    bom + prefix + legacy + suffix, prefix + legacy + suffix};
+    miacode::ChartWorkspace workspace;
+    miacode::ChartWorkspaceFileService files(workspace);
+    for (int i = 0; i < samples.size(); ++i) {
+        if (!writeBytes(path, samples[i])) return false;
+        const auto before = workspace.snapshot().revision;
+        const auto batch = miacode::simai::readChartTextFile(path);
+        const auto opened = files.open(path);
+        QStringDecoder system(QStringConverter::System, QStringConverter::Flag::Stateless);
+        const QString systemText = system.decode(samples[i]);
+        const bool accepted = i < 2 || (i == 3 && !system.hasError());
+        if (!expect(batch.opened && opened.accepted == accepted && batch.text.has_value() == accepted
+                    && opened.usedSystemEncoding == (accepted && i == 3)
+                    && opened.usedSystemEncoding == batch.usedSystemEncoding,
+                    QStringLiteral("workspace and batch reader agree on encoding sample %1").arg(i), out)) return false;
+        if (accepted) {
+            const QString decoded = i == 3 ? systemText : QString::fromUtf8(prefix + utf8 + suffix);
+            if (!expect(*batch.text == decoded && workspace.document().title == SimaiDocument::fromText(decoded).title,
+                        QStringLiteral("decoded title is preserved in both paths"), out)) return false;
+        } else if (!expect(workspace.snapshot().revision == before && opened.error == "decode_failed",
+                           QStringLiteral("malformed input leaves the project untouched"), out)) return false;
+    }
+    return true;
 }
 
 bool verifyOpenSaveAndSaveAs(QTextStream& out)
@@ -345,7 +383,8 @@ bool verifySavedFieldsAndDifficultyStructure(QTextStream& out)
 int main()
 {
     QTextStream out(stderr);
-    if (!verifyOpenSaveAndSaveAs(out)
+    if (!verifyChartDecoding(out)
+        || !verifyOpenSaveAndSaveAs(out)
         || !verifySavedFieldsAndDifficultyStructure(out)
         || !verifyOpenAcceptsEmptyInoteFile(out)
         || !verifyOpenFileTypes(out)
