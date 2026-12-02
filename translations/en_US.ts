@@ -1949,10 +1949,6 @@ Restore the backup from %1?</translation>
         <source>Rendering the export frames failed.</source>
         <translation>Rendering the export frames failed.</translation>
     </message>
-    <message id="dialog.video_export.error.size_limit_too_small">
-        <source>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</source>
-        <translation>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</translation>
-    </message>
     <message id="dialog.video_export.error.audio_failed">
         <source>Could not generate the export audio track.</source>
         <translation>Could not generate the export audio track.</translation>
@@ -2109,17 +2105,21 @@ Restore the backup from %1?</translation>
         <source>Quality</source>
         <translation>Quality</translation>
     </message>
+    <message id="dialog.video_export.quality_level.manual">
+        <source>Manual</source>
+        <translation>Manual</translation>
+    </message>
     <message id="dialog.video_export.quality_level.high">
         <source>High</source>
         <translation>High</translation>
     </message>
     <message id="dialog.video_export.quality_level.small">
-        <source>Compact</source>
-        <translation>Compact</translation>
+        <source>Low</source>
+        <translation>Low</translation>
     </message>
     <message id="dialog.video_export.quality_level.standard">
-        <source>Standard</source>
-        <translation>Standard</translation>
+        <source>Medium</source>
+        <translation>Medium</translation>
     </message>
     <message id="dialog.video_export.range.end">
         <source>End</source>
@@ -2129,29 +2129,9 @@ Restore the backup from %1?</translation>
         <source>Start</source>
         <translation>Start</translation>
     </message>
-    <message id="dialog.video_export.rate_mode">
-        <source>Export strategy</source>
-        <translation>Export strategy</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.bitrate">
-        <source>Bitrate</source>
-        <translation>Bitrate</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.file_size">
-        <source>Size limit</source>
-        <translation>Size limit</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.quality">
-        <source>Quality first</source>
-        <translation>Quality first</translation>
-    </message>
     <message id="dialog.video_export.resolution">
         <source>Resolution</source>
         <translation>Resolution</translation>
-    </message>
-    <message id="dialog.video_export.size_limit">
-        <source>Size limit</source>
-        <translation>Size limit</translation>
     </message>
     <message id="dialog.video_export.title">
         <source>Export Video</source>

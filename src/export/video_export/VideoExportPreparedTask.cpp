@@ -410,7 +410,7 @@ VideoExportResult VideoExportController::exportPreparedTask(
     exportTimer.start();
     appendVideoExportLog(
         QStringLiteral("export_begin"),
-        QStringLiteral("output=%1 chart=%2 media=%3 track=%4 skin=%5 notes=%6 start=%7 duration=%8 size=%9x%10 fps=%11 rateMode=%12 quality=%13 sizeLimitMb=%14 videoKbps=%15 audioKbps=%16")
+        QStringLiteral("output=%1 chart=%2 media=%3 track=%4 skin=%5 notes=%6 start=%7 duration=%8 size=%9x%10 fps=%11 rateMode=%12 quality=%13 videoKbps=%14 audioKbps=%15")
             .arg(task.outputPath, task.chartPath, task.backgroundMediaPath, task.trackPath, task.skinDirectory)
             .arg(task.noteMarkers.size())
             .arg(task.exportStartSeconds, 0, 'f', 6)
@@ -420,7 +420,6 @@ VideoExportResult VideoExportController::exportPreparedTask(
             .arg(task.fps)
             .arg(miacode::video_export::videoRateModeToken(task.encoding.mode))
             .arg(miacode::video_export::videoQualityLevelToken(task.encoding.quality))
-            .arg(task.encoding.sizeLimitMb)
             .arg(task.encoding.videoBitrateKbps)
             .arg(task.audioBitrateKbps)
     );
@@ -586,24 +585,8 @@ VideoExportResult VideoExportController::exportPreparedTask(
     rateInputs.width = frameWidth;
     rateInputs.height = frameHeight;
     rateInputs.fps = task.fps;
-    rateInputs.videoFrameCount = frameCount;
-    rateInputs.seconds = timing.outputSeconds;
     rateInputs.audioKbps = miacode::video_export::normalizedVideoExportAudioBitrateKbps(task.audioBitrateKbps);
     rateInputs.encoder = miacode::video_export::plannedVideoEncoder();
-    miacode::video_export::VideoRatePlan ratePlan =
-        miacode::video_export::planVideoRate(task.encoding, rateInputs);
-    const auto failSizeBudget = [&]() {
-        result.message = QString::fromLatin1(miacode::video_export::kVideoExportSizeBudgetTooSmallMessage);
-        result.details = withExportLogPath(QStringLiteral("sizeLimitMb=%1 seconds=%2 audioKbps=%3")
-            .arg(task.encoding.sizeLimitMb)
-            .arg(rateInputs.seconds, 0, 'f', 3)
-            .arg(rateInputs.audioKbps));
-        appendVideoExportLog(QStringLiteral("fail_size_budget"), result.details);
-        return result;
-    };
-    if (producesMp4 && !ratePlan.valid) {
-        return failSizeBudget();
-    }
     const QString videoOutputPath = videoExportPathWithSuffix(task.outputPath, QStringLiteral("mp4"));
     const QString wavOutputPath = videoExportPathWithSuffix(task.outputPath, QStringLiteral("wav"));
     const QString remuxStagePath = producesMp4
@@ -739,8 +722,7 @@ VideoExportResult VideoExportController::exportPreparedTask(
         return result;
     }
 
-    // The final audio is encoded on its own first: a size limit budgets the video
-    // from the exact audio bytes, and the video pass only muxes the track.
+    // Encode the final audio once; the video pass only muxes it.
     const QString encodedAudioPath = QDir(tempDir.path()).filePath(QStringLiteral("export_audio.m4a"));
     qint64 audioEncodeElapsedMs = 0;
     if (!renderFinalAudioTrack(
@@ -759,14 +741,11 @@ VideoExportResult VideoExportController::exportPreparedTask(
             &audioEncodeElapsedMs)) {
         return result;
     }
-    rateInputs.audioBytes = QFileInfo(encodedAudioPath).size();
-    ratePlan = miacode::video_export::planVideoRate(task.encoding, rateInputs);
-    if (!ratePlan.valid) {
-        return failSizeBudget();
-    }
+    const miacode::video_export::VideoRatePlan ratePlan =
+        miacode::video_export::planVideoRate(task.encoding, rateInputs);
     appendVideoExportLog(
         QStringLiteral("rate_plan"),
-        QStringLiteral("mode=%1 quality=%2 control=%3 videoKbps=%4 maxRateKbps=%5 bufSizeKbps=%6 audioKbps=%7 audioBytes=%8 sizeLimitBytes=%9 estimatedBytes=%10 seconds=%11 frames=%12 plannedEncoder=%13")
+        QStringLiteral("mode=%1 quality=%2 control=%3 videoKbps=%4 maxRateKbps=%5 bufSizeKbps=%6 audioKbps=%7 audioBytes=%8 seconds=%9 frames=%10 plannedEncoder=%11")
             .arg(miacode::video_export::videoRateModeToken(ratePlan.mode))
             .arg(miacode::video_export::videoQualityLevelToken(ratePlan.quality))
             .arg(miacode::video_export::videoRateControlToken(ratePlan.control))
@@ -774,10 +753,8 @@ VideoExportResult VideoExportController::exportPreparedTask(
             .arg(ratePlan.maxRateKbps)
             .arg(ratePlan.bufSizeKbps)
             .arg(ratePlan.audioKbps)
-            .arg(rateInputs.audioBytes)
-            .arg(ratePlan.sizeLimitBytes)
-            .arg(ratePlan.estimatedBytes)
-            .arg(rateInputs.seconds, 0, 'f', 3)
+            .arg(QFileInfo(encodedAudioPath).size())
+            .arg(timing.outputSeconds, 0, 'f', 3)
             .arg(frameCount)
             .arg(rateInputs.encoder));
 
@@ -2327,16 +2304,6 @@ VideoExportResult VideoExportController::exportPreparedTask(
     }
     const qint64 remuxElapsedMs = remuxTimer.elapsed();
     const qint64 videoOutputBytes = QFileInfo(remuxStagePath).size();
-    if (ratePlan.sizeLimitBytes > 0 && videoOutputBytes > ratePlan.sizeLimitBytes) {
-        // The file is still delivered. The encoder ignored its VBV bound, so its
-        // profile in VideoExportEncoderProfiles.cpp needs correcting.
-        appendVideoExportLog(
-            QStringLiteral("size_cap_exceeded"),
-            QStringLiteral("codec=%1 limitBytes=%2 actualBytes=%3")
-                .arg(encoderConfig.codec)
-                .arg(ratePlan.sizeLimitBytes)
-                .arg(videoOutputBytes));
-    }
 
     qint64 wavFinalizeElapsedMs = 0;
     if (producesWav) {
@@ -2400,18 +2367,15 @@ VideoExportResult VideoExportController::exportPreparedTask(
     setProgressPercent(100, QStringLiteral("Export completed."));
     result.success = true;
     result.message = QStringLiteral("ok");
-    // What the page promised against what was written.
     appendVideoExportLog(
         QStringLiteral("encoding_report"),
-        QStringLiteral("codec=%1 rate=%2 videoKbps=%3 audioKbps=%4 frames=%5 limitBytes=%6 estimatedBytes=%7 actualBytes=%8")
+        QStringLiteral("codec=%1 rate=%2 videoKbps=%3 audioKbps=%4 frames=%5 actualBytes=%6")
             .arg(encoderConfig.codec)
             .arg(miacode::video_export::videoRateControlToken(encoderConfig.rateControl))
             .arg(encoderConfig.rateControl == miacode::video_export::VideoRateControl::ConstantQuality
                      ? 0 : ratePlan.videoKbps)
             .arg(ratePlan.audioKbps)
             .arg(frameCount)
-            .arg(ratePlan.sizeLimitBytes)
-            .arg(ratePlan.estimatedBytes)
             .arg(videoOutputBytes));
     appendVideoExportLog(
         QStringLiteral("stage_timing_summary"),

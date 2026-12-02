@@ -11,7 +11,6 @@
 #include "core/scene/PreviewSfxAssets.h"
 #include "core/video/PreviewRenderSettings.h"
 #include "app/services/VideoExportPreferences.h"
-#include "export/video_export/VideoExportAudioRenderPlan.h"
 #include "export/video_export/VideoExportSettings.h"
 #include "export/video_export/FontLibrary.h"
 #include "app/services/UserFontLibrary.h"
@@ -110,7 +109,6 @@ ExportSession::ExportSession(miacode::ShellNotifications& notifications,
     // another transport action); it announces that through the presentation.
     connect(&notifications, &miacode::ShellNotifications::presentationChanged,
             this, &ExportSession::introPreviewStateChanged);
-    // The size estimate follows everything that feeds planVideoRate.
     const auto emitEstimateIfUnblocked = [this]() {
         if (!suppressEstimateSignal_) {
             emit estimateChanged();
@@ -119,6 +117,7 @@ ExportSession::ExportSession(miacode::ShellNotifications& notifications,
     connect(this, &ExportSession::outputChanged, this, emitEstimateIfUnblocked);
     connect(this, &ExportSession::rangeChanged, this, emitEstimateIfUnblocked);
     connect(this, &ExportSession::introChanged, this, emitEstimateIfUnblocked);
+    connect(this, &ExportSession::preparationPendingChanged, this, emitEstimateIfUnblocked);
     connect(this, &ExportSession::rangeChanged, this, [this]() {
         if (rangePlaybackEnabled_ && !hasPendingSelectionRangeExport_) {
             emit playbackRangeRequested(true, exportStartSeconds(), exportEndSeconds());
@@ -199,35 +198,26 @@ namespace {
 using miacode::video_export::VideoQualityLevel;
 using miacode::video_export::VideoRateMode;
 
-// Page order of the rate-control and quality combos.
-constexpr VideoRateMode kRateModeOrder[] = {VideoRateMode::Quality, VideoRateMode::FileSize, VideoRateMode::Bitrate};
+// The last entry in the page's quality menu enables manual bitrate.
 constexpr VideoQualityLevel kQualityLevelOrder[] = {
-    VideoQualityLevel::High, VideoQualityLevel::Standard, VideoQualityLevel::Small};
+    VideoQualityLevel::Small, VideoQualityLevel::Standard, VideoQualityLevel::High};
+constexpr int kManualQualityIndex = static_cast<int>(std::size(kQualityLevelOrder));
 
 }  // namespace
 
-QVariantList ExportSession::rateModeOptions() const
-{
-    return {QVariantMap{{"value", 0}, {"label", qtTrId("dialog.video_export.rate_mode.quality")}},
-            QVariantMap{{"value", 1}, {"label", qtTrId("dialog.video_export.rate_mode.file_size")}},
-            QVariantMap{{"value", 2}, {"label", qtTrId("dialog.video_export.rate_mode.bitrate")}}};
-}
-
 QVariantList ExportSession::qualityLevelOptions() const
 {
-    return {QVariantMap{{"value", 0}, {"label", qtTrId("dialog.video_export.quality_level.high")}},
+    return {QVariantMap{{"value", 0}, {"label", qtTrId("dialog.video_export.quality_level.small")}},
             QVariantMap{{"value", 1}, {"label", qtTrId("dialog.video_export.quality_level.standard")}},
-            QVariantMap{{"value", 2}, {"label", qtTrId("dialog.video_export.quality_level.small")}}};
-}
-
-int ExportSession::rateModeIndex() const
-{
-    return static_cast<int>(std::find(std::begin(kRateModeOrder), std::end(kRateModeOrder), task_.encoding.mode)
-                            - std::begin(kRateModeOrder));
+            QVariantMap{{"value", 2}, {"label", qtTrId("dialog.video_export.quality_level.high")}},
+            QVariantMap{{"value", kManualQualityIndex}, {"label", qtTrId("dialog.video_export.quality_level.manual")}}};
 }
 
 int ExportSession::qualityLevelIndex() const
 {
+    if (task_.encoding.mode == VideoRateMode::Bitrate) {
+        return kManualQualityIndex;
+    }
     return static_cast<int>(
         std::find(std::begin(kQualityLevelOrder), std::end(kQualityLevelOrder), task_.encoding.quality)
         - std::begin(kQualityLevelOrder));
@@ -235,18 +225,13 @@ int ExportSession::qualityLevelIndex() const
 
 double ExportSession::estimatedSizeBytes() const
 {
+    if (!hasSeededTask_ || preparationPending_ || !unavailableReason_.isEmpty()) {
+        return -1.0;
+    }
     const VideoExportTask task = requestedTaskSettings();
-    const miacode::video_export::VideoExportTiming timing = miacode::video_export::videoExportTiming(task);
-    miacode::video_export::VideoRateInputs inputs;
-    inputs.width = task.outputWidth;
-    inputs.height = task.outputHeight;
-    inputs.fps = task.fps;
-    inputs.videoFrameCount = timing.outputFrameCount;
-    inputs.seconds = timing.outputSeconds;
-    inputs.audioKbps = miacode::video_export::normalizedVideoExportAudioBitrateKbps(task.audioBitrateKbps);
-    inputs.encoder = miacode::video_export::plannedVideoEncoder();
-    const miacode::video_export::VideoRatePlan plan = miacode::video_export::planVideoRate(task.encoding, inputs);
-    return plan.valid ? static_cast<double>(plan.estimatedBytes) : -1.0;
+    const QString encoder = task.encoding.mode == VideoRateMode::Quality
+        ? miacode::video_export::plannedVideoEncoder() : QString();
+    return static_cast<double>(miacode::video_export::estimateVideoExportSizeBytes(task, encoder));
 }
 
 int ExportSession::introBackgroundModeIndex() const
@@ -1431,30 +1416,16 @@ void ExportSession::applyEncodingSettings(const miacode::video_export::VideoEnco
     savePreferences();
 }
 
-void ExportSession::setRateModeIndex(int index)
-{
-    if (index < 0 || index >= static_cast<int>(std::size(kRateModeOrder))) {
-        return;
-    }
-    miacode::video_export::VideoEncodingSettings encoding = task_.encoding;
-    encoding.mode = kRateModeOrder[index];
-    applyEncodingSettings(encoding);
-}
-
 void ExportSession::setQualityLevelIndex(int index)
 {
-    if (index < 0 || index >= static_cast<int>(std::size(kQualityLevelOrder))) {
+    if (index < 0 || index > kManualQualityIndex) {
         return;
     }
     miacode::video_export::VideoEncodingSettings encoding = task_.encoding;
-    encoding.quality = kQualityLevelOrder[index];
-    applyEncodingSettings(encoding);
-}
-
-void ExportSession::setSizeLimitMb(int megabytes)
-{
-    miacode::video_export::VideoEncodingSettings encoding = task_.encoding;
-    encoding.sizeLimitMb = megabytes;
+    encoding.mode = index == kManualQualityIndex ? VideoRateMode::Bitrate : VideoRateMode::Quality;
+    if (index != kManualQualityIndex) {
+        encoding.quality = kQualityLevelOrder[index];
+    }
     applyEncodingSettings(encoding);
 }
 

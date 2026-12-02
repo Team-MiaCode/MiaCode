@@ -9,6 +9,12 @@ import MiaCode.UI
 Rectangle {
     id: root
 
+    function formatSize(bytes) {
+        if (bytes < 1e6) return Math.max(1, Math.round(bytes / 1e3)) + " KB"
+        if (bytes < 1e9) return (bytes / 1e6).toFixed(1) + " MB"
+        return (bytes / 1e9).toFixed(2) + " GB"
+    }
+
     required property var pages
     required property var previewSession
     required property var previewSettings
@@ -844,16 +850,8 @@ Rectangle {
                         }
 
                         LabeledCombo {
+                            objectName: "exportQualityCombo"
                             Layout.fillWidth: true
-                            label: qsTrId("dialog.video_export.rate_mode")
-                            enabled: !!root.session && root.session.outputModeIndex !== 1
-                            options: root.session ? root.session.rateModeOptions : []
-                            currentValue: root.session ? root.session.rateModeIndex : 0
-                            onPicked: function(value) { if (root.session) root.session.rateModeIndex = value }
-                        }
-                        LabeledCombo {
-                            Layout.fillWidth: true
-                            visible: !!root.session && root.session.rateModeIndex === 0
                             label: qsTrId("dialog.video_export.quality_level")
                             enabled: !!root.session && root.session.outputModeIndex !== 1
                             options: root.session ? root.session.qualityLevelOptions : []
@@ -861,23 +859,12 @@ Rectangle {
                             onPicked: function(value) { if (root.session) root.session.qualityLevelIndex = value }
                         }
                         LabeledFocusSlider {
+                            objectName: "exportVideoBitrateSlider"
                             Layout.fillWidth: true
-                            visible: !!root.session && root.session.rateModeIndex === 1
-                            label: qsTrId("dialog.video_export.size_limit")
-                            enabled: !!root.session && root.session.outputModeIndex !== 1
-                            from: root.session ? root.session.sizeLimitMinMb : 5
-                            to: root.session ? root.session.sizeLimitMaxMb : 1000
-                            focusFrom: 20
-                            focusTo: 200
-                            value: root.session ? root.session.sizeLimitMb : 100
-                            unit: "MB"
-                            onMoved: function(value) { if (root.session) root.session.sizeLimitMb = Math.round(value) }
-                        }
-                        LabeledFocusSlider {
-                            Layout.fillWidth: true
-                            visible: !!root.session && root.session.rateModeIndex === 2
+                            visible: !!root.session && root.session.qualityLevelIndex === 3
                             label: qsTrId("dialog.video_export.video_bitrate")
                             enabled: !!root.session && root.session.outputModeIndex !== 1
+                                     && root.session.qualityLevelIndex === 3
                             from: root.session ? root.session.videoBitrateMinMbps : 0.1
                             to: root.session ? root.session.videoBitrateMaxMbps : 100
                             focusFrom: 1
@@ -887,15 +874,14 @@ Rectangle {
                             decimals: -1
                             onMoved: function(value) { if (root.session) root.session.videoBitrateMbps = value }
                         }
-                        // One line, the same number the encoder is planned with. Batch
-                        // exports have one size per chart, so they show none.
                         Text {
+                            objectName: "exportEstimatedSizeLabel"
                             readonly property real bytes: root.session ? root.session.estimatedSizeBytes : -1
                             visible: !!root.session && root.session.activeTab === "export"
                                      && root.session.outputModeIndex !== 1
                             text: qsTrId("dialog.video_export.estimated_size")
-                                .arg(bytes >= 0 ? (bytes / 1e6).toFixed(1) + " MB" : "—")
-                            color: bytes >= 0 ? Theme.colors.text.secondary : Theme.colors.danger.primary
+                                .arg(bytes >= 0 ? root.formatSize(bytes) : "—")
+                            color: Theme.colors.text.secondary
                             font.family: Theme.uiFont
                             font.pixelSize: Theme.secondaryFontSize
                         }
@@ -1032,12 +1018,7 @@ Rectangle {
                 Item { Layout.fillWidth: true }
                 AppButton {
                     text: root.session && root.session.exportRunning ? qsTrId("video_export.cancel_export") : qsTrId("video_export.start_export")
-                    // A size limit that cannot hold the audio blocks a single MP4 export.
-                    enabled: !!root.session && (root.session.exportRunning
-                             || (root.settingsAvailable
-                                 && (root.session.activeTab === "batch"
-                                     || root.session.outputModeIndex === 1
-                                     || root.session.estimatedSizeBytes >= 0)))
+                    enabled: !!root.session && (root.session.exportRunning || root.settingsAvailable)
                     emphasized: !(root.session && root.session.exportRunning)
                     onClicked: {
                         if (!root.session) return

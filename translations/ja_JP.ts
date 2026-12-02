@@ -1949,10 +1949,6 @@ Restore the backup from %1?</source>
         <source>Rendering the export frames failed.</source>
         <translation>出力映像のレンダリングに失敗しました。</translation>
     </message>
-    <message id="dialog.video_export.error.size_limit_too_small">
-        <source>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</source>
-        <translation>サイズ上限ではこのエクスポートの音声が収まりません。上限を上げるか、音声ビットレートを下げてください。</translation>
-    </message>
     <message id="dialog.video_export.error.audio_failed">
         <source>Could not generate the export audio track.</source>
         <translation>出力用の音声トラックを生成できませんでした。</translation>
@@ -2109,17 +2105,21 @@ Restore the backup from %1?</source>
         <source>Quality</source>
         <translation>画質</translation>
     </message>
+    <message id="dialog.video_export.quality_level.manual">
+        <source>Manual</source>
+        <translation>手動</translation>
+    </message>
     <message id="dialog.video_export.quality_level.high">
         <source>High</source>
         <translation>高</translation>
     </message>
     <message id="dialog.video_export.quality_level.small">
-        <source>Compact</source>
-        <translation>軽量</translation>
+        <source>Low</source>
+        <translation>低</translation>
     </message>
     <message id="dialog.video_export.quality_level.standard">
-        <source>Standard</source>
-        <translation>標準</translation>
+        <source>Medium</source>
+        <translation>中</translation>
     </message>
     <message id="dialog.video_export.range.end">
         <source>End</source>
@@ -2129,29 +2129,9 @@ Restore the backup from %1?</source>
         <source>Start</source>
         <translation>開始</translation>
     </message>
-    <message id="dialog.video_export.rate_mode">
-        <source>Export strategy</source>
-        <translation>エクスポート方針</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.bitrate">
-        <source>Bitrate</source>
-        <translation>ビットレート指定</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.file_size">
-        <source>Size limit</source>
-        <translation>サイズ上限</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.quality">
-        <source>Quality first</source>
-        <translation>画質優先</translation>
-    </message>
     <message id="dialog.video_export.resolution">
         <source>Resolution</source>
         <translation>解像度</translation>
-    </message>
-    <message id="dialog.video_export.size_limit">
-        <source>Size limit</source>
-        <translation>サイズ上限</translation>
     </message>
     <message id="dialog.video_export.title">
         <source>Export Video</source>

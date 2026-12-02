@@ -189,7 +189,6 @@ QJsonObject VideoExportSnapshot::toJson() const
     exportObject.insert(QStringLiteral("rate_mode"), miacode::video_export::videoRateModeToken(encoding.mode));
     exportObject.insert(
         QStringLiteral("quality_level"), miacode::video_export::videoQualityLevelToken(encoding.quality));
-    exportObject.insert(QStringLiteral("size_limit_mb"), encoding.sizeLimitMb);
     exportObject.insert(QStringLiteral("video_bitrate_kbps"), encoding.videoBitrateKbps);
     exportObject.insert(QStringLiteral("full_range_export"), fullRangeExport);
     exportObject.insert(QStringLiteral("output_path"), outputPath);
@@ -359,8 +358,6 @@ bool VideoExportSnapshot::fromJson(
         exportObject.value(QStringLiteral("rate_mode")).toString(), parsed.encoding.mode);
     parsed.encoding.quality = miacode::video_export::videoQualityLevelFromToken(
         exportObject.value(QStringLiteral("quality_level")).toString(), parsed.encoding.quality);
-    parsed.encoding.sizeLimitMb =
-        exportObject.value(QStringLiteral("size_limit_mb")).toInt(parsed.encoding.sizeLimitMb);
     parsed.encoding.videoBitrateKbps =
         exportObject.value(QStringLiteral("video_bitrate_kbps")).toInt(parsed.encoding.videoBitrateKbps);
     parsed.fullRangeExport = exportObject.value(QStringLiteral("full_range_export")).toBool(parsed.fullRangeExport);

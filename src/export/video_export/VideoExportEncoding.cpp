@@ -1,7 +1,10 @@
 #include "export/video_export/VideoExportEncoding.h"
 
 #include "audio/PreviewAudioMixConfig.h"
+#include "core/chart/ChartAssetPaths.h"
 #include "export/video_export/EncoderProbeCache.h"
+#include "export/video_export/VideoExportAudioRenderPlan.h"
+#include "export/video_export/VideoExportSettings.h"
 
 #include <QtMath>
 
@@ -18,21 +21,10 @@ constexpr double kX264BitsPerPixel[] = {0.066, 0.040, 0.0275};
 constexpr double kAmfBitsPerPixel[] = {0.114, 0.077, 0.052};
 constexpr double kMediaFoundationBitsPerPixel[] = {0.185, 0.125, 0.070};
 
-constexpr qint64 kMp4FixedOverheadBytes = 64 * 1024;
-// Sample size, chunk offset and sync entries per sample, rounded up.
-constexpr qint64 kMp4BytesPerSample = 12;
-constexpr int kAacSamplesPerFrame = 1024;
-
-qint64 bytesForKbps(qint64 kbps, double seconds)
-{
-    return qRound64(static_cast<double>(kbps) * 125.0 * seconds);
-}
-
 }  // namespace
 
 VideoEncodingSettings normalizedVideoEncodingSettings(VideoEncodingSettings settings)
 {
-    settings.sizeLimitMb = qBound(kVideoSizeLimitMinMb, settings.sizeLimitMb, kVideoSizeLimitMaxMb);
     settings.videoBitrateKbps = qBound(kVideoBitrateMinKbps, settings.videoBitrateKbps, kVideoBitrateMaxKbps);
     return settings;
 }
@@ -40,8 +32,6 @@ VideoEncodingSettings normalizedVideoEncodingSettings(VideoEncodingSettings sett
 QString videoRateModeToken(VideoRateMode mode)
 {
     switch (mode) {
-    case VideoRateMode::FileSize:
-        return QStringLiteral("file_size");
     case VideoRateMode::Bitrate:
         return QStringLiteral("bitrate");
     case VideoRateMode::Quality:
@@ -52,7 +42,7 @@ QString videoRateModeToken(VideoRateMode mode)
 
 VideoRateMode videoRateModeFromToken(const QString& token, VideoRateMode fallback)
 {
-    for (const VideoRateMode mode : {VideoRateMode::Quality, VideoRateMode::FileSize, VideoRateMode::Bitrate}) {
+    for (const VideoRateMode mode : {VideoRateMode::Quality, VideoRateMode::Bitrate}) {
         if (token.compare(videoRateModeToken(mode), Qt::CaseInsensitive) == 0) {
             return mode;
         }
@@ -89,8 +79,6 @@ QString videoRateControlToken(VideoRateControl control)
     switch (control) {
     case VideoRateControl::AverageBitrate:
         return QStringLiteral("abr");
-    case VideoRateControl::CappedBitrate:
-        return QStringLiteral("capped");
     case VideoRateControl::ConstantQuality:
     default:
         return QStringLiteral("cq");
@@ -113,48 +101,152 @@ QString plannedVideoEncoder()
 {
     const auto cache = encoderProbeCache();
     const QString preferred = cache ? cache->preferredHardwareEncoder().trimmed().toLower() : QString();
-    return preferred.isEmpty() ? QStringLiteral("libx264") : preferred;
+    if (!preferred.isEmpty()) {
+        return preferred;
+    }
+#ifdef Q_OS_MACOS
+    return QStringLiteral("h264_videotoolbox");
+#else
+    return QStringLiteral("libx264");
+#endif
 }
 
-qint64 estimatedMp4OverheadBytes(int videoFrameCount, double seconds)
+qint64 estimateMp4SizeBytes(qint64 videoKbps, int audioKbps, int videoFrameCount, int fps)
 {
-    const double audioFrames = std::ceil(
-        qMax(0.0, seconds) * miacode::preview_audio::kMixSampleRate / kAacSamplesPerFrame);
-    return kMp4FixedOverheadBytes
-        + kMp4BytesPerSample * (qMax(0, videoFrameCount) + static_cast<qint64>(audioFrames));
+    if (videoKbps <= 0 || audioKbps <= 0 || videoFrameCount <= 0 || fps <= 0) {
+        return -1;
+    }
+    const double videoSeconds = static_cast<double>(videoFrameCount) / fps;
+    constexpr int kAacSamplesPerPacket = 1024;
+    // AAC rounds to complete packets and includes one encoder-delay packet.
+    const qint64 audioPackets = static_cast<qint64>(std::ceil(
+        videoSeconds * miacode::preview_audio::kMixSampleRate / kAacSamplesPerPacket)) + 1;
+    const double audioSeconds = static_cast<double>(audioPackets * kAacSamplesPerPacket)
+        / miacode::preview_audio::kMixSampleRate;
+    const qint64 payloadBytes = qRound64(125.0 * (videoKbps * videoSeconds + audioKbps * audioSeconds));
+    // MP4 headers, sample-size/chunk-offset tables and video sync entries.
+    const qint64 keyframes = (static_cast<qint64>(videoFrameCount) + fps * kVideoGopSeconds - 1)
+        / (fps * kVideoGopSeconds);
+    const qint64 overheadBytes = 2048 + 8 * (videoFrameCount + audioPackets) + 4 * keyframes;
+    return payloadBytes + overheadBytes;
+}
+
+namespace {
+
+struct QualitySizeProfile {
+    double chartKbps = 0.0;
+    double videoKbps = 0.0;
+};
+
+QualitySizeProfile qualitySizeProfile(VideoQualityLevel quality, const QString& encoder)
+{
+    // 1080-square @ 60 fps, two taps/second, still background. VideoToolbox's
+    // q:v scale differs from CRF. Calibrated with actual exports, 2026-12-02.
+    // videoKbps is the additional moving-background cost at the same settings.
+    if (encoder.endsWith(QLatin1String("_videotoolbox"))) {
+        constexpr QualitySizeProfile profiles[] = {{2200.0, 3300.0}, {1200.0, 1140.0}, {650.0, 420.0}};
+        return profiles[static_cast<int>(quality)];
+    }
+    // The earlier mixed-content reference represents denser charts with a PV.
+    // Keep its encoder/quality ratios, using the measured still-chart baseline.
+    const double chartKbps = qualityLevelReferenceKbps(quality, 1080, 1080, 60, encoder) * 0.25;
+    return {chartKbps, chartKbps * 0.75};
+}
+
+double noteActivity(const VideoExportTask& task, double bodySeconds)
+{
+    if (bodySeconds <= 0.0) {
+        return 0.0;
+    }
+    const double start = task.exportStartSeconds;
+    const double end = start + bodySeconds;
+    double events = 0.0;
+    for (const auto& marker : task.noteMarkers) {
+        const bool slide = marker.type == QLatin1String("slide");
+        const bool wifi = marker.type == QLatin1String("wifi");
+        const bool hold = marker.type == QLatin1String("hold");
+        const bool touchHold = marker.type == QLatin1String("touch_hold");
+        if (marker.second >= start && marker.second < end) {
+            // Tracks and held bodies change more pixels than a tap sprite.
+            double weight = 1.0;
+            if (wifi) {
+                weight = 3.0;
+            } else if (slide) {
+                weight = 2.0;
+            } else if (touchHold) {
+                weight = 1.5;
+            } else if (hold) {
+                weight = 1.25;
+            }
+            events += weight + (marker.isFirework ? 0.5 : 0.0);
+        }
+        if ((slide || wifi || hold || touchHold) && marker.endSecond > marker.second) {
+            const double visibleSeconds = qMax(0.0, qMin(end, marker.endSecond) - qMax(start, marker.second));
+            events += visibleSeconds * 0.5;
+        }
+    }
+    return events / bodySeconds;
+}
+
+qint64 estimatedQualityVideoKbps(const VideoExportTask& task, const VideoExportTiming& timing,
+                               const QString& encoder)
+{
+    const int introFrames = qMin(timing.outputFrameCount, timing.introFrameCount);
+    const int leadFrames = qMin(timing.outputFrameCount - introFrames, qRound(timing.leadInSeconds * task.fps));
+    const int bodyFrames = timing.outputFrameCount - introFrames - leadFrames;
+    const double bodySeconds = static_cast<double>(bodyFrames) / task.fps;
+    const double activity = noteActivity(task, bodySeconds);
+    const double fieldScale = static_cast<double>(qMin(task.outputWidth, task.outputHeight)) / 1080.0;
+    const double mediaScale = std::sqrt(static_cast<double>(task.outputWidth) * task.outputHeight) / 1080.0;
+    // Temporal prediction reuses most pixels: neither pixel area nor FPS scales
+    // bitrate linearly. Keep the static image floor separate from moving notes.
+    const double frameRateScale = std::pow(static_cast<double>(task.fps) / 60.0, 0.6);
+    const double codecScale = encoder.startsWith(QLatin1String("hevc_")) ? 0.75 : 1.0;
+    const auto profile = qualitySizeProfile(task.encoding.quality, encoder);
+    const double reference = profile.chartKbps * frameRateScale * codecScale;
+    const bool hasVideo = miacode::chart_assets::isVideoBackgroundPath(task.backgroundMediaPath);
+    const bool hasImage = !task.backgroundMediaPath.isEmpty() && !hasVideo;
+    // Still artwork adds keyframe detail even when none of its pixels move.
+    const double staticRate = reference * mediaScale * (hasImage ? 0.36 : 0.16);
+    constexpr double kReferenceNotesPerSecond = 2.0;
+    const double notesRate = reference * fieldScale * 0.84 * activity / kReferenceNotesPerSecond;
+    const double mediaRate = hasVideo ? profile.videoKbps * frameRateScale * codecScale * mediaScale : 0.0;
+    const double introRate = reference * mediaScale * 0.75
+        + (task.intro.pvPreview ? mediaRate : 0.0);
+    const double averageRate = (introFrames * introRate + leadFrames * staticRate
+        + bodyFrames * (staticRate + notesRate + mediaRate)) / timing.outputFrameCount;
+    return qMax<qint64>(1, qRound64(averageRate));
+}
+
+}  // namespace
+
+qint64 estimateVideoExportSizeBytes(const VideoExportTask& task, const QString& encoder)
+{
+    if (task.outputWidth <= 0 || task.outputHeight <= 0 || task.fps <= 0) {
+        return -1;
+    }
+    const auto timing = videoExportTiming(task);
+    const auto encoding = normalizedVideoEncodingSettings(task.encoding);
+    const qint64 videoKbps = encoding.mode == VideoRateMode::Bitrate
+        ? encoding.videoBitrateKbps : estimatedQualityVideoKbps(task, timing, encoder);
+    return estimateMp4SizeBytes(videoKbps, normalizedVideoExportAudioBitrateKbps(task.audioBitrateKbps),
+                                timing.outputFrameCount, task.fps);
 }
 
 VideoRatePlan planVideoRate(const VideoEncodingSettings& requested, const VideoRateInputs& inputs)
 {
     const VideoEncodingSettings settings = normalizedVideoEncodingSettings(requested);
-    const double seconds = qMax(0.001, inputs.seconds);
-    const qint64 audioBytes = inputs.audioBytes >= 0 ? inputs.audioBytes : bytesForKbps(inputs.audioKbps, seconds);
-    const qint64 overheadBytes = estimatedMp4OverheadBytes(inputs.videoFrameCount, seconds);
 
     VideoRatePlan plan;
     plan.mode = settings.mode;
     plan.quality = settings.quality;
     plan.audioKbps = inputs.audioKbps;
     switch (settings.mode) {
-    case VideoRateMode::FileSize: {
-        plan.control = VideoRateControl::CappedBitrate;
-        plan.sizeLimitBytes = static_cast<qint64>(settings.sizeLimitMb) * 1000 * 1000;
-        // With maxrate = bufsize = T the encoder writes at most T x (seconds + 1) bits.
-        const qint64 videoBytes = plan.sizeLimitBytes - audioBytes - overheadBytes;
-        plan.videoKbps = videoBytes > 0
-            ? static_cast<qint64>(std::floor(static_cast<double>(videoBytes) * 8.0 / 1000.0 / (seconds + 1.0)))
-            : 0;
-        plan.maxRateKbps = plan.videoKbps;
-        plan.bufSizeKbps = plan.videoKbps;
-        plan.valid = plan.videoKbps >= kVideoBudgetMinKbps;
-        break;
-    }
     case VideoRateMode::Bitrate:
         plan.control = VideoRateControl::AverageBitrate;
         plan.videoKbps = settings.videoBitrateKbps;
         plan.maxRateKbps = qRound64(plan.videoKbps * 1.5);
         plan.bufSizeKbps = plan.videoKbps * 2;
-        plan.valid = true;
         break;
     case VideoRateMode::Quality:
     default:
@@ -163,11 +255,7 @@ VideoRatePlan planVideoRate(const VideoEncodingSettings& requested, const VideoR
             settings.quality, inputs.width, inputs.height, inputs.fps, inputs.encoder);
         plan.maxRateKbps = qRound64(plan.videoKbps * 1.5);
         plan.bufSizeKbps = plan.videoKbps * 2;
-        plan.valid = true;
         break;
-    }
-    if (plan.valid) {
-        plan.estimatedBytes = bytesForKbps(plan.videoKbps, seconds) + audioBytes + overheadBytes;
     }
     return plan;
 }
