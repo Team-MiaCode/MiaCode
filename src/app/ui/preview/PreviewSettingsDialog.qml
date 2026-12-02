@@ -132,7 +132,7 @@ AppDialog {
                 Text {
                     Layout.fillWidth: true
                     text: root.pageTitles[root.currentPageIndex] || root.title
-                    font.family: Theme.uiFont
+                    font.family: Theme.uiHeadingFont
                     font.pixelSize: Theme.uiFontSize + 8
                     font.weight: Font.DemiBold
                     color: Theme.colors.text.heading

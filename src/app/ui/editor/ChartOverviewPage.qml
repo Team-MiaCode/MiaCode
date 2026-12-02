@@ -176,7 +176,7 @@ Item {
             visible: root.displayTitle.length > 0
             text: root.displayTitle
             color: Theme.colors.text.heading
-            font.family: Theme.uiFont
+            font.family: Theme.uiHeadingFont
             font.pixelSize: 18
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter

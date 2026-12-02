@@ -109,7 +109,7 @@ Item {
 
         FontMetrics {
             id: calendarMetrics
-            font.family: Theme.uiFont
+            font.family: Theme.uiHeadingFont
             font.pixelSize: Theme.uiFontSize
             font.weight: Font.DemiBold
         }

@@ -4,6 +4,7 @@
 #include "app/runtime/Shared.h"
 #include "AppVersion.h"
 #include "app/services/PreferenceDocument.h"
+#include "app/ui/preferences/LocaleService.h"
 #include "app/ui/theme/ThemeVariantResolver.h"
 
 #include <QCoreApplication>
@@ -124,7 +125,8 @@ double jsonDouble(const QJsonObject& ui, const char* key, QSettings& legacy, con
 WorkbenchSettings::WorkbenchSettings(QObject* parent)
     : QObject(parent)
 {
-    uiFontFamily_ = QGuiApplication::font().family();
+    connect(&miacode::LocaleService::instance(), &miacode::LocaleService::languageChanged,
+            this, &WorkbenchSettings::uiFontFamilyChanged);
 
     // 启动时读取并约束到界面可接受范围。无 json 键时回退到旧 QSettings，供 macOS 上已有记录迁入。
     const QJsonObject ui = loadUiObject();
@@ -309,7 +311,18 @@ double WorkbenchSettings::previewMinimumWidthRatio() const { return kPreviewMini
 double WorkbenchSettings::previewMaximumWidthRatio() const { return kPreviewMaximumWidthRatio; }
 bool WorkbenchSettings::previewCanvasFreeAspect() const { return previewCanvasFreeAspect_; }
 bool WorkbenchSettings::previewHidePv() const { return previewHidePv_; }
-QString WorkbenchSettings::uiFontFamily() const { return uiFontFamily_; }
+QString WorkbenchSettings::uiFontFamily() const
+{
+#ifdef Q_OS_MACOS
+    static const bool hasHelveticaNeue = QFontDatabase::families().contains(QStringLiteral("Helvetica Neue"));
+    if (hasHelveticaNeue && miacode::LocaleService::instance().activeLanguageToken() == QStringLiteral("en")) {
+        return QStringLiteral("Helvetica Neue");
+    }
+#endif
+    return QGuiApplication::font().family();
+}
+
+QString WorkbenchSettings::uiHeadingFontFamily() const { return QGuiApplication::font().family(); }
 int WorkbenchSettings::uiScalePercent() const { return uiScalePercent_; }
 
 void WorkbenchSettings::setUiScalePercent(int percent)

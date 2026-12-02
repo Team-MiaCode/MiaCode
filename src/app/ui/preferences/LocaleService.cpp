@@ -4,6 +4,8 @@
 #include "app/ui/preferences/ApplicationMenuTranslation.h"
 
 #include <QCoreApplication>
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QQmlEngine>
 #include <QTranslator>
 
@@ -32,6 +34,7 @@ LocaleService& LocaleService::instance()
 
 LocaleService::LocaleService(QObject* parent)
     : QObject(parent)
+    , defaultUiFont_(QGuiApplication::font())
 {
 }
 
@@ -111,7 +114,33 @@ bool LocaleService::loadTranslatorForToken(const QString& token)
         ? QStringLiteral("zh")
         : (token.startsWith(QStringLiteral("ja")) ? QStringLiteral("ja")
                                                   : QStringLiteral("en"));
+    applyUiFontForToken(activeToken_);
     return true;
+}
+
+void LocaleService::applyUiFontForToken(const QString& token)
+{
+    QStringList candidates;
+    if (token == QStringLiteral("zh")) {
+        candidates = {"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"};
+    } else if (token == QStringLiteral("ja")) {
+        candidates = {"Yu Gothic UI", "Meiryo UI", "Meiryo", "Noto Sans CJK JP"};
+    }
+
+    // Start from the platform font so switching to English restores its family and metrics.
+    QFont font = defaultUiFont_;
+    if (!candidates.isEmpty()) {
+        const QStringList availableFamilies = QFontDatabase::families();
+        for (const QString& family : candidates) {
+            if (availableFamilies.contains(family, Qt::CaseInsensitive)) {
+                font.setFamily(family);
+                font.setStyleStrategy(QFont::PreferAntialias);
+                font.setHintingPreference(QFont::PreferNoHinting);
+                break;
+            }
+        }
+    }
+    QGuiApplication::setFont(font);
 }
 
 }  // namespace miacode

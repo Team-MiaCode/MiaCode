@@ -126,7 +126,7 @@ Rectangle {
                 textFormat: Text.StyledText
                 color: brand.hovered || brandMenu.active
                        ? Theme.colors.text.active : Theme.colors.text.chrome
-                font.family: Theme.uiFont
+                font.family: Theme.uiHeadingFont
                 font.pixelSize: Theme.uiFontSize
                 font.bold: true
             }

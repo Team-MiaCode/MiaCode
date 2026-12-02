@@ -93,7 +93,7 @@ AbstractButton {
             visible: root.glyph.length > 0
             text: root.glyph
             color: root.glyphColor
-            font.family: Theme.uiFont
+            font.family: Theme.uiHeadingFont
             font.pixelSize: Theme.uiFontSize + 2
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter

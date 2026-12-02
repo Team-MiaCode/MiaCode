@@ -420,7 +420,7 @@ Item {
                                 text: songRow.modelData.title
                                 textFormat: Text.PlainText
                                 color: songRow.contentColor
-                                font.family: Theme.uiFont
+                                font.family: Theme.uiHeadingFont
                                 font.pixelSize: Theme.uiFontSize
                                 font.weight: Font.DemiBold
                                 verticalAlignment: Text.AlignVCenter

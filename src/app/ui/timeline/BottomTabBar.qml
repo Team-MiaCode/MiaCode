@@ -232,7 +232,7 @@ Item {
                             id: errorBadgeLabel
                             anchors.centerIn: parent
                             text: String(tab.errorCount)
-                            font.family: Theme.uiFont
+                            font.family: Theme.uiHeadingFont
                             font.pixelSize: Theme.captionFontSize
                             font.weight: Font.DemiBold
                             font.preferTypoLineMetrics: true
@@ -252,7 +252,7 @@ Item {
                             id: warningBadgeLabel
                             anchors.centerIn: parent
                             text: String(tab.warningCount)
-                            font.family: Theme.uiFont
+                            font.family: Theme.uiHeadingFont
                             font.pixelSize: Theme.captionFontSize
                             font.weight: Font.DemiBold
                             font.preferTypoLineMetrics: true

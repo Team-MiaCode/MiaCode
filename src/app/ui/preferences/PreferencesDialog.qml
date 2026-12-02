@@ -488,7 +488,7 @@ AppDialog {
                 Text {
                     Layout.fillWidth: true
                     text: root.pageTitles[root.currentPageIndex]
-                    font.family: Theme.uiFont
+                    font.family: Theme.uiHeadingFont
                     font.pixelSize: Theme.uiFontSize + 8
                     font.weight: Font.DemiBold
                     color: Theme.colors.text.heading
@@ -1088,7 +1088,7 @@ AppDialog {
                             Item { width: 1; height: parent.first ? 0 : root.sectionSpacing }
                             Text {
                                 text: parent.section
-                                font.family: Theme.uiFont
+                                font.family: Theme.uiHeadingFont
                                 font.pixelSize: Theme.uiFontSize + 1
                                 font.weight: Font.DemiBold
                                 color: Theme.colors.text.section
@@ -1326,7 +1326,7 @@ AppDialog {
                                 textFormat: Text.StyledText
                                 Accessible.name: Theme.brandName
                                 color: Theme.colors.text.active
-                                font.family: Theme.uiFont
+                                font.family: Theme.uiHeadingFont
                                 font.pixelSize: Theme.uiFontSize + 6
                                 font.bold: true
                             }

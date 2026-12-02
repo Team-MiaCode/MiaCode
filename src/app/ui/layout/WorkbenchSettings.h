@@ -42,7 +42,8 @@ class WorkbenchSettings final : public QObject
     Q_PROPERTY(double previewMaximumWidthRatio READ previewMaximumWidthRatio CONSTANT)
     Q_PROPERTY(bool previewCanvasFreeAspect READ previewCanvasFreeAspect WRITE setPreviewCanvasFreeAspect NOTIFY previewCanvasFreeAspectChanged)
     Q_PROPERTY(bool previewHidePv READ previewHidePv WRITE setPreviewHidePv NOTIFY previewHidePvChanged)
-    Q_PROPERTY(QString uiFontFamily READ uiFontFamily CONSTANT)
+    Q_PROPERTY(QString uiFontFamily READ uiFontFamily NOTIFY uiFontFamilyChanged)
+    Q_PROPERTY(QString uiHeadingFontFamily READ uiHeadingFontFamily NOTIFY uiFontFamilyChanged)
     Q_PROPERTY(int uiScalePercent READ uiScalePercent WRITE setUiScalePercent NOTIFY uiScalePercentChanged)
     Q_PROPERTY(QString themeModeToken READ themeModeToken NOTIFY themeChanged)
     Q_PROPERTY(QString lightThemeToken READ lightThemeToken NOTIFY themeChanged)
@@ -96,6 +97,7 @@ public:
     bool previewCanvasFreeAspect() const;
     bool previewHidePv() const;
     QString uiFontFamily() const;
+    QString uiHeadingFontFamily() const;
     int uiScalePercent() const;
     void setUiScalePercent(int percent);
     QString themeModeToken() const;
@@ -161,6 +163,7 @@ signals:
     void previewDetachedChanged();
     void previewCanvasFreeAspectChanged();
     void previewHidePvChanged();
+    void uiFontFamilyChanged();
     void fontSizeChanged();
     void editorSettingsChanged();
     void themeChanged();
@@ -197,7 +200,6 @@ private:
     bool previewDetached_ = false;
     bool previewCanvasFreeAspect_ = false;
     bool previewHidePv_ = false;
-    QString uiFontFamily_;
     int uiScalePercent_ = kUiScaleDefaultPercent;
     QFont codeFont_;
     int editorBlockSpacing_ = 0;

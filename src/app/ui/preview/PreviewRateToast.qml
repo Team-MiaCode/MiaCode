@@ -100,7 +100,7 @@ Item {
                 anchors.alignWhenCentered: false
                 text: qsTrId("timeline.playback_speed")
                 color: Theme.colors.text.primary
-                font.family: Theme.uiFont
+                font.family: Theme.uiHeadingFont
                 font.pixelSize: Theme.uiFontSize + 1
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
@@ -111,7 +111,7 @@ Item {
                 anchors.alignWhenCentered: false
                 text: root.percent + "%"
                 color: Theme.colors.text.heading
-                font.family: Theme.uiFont
+                font.family: Theme.uiHeadingFont
                 font.pixelSize: Theme.uiFontSize * 2
                 font.weight: Font.Bold
                 horizontalAlignment: Text.AlignHCenter

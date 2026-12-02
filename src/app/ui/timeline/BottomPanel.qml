@@ -198,7 +198,7 @@ Item {
                         text: issueRow.titleText
                         elide: Text.ElideRight
                         color: issueRow.severityColor
-                        font.family: Theme.uiFont
+                        font.family: Theme.uiHeadingFont
                         font.pixelSize: Theme.uiFontSize
                         font.weight: Font.DemiBold
                     }

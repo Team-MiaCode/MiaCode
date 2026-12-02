@@ -145,7 +145,7 @@ AppWindow {
                 text: (window.chartDropBridge && window.chartDropBridge.chartDocumentDrag)
                       ? qsTrId("drop_chart.preview.open_title")
                       : qsTrId("drop_chart.preview.title")
-                font.family: Theme.uiFont
+                font.family: Theme.uiHeadingFont
                 font.pixelSize: 16
             }
         }

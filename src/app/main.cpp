@@ -22,8 +22,6 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QFile>
-#include <QFont>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonDocument>
@@ -531,35 +529,9 @@ int main(int argc, char* argv[])
 #endif
     logStartupStage("gui_application_ready");
 
-    {
-        QStringList cjkUiFamilies;
-        const QString uiLanguageToken = PreferenceDocument::resolvedLanguageToken();
-        if (uiLanguageToken.startsWith(QStringLiteral("zh"))) {
-            cjkUiFamilies = QStringList{"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"};
-        } else if (uiLanguageToken.startsWith(QStringLiteral("ja"))) {
-            cjkUiFamilies = QStringList{"Yu Gothic UI", "Meiryo UI", "Meiryo", "Noto Sans CJK JP"};
-        }
-        if (!cjkUiFamilies.isEmpty()) {
-            const QStringList availableUiFamilies = QFontDatabase::families();
-            QFont cjkUiFont;
-            bool matched = false;
-            for (const QString& family : cjkUiFamilies) {
-                if (availableUiFamilies.contains(family, Qt::CaseInsensitive)) {
-                    cjkUiFont.setFamily(family);
-                    matched = true;
-                    break;
-                }
-            }
-            if (matched) {
-                cjkUiFont.setStyleStrategy(QFont::PreferAntialias);
-                cjkUiFont.setHintingPreference(QFont::PreferNoHinting);
-                app.setFont(cjkUiFont);
-            }
-        }
-    }
+    miacode::LocaleService::instance().applyResolvedLanguage();
     logStartupStage("ui_font_ready");
 
-    miacode::LocaleService::instance().applyResolvedLanguage();
     const auto clearUiTranslator = qScopeGuard([]() {
         miacode::LocaleService::instance().clearTranslator();
     });

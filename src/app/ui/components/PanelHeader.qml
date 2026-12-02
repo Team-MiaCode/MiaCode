@@ -36,7 +36,7 @@ Rectangle {
         anchors.verticalCenter: root.sidebarTitle ? undefined : parent.verticalCenter
         text: root.title
         color: root.sidebarTitle ? Theme.colors.text.heading : Theme.colors.text.primary
-        font.family: Theme.uiFont
+        font.family: root.sidebarTitle ? Theme.uiHeadingFont : Theme.uiFont
         font.pixelSize: root.sidebarTitle ? Theme.headingFontSize : Theme.uiFontSize
         font.weight: root.sidebarTitle ? Font.DemiBold : Font.Normal
         verticalAlignment: Text.AlignTop

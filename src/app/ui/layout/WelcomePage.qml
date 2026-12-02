@@ -44,7 +44,7 @@ Rectangle {
                 text: Theme.brandDisplayText
                 textFormat: Theme.miaMiaCode ? Text.RichText : Text.PlainText
                 color: Theme.colors.text.heading
-                font.family: Theme.uiFont
+                font.family: Theme.uiHeadingFont
                 font.pixelSize: 36
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
@@ -76,7 +76,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: qsTrId("cover.open_recent")
                 color: Theme.colors.text.section
-                font.family: Theme.uiFont
+                font.family: Theme.uiHeadingFont
                 font.pixelSize: Theme.sectionTitleFontSize
                 font.weight: Theme.sectionTitleFontWeight
             }

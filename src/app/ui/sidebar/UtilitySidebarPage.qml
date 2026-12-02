@@ -22,7 +22,7 @@ Rectangle {
         height: 30
         leftPadding: 8
         color: Theme.colors.text.secondary
-        font.family: Theme.uiFont
+        font.family: Theme.uiHeadingFont
         font.pixelSize: Theme.secondaryFontSize
         font.bold: true
         verticalAlignment: Text.AlignVCenter
