@@ -233,7 +233,6 @@ void ScintillaEditorBridge::publishLayout()
     const int firstVisibleLine = int(send(SCI_GETFIRSTVISIBLELINE));
     const int xOffset = int(send(SCI_GETXOFFSET));
     const int currentPos = int(send(SCI_GETCURRENTPOS));
-    const int followPos = styler_.following() ? followCaretPosition_ : -1;
     const bool scrollChanged = (lastFirstVisibleLine_ >= 0 && firstVisibleLine != lastFirstVisibleLine_)
         || (lastXOffset_ >= 0 && xOffset != lastXOffset_);
     const qreal scrollDeltaX = lastXOffset_ >= 0 ? qreal(xOffset - lastXOffset_) : 0.0;
@@ -241,18 +240,12 @@ void ScintillaEditorBridge::publishLayout()
         ? qreal(firstVisibleLine - lastFirstVisibleLine_) * height
         : 0.0;
     const bool posChanged = (lastCaretBytePos_ >= 0 && currentPos != lastCaretBytePos_);
-    const bool followPosChanged = (lastFollowCaretPos_ >= 0 && followPos >= 0 && followPos != lastFollowCaretPos_);
     const bool animateCaret = !snapCaretPending_ && !metricsChanged && !mouseDragging_
         && !imeComposing_ && !(scrollChanged && !posChanged);
-    // Playback follows the sampled audio position; interpolation belongs to manual moves.
-    const bool playbackFollow = syncController_ != nullptr && syncController_->followPlaybackActive();
-    const bool animateFollow = !playbackFollow && !snapCaretPending_ && !metricsChanged
-        && !(scrollChanged && !followPosChanged);
     snapCaretPending_ = false;
     lastFirstVisibleLine_ = firstVisibleLine;
     lastXOffset_ = xOffset;
     lastCaretBytePos_ = currentPos;
-    lastFollowCaretPos_ = followPos;
 
     cursorRectangle_ = cursor;
     currentLineRectangle_ = currentLineRect;
@@ -264,7 +257,6 @@ void ScintillaEditorBridge::publishLayout()
     if (cursorChanged || posChanged) emit caretMoved(scrollDeltaX, scrollDeltaY, animateCaret);
     if (currentLineChanged) emit currentLineRectangleChanged();
     if (followChanged) emit followVisualChanged();
-    if (followChanged || followPosChanged) emit followCaretMoved(scrollDeltaX, scrollDeltaY, animateFollow);
     if (hasActiveFocus() && (metricsChanged || cursorChanged || anchorChanged))
         QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle | Qt::ImAnchorRectangle);
 }
@@ -324,7 +316,6 @@ void ScintillaEditorBridge::resetCaretTracking()
     lastFirstVisibleLine_ = -1;
     lastXOffset_ = -1;
     lastCaretBytePos_ = -1;
-    lastFollowCaretPos_ = -1;
     ++caretResetRevision_;
     emit caretResetRevisionChanged();
 }
@@ -761,9 +752,12 @@ void ScintillaEditorBridge::applyFollow(bool reveal)
     const bool active = documentSession_ && syncController_ && syncController_->followActive()
         && syncController_->followDifficultyId() == documentSession_->currentDifficultyId()
         && syncController_->followRevision() == documentSession_->documentRevision();
-    if (active) followCaretPosition_ = syncController_->followCaret();
+    const int nextFollowCaret = active ? syncController_->followCaret() : followCaretPosition_;
+    const bool followCaretChanged = active && followCaretPosition_ != nextFollowCaret;
+    if (active) followCaretPosition_ = nextFollowCaret;
     styler_.follow(active, active ? syncController_->followStart() : 0,
                   active ? syncController_->followEnd() : 0);
+    if (followCaretChanged) polish();
     if (send(SCI_GETCARETSTYLE) != CARETSTYLE_INVISIBLE) send(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
     emit followVisualChanged();
     if (reveal && active && navigationVisible_ && syncController_->followReveal())

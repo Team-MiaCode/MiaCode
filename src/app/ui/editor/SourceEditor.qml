@@ -540,34 +540,19 @@ Rectangle {
             height: sourceArea.height
             clip: true
             z: 2
-            onXChanged: {
-                editCaret.sync(0, 0, false)
-                followCaret.sync(0, 0, false)
-            }
+            onXChanged: editCaret.sync(0, 0, false)
 
-            AnimatedCaret {
+            // Follow highlight renders via Scintilla indicators without animation;
+            // keep the follow caret bound directly to its geometry so they move together.
+            Rectangle {
                 id: followCaret
-                viewport: caretClipOverlay
+                x: sourceArea.followCursorRectangle.x - caretClipOverlay.x
+                y: sourceArea.followCursorRectangle.y
                 width: 2
                 height: sourceArea.followCursorRectangle.height
                 radius: 1
                 color: Theme.colors.accent.primary
-                visible: sourceArea.followCaretVisible
-
-                function sync(scrollDeltaX, scrollDeltaY, allowAnimate) {
-                    syncTo(sourceArea.followCursorRectangle.x - caretClipOverlay.x,
-                           sourceArea.followCursorRectangle.y,
-                           sourceArea.followCursorRectangle.height,
-                           scrollDeltaX,
-                           scrollDeltaY,
-                           allowAnimate)
-                }
-
-                onVisibleChanged: {
-                    resetMotion()
-                    if (visible)
-                        sync(0, 0, false)
-                }
+                visible: sourceArea.followCaretVisible && height > 0
             }
 
             AnimatedCaret {
@@ -639,11 +624,7 @@ Rectangle {
             }
         }
         onCaretMoved: (scrollDeltaX, scrollDeltaY, animate) => editCaret.sync(scrollDeltaX, scrollDeltaY, animate)
-        onFollowCaretMoved: (scrollDeltaX, scrollDeltaY, animate) => followCaret.sync(scrollDeltaX, scrollDeltaY, animate)
-        onCaretResetRevisionChanged: {
-            editCaret.resetMotion()
-            followCaret.resetMotion()
-        }
+        onCaretResetRevisionChanged: editCaret.resetMotion()
         onScenePositionChanged: root.editorRailSceneRevision += 1
         onSelectionChanged: {
             root.viewState.editorCursorLine = cursorLine

@@ -145,7 +145,6 @@ signals:
     void caretResetRevisionChanged();
     void currentLineRectangleChanged();
     void followVisualChanged();
-    void followCaretMoved(qreal scrollDeltaX, qreal scrollDeltaY, bool animate);
     void availabilityChanged();
     void bookmarksChanged();
     void overviewChanged();
@@ -224,7 +223,6 @@ private:
     int lastFirstVisibleLine_ = -1;
     int lastXOffset_ = -1;
     int lastCaretBytePos_ = -1;
-    int lastFollowCaretPos_ = -1;
     QRectF cursorRectangle_;
     QRectF currentLineRectangle_;
     QRectF anchorRectangle_;
