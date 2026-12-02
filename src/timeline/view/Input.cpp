@@ -25,6 +25,17 @@ double heldRate(double heldSeconds, double maxPlaybackRate)
     return accelerated > maxPlaybackRate ? maxPlaybackRate : accelerated;
 }
 
+int dominantAxisDelta(const QPoint& delta)
+{
+    if (delta.x() == 0) {
+        return delta.y();
+    }
+    if (delta.y() == 0) {
+        return delta.x();
+    }
+    return qAbs(delta.x()) >= qAbs(delta.y()) ? delta.x() : delta.y();
+}
+
 void logInteraction(const QString& action, const QString& payload = QString())
 {
     if (!miacode::debug_options::runtimeDebugOutputEnabled()) {
@@ -154,26 +165,50 @@ void TimelineItem::updateHoverTooltip(const QString& text, const QPointF& positi
     emit hoverTooltipChanged();
 }
 
+void TimelineItem::finishDrag()
+{
+    if (!dragActive_) {
+        return;
+    }
+    dragActive_ = false;
+    const double scrollValue = stateBridge_ != nullptr ? stateBridge_->horizontalScrollValue() : 0.0;
+    const double centerSecond = scrollCenter(scrollValue);
+    logInteraction(
+        QStringLiteral("drag_end"),
+        QString("scroll=%1 center_second=%2")
+            .arg(scrollValue, 0, 'f', 3)
+            .arg(centerSecond, 0, 'f', 6));
+    emit timelineDragFinished(centerSecond);
+    // Publish the final seek before replacing the fixed drag indicator with the playhead.
+    if (stateBridge_ != nullptr && followProgressEnabled()) {
+        stateBridge_->restorePlayheadIndicator(true);
+    }
+    update();
+}
+
+void TimelineItem::resetWheelScrollGesture()
+{
+    wheelScrollAxis_ = WheelScrollAxis::None;
+    wheelScrollAccumAbsX_ = 0;
+    wheelScrollAccumAbsY_ = 0;
+}
+
 void TimelineItem::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event != nullptr && event->button() == Qt::LeftButton && dragActive_) {
-        dragActive_ = false;
-        const double centerSecond = scrollCenter(stateBridge_ != nullptr ? stateBridge_->horizontalScrollValue() : 0.0);
-        logInteraction(
-            QStringLiteral("drag_end"),
-            QString("scroll=%1 center_second=%2")
-                .arg(stateBridge_ != nullptr ? stateBridge_->horizontalScrollValue() : 0.0, 0, 'f', 3)
-                .arg(centerSecond, 0, 'f', 6));
-        emit timelineDragFinished(centerSecond);
-        // Publish the final seek before replacing the fixed drag indicator with the playhead.
-        if (stateBridge_ != nullptr && followProgressEnabled()) {
-            stateBridge_->restorePlayheadIndicator(true);
-        }
-        update();
+        finishDrag();
         event->accept();
         return;
     }
     QQuickItem::mouseReleaseEvent(event);
+}
+
+void TimelineItem::mouseUngrabEvent()
+{
+    if (dragActive_) {
+        finishDrag();
+    }
+    QQuickItem::mouseUngrabEvent();
 }
 
 void TimelineItem::wheelEvent(QWheelEvent* event)
@@ -183,23 +218,24 @@ void TimelineItem::wheelEvent(QWheelEvent* event)
         return;
     }
 
+    const Qt::ScrollPhase phase = event->phase();
+    if (phase == Qt::ScrollBegin) {
+        resetWheelScrollGesture();
+    } else if (phase == Qt::NoScrollPhase
+               && (!wheelScrollClock_.isValid() || wheelScrollClock_.elapsed() > kWheelGestureResetMs)) {
+        resetWheelScrollGesture();
+    }
+
     const QPoint angleDelta = event->angleDelta();
     const QPoint pixelDelta = event->pixelDelta();
-    const int angle = angleDelta.y() != 0 ? angleDelta.y() : angleDelta.x();
-    const int pixel = pixelDelta.y() != 0 ? pixelDelta.y() : pixelDelta.x();
-    if (angle == 0 && pixel == 0) {
+    if (angleDelta.isNull() && pixelDelta.isNull()) {
+        if (phase == Qt::ScrollEnd) {
+            resetWheelScrollGesture();
+        }
         QQuickItem::wheelEvent(event);
         return;
     }
 
-    // Scrolling leaves keyboard focus where it is, usually the chart editor.
-    const int delta = angle != 0 ? angle : pixel;
-    logInteraction(
-        QStringLiteral("wheel_scroll"),
-        QString("delta=%1 modifiers=%2 scroll_before=%3")
-            .arg(delta)
-            .arg(static_cast<int>(event->modifiers()))
-            .arg(stateBridge_->horizontalScrollValue(), 0, 'f', 3));
     const bool zoomInWheel = miacode::input_shortcut::wheelEventMatchesAnyGesture(
         event,
         stateBridge_->zoomInWheelShortcuts());
@@ -207,8 +243,18 @@ void TimelineItem::wheelEvent(QWheelEvent* event)
         event,
         stateBridge_->zoomOutWheelShortcuts());
     if (zoomInWheel || zoomOutWheel) {
+        resetWheelScrollGesture();
+        const int zoomDelta = !angleDelta.isNull()
+            ? dominantAxisDelta(angleDelta)
+            : dominantAxisDelta(pixelDelta);
+        logInteraction(
+            QStringLiteral("wheel_zoom"),
+            QString("delta=%1 modifiers=%2 scroll_before=%3")
+                .arg(zoomDelta)
+                .arg(static_cast<int>(event->modifiers()))
+                .arg(stateBridge_->horizontalScrollValue(), 0, 'f', 3));
         const miacode::timeline::Scene state = currentSceneState();
-        const int steps = qMax(1, qAbs(qRound(static_cast<double>(delta) / 120.0)))
+        const int steps = qMax(1, qAbs(qRound(static_cast<double>(zoomDelta) / 120.0)))
             * (zoomInWheel ? 1 : -1);
         stateBridge_->stepZoomPreset(
             steps,
@@ -217,10 +263,82 @@ void TimelineItem::wheelEvent(QWheelEvent* event)
         return;
     }
 
+    // Prefer pixel deltas for phased touch/trackpad scrolls and fall back to angle deltas for mice.
+    const bool usePixelDelta = !pixelDelta.isNull()
+        && (phase != Qt::NoScrollPhase || angleDelta.isNull());
+    const QPoint rawDelta = usePixelDelta ? pixelDelta : angleDelta;
+    const int absX = qAbs(rawDelta.x());
+    const int absY = qAbs(rawDelta.y());
+    const int lockThreshold = usePixelDelta ? 4 : 24;
+
+    wheelScrollClock_.restart();
+    if (wheelScrollAxis_ == WheelScrollAxis::None) {
+        wheelScrollAccumAbsX_ += absX;
+        wheelScrollAccumAbsY_ += absY;
+        if (wheelScrollAccumAbsX_ >= lockThreshold || wheelScrollAccumAbsY_ >= lockThreshold) {
+            wheelScrollAxis_ = wheelScrollAccumAbsX_ >= wheelScrollAccumAbsY_
+                ? WheelScrollAxis::Horizontal
+                : WheelScrollAxis::Vertical;
+        }
+    } else if (phase != Qt::ScrollMomentum) {
+        // Allow deliberate axis changes during active contact while ignoring minor orthogonal drift.
+        if (wheelScrollAxis_ == WheelScrollAxis::Vertical
+            && absX >= lockThreshold
+            && absX >= absY * 2) {
+            wheelScrollAxis_ = WheelScrollAxis::Horizontal;
+            wheelScrollAccumAbsX_ = absX;
+            wheelScrollAccumAbsY_ = absY;
+        } else if (wheelScrollAxis_ == WheelScrollAxis::Horizontal
+                   && absY >= lockThreshold * 2
+                   && absY >= absX * 3) {
+            wheelScrollAxis_ = WheelScrollAxis::Vertical;
+            wheelScrollAccumAbsX_ = absX;
+            wheelScrollAccumAbsY_ = absY;
+        }
+    }
+
+    int axisDelta = 0;
+    const char* axisLabel = "horizontal";
+    if (wheelScrollAxis_ == WheelScrollAxis::Horizontal) {
+        axisDelta = rawDelta.x();
+        axisLabel = "horizontal";
+    } else if (wheelScrollAxis_ == WheelScrollAxis::Vertical) {
+        axisDelta = rawDelta.y();
+        axisLabel = "vertical";
+    } else if (absX >= absY) {
+        axisDelta = rawDelta.x();
+        axisLabel = "horizontal";
+    } else {
+        axisDelta = rawDelta.y();
+        axisLabel = "vertical";
+    }
+
+    if (phase == Qt::ScrollEnd) {
+        resetWheelScrollGesture();
+    }
+
+    if (axisDelta == 0) {
+        event->accept();
+        return;
+    }
+
+    // Scrolling leaves keyboard focus where it is, usually the chart editor.
+    logInteraction(
+        QStringLiteral("wheel_scroll"),
+        QString("axis=%1 delta=%2 dx=%3 dy=%4 pixel=%5 modifiers=%6 scroll_before=%7")
+            .arg(QLatin1String(axisLabel))
+            .arg(axisDelta)
+            .arg(rawDelta.x())
+            .arg(rawDelta.y())
+            .arg(usePixelDelta ? 1 : 0)
+            .arg(static_cast<int>(event->modifiers()))
+            .arg(stateBridge_->horizontalScrollValue(), 0, 'f', 3));
+
     emit timelineUserInteractionStarted();
     stateBridge_->focusPlayhead(false);
-    const double scrollDelta = pixel != 0 ? static_cast<double>(pixel)
-                                          : static_cast<double>(angle) / 2.0;
+    const double scrollDelta = usePixelDelta
+        ? static_cast<double>(axisDelta)
+        : static_cast<double>(axisDelta) / 2.0;
     stateBridge_->setHorizontalScrollValue(stateBridge_->horizontalScrollValue() - scrollDelta);
     const double centerSecond = scrollCenter(stateBridge_->horizontalScrollValue());
     logInteraction(

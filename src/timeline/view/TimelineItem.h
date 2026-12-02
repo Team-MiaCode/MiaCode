@@ -116,12 +116,20 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseUngrabEvent() override;
     void wheelEvent(QWheelEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
 
 private:
+    enum class WheelScrollAxis {
+        None,
+        Horizontal,
+        Vertical,
+    };
+
     static constexpr int keyTickMs = 16;
+    static constexpr qint64 kWheelGestureResetMs = 120;
     void syncSourceState();
     void syncNoteViewportRect();
     void updateReadyState(bool ready);
@@ -130,6 +138,8 @@ private:
     double clampSceneSecond(double second) const;
     double scrollCenter(double horizontalScrollValue) const;
     bool playheadCentered() const;
+    void finishDrag();
+    void resetWheelScrollGesture();
     void beginKeyScroll(int direction, int key);
     void stopKeyScroll(int key = 0);
     void tickKeyScroll();
@@ -183,6 +193,10 @@ private:
     qreal dragStartX_ = 0.0;
     double dragStartScrollValue_ = 0.0;
     double lastPaintedHorizontalScrollValue_ = -1.0;
+    WheelScrollAxis wheelScrollAxis_ = WheelScrollAxis::None;
+    int wheelScrollAccumAbsX_ = 0;
+    int wheelScrollAccumAbsY_ = 0;
+    QElapsedTimer wheelScrollClock_;
     int keyDirection_ = 0;
     int heldKey_ = 0;
     int keyElapsedMs_ = 0;
