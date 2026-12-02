@@ -86,6 +86,9 @@ bool miacode::runtime::PlaybackCoordinator::preparePreviewStartState()
 void miacode::runtime::PlaybackCoordinator::onStopPreview()
 {
     MC_OP("miacode::runtime::PlaybackCoordinator::onStopPreview");
+    const bool resetToStart = state_.previewTransportState_ == miacode::PlaybackTransportState::Stopped
+        && !state_.playing_ && !state_.previewStartupSyncPending_ && !state_.previewLateVideoStartPending_
+        && !state_.pendingPreviewPlaybackStart_;
     // Stop the export-page intro animation if it's mid-play (it clears the
     // overlay and leaves the chart paused at 0).
     if (state_.exportIntroLeadInActive_ || state_.exportIntroPvSegmentActive_) {
@@ -94,7 +97,9 @@ void miacode::runtime::PlaybackCoordinator::onStopPreview()
     // The latency page now reuses this exact transport (its synthesized test
     // chart is the preview source), so no special-casing is needed here.
     const quint64 opId = ++state_.previewInteractionSequence_;
-    double returnSecond = qBound(0.0, state_.qtPreviewPlaybackReturnSecond_, previewDurationSeconds());
+    // A second stop resets the playhead; the first retains the audition entry point.
+    double returnSecond = resetToStart ? 0.0
+        : qBound(0.0, state_.qtPreviewPlaybackReturnSecond_, previewDurationSeconds());
     if (rangePlaybackEndSeconds_ > 0.0
         && (returnSecond + 1e-6 < rangePlaybackStartSeconds_
             || returnSecond + 1e-6 >= rangePlaybackEndSeconds_)) {
