@@ -29,6 +29,26 @@ ListView {
         root.layerSelected(key)
     }
 
+    function beginLayerDrag(row) {
+        root.selectLayer(row.modelData.key)
+        root.draggedKey = row.modelData.key
+        root.dropRow = row.index
+    }
+
+    function finishLayerDrag() {
+        if (root.draggedKey.length === 0)
+            return
+        const key = root.draggedKey
+        const destination = root.dropRow
+        root.cancelLayerDrag()
+        root.session.moveLayer(key, destination)
+    }
+
+    function cancelLayerDrag() {
+        root.draggedKey = ""
+        root.dropRow = -1
+    }
+
     function dropIndex(point) {
         const y = point.y + root.contentY
         const row = root.indexAt(point.x, y)
@@ -95,12 +115,19 @@ ListView {
         rightPadding: controls.width + 6
         selected: !!root.session && root.session.activeLayerKey === row.modelData.key
         onClicked: root.selectLayer(row.modelData.key)
+        onPressAndHold: {
+            if (root.editable) {
+                root.selectLayer(row.modelData.key)
+                menu.popup(row, pressX, pressY)
+            }
+        }
         Accessible.name: root.layerName(row.modelData)
         Accessible.description: detailValue.length > 0 ? detailValue + "\n" + stateText : stateText
 
         contentItem: RowLayout {
             spacing: 8
             Rectangle {
+                id: thumbnail
                 Layout.preferredWidth: 36
                 Layout.preferredHeight: 36
                 color: Theme.colors.background.surface
@@ -118,6 +145,18 @@ ListView {
                     live: row.visible
                     smooth: true
                     opacity: row.modelData.visible ? 1 : 0.45
+                }
+                // Touch drags use the thumbnail so the rest of the row can scroll the list.
+                DragHandler {
+                    target: null
+                    enabled: root.editable
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onActiveChanged: active ? root.beginLayerDrag(row) : root.finishLayerDrag()
+                    onTranslationChanged: {
+                        if (active)
+                            root.dropRow = root.dropIndex(thumbnail.mapToItem(root, centroid.position))
+                    }
+                    onCanceled: root.cancelLayerDrag()
                 }
             }
             ColumnLayout {
@@ -161,28 +200,14 @@ ListView {
                 id: drag
                 target: null
                 enabled: root.editable
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
                 acceptedButtons: Qt.LeftButton
-                onActiveChanged: {
-                    if (active) {
-                        root.selectLayer(row.modelData.key)
-                        root.draggedKey = row.modelData.key
-                        root.dropRow = row.index
-                    } else if (root.draggedKey.length > 0) {
-                        const key = root.draggedKey
-                        const destination = root.dropRow
-                        root.draggedKey = ""
-                        root.dropRow = -1
-                        root.session.moveLayer(key, destination)
-                    }
-                }
+                onActiveChanged: active ? root.beginLayerDrag(row) : root.finishLayerDrag()
                 onTranslationChanged: {
                     if (active)
                         root.dropRow = root.dropIndex(parent.mapToItem(root, centroid.position))
                 }
-                onCanceled: {
-                    root.draggedKey = ""
-                    root.dropRow = -1
-                }
+                onCanceled: root.cancelLayerDrag()
             }
         }
 

@@ -360,6 +360,7 @@ Item {
                     selected: currentChart
                     highlighted: viewport.activeFocus && index === viewport.songIndex
                     onClicked: root.openSongAt(index)
+                    onPressAndHold: root.showSongMenu(songRow, pressX, pressY)
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         onTapped: eventPoint =>

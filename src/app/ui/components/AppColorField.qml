@@ -31,8 +31,8 @@ RowLayout {
     AbstractButton {
         id: swatch
         objectName: "colorFieldSwatch"
-        implicitWidth: 22
-        implicitHeight: 22
+        implicitWidth: 28
+        implicitHeight: 28
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
         Accessible.name: qsTrId("color_picker.open")
@@ -134,24 +134,31 @@ RowLayout {
                 }
             }
 
-            Rectangle {
+            Item {
                 id: hueStrip
                 implicitWidth: picker.areaWidth
-                implicitHeight: 12
-                radius: height / 2
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0 / 6; color: "#FF0000" }
-                    GradientStop { position: 1 / 6; color: "#FFFF00" }
-                    GradientStop { position: 2 / 6; color: "#00FF00" }
-                    GradientStop { position: 3 / 6; color: "#00FFFF" }
-                    GradientStop { position: 4 / 6; color: "#0000FF" }
-                    GradientStop { position: 5 / 6; color: "#FF00FF" }
-                    GradientStop { position: 6 / 6; color: "#FF0000" }
+                implicitHeight: 32
+                width: implicitWidth
+                height: implicitHeight
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    height: 12
+                    radius: height / 2
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0 / 6; color: "#FF0000" }
+                        GradientStop { position: 1 / 6; color: "#FFFF00" }
+                        GradientStop { position: 2 / 6; color: "#00FF00" }
+                        GradientStop { position: 3 / 6; color: "#00FFFF" }
+                        GradientStop { position: 4 / 6; color: "#0000FF" }
+                        GradientStop { position: 5 / 6; color: "#FF00FF" }
+                        GradientStop { position: 6 / 6; color: "#FF0000" }
+                    }
                 }
                 Rectangle {
                     width: 6
-                    height: parent.height + 4
+                    height: 16
                     radius: 3
                     x: picker.hue * hueStrip.width - width / 2
                     anchors.verticalCenter: parent.verticalCenter
@@ -161,8 +168,6 @@ RowLayout {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    anchors.topMargin: -4
-                    anchors.bottomMargin: -4
                     preventStealing: true
                     function pick(mouse) {
                         // Stop just short of 1 so the far end stays red, not hue -1.
@@ -181,15 +186,17 @@ RowLayout {
                 }
             }
 
-            Row {
-                spacing: (picker.areaWidth - root.presets.length * 16) / Math.max(1, root.presets.length - 1)
+            Grid {
+                columns: 5
+                columnSpacing: (picker.areaWidth - columns * 32) / Math.max(1, columns - 1)
+                rowSpacing: 8
                 Repeater {
                     model: root.presets
                     AbstractButton {
                         id: preset
                         required property string modelData
-                        width: 16
-                        height: 16
+                        width: 32
+                        height: 32
                         hoverEnabled: true
                         Accessible.name: modelData
                         onClicked: {
