@@ -43,6 +43,7 @@ Dialog {
         color: Theme.modalScrimColor
         Behavior on opacity {
             id: dimmerFade
+            enabled: Theme.animationsEnabled
             NumberAnimation {
                 duration: dimmerFade.targetValue > 0
                     ? Theme.popupEnterDuration : Theme.popupExitDuration
@@ -59,11 +60,7 @@ Dialog {
 
     background: FloatingCard {
         popup: root
-        tintColor: Theme.dialogTintColor
-        blurRadius: Theme.dialogBlurRadius
-        shadowBlur: 0.68
-        shadowOpacity: Theme.dialogShadowOpacity
-        shadowVerticalOffset: 3
+        largeSurface: true
     }
 
     header: Label {

@@ -10,15 +10,17 @@
 | CMake 目标 | 源目录 | 主要内容 | 依赖 |
 | --- | --- | --- | --- |
 | `miacode_base` | `src/common` | 日志、调试选项、诊断、任务取消、文件戳、本地化文本、崩溃恢复、看门狗、偏好端口 `PreferenceProvider` | Qt |
+| `miacode_quick_presentation` | `src/common/quick` | 窗口刷新率请求、macOS 显示链路与 Metal 呈现回调；线程交互 QoS 归 base | base、Qt Quick |
 | `miacode_chart` | `src/core/chart` | 文档、解析、变换、选择；音符模型 `model/TimelineData.h`（含 `MuriPadTimeEntry`）与 `model/TimelineMarkerOffset.h`；`ChartClockCount`、`ChartAssetPaths`、`IntroConfig`；`slide_data` 资源及其共享解析入口 `SlideReferenceData` | base |
 | `miacode_analysis` | `src/core/analysis` | Muri 产品代码与报告类型 `MuriTypes`、`MuriConfig`、`MuriRenderOptions`；分析流水线 `TimelineSlowRefresh` | chart |
 | `miacode_editor_core` | `src/editor` | 文本策略、补全、书签语法 | chart |
 | `miacode_scene` | `src/core/scene`、`src/core/video` | 场景数学、Preview*Config、SFX 时间线语义、`AssetPaths`；字体资源 | analysis |
 | `miacode_audio` | `src/audio` | 音频后端接口与提供者、worker、协议、设置、`QtPreviewSfxRuntime`、`WaveformCache` 与解码器接口 `AudioFileDecoder` | scene |
 | `miacode_audio_bass` | `src/audio/bass` | BASS 后端、设备租约、紧急暂停、离线解码 | audio |
-| `miacode_timeline` | `src/timeline` | 时间轴模型 | analysis、audio |
-| `miacode_timeline_quick` | `src/timeline/quick` | QSG 图层；QML 模块 `MiaCode.Timeline 1.0` | timeline |
-| `miacode_preview_quick` | `src/preview/quick_scene`、`src/preview/runtime` | QSG 场景、`PreviewRuntime`、素材与纹理仓库；shader 与判定特效资源；QML 模块 `MiaCode.Preview 1.0` | scene |
+| `miacode_timeline` | `src/timeline/model`、`src/timeline/scene` | 时间轴模型与场景数据 | analysis、audio |
+| `miacode_timeline_render` | `src/timeline/render` | QSG 图层与纹理资源 | timeline |
+| `miacode_timeline_view` | `src/timeline/view` | 视图、输入与帧呈现；QML 模块 `MiaCode.Timeline 1.0` | timeline_render、quick_presentation |
+| `miacode_preview_quick` | `src/preview/quick_scene`、`src/preview/runtime` | QSG 场景、`PreviewRuntime`、素材与纹理仓库；shader 与判定特效资源；QML 模块 `MiaCode.Preview 1.0` | scene、quick_presentation |
 | `miacode_stage_media` | `src/preview/stage_media` | `PreviewStageMediaHost`、`PreviewSharedD3D11Device`、`PvMemoryDiagnostics`、QtAVPlayer；`qrc:/preview/runtime/qml` | scene、preview_quick |
 | `miacode_export` | `src/export` | 视频导出（`video_export`）、封面导出（`cover_export`）、QSG/D3D11 导出会话（`session`）、导出音频；片头资源与 shader | 除 `MiaCode` 外任意库 |
 | `miacode_media_tools` | `src/media_tools` | PV 压缩（`media`）、ZIP 打包（`zip_export`）、网络客户端（`net`） | chart |
@@ -63,7 +65,7 @@ GPU 与进程诊断声明在 `app/platform/PlatformDiagnostics.h`。
 
 ## 外部预览宿主的源码消费入口
 
-`MIACODE_BUILD_APP=OFF` 从 `cmake/MiaCodePreviewBuild.cmake` 配置 base、chart、analysis、scene 和
+`MIACODE_BUILD_APP=OFF` 从 `cmake/MiaCodePreviewBuild.cmake` 配置 base、quick_presentation、chart、analysis、scene 和
 preview_quick，共用 `MiaCodeModules.cmake` 的源码、链接与资源定义。该配置不查找或构建 Scintilla、
 BASS、FFmpeg、桌面 UI、时间轴、导出或媒体工具。桌面默认配置仍为 `MIACODE_BUILD_APP=ON`。
 

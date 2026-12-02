@@ -10,7 +10,7 @@
 | 文档、打开保存、分析 | `src/app/services/` | ChartWorkspace、ChartWorkspaceFileService、AnalysisService；不要在 QML model 复制文档权威 |
 | 编辑器与书签 | `src/app/ui/editor/`、`src/editor/`、`third_party/ScintillaQuick/` | SourceEditor 的 ScintillaEditor 管理正文与行号；EditorController 和 EditorSyncController 接入编辑策略与同步，文本策略与书签语法复用 src/editor |
 | 播放、走带与同步 | `src/app/runtime/playback/`、`src/app/services/PlaybackControl.h` | PlaybackCoordinator 是播放权威；Preview/Timeline 通过端口和带身份的快照交互 |
-| 时间轴 | `src/timeline/`、`src/timeline/quick/`、`src/app/runtime/timeline/` | 模型、坐标和 QSG 表面（QML 模块 `MiaCode.Timeline`）；复用已有 geometry/state bridge |
+| 时间轴 | `src/timeline/`、`src/timeline/view/`、`src/app/runtime/timeline/` | 模型、坐标和 QSG 表面（QML 模块 `MiaCode.Timeline`）；复用已有 geometry/state bridge |
 | 预览 | `src/preview/runtime/`、`src/preview/quick_scene/`、`src/preview/stage_media/` | PreviewRuntime、场景缓存与 QSG 图层（QML 模块 `MiaCode.Preview`）；PV/BG 解码在 stage_media |
 | 解析与变换 | `src/core/chart/` | document、parser、transform 与音符模型 `model/`；避免在 UI 重写 simai 语法 |
 | 场景数学 | `src/core/scene/`、`src/core/video/` | Frame/layer state、draw order、skin selectors、预览配置与 SFX 语义，供实时预览和离线渲染共享 |

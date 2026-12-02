@@ -20,14 +20,14 @@ namespace miacode::ui {
 // changes, and preview state lives in PreviewModel rather than in the same
 // bag.
 //
-// It does not own TimelineQuickModel; that migration is deferred. What it owns
+// It does not own miacode::timeline::model::Model; that migration is deferred. What it owns
 // is the shell's side of the panel: which tab is showing, which tabs exist, and
 // the navigation gestures the timeline surface reports.
 class TimelineModel final : public QObject
 {
     Q_OBJECT
 
-    // The render bridge the QML TimelineQuickItem binds to. Constant for the
+    // The render bridge the QML miacode::timeline::view::TimelineItem binds to. Constant for the
     // session: MainWindow builds it once at startup.
     Q_PROPERTY(QObject* stateBridge READ stateBridge CONSTANT)
 

@@ -39,6 +39,8 @@ public:
     bool setUserShortcut(const QString& id, const QKeySequence& sequence);
     // Return whether the input was accepted; persistence failure stays pending
     // while the accepted shortcut takes effect in this session.
+    static bool acceptsWheel(const QString& id);
+    static bool acceptsModifierKey(const QString& id);
     bool setUserShortcutText(const QString& id, const QString& shortcutText);
     // Leaves the command without a binding; persisted as an empty shortcut.
     bool unbindUserShortcut(const QString& id);

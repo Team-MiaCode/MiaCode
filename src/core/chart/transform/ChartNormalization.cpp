@@ -1705,7 +1705,7 @@ ChartNormalizationResult normalizeChartFragment(
                 if (bpmOk) {
                     // Any (bpm) directive restarts the measure, even when the value
                     // is unchanged (变BPM 一律重启小节相位). Kept in lockstep with the
-                    // parser + TimelineQuickModel.
+                    // parser + miacode::timeline::model::Model.
                     restartMeasureAtCurrentPosition(
                         BoundaryItem{BoundaryItemKind::Bpm, QStringLiteral("(%1)").arg(bpmText)},
                         currentMeasure.meterNumerator,

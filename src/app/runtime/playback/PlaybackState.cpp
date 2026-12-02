@@ -22,7 +22,7 @@
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -83,6 +83,7 @@ void miacode::runtime::PlaybackCoordinator::cancelPreviewStartupSync(const char*
         state_.previewStartupAudioGeneration_ = 0;
         state_.previewStartupPendingPrepareSequence_ = 0;
         state_.previewStartupPendingRetainedSequence_ = 0;
+        state_.previewStartupCommitPostedMonotonicNs_ = 0;
         state_.previewStartupRequestedSecond_ = 0.0;
         state_.previewStartupVisualSecond_ = 0.0;
         playbackState_.previewStartupPreparedSecond_ = 0.0;
@@ -172,6 +173,69 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewAudioPrepared(
     const miacode::preview_audio::PreviewAudioCompletion& completion)
 {
     handlePreviewAudioStartupCompletion(completion);
+}
+
+void miacode::runtime::PlaybackCoordinator::handlePreviewAudioPlaybackStarted(
+    const miacode::preview_audio::PreviewAudioCompletion& completion)
+{
+    using namespace miacode::preview_audio;
+    if (completion.kind != CommandKind::Commit
+        || !completion.success
+        || !state_.playing_
+        || state_.previewSfxRuntime_ == nullptr
+        || state_.previewStartupCommitPostedMonotonicNs_ <= 0
+        || completion.commitMonotonicNs < state_.previewStartupCommitPostedMonotonicNs_
+        || completion.identity.transactionId == 0
+        || completion.identity.transactionId != state_.activePreviewPlaybackTransactionId_
+        || completion.identity.generation != state_.previewSfxRuntime_->playbackGeneration()) {
+        return;
+    }
+    state_.previewStartupCommitPostedMonotonicNs_ = 0;
+
+    const qint64 nowNs = static_cast<qint64>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+    const double elapsedSinceCommitSeconds =
+        static_cast<double>(qMax<qint64>(0, nowNs - completion.commitMonotonicNs)) / 1'000'000'000.0;
+    const double commitAnchoredSecond =
+        playbackState_.qtPreviewStartSecond_ + elapsedSinceCommitSeconds * state_.previewPlaybackRate_;
+    const double currentVisualSecond = authoritativeAudioClockSecond();
+    const double skewSeconds = currentVisualSecond - commitAnchoredSecond;
+    if (skewSeconds <= 0.005) {
+        return;
+    }
+
+    playbackState_.qtPreviewStartSecond_ = commitAnchoredSecond;
+    playbackState_.qtPreviewElapsed_.restart();
+    state_.qtPreviewTimelineStartSecond_ = commitAnchoredSecond;
+    state_.qtPreviewTimelineElapsed_.restart();
+    if (state_.previewStartupVideoStarted_ && state_.previewStageMediaHost_ != nullptr) {
+        // Active PV playback owns its own clock; apply the same anchor through
+        // the explicit commit path, which seeks and handles the media in-point.
+        state_.previewStageMediaHost_->commitPreparedPlaybackStart(commitAnchoredSecond);
+    }
+    state_.previewSfxRuntime_->armDeviceChangeCutoffClock(
+        commitAnchoredSecond,
+        state_.previewPlaybackRate_,
+        state_.activePreviewPlaybackTransactionId_);
+    appendPreviewPlaybackLog(
+        QStringLiteral("commit_clock_reanchored"),
+        QString("txn=%1 skew_ms=%2 anchored_second=%3")
+            .arg(completion.identity.transactionId)
+            .arg(skewSeconds * 1000.0, 0, 'f', 3)
+            .arg(commitAnchoredSecond, 0, 'f', 6));
+}
+
+void miacode::runtime::PlaybackCoordinator::pauseOrCancelForOutputDeviceChange()
+{
+    if (state_.playing_) {
+        pauseQtPreviewPlaybackExact();
+        updatePauseButtonAppearance();
+    } else if (state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_) {
+        cancelPreviewStartupSync("output_device_changed");
+        updatePauseButtonAppearance();
+    }
 }
 
 void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackCompleted(
@@ -515,12 +579,29 @@ void miacode::runtime::PlaybackCoordinator::tryCommitPreviewStartupSync()
         return;
     }
 
+    state_.previewStartupCommitPostedMonotonicNs_ = 0;
+    if (state_.previewSfxRuntime_ != nullptr) {
+        const qint64 commitPostedNs = static_cast<qint64>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch())
+                .count());
+        const miacode::preview_audio::WorkerPostResult commitResult =
+            state_.previewSfxRuntime_->commitPreparedPreviewPlayback();
+        if (!commitResult.accepted) {
+            appendPreviewPlaybackLog(
+                QStringLiteral("commit_rejected"),
+                QString("txn=%1 error=%2")
+                    .arg(state_.activePreviewPlaybackTransactionId_)
+                    .arg(static_cast<int>(commitResult.error)));
+            cancelPreviewStartupSync("commit_rejected");
+            updatePauseButtonAppearance();
+            return;
+        }
+        state_.previewStartupCommitPostedMonotonicNs_ = commitPostedNs;
+    }
     state_.previewStartupStrongGroupCommitted_ = true;
     playbackState_.previewStartupSyncPending_ = false;
     const double effectiveStartSecond = state_.previewStartupPreparedSecond_;
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->commitPreparedPreviewPlayback();
-    }
     if (state_.previewStageMediaHost_ != nullptr
         && state_.previewStartupVideoPrepareStarted_
         && state_.previewStartupVideoPrepared_) {
@@ -563,8 +644,8 @@ void miacode::runtime::PlaybackCoordinator::stopQtPreviewTimers()
     // Dropping the cadence flag also lets the timeline window go idle again when paused.
     state_.qtPreviewLastTimelineCadenceMs_ = -1;
     state_.qtPreviewLastTimelineCadenceFlushNs_ = -1;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlaybackCadenceActive(false);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlaybackCadenceActive(false);
     }
     setPreviewFixedTimerHighResolutionActive(state_, false);
 }
@@ -624,8 +705,8 @@ void miacode::runtime::PlaybackCoordinator::finalizeQtPreviewPlaybackStart(doubl
     // Start on the watchdog: the first afterAnimating tick claims the sampling phase.
     state_.qtPreviewLastTimelineCadenceMs_ = -1;
     state_.qtPreviewLastTimelineCadenceFlushNs_ = -1;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlaybackCadenceActive(true);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlaybackCadenceActive(true);
     }
     if (ui_.qtPreviewTimelineTimer_ != nullptr && !ui_.qtPreviewTimelineTimer_->isActive()) {
         ui_.qtPreviewTimelineTimer_->start();
@@ -659,7 +740,8 @@ void miacode::runtime::PlaybackCoordinator::finalizeQtPreviewPlaybackStart(doubl
     }
 }
 
-void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(PauseSecondSource pauseSecondSource)
+void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
+    PauseSecondSource pauseSecondSource, bool centerTimeline)
 {
     const bool wasPlaying = state_.playing_;
     const quint64 playbackTxn = state_.activePreviewPlaybackTransactionId_;
@@ -723,15 +805,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(PauseSec
                      ? QStringLiteral("native_device_cutoff")
                      : (deviceChangePause ? QStringLiteral("device") : QStringLiteral("manual"))));
     state_.qtPreviewPendingTimelineSecond_ = state_.pauseSecond_;
-    // Per docs/specs/timeline/TIMELINE_COORDINATE_FOCUS_SPEC.md §5: 播放中 → 点击暂停 → 暂停-R,
-    // Timeline 聚焦 R. The next paused-flush must call
-    // setPlayheadSeconds(s, /*centerView=*/true) so centerOnSecond
-    // recomputes horizontalScrollValue around the freeze point. Was
-    // false here, which left scroll wherever it was at the moment of
-    // pause (often 0 if a startup race kept the playback timer's
-    // ticks blocked) — visible symptom: timeline body locked at
-    // chart start with playhead off-screen to the right.
-    state_.qtPreviewPendingTimelineCenterView_ = true;
+    // Scroll gestures retain their viewport; their target is applied by the same input event.
+    state_.qtPreviewPendingTimelineCenterView_ = centerTimeline && state_.previewProgressFollowEnabled_;
     state_.qtPreviewTimelineDirty_ = true;
     if (state_.scene_ != nullptr) {
         state_.scene_->setActivePlaybackProfilingEnabled(false);
@@ -752,9 +827,9 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(PauseSec
     state_.qtPreviewFixedTickOriginNs_ = -1;
     resetVisualClockSmoothing();
     flushQtPreviewTimelinePosition();
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->focusPlayhead(false);
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->focusPlayhead(false);
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
     }
     publishPreviewPlayhead();
     // beta4 leak gauge (LOW-FREQUENCY — once per user pause, never per frame): sample
@@ -873,11 +948,38 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewAudioDeviceCutoff(
 {
     using miacode::preview_audio::device_change::Change;
 
-    if (!cutoff.armedPlaybackWasCut || cutoff.change == Change::None) {
+    if (cutoff.change == Change::None) {
         return;
     }
     state_.previewAudioDeviceChangeSequence_ = qMax(
         state_.previewAudioDeviceChangeSequence_, cutoff.identity.deviceSequence);
+    if (!cutoff.armedPlaybackWasCut) {
+        if (cutoff.outputRouteInvalidationOnly
+            && (state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_)) {
+            const double cancelSecond = state_.previewStartupVisualSecond_;
+            appendPreviewPlaybackLog(
+                QStringLiteral("device_route_invalidated_during_startup"),
+                QString("device_change_seq=%1 txn=%2 cancel_second=%3")
+                    .arg(cutoff.identity.deviceSequence)
+                    .arg(state_.activePreviewPlaybackTransactionId_)
+                    .arg(cancelSecond, 0, 'f', 6));
+            cancelPreviewStartupSync("device_route_invalidated_during_startup");
+            clearPreviewPlayingRetainedSeek();
+            pausePreviewStageMediaRoutePlayback();
+            stopQtPreviewTimers();
+            miacode::runtime::shared::writePreviewPlayingFlag(
+                playbackState_, services_.shellNotifications(), false);
+            services_.editorSync().setPlaybackActive(false);
+            services_.analysis().setDiagnosticsDeferred(false);
+            miacode::runtime::shared::writePreviewPauseSecond(
+                playbackState_.pauseSecond_, cancelSecond, playbackState_.playing_,
+                "device_route_invalidated_during_startup");
+            state_.activePreviewPlaybackTransactionId_ = 0;
+            publishPreviewPlayhead();
+            updatePauseButtonAppearance();
+        }
+        return;
+    }
     if (state_.previewPendingDevicePauseToken_ != 0) {
         appendPreviewPlaybackLog(
             QStringLiteral("device_change_pause_coalesced"),
@@ -1128,8 +1230,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackForReanchor()
     state_.qtPreviewLastVisualTickNs_ = -1;
     state_.qtPreviewNextFixedTickDueNs_ = -1;
     state_.qtPreviewFixedTickOriginNs_ = -1;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(previewDurationSeconds());
     }
     appendPreviewPlaybackLog(
         QStringLiteral("pause_for_reanchor"),

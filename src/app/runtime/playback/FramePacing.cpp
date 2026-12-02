@@ -10,13 +10,14 @@
 #include "app/runtime/ContentDurationConfig.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
+#include "common/quick/WindowPresentation.h"
 #include "core/video/PreviewInteractionConfig.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "core/chart/transform/ChartBatchTransform.h"
 #include "core/chart/transform/ChartNormalization.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriAnalyzer.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
@@ -56,6 +57,12 @@ int previewFrameSwapWatchdogTimeoutMs(qint64 frameIntervalNs)
 
 double screenRefreshRate(const QWindow* window)
 {
+    if (auto* quickWindow = qobject_cast<QQuickWindow*>(const_cast<QWindow*>(window))) {
+        if (auto presentation = miacode::quick::windowPresentation(quickWindow)) {
+            const double maximum = presentation->maximumRefreshRate();
+            if (qIsFinite(maximum) && maximum >= 1.0) return maximum;
+        }
+    }
     const QScreen* screen = window != nullptr ? window->screen() : QGuiApplication::primaryScreen();
     const double rate = screen != nullptr ? screen->refreshRate() : 0.0;
     return qIsFinite(rate) && rate >= 1.0 ? rate : 60.0;
@@ -424,6 +431,7 @@ void miacode::runtime::PlaybackCoordinator::advanceFixedIntervalGateAfterPresent
 
 void miacode::runtime::PlaybackCoordinator::refreshPreviewFrameRateTimers()
 {
+    refreshWindowPresentationRequests();
     const qint64 targetIntervalNs = previewCanvasTargetFrameIntervalNs();
     const qint64 timelineIntervalNs = timelineTargetFrameIntervalNs();
     if (state_.playing_ && state_.scene_ != nullptr && !previewCanvasUsesFrameSwappedPacing()) {
@@ -447,6 +455,15 @@ void miacode::runtime::PlaybackCoordinator::refreshPreviewFrameRateTimers()
             targetIntervalNs > 0 ? (1000000000.0 / static_cast<double>(targetIntervalNs)) : 0.0,
             currentPreviewCanvasRefreshRate()
         );
+    }
+}
+
+void miacode::runtime::PlaybackCoordinator::refreshWindowPresentationRequests()
+{
+    auto* root = qobject_cast<QQuickWindow*>(state_.rootWindow_.data());
+    if (auto presentation = miacode::quick::windowPresentation(root)) {
+        const double target = 1'000'000'000.0 / static_cast<double>(timelineTargetFrameIntervalNs());
+        presentation->setFrameRateRequest(&owner_, state_.playing_ ? target : 0.0);
     }
 }
 

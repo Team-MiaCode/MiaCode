@@ -32,6 +32,8 @@ miacode_add_module(miacode_base
         src/common/ProcessDiagnostics.cpp
         src/common/ProcessDiagnostics.h
         src/common/TaskCancellation.h
+        src/common/ThreadScheduling.cpp
+        src/common/ThreadScheduling.h
         src/common/UiHangWatchdog.cpp
         src/common/UiHangWatchdog.h
         src/common/UiHangWatchdogPolicy.h
@@ -42,6 +44,22 @@ if (WIN32)
         dxgi         # GpuDevicePolicy adapter enumeration, ProcessDiagnostics VRAM gauge
         avrt         # Mmcss: AvSetMmThreadCharacteristicsW
     )
+endif()
+
+# ---- shared Qt Quick window cadence and native presentation ---------------
+miacode_add_module(miacode_quick_presentation
+    SOURCES src/common/quick/WindowPresentation.h
+    PUBLIC miacode_base Qt6::Quick
+)
+if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    enable_language(OBJCXX)
+    target_sources(miacode_quick_presentation PRIVATE src/common/quick/WindowPresentationMac.mm)
+    set_target_properties(miacode_quick_presentation PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    set_source_files_properties(src/common/quick/WindowPresentationMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(miacode_quick_presentation PRIVATE
+        "-framework AppKit" "-framework Metal" "-framework QuartzCore")
+else()
+    target_sources(miacode_quick_presentation PRIVATE src/common/quick/WindowPresentation.cpp)
 endif()
 
 # ---- chart: document, parser, transforms, note model ----------------------
@@ -155,6 +173,7 @@ miacode_add_module(miacode_scene
         src/core/scene/PreviewChartReviewLayerState.h
         src/core/scene/PreviewCircleDescriptor.h
         src/core/scene/PreviewFireworkWarmupPolicy.h
+        src/core/scene/PreviewFrameRateMonitor.h
         src/core/scene/PreviewFrameState.h
         src/core/scene/PreviewGuideLayerState.cpp
         src/core/scene/PreviewGuideLayerState.h
@@ -239,6 +258,7 @@ miacode_add_module(miacode_audio
         src/audio/PreviewAudioDeviceWatcher.h
         src/audio/PreviewAudioHealth.h
         src/audio/PreviewAudioMixConfig.h
+        src/audio/PreviewAudioOutputDevice.h
         src/audio/PreviewAudioOutputGlitchProbe.h
         src/audio/PreviewAudioOutputGlitchRing.h
         src/audio/PreviewAudioPlaybackFlowPolicy.h
@@ -318,72 +338,71 @@ if(MIACODE_BUILD_APP)
 # ---- timeline: timeline model ---------------------------------------------
 miacode_add_module(miacode_timeline
     SOURCES
-        src/timeline/TimelineAnalysisPublication.h
-        src/timeline/TimelineCadenceArbitrationPolicy.h
-        src/timeline/TimelineNoteAssets.cpp
-        src/timeline/TimelineNoteAssets.h
-        src/timeline/TimelineQuickModel.cpp
-        src/timeline/TimelineQuickModel.h
-        src/timeline/TimelineQuickModelIndexing.cpp
-        src/timeline/TimelineQuickModelParser.cpp
-        src/timeline/TimelineQuickModelPrivate.h
-        src/timeline/TimelineQuickModelSnapshot.cpp
-        src/timeline/TimelineRenderData.h
-        src/timeline/TimelineSceneState.cpp
-        src/timeline/TimelineSceneState.h
-        src/timeline/TimelineSceneStateBuilder.cpp
-        src/timeline/TimelineSceneStateBuilder.h
-        src/timeline/TimelineThemeConfig.h
+        src/timeline/model/AnalysisPublication.h
+        src/timeline/scene/NoteAssets.cpp
+        src/timeline/scene/NoteAssets.h
+        src/timeline/model/Model.cpp
+        src/timeline/model/Model.h
+        src/timeline/model/Index.cpp
+        src/timeline/model/Parser.cpp
+        src/timeline/model/Internals.h
+        src/timeline/model/Snapshot.cpp
+        src/timeline/model/Snapshot.h
+        src/timeline/scene/Scene.h
+        src/timeline/scene/SceneBuilder.cpp
+        src/timeline/scene/SceneBuilder.h
+        src/timeline/scene/Theme.h
     PUBLIC miacode_analysis miacode_audio
 )
 endif()
 
 if(MIACODE_BUILD_APP)
-# ---- timeline_quick: QSG layers, QML module MiaCode.Timeline --------------
-miacode_add_module(miacode_timeline_quick
+# ---- timeline rendering: scene nodes and texture ownership -----------------
+miacode_add_module(miacode_timeline_render
     SOURCES
-        src/timeline/quick/TimelineQuickGridLayer.cpp
-        src/timeline/quick/TimelineQuickGridLayer.h
-        src/timeline/quick/TimelineQuickGridLinesLayer.cpp
-        src/timeline/quick/TimelineQuickGridLinesLayer.h
-        src/timeline/quick/TimelineQuickHeaderLayer.cpp
-        src/timeline/quick/TimelineQuickHeaderLayer.h
-        src/timeline/quick/TimelineQuickItem.cpp
-        src/timeline/quick/TimelineQuickItem.h
-        src/timeline/quick/TimelineFramePresentationClock.h
-        src/timeline/quick/TimelineQuickLayerUtils.cpp
-        src/timeline/quick/TimelineQuickLayerUtils.h
-        src/timeline/quick/TimelineQuickNotesLayer.cpp
-        src/timeline/quick/TimelineQuickNotesLayer.h
-        src/timeline/quick/TimelineQuickOverlayLayer.cpp
-        src/timeline/quick/TimelineQuickOverlayLayer.h
-        src/timeline/quick/TimelineQuickStateBridge.cpp
-        src/timeline/quick/TimelineQuickStateBridge.h
-        src/timeline/quick/TimelineQuickTextureCache.cpp
-        src/timeline/quick/TimelineQuickTextureCache.h
-        src/timeline/quick/TimelineQuickTextureCachePolicy.h
-        src/timeline/quick/TimelineQuickWaveformLayer.cpp
-        src/timeline/quick/TimelineQuickWaveformLayer.h
-    PUBLIC miacode_timeline Qt6::Quick Qt6::Qml
+        src/timeline/render/GridLayer.cpp
+        src/timeline/render/GridLayer.h
+        src/timeline/render/GridLinesLayer.cpp
+        src/timeline/render/GridLinesLayer.h
+        src/timeline/render/HeaderLayer.cpp
+        src/timeline/render/HeaderLayer.h
+        src/timeline/render/Nodes.h
+        src/timeline/render/Batches.cpp
+        src/timeline/render/Batches.h
+        src/timeline/render/NotesLayer.cpp
+        src/timeline/render/NotesLayer.h
+        src/timeline/render/OverlayLayer.cpp
+        src/timeline/render/OverlayLayer.h
+        src/timeline/render/TextureCache.cpp
+        src/timeline/render/TextureCache.h
+        src/timeline/render/TexturePolicy.h
+        src/timeline/render/WaveformLayer.cpp
+        src/timeline/render/WaveformLayer.h
+    PUBLIC miacode_timeline Qt6::Quick
+)
+
+# ---- timeline view: QML item, input and presentation cadence ---------------
+miacode_add_module(miacode_timeline_view
+    SOURCES
+        src/timeline/view/TimelineItem.cpp
+        src/timeline/view/Input.cpp
+        src/timeline/view/TimelineItem.h
+        src/timeline/view/SceneCache.h
+        src/timeline/view/Cadence.h
+        src/timeline/view/PresentationClock.h
+        src/timeline/view/State.cpp
+        src/timeline/view/State.h
+    PUBLIC miacode_timeline_render miacode_quick_presentation Qt6::Qml
 )
 # qmltyperegistrar includes QML_ELEMENT headers by file name only.
-target_include_directories(miacode_timeline_quick PRIVATE src/timeline/quick)
-if (CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    enable_language(OBJCXX)
-    target_sources(miacode_timeline_quick PRIVATE
-        src/timeline/quick/TimelineNativePresentation.h
-        src/timeline/quick/TimelineNativePresentation.mm)
-    set_target_properties(miacode_timeline_quick PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(src/timeline/quick/TimelineNativePresentation.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(miacode_timeline_quick PRIVATE "-framework Cocoa" "-framework Metal" "-framework QuartzCore")
-endif()
+target_include_directories(miacode_timeline_view PRIVATE src/timeline/view)
 if (WIN32)
-    target_link_libraries(miacode_timeline_quick PRIVATE
+    target_link_libraries(miacode_timeline_view PRIVATE
         d3d11
-        dxgi         # TimelineQuickItem per-process VRAM gauge
+        dxgi         # miacode::timeline::view::TimelineItem per-process VRAM gauge
     )
 endif()
-qt_add_qml_module(miacode_timeline_quick
+qt_add_qml_module(miacode_timeline_view
     URI MiaCode.Timeline
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml_modules/MiaCode/Timeline"
@@ -453,7 +472,7 @@ miacode_add_module(miacode_preview_quick
         src/preview/runtime/PreviewSceneAssetLoader.h
         src/preview/runtime/PreviewSceneAssetRepository.cpp
         src/preview/runtime/PreviewSceneAssetRepository.h
-    PUBLIC miacode_scene Qt6::Quick Qt6::Qml
+    PUBLIC miacode_scene miacode_quick_presentation Qt6::Quick Qt6::Qml
     QRC resources/preview_judge_effects.qrc
 )
 if(MIACODE_PREVIEW_MULTIMEDIA)

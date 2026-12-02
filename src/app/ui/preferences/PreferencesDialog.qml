@@ -97,6 +97,16 @@ AppDialog {
     property int currentPageIndex: 0
     property int versionTapCount: 0
     property string capturingId: ""
+    property int capturedModifier: 0
+    onCapturingIdChanged: capturedModifier = 0
+
+    Connections {
+        target: root.preferencesModel
+        function onInterfaceChanged() {
+            if (root.visible)
+                root.refreshShortcuts()
+        }
+    }
 
     Binding {
         target: root.shortcuts
@@ -105,6 +115,20 @@ AppDialog {
     }
     property var shortcutRows: []
     property string shortcutNotice: ""
+    property bool shortcutNoticeWarning: false
+    property string shortcutQuery: ""
+    readonly property bool hasModifiedShortcuts: root.shortcutRows.some(row => !row.isDefault)
+    readonly property var filteredShortcutRows: {
+        const q = root.shortcutQuery.trim().toLowerCase()
+        if (q.length === 0)
+            return root.shortcutRows
+        return root.shortcutRows.filter(row => {
+            const label = root.shortcutLabel(row).toLowerCase()
+            const group = (row.group || "").toLowerCase()
+            const binding = (row.shortcutText || "").toLowerCase()
+            return label.indexOf(q) >= 0 || group.indexOf(q) >= 0 || binding.indexOf(q) >= 0
+        })
+    }
     // The map is built in C++ with qtTrId, so QML retranslation cannot see its
     // dependencies. Read languageToken first to rebuild it after a switch.
     readonly property var aboutInfo: {
@@ -132,6 +156,9 @@ AppDialog {
     onAboutToShow: {
         root.versionTapCount = 0
         root.capturingId = ""
+        root.shortcutQuery = ""
+        root.shortcutNotice = ""
+        root.shortcutNoticeWarning = false
         completionCustomizer.expanded = false
         root.refreshShortcuts()
     }
@@ -168,7 +195,31 @@ AppDialog {
     }
 
     function shortcutLabel(row) {
-        return qsTrId(row.labelKey) || row.labelFallback
+        const translated = qsTrId(row.labelKey)
+        return translated.length > 0 && translated !== row.labelKey ? translated : row.labelFallback
+    }
+
+    function splitShortcutTokens(text) {
+        if (!text || text.length === 0)
+            return []
+        if (text.indexOf("+") >= 0) {
+            // Preserve a literal "+" key at the end of a binding (e.g. "Ctrl++" or "⌘++").
+            const trailingPlus = text.endsWith("++")
+            const body = trailingPlus ? text.slice(0, -1) : text
+            const parts = body.split("+").map(part => part.trim()).filter(part => part.length > 0)
+            if (trailingPlus)
+                parts.push("+")
+            return parts
+        }
+        const tokens = []
+        let rest = text
+        while (rest.length > 0 && "⌃⌥⇧⌘".indexOf(rest[0]) >= 0) {
+            tokens.push(rest[0])
+            rest = rest.slice(1)
+        }
+        if (rest.length > 0)
+            tokens.push(rest)
+        return tokens
     }
 
     // Assigning a binding takes it from other commands; name where it moved from and to.
@@ -179,6 +230,7 @@ AppDialog {
         const released = root.shortcutRows.filter(row => row.shortcutText.length === 0
             && before.some(old => old.id === row.id && old.shortcutText.length > 0))
         const target = root.shortcutRows.find(row => row.id === id)
+        root.shortcutNoticeWarning = false
         root.shortcutNotice = released.length === 0 || !target ? ""
             : qsTrId("qml.shortcut_moved").arg(target.shortcutText)
                 .arg(released.map(root.shortcutLabel).join(" / ")).arg(root.shortcutLabel(target))
@@ -259,6 +311,27 @@ AppDialog {
         }
     }
 
+    component ShortcutKeyCap: Rectangle {
+        required property string keyText
+        property bool modified: false
+
+        implicitWidth: Math.max(24, capText.implicitWidth + 12)
+        implicitHeight: 22
+        radius: Theme.smallControlRadius
+        color: Theme.colors.background.elevated
+        border.width: 1 / Screen.devicePixelRatio
+        border.color: modified ? Theme.colors.accent.primary : Theme.floatingBorderColor
+
+        Text {
+            id: capText
+            anchors.centerIn: parent
+            text: parent.keyText
+            color: parent.modified ? Theme.colors.accent.primary : Theme.colors.text.primary
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.secondaryFontSize
+        }
+    }
+
     component AboutInfoLabel: Text {
         Layout.preferredWidth: root.settingsLabelWidth
         color: Theme.colors.text.secondary
@@ -278,14 +351,38 @@ AppDialog {
         wrapMode: TextEdit.Wrap
     }
 
+    component AboutLinkText: AbstractButton {
+        id: linkButton
+        required property string linkLabel
+        required property string displayUrl
+        required property string linkUrl
+
+        Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+        padding: 0
+        hoverEnabled: true
+        focusPolicy: Qt.TabFocus
+        Accessible.role: Accessible.Link
+        Accessible.name: linkButton.linkLabel + " " + linkButton.displayUrl
+        onClicked: Qt.openUrlExternally(linkButton.linkUrl)
+
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+        background: null
+
+        contentItem: Text {
+            text: linkButton.displayUrl
+            color: Theme.colors.accent.primary
+            opacity: linkButton.down ? 0.72 : 1.0
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.uiFontSize
+            font.underline: linkButton.hovered || linkButton.visualFocus
+        }
+    }
+
     background: FloatingCard {
         id: dialogSurface
         popup: root
-        tintColor: Theme.dialogTintColor
-        blurRadius: Theme.dialogBlurRadius
-        shadowBlur: 0.68
-        shadowOpacity: Theme.dialogShadowOpacity
-        shadowVerticalOffset: 3
+        largeSurface: true
         tintDelegate: Item {
             readonly property real tintOpacity: dialogSurface.materialActive ? Theme.dialogTintOpacity : 1
             readonly property color sidebarTint: Theme.colors.background.surface
@@ -898,6 +995,13 @@ AppDialog {
                             onToggled: root.preferencesModel.blurMaterialsEnabled = checked
                         }
 
+                        PreferenceSwitch {
+                            objectName: "preferencesAnimationsSwitch"
+                            text: qsTrId("dialog.preferences.animations")
+                            checked: root.preferencesModel.animationsEnabled
+                            onToggled: root.preferencesModel.animationsEnabled = checked
+                        }
+
                         PreferenceCombo {
                             objectName: "preferencesCanvasFrameRateCombo"
                             label: qsTrId("qml.canvas_frame_rate")
@@ -919,23 +1023,66 @@ AppDialog {
                 ColumnLayout {
                     spacing: root.sectionSpacing
 
+                    AppTextField {
+                        id: shortcutSearchField
+                        objectName: "preferencesShortcutSearchField"
+                        Layout.fillWidth: true
+                        Layout.rightMargin: shortcutScrollBar.width + 4
+                        outlined: true
+                        leadingIcon: Qt.resolvedUrl("icons/search.svg")
+                        placeholderText: qsTrId("metadata.find")
+                        text: root.shortcutQuery
+                        rightPadding: clearShortcutSearchButton.visible ? 30 : 10
+                        onTextChanged: {
+                            root.shortcutQuery = text
+                            if (root.capturingId.length > 0
+                                    && !root.filteredShortcutRows.some(row => row.id === root.capturingId)) {
+                                root.capturingId = ""
+                            }
+                        }
+                        Keys.onEscapePressed: function(event) {
+                            if (text.length > 0) {
+                                text = ""
+                                event.accepted = true
+                            } else {
+                                event.accepted = false
+                            }
+                        }
+
+                        IconButton {
+                            id: clearShortcutSearchButton
+                            compact: true
+                            visible: shortcutSearchField.text.length > 0
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconSource: Qt.resolvedUrl("icons/close.svg")
+                            onClicked: {
+                                shortcutSearchField.text = ""
+                                shortcutSearchField.forceActiveFocus()
+                            }
+                        }
+                    }
+
                     ListView {
                         id: shortcutList
                         objectName: "shortcutList"
                         property bool reservesPlainSpace: root.capturingId.length > 0
+                        readonly property real rowContentWidth:
+                            Math.max(0, width - shortcutScrollBar.width - 4)
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
                         focus: true
                         spacing: 6
-                        model: root.shortcutRows
+                        model: root.filteredShortcutRows
                         section.property: "group"
                         section.criteria: ViewSection.FullString
                         section.delegate: Column {
                             required property string section
-                            readonly property bool first: root.shortcutRows.length > 0
-                                                          && section === root.shortcutRows[0].group
-                            width: ListView.view.width
+                            readonly property bool first: root.filteredShortcutRows.length > 0
+                                                          && section === root.filteredShortcutRows[0].group
+                            width: shortcutList.rowContentWidth
                             spacing: 0
 
                             Item { width: 1; height: parent.first ? 0 : root.sectionSpacing }
@@ -948,91 +1095,180 @@ AppDialog {
                             }
                             Item { width: 1; height: 12 }
                         }
-                        ScrollBar.vertical: AppScrollBar {}
+                        ScrollBar.vertical: AppScrollBar { id: shortcutScrollBar }
 
-                        Keys.onShortcutOverride: function(event) {
-                            if (root.capturingId.length > 0)
-                                event.accepted = true
-                        }
-                        Keys.onPressed: function(event) {
-                            if (root.capturingId.length === 0)
-                                return
-                            event.accepted = true
-                            if (event.key === Qt.Key_Escape) {
-                                root.capturingId = ""
-                                root.shortcutNotice = ""
-                                return
-                            }
-                            if (event.key === Qt.Key_Control || event.key === Qt.Key_Shift
-                                    || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta)
-                                return
-                            const text = root.shortcuts.shortcutTextForKeyEvent(event.key, event.modifiers)
-                            if (text.length === 0)
-                                return
-                            // File/edit keys stay with their menu commands; keep recording.
+                        function commitBinding(text) {
+                            if (text.length === 0) return
+                            const id = root.capturingId
                             const owner = root.shortcuts.reservedShortcutOwner(text)
                             if (owner.length > 0) {
-                                const target = root.shortcutRows.find(row => row.id === root.capturingId)
+                                const target = root.shortcutRows.find(row => row.id === id)
+                                root.shortcutNoticeWarning = true
                                 root.shortcutNotice = qsTrId("qml.shortcut_reserved")
                                     .arg(root.shortcuts.nativeText(text)).arg(qsTrId(owner))
                                     .arg(target ? root.shortcutLabel(target) : "")
                                 return
                             }
-                            const id = root.capturingId
-                            root.capturingId = ""
-                            root.applyShortcutChange(id, () => root.shortcuts.setShortcutText(id, text))
+                            let accepted = false
+                            root.applyShortcutChange(id, () => {
+                                accepted = root.shortcuts.setShortcutText(id, text)
+                            })
+                            if (accepted) root.capturingId = ""
                         }
 
-                        // The row is NOT one big button: the reset button sits beside
+                        WheelHandler {
+                            enabled: root.capturingId.length > 0
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            onWheel: function(event) {
+                                event.accepted = true
+                                if (!root.shortcuts.acceptsWheel(root.capturingId)) return
+                                const y = event.angleDelta.y !== 0 ? event.angleDelta.y : event.pixelDelta.y
+                                const x = event.angleDelta.x !== 0 ? event.angleDelta.x : event.pixelDelta.x
+                                shortcutList.commitBinding(root.shortcuts.shortcutTextForWheelEvent(y, x, event.modifiers))
+                            }
+                        }
+
+                        Keys.onShortcutOverride: function(event) {
+                            if (root.capturingId.length > 0) event.accepted = true
+                        }
+                        Keys.onPressed: function(event) {
+                            if (root.capturingId.length === 0) return
+                            event.accepted = true
+                            if (event.isAutoRepeat) return
+                            if (event.key === Qt.Key_Escape) {
+                                root.capturingId = ""
+                                return
+                            }
+                            if (event.key === Qt.Key_Control || event.key === Qt.Key_Shift
+                                    || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta) {
+                                root.capturedModifier = event.key
+                                return
+                            }
+                            root.capturedModifier = 0
+                            const text = root.shortcuts.shortcutTextForKeyEvent(event.key, event.modifiers)
+                            if (text.length === 0) return
+                            shortcutList.commitBinding(text)
+                        }
+                        Keys.onReleased: function(event) {
+                            if (root.capturingId.length === 0) return
+                            event.accepted = true
+                            if (event.isAutoRepeat || event.key !== root.capturedModifier) return
+                            if (root.shortcuts.acceptsModifierKey(root.capturingId)) {
+                                const ownModifier = event.key === Qt.Key_Control ? Qt.ControlModifier
+                                    : event.key === Qt.Key_Meta ? Qt.MetaModifier
+                                    : event.key === Qt.Key_Alt ? Qt.AltModifier : Qt.ShiftModifier
+                                shortcutList.commitBinding(root.shortcuts.shortcutTextForKeyEvent(
+                                    event.key, event.modifiers & ~ownModifier))
+                            }
+                            root.capturedModifier = 0
+                        }
+
+                        // The row is NOT one big button: the reset icon sits beside
                         // the clickable area, not inside it, so the highlight stops
                         // where the recording hit area stops.
                         delegate: RowLayout {
                             id: shortcutRow
                             required property var modelData
-                            width: ListView.view.width
-                            spacing: 8
+                            readonly property bool recording: root.capturingId === shortcutRow.modelData.id
+                            readonly property bool modified: !shortcutRow.modelData.isDefault
+                            readonly property var keyTokens: root.splitShortcutTokens(shortcutRow.modelData.shortcutText)
+                            width: shortcutList.rowContentWidth
+                            spacing: 4
 
                             ChromeRow {
                                 id: captureArea
                                 Layout.fillWidth: true
                                 implicitHeight: root.settingsRowHeight
-                                selected: root.capturingId === shortcutRow.modelData.id
+                                selected: shortcutRow.recording
                                 onClicked: {
-                                    root.capturingId = shortcutRow.modelData.id
+                                    root.capturingId = shortcutRow.recording ? "" : shortcutRow.modelData.id
                                     root.shortcutNotice = ""
-                                    shortcutList.forceActiveFocus()
+                                    root.shortcutNoticeWarning = false
+                                    if (root.capturingId.length > 0)
+                                        shortcutList.forceActiveFocus()
                                 }
                                 contentItem: RowLayout {
-                                    spacing: 8
+                                    spacing: 10
+
                                     Text {
-                                        font.pixelSize: Theme.uiFontSize
                                         Layout.fillWidth: true
-                                        text: qsTrId(shortcutRow.modelData.labelKey)
-                                              || shortcutRow.modelData.labelFallback
+                                        Layout.alignment: Qt.AlignVCenter
+                                        text: root.shortcutLabel(shortcutRow.modelData)
                                         elide: Text.ElideRight
-                                        color: Theme.colors.text.active
+                                        color: captureArea.hovered || shortcutRow.recording || captureArea.visualFocus
+                                               ? Theme.colors.text.active : Theme.colors.text.primary
                                         font.family: Theme.uiFont
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
-                                    Text {
                                         font.pixelSize: Theme.uiFontSize
-                                        Layout.preferredWidth: 170
-                                        text: root.capturingId === shortcutRow.modelData.id
-                                              ? qsTrId("qml.recording")
-                                              : shortcutRow.modelData.shortcutText
-                                                || qsTrId("qml.shortcut_unassigned")
-                                        color: shortcutRow.modelData.isDefault
-                                               ? Theme.colors.text.secondary
-                                               : Theme.colors.accent.primary
+                                    }
+
+                                    Rectangle {
+                                        visible: shortcutRow.recording
+                                        Layout.alignment: Qt.AlignVCenter
+                                        implicitWidth: recordingLabel.implicitWidth + 16
+                                        implicitHeight: 22
+                                        radius: Theme.smallControlRadius
+                                        color: Theme.colors.background.elevated
+                                        border.width: 1 / Screen.devicePixelRatio
+                                        border.color: Theme.colors.accent.primary
+
+                                        Text {
+                                            id: recordingLabel
+                                            anchors.centerIn: parent
+                                            text: qsTrId("qml.recording")
+                                            color: Theme.colors.accent.primary
+                                            font.family: Theme.uiFont
+                                            font.pixelSize: Theme.secondaryFontSize
+                                        }
+                                    }
+
+                                    Row {
+                                        visible: !shortcutRow.recording && shortcutRow.keyTokens.length > 0
+                                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                                        spacing: 4
+
+                                        Repeater {
+                                            model: shortcutRow.keyTokens
+                                            delegate: ShortcutKeyCap {
+                                                required property string modelData
+                                                keyText: modelData
+                                                modified: shortcutRow.modified
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: !shortcutRow.recording && shortcutRow.keyTokens.length === 0
+                                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                                        text: qsTrId("qml.shortcut_unassigned")
+                                        color: Theme.colors.text.disabled
                                         font.family: Theme.uiFont
-                                        verticalAlignment: Text.AlignVCenter
+                                        font.pixelSize: Theme.secondaryFontSize
                                     }
                                 }
                             }
 
-                            AppButton {
-                                text: qsTrId("qml.restore_defaults")
-                                enabled: !shortcutRow.modelData.isDefault
+                            IconButton {
+                                compact: true
+                                visible: shortcutRow.modelData.shortcutText.length > 0
+                                Layout.alignment: Qt.AlignVCenter
+                                iconSource: Qt.resolvedUrl("icons/close.svg")
+                                tooltip: qsTrId("qml.clear_shortcut")
+                                onClicked: {
+                                    root.capturingId = ""
+                                    if (root.shortcuts.unbindShortcut(shortcutRow.modelData.id)) {
+                                        root.shortcutNotice = ""
+                                        root.shortcutNoticeWarning = false
+                                        root.refreshShortcuts()
+                                    }
+                                }
+                            }
+
+                            IconButton {
+                                compact: true
+                                visible: shortcutRow.modified
+                                Layout.alignment: Qt.AlignVCenter
+                                iconSource: Qt.resolvedUrl("icons/undo.svg")
+                                tooltip: qsTrId("qml.restore_defaults")
                                 onClicked: root.applyShortcutChange(shortcutRow.modelData.id,
                                     () => root.shortcuts.resetShortcut(shortcutRow.modelData.id))
                             }
@@ -1041,6 +1277,7 @@ AppDialog {
 
                     RowLayout {
                         Layout.fillWidth: true
+                        Layout.rightMargin: shortcutScrollBar.width + 4
                         spacing: 12
 
                         Text {
@@ -1048,7 +1285,8 @@ AppDialog {
                             Layout.fillWidth: true
                             text: root.shortcutNotice
                             wrapMode: Text.Wrap
-                            color: Theme.colors.text.secondary
+                            color: root.shortcutNoticeWarning
+                                   ? Theme.colors.syntax.warning : Theme.colors.text.secondary
                             font.family: Theme.uiFont
                             font.pixelSize: Theme.secondaryFontSize
                         }
@@ -1056,8 +1294,11 @@ AppDialog {
                         AppButton {
                             objectName: "preferencesResetShortcutsButton"
                             text: qsTrId("qml.restore_all_defaults")
+                            enabled: root.hasModifiedShortcuts
                             onClicked: {
                                 root.shortcutNotice = ""
+                                root.shortcutNoticeWarning = false
+                                root.capturingId = ""
                                 root.shortcuts.resetAllShortcuts()
                                 root.refreshShortcuts()
                             }
@@ -1194,6 +1435,50 @@ AppDialog {
                                 if (outcome === "available") {
                                     root.updateRequested()
                                     return
+                                }
+                            }
+                        }
+                    }
+
+                    PreferenceGroup {
+                        title: qsTrId("about.links_group")
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 2
+                            columnSpacing: Theme.settingsLabelSpacing
+                            rowSpacing: 12
+
+                            Repeater {
+                                model: root.aboutInfo.links
+                                delegate: AboutInfoLabel {
+                                    required property var modelData
+                                    required property int index
+                                    Layout.row: index
+                                    Layout.column: 0
+                                    text: modelData.label
+                                }
+                            }
+                            Repeater {
+                                model: root.aboutInfo.links
+                                delegate: Item {
+                                    required property var modelData
+                                    required property int index
+                                    Layout.row: index
+                                    Layout.column: 1
+                                    Layout.fillWidth: true
+                                    Layout.alignment: Qt.AlignVCenter
+                                    implicitHeight: linkItem.implicitHeight
+
+                                    AboutLinkText {
+                                        id: linkItem
+                                        objectName: "aboutLink_" + parent.modelData.id
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        linkLabel: parent.modelData.label
+                                        displayUrl: parent.modelData.displayUrl
+                                        linkUrl: parent.modelData.url
+                                    }
                                 }
                             }
                         }

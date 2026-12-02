@@ -11,6 +11,8 @@ Item {
 
     property url iconSource
     property int iconSize: 13
+    property real iconRotation: 0
+    property bool horizontal: false
     property string tooltip: ""
     property string accessibleName: tooltip
     property string buttonObjectName: ""
@@ -21,8 +23,8 @@ Item {
 
     signal clicked()
 
-    implicitWidth: 22
-    implicitHeight: 44
+    implicitWidth: root.horizontal ? 44 : 22
+    implicitHeight: root.horizontal ? 22 : 44
 
     MouseArea {
         anchors.fill: parent
@@ -35,7 +37,7 @@ Item {
 
     RectangularShadow {
         anchors.fill: pill
-        radius: pill.width / 2
+        radius: Math.min(width, height) / 2
         blur: 12
         offset: Qt.vector2d(0, 2)
         color: Qt.rgba(0, 0, 0, Theme.darkTheme ? 0.36 : 0.14)
@@ -47,6 +49,7 @@ Item {
         objectName: root.buttonObjectName
         anchors.fill: parent
         hoverEnabled: true
+        focusPolicy: Qt.TabFocus
         enabled: root.interactive
         Accessible.name: root.accessibleName
 
@@ -56,28 +59,34 @@ Item {
 
         onClicked: root.clicked()
 
-        background: Rectangle {
-            radius: width / 2
-            color: Theme.overlayColor(pill.down
-                ? Theme.colors.buttonState.pressed
-                : pill.hovered
-                    ? Theme.colors.buttonState.hover
-                    : Theme.colors.background.elevated)
-            border.width: pill.visualFocus
-                ? Theme.controlBorderWidth : 1 / root.Screen.devicePixelRatio
-            border.color: pill.visualFocus
-                ? Theme.colors.accent.focus : Theme.colors.border.control
-            border.pixelAligned: false
+        background: HoverChrome {
+            fillBounds: true
+            highlightOutset: 0
+            cornerRadius: Math.min(width, height) / 2
+            baseColor: Theme.colors.background.elevated
+            stateColors: Theme.colors.buttonState
+            hovered: pill.hovered
+            pressed: pill.down
+            focused: pill.visualFocus
+            borderWidth: 1 / root.Screen.devicePixelRatio
+            borderColor: Theme.colors.border.control
         }
 
         contentItem: Item {
+            transformOrigin: Item.Center
+            scale: pill.enabled && pill.down && Theme.animationsEnabled ? 0.90 : 1.0
+            Behavior on scale {
+                enabled: Theme.animationsEnabled
+                NumberAnimation { duration: Theme.iconPressDuration; easing.type: Easing.OutCubic }
+            }
             ControlsImpl.IconImage {
                 anchors.centerIn: parent
                 width: root.iconSize
                 height: root.iconSize
+                rotation: root.iconRotation
                 source: root.iconSource
                 sourceSize: Theme.iconSourceSize(root.iconSize, root.iconSize)
-                color: pill.hovered || pill.visualFocus
+                color: pill.hovered || pill.down || pill.visualFocus
                     ? Theme.colors.text.active : Theme.colors.text.secondary
             }
         }

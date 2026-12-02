@@ -12,9 +12,9 @@ void Session::setBackendActive(bool active)
     backendActive_ = active;
     uiFocusBridgeMode_ = active;
     state_.timeline_.timelineReady_ = false;
-    state_.timeline_.pendingQuickTimelineCursorSync_ = false;
-    state_.timeline_.pendingQuickTimelineCursorSecond_ = 0.0;
-    state_.timeline_.pendingQuickTimelineCursorCenterView_ = false;
+    state_.timeline_.cursorSyncPending_ = false;
+    state_.timeline_.cursorTarget_ = 0.0;
+    state_.timeline_.centerCursor_ = false;
 }
 
 miacode::chart_transform::ChartNormalizationOptions Session::chartNormalizeOptions() const
