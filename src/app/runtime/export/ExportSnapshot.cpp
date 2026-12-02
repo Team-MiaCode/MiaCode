@@ -803,10 +803,8 @@ bool miacode::runtime::VideoExportHost::exportPreviewVideoFromCli(
         return fail(qtTrId("cli.export.chart_read_failed"), chartPath);
     }
 
-    session_.setCurrentFilePath(chartPath);
     session_.applicationServices_.workspace().openSource(chartText, chartPath);
     session_.loadDocument();
-    session_.refreshWaveformCache();
 
     const int difficultyId = difficultyIdFromCliToken(request.difficulty);
     if (!SimaiDocument::isDifficultyId(difficultyId)) {
