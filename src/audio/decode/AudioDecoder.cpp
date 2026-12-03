@@ -35,43 +35,41 @@ private:
     miacode::audio::BassDeviceSelection selection_;
 };
 
-QVector<float> resampleLinear(const QVector<float>& sourceSamples, int sourceSampleRate, int targetSampleRate)
+QVector<float> resampleLinear(const QVector<float>& source, int sourceRate, int targetRate)
 {
-    if (sourceSamples.isEmpty() || sourceSampleRate <= 0 || targetSampleRate <= 0) {
+    if (source.isEmpty() || sourceRate <= 0 || targetRate <= 0) {
         return {};
     }
-    if (sourceSampleRate == targetSampleRate) {
-        return sourceSamples;
+    if (sourceRate == targetRate) {
+        return source;
     }
 
-    const qint64 targetSampleCount64 =
-        qRound64(static_cast<double>(sourceSamples.size()) * targetSampleRate / sourceSampleRate);
-    const int targetSampleCount = static_cast<int>(
-        qBound<qint64>(static_cast<qint64>(1), targetSampleCount64, static_cast<qint64>(INT_MAX)));
-    QVector<float> result(targetSampleCount, 0.0f);
-    const double sourceFramesPerTargetFrame = static_cast<double>(sourceSampleRate) / targetSampleRate;
-    for (int targetIndex = 0; targetIndex < targetSampleCount; ++targetIndex) {
-        const double sourcePosition = qMin(static_cast<double>(sourceSamples.size() - 1),
-            static_cast<double>(targetIndex) * sourceFramesPerTargetFrame);
-        const int leftSampleIndex = static_cast<int>(sourcePosition);
-        const int rightSampleIndex = qMin(leftSampleIndex + 1, sourceSamples.size() - 1);
-        const double interpolationFraction = sourcePosition - leftSampleIndex;
+    const qint64 targetCount64 = qRound64(static_cast<double>(source.size()) * targetRate / sourceRate);
+    const int targetCount =
+        static_cast<int>(qBound<qint64>(static_cast<qint64>(1), targetCount64, static_cast<qint64>(INT_MAX)));
+    QVector<float> result(targetCount, 0.0f);
+    const double step = static_cast<double>(sourceRate) / targetRate;
+    for (int targetIndex = 0; targetIndex < targetCount; ++targetIndex) {
+        const double sourcePosition =
+            qMin(static_cast<double>(source.size() - 1), static_cast<double>(targetIndex) * step);
+        const int left = static_cast<int>(sourcePosition);
+        const int right = qMin(left + 1, source.size() - 1);
+        const double fraction = sourcePosition - left;
         result[targetIndex] =
-            static_cast<float>(sourceSamples.at(leftSampleIndex) * (1.0 - interpolationFraction)
-                + sourceSamples.at(rightSampleIndex) * interpolationFraction);
+            static_cast<float>(source.at(left) * (1.0 - fraction) + source.at(right) * fraction);
     }
     return result;
 }
 
-DecodedMonoAudio decodeWithBass(const QString& filePath, int targetSampleRate)
+DecodedMonoAudio decodeWithBass(const QString& path, int targetRate)
 {
     DecodedMonoAudio decoded;
-    DecodeDeviceScope decodeDevice;
-    if (!decodeDevice.isAvailable()) {
+    DecodeDeviceScope device;
+    if (!device.isAvailable()) {
         return decoded;
     }
     miacode::audio::BassRuntime::loadCodecs();
-    QFile file(filePath);
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         return decoded;
     }
@@ -80,77 +78,76 @@ DecodedMonoAudio decodeWithBass(const QString& filePath, int targetSampleRate)
         return decoded;
     }
 
-    const HSTREAM decodeStreamHandle = BASS_StreamCreateFile(BASS_FILE_MEM, bytes.constData(), 0,
+    const HSTREAM stream = BASS_StreamCreateFile(BASS_FILE_MEM, bytes.constData(), 0,
         static_cast<QWORD>(bytes.size()), BASS_STREAM_DECODE | BASS_STREAM_PRESCAN | BASS_SAMPLE_FLOAT);
-    if (decodeStreamHandle == 0) {
+    if (stream == 0) {
         return decoded;
     }
 
-    BASS_CHANNELINFO streamInfo{};
-    if (!BASS_ChannelGetInfo(decodeStreamHandle, &streamInfo) || streamInfo.chans == 0
-        || streamInfo.freq == 0) {
-        BASS_StreamFree(decodeStreamHandle);
+    BASS_CHANNELINFO info{};
+    if (!BASS_ChannelGetInfo(stream, &info) || info.chans == 0 || info.freq == 0) {
+        BASS_StreamFree(stream);
         return decoded;
     }
-    const int channelCount = qBound(1, static_cast<int>(streamInfo.chans), 8);
-    const int sourceSampleRate = static_cast<int>(streamInfo.freq);
+    const int channels = qBound(1, static_cast<int>(info.chans), 8);
+    const int sourceRate = static_cast<int>(info.freq);
 
     constexpr int kFramesPerChunk = 4096;
-    QVector<float> interleavedSamples(kFramesPerChunk * channelCount, 0.0f);
-    QVector<float> monoSamples;
+    QVector<float> interleaved(kFramesPerChunk * channels, 0.0f);
+    QVector<float> mono;
     while (true) {
-        const DWORD requestedBytes = static_cast<DWORD>(interleavedSamples.size() * sizeof(float));
-        const DWORD bytesRead = BASS_ChannelGetData(
-            decodeStreamHandle, interleavedSamples.data(), requestedBytes | BASS_DATA_FLOAT);
+        const DWORD requestedBytes = static_cast<DWORD>(interleaved.size() * sizeof(float));
+        const DWORD bytesRead =
+            BASS_ChannelGetData(stream, interleaved.data(), requestedBytes | BASS_DATA_FLOAT);
         if (bytesRead == static_cast<DWORD>(-1) || bytesRead == 0) {
             break;
         }
-        const int framesRead = static_cast<int>(bytesRead / sizeof(float)) / channelCount;
+        const int framesRead = static_cast<int>(bytesRead / sizeof(float)) / channels;
         if (framesRead <= 0) {
             break;
         }
-        const int previousSampleCount = monoSamples.size();
-        monoSamples.resize(previousSampleCount + framesRead);
+        const int oldSize = mono.size();
+        mono.resize(oldSize + framesRead);
         for (int frame = 0; frame < framesRead; ++frame) {
             double sum = 0.0;
-            for (int channel = 0; channel < channelCount; ++channel) {
-                sum += interleavedSamples.at(frame * channelCount + channel);
+            for (int channel = 0; channel < channels; ++channel) {
+                sum += interleaved.at(frame * channels + channel);
             }
-            monoSamples[previousSampleCount + frame] = static_cast<float>(sum / channelCount);
+            mono[oldSize + frame] = static_cast<float>(sum / channels);
         }
     }
-    BASS_StreamFree(decodeStreamHandle);
-    if (monoSamples.isEmpty()) {
+    BASS_StreamFree(stream);
+    if (mono.isEmpty()) {
         return decoded;
     }
 
-    decoded.samples = resampleLinear(monoSamples, sourceSampleRate, targetSampleRate);
-    decoded.sampleRate = targetSampleRate;
-    decoded.durationSeconds = static_cast<double>(decoded.samples.size()) / targetSampleRate;
+    decoded.samples = resampleLinear(mono, sourceRate, targetRate);
+    decoded.sampleRate = targetRate;
+    decoded.durationSeconds = static_cast<double>(decoded.samples.size()) / targetRate;
     return decoded;
 }
 
 } // namespace
 
-DecodedMonoAudio decodeFileToMono(const QString& filePath, int targetSampleRate)
+DecodedMonoAudio decodeFileToMono(const QString& path, int targetRate)
 {
-    if (filePath.isEmpty() || targetSampleRate <= 0 || !QFileInfo::exists(filePath)) {
+    if (path.isEmpty() || targetRate <= 0 || !QFileInfo::exists(path)) {
         return {};
     }
-    return decodeWithBass(filePath, targetSampleRate);
+    return decodeWithBass(path, targetRate);
 }
 
-double probeFileDurationSeconds(const QString& filePath)
+double probeFileDurationSeconds(const QString& path)
 {
-    if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
         return 0.0;
     }
-    DecodeDeviceScope decodeDevice;
-    if (!decodeDevice.isAvailable()) {
+    DecodeDeviceScope device;
+    if (!device.isAvailable()) {
         return 0.0;
     }
     miacode::audio::BassRuntime::loadCodecs();
-    QFile file(filePath);
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         return 0.0;
     }
@@ -158,15 +155,14 @@ double probeFileDurationSeconds(const QString& filePath)
     if (bytes.isEmpty()) {
         return 0.0;
     }
-    const HSTREAM decodeStreamHandle = BASS_StreamCreateFile(BASS_FILE_MEM, bytes.constData(), 0,
+    const HSTREAM stream = BASS_StreamCreateFile(BASS_FILE_MEM, bytes.constData(), 0,
         static_cast<QWORD>(bytes.size()), BASS_STREAM_DECODE | BASS_STREAM_PRESCAN);
-    if (decodeStreamHandle == 0) {
+    if (stream == 0) {
         return 0.0;
     }
-    const QWORD length = BASS_ChannelGetLength(decodeStreamHandle, BASS_POS_BYTE);
-    const double seconds =
-        length == static_cast<QWORD>(-1) ? 0.0 : BASS_ChannelBytes2Seconds(decodeStreamHandle, length);
-    BASS_StreamFree(decodeStreamHandle);
+    const QWORD length = BASS_ChannelGetLength(stream, BASS_POS_BYTE);
+    const double seconds = length == static_cast<QWORD>(-1) ? 0.0 : BASS_ChannelBytes2Seconds(stream, length);
+    BASS_StreamFree(stream);
     return qIsFinite(seconds) && seconds > 0.0 ? seconds : 0.0;
 }
 
@@ -180,9 +176,9 @@ public:
         return QStringLiteral("bass");
     }
 
-    DecodedMonoAudio decodeFileToMono(const QString& filePath, int targetSampleRate) const override
+    DecodedMonoAudio decodeFileToMono(const QString& path, int targetRate) const override
     {
-        return miacode::audio_decode::decodeFileToMono(filePath, targetSampleRate);
+        return miacode::audio_decode::decodeFileToMono(path, targetRate);
     }
 };
 

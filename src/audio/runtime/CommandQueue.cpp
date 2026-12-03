@@ -68,7 +68,7 @@ CommandQueue::Entry CommandQueue::makeEntry(AudioCommand command)
 {
     Entry entry;
     entry.command = std::move(command);
-    entry.enqueueOrder = nextEnqueueOrder_++;
+    entry.order = nextOrder_++;
     return entry;
 }
 
@@ -200,15 +200,15 @@ std::optional<AudioCommand> CommandQueue::takeHigh()
     }
 
     Source source = Source::None;
-    quint64 earliestEnqueueOrder = std::numeric_limits<quint64>::max();
-    const auto consider = [&source, &earliestEnqueueOrder](Source candidate, const Entry* entry) {
-        if (entry != nullptr && entry->enqueueOrder < earliestEnqueueOrder) {
+    quint64 firstOrder = std::numeric_limits<quint64>::max();
+    const auto consider = [&source, &firstOrder](Source candidate, const Entry* entry) {
+        if (entry != nullptr && entry->order < firstOrder) {
             source = candidate;
-            earliestEnqueueOrder = entry->enqueueOrder;
+            firstOrder = entry->order;
         }
     };
     if (!high_.empty()) {
-        earliestEnqueueOrder = high_.front().enqueueOrder;
+        firstOrder = high_.front().order;
         source = Source::Ordinary;
     }
     consider(Source::ManualPause, manualPause_ ? &*manualPause_ : nullptr);

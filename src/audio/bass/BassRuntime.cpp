@@ -16,14 +16,14 @@ namespace {
 struct BassLibraries
 {
     std::mutex mutex;
-    QLibrary tempoLibrary;
-    std::array<HPLUGIN, 3> codecHandles{};
+    QLibrary tempo;
+    std::array<HPLUGIN, 3> codecs{};
 };
 
 BassLibraries& loadedLibraries()
 {
-    static BassLibraries librariesInstance;
-    return librariesInstance;
+    static BassLibraries libraries;
+    return libraries;
 }
 
 QString platformLibraryName(const QString& baseName)
@@ -41,19 +41,19 @@ QString platformLibraryName(const QString& baseName)
 bool BassRuntime::initialize(int* errorCode)
 {
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    static std::once_flag configurationOnce;
-    static bool configurationSucceeded = false;
-    static int configurationErrorCode = BASS_OK;
-    std::call_once(configurationOnce, [] {
-        configurationSucceeded = BASS_SetConfig(BASS_CONFIG_DEV_DEFAULT, FALSE) != FALSE;
-        if (!configurationSucceeded) {
-            configurationErrorCode = static_cast<int>(BASS_ErrorGetCode());
+    static std::once_flag once;
+    static bool success = false;
+    static int error = BASS_OK;
+    std::call_once(once, [] {
+        success = BASS_SetConfig(BASS_CONFIG_DEV_DEFAULT, FALSE) != FALSE;
+        if (!success) {
+            error = static_cast<int>(BASS_ErrorGetCode());
         }
     });
     if (errorCode) {
-        *errorCode = configurationErrorCode;
+        *errorCode = error;
     }
-    return configurationSucceeded;
+    return success;
 #else
     if (errorCode) {
         *errorCode = BASS_OK;
@@ -64,70 +64,68 @@ bool BassRuntime::initialize(int* errorCode)
 
 QString BassRuntime::libraryPath(const QString& libraryName)
 {
-    const QDir executableDirectory(QCoreApplication::applicationDirPath());
+    const QDir appDir(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_MACOS
-    const QString frameworkLibraryPath =
-        executableDirectory.filePath(QStringLiteral("../Frameworks/") + libraryName);
-    if (QFileInfo::exists(frameworkLibraryPath)) {
-        return frameworkLibraryPath;
+    const QString frameworkPath = appDir.filePath(QStringLiteral("../Frameworks/") + libraryName);
+    if (QFileInfo::exists(frameworkPath)) {
+        return frameworkPath;
     }
 #endif
-    return executableDirectory.filePath(libraryName);
+    return appDir.filePath(libraryName);
 }
 
 void BassRuntime::loadCodecs()
 {
     initialize();
-    auto& libraryState = loadedLibraries();
-    const std::lock_guard lock(libraryState.mutex);
-    const std::array<QString, 3> codecNames{
+    auto& state = loadedLibraries();
+    const std::lock_guard lock(state.mutex);
+    const std::array<QString, 3> names{
         QStringLiteral("bassflac"), QStringLiteral("bass_aac"), QStringLiteral("bassopus")};
-    for (std::size_t index = 0; index < codecNames.size(); ++index) {
-        if (libraryState.codecHandles[index] != 0) {
+    for (std::size_t index = 0; index < names.size(); ++index) {
+        if (state.codecs[index] != 0) {
             continue;
         }
-        const QString libraryFilePath = libraryPath(platformLibraryName(codecNames[index]));
+        const QString path = libraryPath(platformLibraryName(names[index]));
 #ifdef Q_OS_WIN
-        if (QFileInfo::exists(libraryFilePath)) {
-            libraryState.codecHandles[index] = BASS_PluginLoad(libraryFilePath.utf16(), BASS_UNICODE);
+        if (QFileInfo::exists(path)) {
+            state.codecs[index] = BASS_PluginLoad(path.utf16(), BASS_UNICODE);
         }
 #else
-        const QByteArray encodedPath = QFile::encodeName(libraryFilePath);
-        if (QFileInfo::exists(libraryFilePath)) {
-            libraryState.codecHandles[index] = BASS_PluginLoad(encodedPath.constData(), 0);
+        const QByteArray encodedPath = QFile::encodeName(path);
+        if (QFileInfo::exists(path)) {
+            state.codecs[index] = BASS_PluginLoad(encodedPath.constData(), 0);
         }
 #endif
-        if (libraryState.codecHandles[index] == 0 && index == 0) {
-            libraryState.codecHandles[index] = BASS_PluginLoad("bassflac", 0);
+        if (state.codecs[index] == 0 && index == 0) {
+            state.codecs[index] = BASS_PluginLoad("bassflac", 0);
         }
     }
 }
 
-quint32 BassRuntime::createTempoStream(quint32 sourceStreamHandle, QString* error)
+quint32 BassRuntime::createTempoStream(quint32 source, QString* error)
 {
-    auto& libraryState = loadedLibraries();
-    const std::lock_guard lock(libraryState.mutex);
-    if (!libraryState.tempoLibrary.isLoaded()) {
-        libraryState.tempoLibrary.setFileName(libraryPath(platformLibraryName(QStringLiteral("bass_fx"))));
-        libraryState.tempoLibrary.setLoadHints(QLibrary::PreventUnloadHint);
-        if (!libraryState.tempoLibrary.load()) {
+    auto& state = loadedLibraries();
+    const std::lock_guard lock(state.mutex);
+    if (!state.tempo.isLoaded()) {
+        state.tempo.setFileName(libraryPath(platformLibraryName(QStringLiteral("bass_fx"))));
+        state.tempo.setLoadHints(QLibrary::PreventUnloadHint);
+        if (!state.tempo.load()) {
             if (error) {
-                *error = libraryState.tempoLibrary.errorString();
+                *error = state.tempo.errorString();
             }
             return 0;
         }
     }
     using TempoCreate = DWORD(WINAPI*)(DWORD, DWORD);
-    const auto createTempo =
-        reinterpret_cast<TempoCreate>(libraryState.tempoLibrary.resolve("BASS_FX_TempoCreate"));
+    const auto createTempo = reinterpret_cast<TempoCreate>(state.tempo.resolve("BASS_FX_TempoCreate"));
     if (!createTempo) {
         if (error) {
-            *error = libraryState.tempoLibrary.errorString();
+            *error = state.tempo.errorString();
         }
         return 0;
     }
     // The caller retains its decoder; the tempo module has process lifetime.
-    const DWORD tempoStream = createTempo(sourceStreamHandle, BASS_STREAM_DECODE);
+    const DWORD tempoStream = createTempo(source, BASS_STREAM_DECODE);
     if (!tempoStream) {
         return 0;
     }

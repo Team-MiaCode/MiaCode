@@ -9,8 +9,8 @@
 
 namespace miacode::audio_decode {
 
-DecodedMonoAudio decodeFileToMono(const QString& filePath, int targetSampleRate);
-double probeFileDurationSeconds(const QString& filePath);
+DecodedMonoAudio decodeFileToMono(const QString& path, int targetRate);
+double probeFileDurationSeconds(const QString& path);
 
 // decodeFileToMono() behind the AudioFileDecoder interface ("bass").
 std::shared_ptr<const AudioFileDecoder> bassAudioFileDecoder();

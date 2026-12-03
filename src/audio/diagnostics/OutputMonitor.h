@@ -16,9 +16,9 @@ public:
 
 private:
     struct DspState;
-    std::unique_ptr<DspState> dspState_;
-    quint32 mixerHandle_ = 0;
-    quint32 dspHandle_ = 0;
+    std::unique_ptr<DspState> state_;
+    quint32 mixer_ = 0;
+    quint32 dsp_ = 0;
 };
 
 } // namespace miacode::audio

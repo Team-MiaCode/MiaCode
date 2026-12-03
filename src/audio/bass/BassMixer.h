@@ -23,12 +23,12 @@ public:
 
     bool isOpen() const
     {
-        return streamHandle_ != 0;
+        return stream_ != 0;
     }
 
     quint32 handle() const
     {
-        return streamHandle_;
+        return stream_;
     }
 
     int deviceIndex() const
@@ -38,7 +38,7 @@ public:
 
     QString deviceId() const
     {
-        return outputDeviceId_;
+        return deviceId_;
     }
 
     int errorCode() const
@@ -67,18 +67,18 @@ public:
         Lock& operator=(const Lock&) = delete;
 
     private:
-        quint32 streamHandle_;
+        quint32 stream_;
     };
 
 private:
-    bool createStream(bool decodeOnly);
+    bool createStream(bool decode);
     BassDevice device_;
     OutputMonitor monitor_;
-    quint32 streamHandle_ = 0;
+    quint32 stream_ = 0;
     double bytesPerSecond_ = 0.0;
-    QString outputDeviceId_;
+    QString deviceId_;
     int errorCode_ = 0;
-    bool decodeOnly_ = false;
+    bool decode_ = false;
 };
 
 } // namespace miacode::audio
