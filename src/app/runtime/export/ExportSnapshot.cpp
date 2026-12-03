@@ -5,7 +5,7 @@
 #include "app/services/ChartBannerData.h"
 #include "app/services/HudFontPreferences.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
@@ -296,11 +296,11 @@ void miacode::runtime::VideoExportHost::installExportPreviewAuditionScene(int di
         return;
     }
 
-    session_.ensurePreviewSfxRuntimePrepared();
+    session_.ensureAudioServicePrepared();
     // 清理上一难度的音效事务，目标场景使用继承的进度建立播放状态。
-    if (session_.previewSfxRuntime_ != nullptr) {
-        session_.previewSfxRuntime_->stopAll();
-        session_.previewSfxRuntime_->clearRetainedPreviewPlaybackTransaction();
+    if (session_.audioService_ != nullptr) {
+        session_.audioService_->stopAll();
+        session_.audioService_->clearPlayback();
     }
     session_.exportPreviewAuditionActive_ = true;
 
@@ -368,8 +368,8 @@ void miacode::runtime::VideoExportHost::installExportPreviewAuditionScene(int di
     session_.publishPreviewPlayhead();
 
     // SFX timeline for this difficulty's notes.
-    if (session_.previewSfxRuntime_ != nullptr) {
-        session_.previewSfxRuntime_->configureTimeline(
+    if (session_.audioService_ != nullptr) {
+        session_.audioService_->configureTimeline(
             previewState.shiftedNoteMarkers,
             session_.previewPlaybackRate_ > 0.0 ? session_.previewPlaybackRate_ : 1.0,
             session_.previewTimingSettings_);
@@ -407,8 +407,8 @@ void miacode::runtime::VideoExportHost::clearAudition()
     }
     beginExportPreviewSession(VideoExportTask());
     teardownExportPreviewAuditionScene();
-    if (session_.previewSfxRuntime_ != nullptr) {
-        session_.previewSfxRuntime_->clearTimeline();
+    if (session_.audioService_ != nullptr) {
+        session_.audioService_->clearTimeline();
     }
     // The export page owns this presentation; document parsing and editor
     // analysis remain available for the destination editor page.

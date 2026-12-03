@@ -245,65 +245,36 @@ miacode_add_module(miacode_scene
 )
 
 if(MIACODE_BUILD_APP)
-# ---- audio: backend interfaces, worker, settings, waveform ----------------
+# ---- audio: concrete BASS service, playback, decoding and offline mixing ----
 miacode_add_module(miacode_audio
     SOURCES
-        src/audio/AudioFileDecoder.h
-        src/audio/PreviewAudioBackend.h
-        src/audio/PreviewAudioCommandQueue.cpp
-        src/audio/PreviewAudioCommandQueue.h
-        src/audio/PreviewAudioDeviceChangePolicy.h
-        src/audio/PreviewAudioDeviceCutoff.h
-        src/audio/PreviewAudioDeviceWatcher.cpp
-        src/audio/PreviewAudioDeviceWatcher.h
-        src/audio/PreviewAudioHealth.h
-        src/audio/PreviewAudioMixConfig.h
-        src/audio/PreviewAudioOutputDevice.h
-        src/audio/PreviewAudioOutputGlitchProbe.h
-        src/audio/PreviewAudioOutputGlitchRing.h
-        src/audio/PreviewAudioPlaybackFlowPolicy.h
-        src/audio/PreviewAudioSettings.cpp
-        src/audio/PreviewAudioSettings.h
-        src/audio/PreviewAudioWorker.cpp
-        src/audio/PreviewAudioWorker.h
-        src/audio/PreviewAudioWorkerFactory.cpp
-        src/audio/PreviewAudioWorkerFactory.h
-        src/audio/PreviewAudioWorkerProtocol.h
-        src/audio/QtPreviewSfxRuntime.cpp
-        src/audio/QtPreviewSfxRuntime.h
-        src/audio/WaveformCache.cpp
-        src/audio/WaveformCache.h
-    PUBLIC miacode_scene Qt6::Multimedia
-)
-if (WIN32)
-    target_link_libraries(miacode_audio PRIVATE
-        ole32        # PreviewAudioDeviceWatcher: Core Audio endpoint notifications
-    )
-endif()
-endif()
-
-if(MIACODE_BUILD_APP)
-# ---- audio_bass: BASS backend and offline decoder -------------------------
-miacode_add_module(miacode_audio_bass
-    SOURCES
-        src/audio/bass/BassFlacPlugin.h
-        src/audio/bass/BassPreviewAudioBackend.cpp
-        src/audio/bass/BassPreviewAudioBackend.h
-        src/audio/bass/BassPreviewAudioBackendImpl.h
-        src/audio/bass/BassPreviewAudioBackendSample.h
-        src/audio/bass/BassPreviewAudioBackend_Assets.cpp
-        src/audio/bass/BassPreviewAudioBackend_EngineInit.cpp
-        src/audio/bass/BassPreviewAudioBackend_EventDrain.cpp
-        src/audio/bass/BassPreviewAudioBackend_PlaybackClock.cpp
-        src/audio/bass/BassPreviewAudioBackend_Transport.cpp
-        src/audio/bass/BassPreviewDebugLogRouting.h
-        src/audio/bass/BassPreviewMasterMixerPolicy.h
-        src/audio/bass/BassPreviewOutputGlitchProbeState.h
-        src/audio/bass/BassPreviewRetainedState.h
-        src/audio/bass/BassPreviewSfxCallbackRing.h
-        src/audio/bass/BassPreviewSfxSchedulerPolicy.h
-        src/audio/bass/OfflineAudioDecoder.cpp
-        src/audio/bass/OfflineAudioDecoder.h
+        src/audio/decode/AudioFileDecoder.h
+        src/audio/AudioTypes.h
+        src/audio/runtime/CommandQueue.cpp
+        src/audio/runtime/CommandQueue.h
+        src/audio/devices/OutputDevicePolicy.h
+        src/audio/devices/OutputDeviceCutoff.h
+        src/audio/devices/OutputDeviceMonitor.cpp
+        src/audio/devices/OutputDeviceMonitor.h
+        src/audio/diagnostics/AudioHealth.h
+        src/audio/MixFormat.h
+        src/audio/devices/OutputDevice.h
+        src/audio/diagnostics/OutputGlitchProbe.h
+        src/audio/diagnostics/OutputGlitchRing.h
+        src/audio/playback/PlaybackFlowPolicy.h
+        src/audio/AudioSettings.cpp
+        src/audio/AudioSettings.h
+        src/audio/runtime/AudioCommand.h
+        src/audio/waveform/WaveformCache.cpp
+        src/audio/waveform/WaveformCache.h
+        src/audio/runtime/AudioThread.cpp
+        src/audio/runtime/AudioThread.h
+        src/audio/AudioService.cpp
+        src/audio/AudioService.h
+        src/audio/bass/BassOutputCutoff.cpp
+        src/audio/bass/BassOutputCutoff.h
+        src/audio/decode/AudioDecoder.cpp
+        src/audio/decode/AudioDecoder.h
         src/audio/bass/PreviewBassDefaultDevice.cpp
         src/audio/bass/PreviewBassDefaultDevice.h
         src/audio/bass/BassRuntime.cpp
@@ -321,28 +292,29 @@ miacode_add_module(miacode_audio_bass
         src/audio/playback/ClockMapping.h
         src/audio/bass/BassDevice.cpp
         src/audio/bass/BassDevice.h
-        src/audio/bass/PreviewBassEmergencyPause.cpp
-        src/audio/bass/PreviewBassEmergencyPause.h
-    PUBLIC miacode_audio
+        src/audio/offline/OfflineAudioRenderer.cpp
+        src/audio/offline/OfflineAudioRenderer.h
+    PUBLIC miacode_scene
+    PRIVATE Qt6::Multimedia
 )
-target_include_directories(miacode_audio_bass PUBLIC "${PROJECT_SOURCE_DIR}/third_party/bass/include")
+target_include_directories(miacode_audio PRIVATE "${PROJECT_SOURCE_DIR}/third_party/bass/include")
 if (WIN32)
-    target_link_libraries(miacode_audio_bass PUBLIC
+    target_link_libraries(miacode_audio PRIVATE
         "${MIACODE_BASS_WINDOWS_LIB_DIR}/bass.lib"
         "${MIACODE_BASS_WINDOWS_LIB_DIR}/bassmix.lib"
         ole32        # Windows Core Audio endpoint notification COM API
         avrt
     )
 elseif (APPLE)
-    target_link_libraries(miacode_audio_bass PUBLIC
+    target_link_libraries(miacode_audio PRIVATE
         "${MIACODE_BASS_MACOS_DIR}/libbass.dylib"
         "${MIACODE_BASS_MACOS_DIR}/libbassmix.dylib"
     )
 elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_libraries(miacode_audio_bass PUBLIC
+    target_link_libraries(miacode_audio PRIVATE
         "${MIACODE_BASS_LINUX_DIR}/libbass.so"
         "${MIACODE_BASS_LINUX_DIR}/libbassmix.so"
-        ${CMAKE_DL_LIBS}   # dlopen of libbass_fx.so (BassPreviewAudioBackend_EngineInit.cpp)
+        ${CMAKE_DL_LIBS}
     )
 endif()
 endif()
@@ -608,13 +580,10 @@ miacode_add_module(miacode_export
         src/export/session/PreviewQuickD3D11ExportSession.h
         src/export/session/PreviewQuickExportSession.cpp
         src/export/session/PreviewQuickExportSession.h
-        src/export/video_export/BassExportAudioBackend.cpp
-        src/export/video_export/BassExportAudioBackend.h
         src/export/video_export/FontLibrary.cpp
         src/export/video_export/FontLibrary.h
         src/export/video_export/RawVideoPipeTransport.cpp
         src/export/video_export/RawVideoPipeTransport.h
-        src/export/video_export/VideoExportAudioBackend.h
         src/export/video_export/VideoExportAudioRenderPlan.cpp
         src/export/video_export/VideoExportAudioRenderPlan.h
         src/export/video_export/VideoExportConfig.h
@@ -645,7 +614,7 @@ miacode_add_module(miacode_export
         src/export/video_export/VideoExportSettings.h
         src/export/video_export/VideoExportSnapshot.cpp
         src/export/video_export/VideoExportSnapshot.h
-    PUBLIC miacode_audio_bass miacode_preview_quick Qt6::Quick Qt6::Qml
+    PUBLIC miacode_audio miacode_preview_quick Qt6::Quick Qt6::Qml
     QRC resources/intro.qrc
 )
 if (WIN32 OR APPLE)

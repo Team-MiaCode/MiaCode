@@ -1,6 +1,6 @@
 #include "export/video_export/VideoExportEncoding.h"
 
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "export/video_export/EncoderProbeCache.h"
 #include "export/video_export/VideoExportAudioRenderPlan.h"
@@ -120,9 +120,9 @@ qint64 estimateMp4SizeBytes(qint64 videoKbps, int audioKbps, int videoFrameCount
     constexpr int kAacSamplesPerPacket = 1024;
     // AAC rounds to complete packets and includes one encoder-delay packet.
     const qint64 audioPackets = static_cast<qint64>(std::ceil(
-        videoSeconds * miacode::preview_audio::kMixSampleRate / kAacSamplesPerPacket)) + 1;
+        videoSeconds * miacode::audio::kMixSampleRate / kAacSamplesPerPacket)) + 1;
     const double audioSeconds = static_cast<double>(audioPackets * kAacSamplesPerPacket)
-        / miacode::preview_audio::kMixSampleRate;
+        / miacode::audio::kMixSampleRate;
     const qint64 payloadBytes = qRound64(125.0 * (videoKbps * videoSeconds + audioKbps * audioSeconds));
     // MP4 headers, sample-size/chunk-offset tables and video sync entries.
     const qint64 keyframes = (static_cast<qint64>(videoFrameCount) + fps * kVideoGopSeconds - 1)

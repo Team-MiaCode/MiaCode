@@ -5,7 +5,7 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "core/chart/document/ChartClockCount.h"
@@ -313,7 +313,7 @@ VideoExportTask assembleSeedTask(
     const QString& skinDirectory,
     const QString& outlineImagePath,
     const QString& introSoundFileName,
-    const PreviewAudioSettings& audioSettings,
+    const AudioSettings& audioSettings,
     const PreviewTimingSettings& timingSettings,
     double trackDuration,
     QVector<TimelineNoteMarker> noteMarkers,
@@ -400,7 +400,7 @@ struct miacode::runtime::VideoExportHost::SeedInput {
     QString skinDirectory;
     QString outlineImagePath;
     QString introSoundFileName;
-    PreviewAudioSettings audioSettings;
+    AudioSettings audioSettings;
     PreviewTimingSettings timingSettings;
     double trackDuration = 0.0;
     bool reuseTimeline = false;

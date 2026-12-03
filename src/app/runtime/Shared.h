@@ -110,7 +110,7 @@ int blockSpacingPixelsForPointSize(int pointSize, double spacingFactor);
 qint64 fileLastModifiedMs(const QFileInfo& fileInfo);
 double probeAudioDurationSeconds(const QString& trackPath);
 
-void ensurePreviewSfxRuntimePrepared(RuntimeContext::State& state);
+void ensureAudioServicePrepared(RuntimeContext::State& state);
 bool previewStageMediaRouteHasVideo(const RuntimeContext::State& state);
 void pausePreviewStageMediaRoutePlayback(RuntimeContext::State& state);
 void syncPreviewStageMediaRoutePlayback(RuntimeContext::State& state, double second);

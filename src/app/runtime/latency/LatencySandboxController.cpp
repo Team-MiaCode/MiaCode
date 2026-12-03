@@ -6,7 +6,7 @@
 #include "core/chart/document/ChartClockCount.h"
 #include "app/runtime/Session.h"
 #include "app/runtime/Shared.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "core/chart/model/TimelineMarkerOffset.h"
@@ -119,7 +119,7 @@ void LatencySandboxController::installSandboxScene()
     }
     // Make sure the SFX engine + assets are loaded (the page may be opened
     // before any difficulty was previewed). Mirrors startQtPreviewPlayback().
-    owner_->ensurePreviewSfxRuntimePrepared();
+    owner_->ensureAudioServicePrepared();
 
     // Cache the pre-sandbox timeline state so we can roll back cleanly when the
     // user leaves the page. Audio levels are NOT snapshotted: they are re-derived
@@ -138,9 +138,9 @@ void LatencySandboxController::installSandboxScene()
     // Drop any retained pause transaction a previously-paused difficulty left
     // behind, so the first audition Play starts cleanly from 0 instead of
     // resuming that difficulty's transaction.
-    if (owner_->state_.previewSfxRuntime_ != nullptr) {
-        owner_->state_.previewSfxRuntime_->stopAll();
-        owner_->state_.previewSfxRuntime_->clearRetainedPreviewPlaybackTransaction();
+    if (owner_->state_.audioService_ != nullptr) {
+        owner_->state_.audioService_->stopAll();
+        owner_->state_.audioService_->clearPlayback();
     }
 
     // Tell the playback gates the test chart is a previewable chart, so the
@@ -266,22 +266,12 @@ void LatencySandboxController::setupSandboxPreviewState()
     }
 
     // SFX timeline for the test taps.
-    if (owner_->state_.previewSfxRuntime_ != nullptr) {
-        owner_->state_.previewSfxRuntime_->configureTimeline(
+    if (owner_->state_.audioService_ != nullptr) {
+        owner_->state_.audioService_->configureTimeline(
             previewState.shiftedNoteMarkers,
             owner_->state_.previewPlaybackRate_ > 0.0 ? owner_->state_.previewPlaybackRate_ : 1.0,
             owner_->state_.previewTimingSettings_);
-        // configureTimeline() rebuilds the event list and resets the SFX cursor
-        // to the start. When we rebuild mid-playback (a hot offset/BPM/细分
-        // change), re-anchor the cursor to the live audio second so the next
-        // drainEvents() does not re-fire every tap scheduled before "now".
-        // Only the SFX event cursor is touched — the background music is never
-        // seeked, so it keeps playing. drainEvents() runs on this same (UI)
-        // thread via the preview tick, so the reposition is atomic w.r.t. it.
-        if (owner_->state_.playing_) {
-            owner_->state_.previewSfxRuntime_->resetCursor(
-                owner_->currentPreviewAuthoritativeAudioClockSecond(), false);
-        }
+        // The audio session preserves its mixer position when replacing the sound program.
     }
 }
 
@@ -298,8 +288,8 @@ void LatencySandboxController::restoreOriginalTimeline()
     if (owner_->state_.timeline_.stateBridge_ != nullptr) {
         owner_->state_.timeline_.stateBridge_->setTimelineData(cachedSnapshot_);
     }
-    if (owner_->state_.previewSfxRuntime_ != nullptr) {
-        owner_->state_.previewSfxRuntime_->configureTimeline(
+    if (owner_->state_.audioService_ != nullptr) {
+        owner_->state_.audioService_->configureTimeline(
             cachedNoteMarkers_,
             owner_->state_.previewPlaybackRate_ > 0.0 ? owner_->state_.previewPlaybackRate_ : 1.0,
             owner_->state_.previewTimingSettings_);

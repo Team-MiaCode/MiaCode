@@ -57,11 +57,11 @@ public:
     void refreshMediaAfterFileOperation() override;
     void applySfxLevels() override;
     void prepareForShutdown() override;
-    PreviewAudioSettings audioSettings() const override;
-    void applyAudioSettings(const PreviewAudioSettings& settings) override;
+    AudioSettings audioSettings() const override;
+    void applyAudioSettings(const AudioSettings& settings) override;
     void saveAudioSettingsAsSoftwareDefault() override;
     void restoreAudioSettingsFromSoftwareDefault() override;
-    QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo> availableAudioOutputDevices() const override;
+    QVector<miacode::audio::OutputDeviceInfo> availableAudioOutputDevices() const override;
     QString preferredAudioOutputDeviceId() const override;
     void setPreferredAudioOutputDeviceId(const QString& deviceId) override;
 

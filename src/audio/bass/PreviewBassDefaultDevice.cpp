@@ -8,7 +8,7 @@
 #include "bass.h"
 #endif
 
-namespace miacode::preview_audio {
+namespace miacode::audio {
 
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 namespace {
@@ -52,4 +52,4 @@ bool disableBassDefaultDeviceEntry(int* errorCode)
 #endif
 }
 
-}  // namespace miacode::preview_audio
+}  // namespace miacode::audio

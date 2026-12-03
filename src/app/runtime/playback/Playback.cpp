@@ -3,8 +3,8 @@
 #include "app/services/EditorSyncController.h"
 #include "app/runtime/Shared.h"
 
-#include "audio/PreviewAudioPlaybackFlowPolicy.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/playback/PlaybackFlowPolicy.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -40,7 +40,7 @@ using namespace miacode::runtime::playback_detail;
 void miacode::runtime::PlaybackCoordinator::seekPreviewToSecond(double second, bool centerView)
 {
     preview_.ensurePreviewStageMediaRouteInitialized();
-    ensurePreviewSfxRuntimePrepared(state_);
+    ensureAudioServicePrepared(state_);
     const double clampedSecond = qBound(0.0, second, previewDurationSeconds());
     // The negative-time 片头 region is preview-only and lives left of chart 0;
     // ANY funnel seek targets a real chart position (clamped >= 0), so it must
@@ -50,7 +50,7 @@ void miacode::runtime::PlaybackCoordinator::seekPreviewToSecond(double second, b
     if (state_.exportIntroRegionActive_) {
         exitExportIntroRegion();
     }
-    if (state_.playing_ && state_.previewSfxRuntime_ != nullptr) {
+    if (state_.playing_ && state_.audioService_ != nullptr) {
         // G1 Commit 8 followup: bass_clock_seek per §7.2 — playing-seek branch.
         // from_chart is the wall-clock chart-second right before the re-anchor,
         // to_chart is the requested target. Reason "playing_seek" disambiguates
@@ -63,9 +63,9 @@ void miacode::runtime::PlaybackCoordinator::seekPreviewToSecond(double second, b
                 .arg(fromChartSecond, 0, 'f', 6)
                 .arg(clampedSecond, 0, 'f', 6)
                 .arg(state_.previewPlaybackRate_, 0, 'f', 3));
-        const double workerSecondBeforeSeek = state_.previewSfxRuntime_->authoritativePlaybackSecond();
-        const QtPreviewSfxRuntime::PlaybackSubmission submission =
-            state_.previewSfxRuntime_->seekRetainedPreviewPlaybackTransaction(clampedSecond, true);
+        const double workerSecondBeforeSeek = state_.audioService_->chartPosition();
+        const AudioService::PlaybackSubmission submission =
+            state_.audioService_->seekPlayback(clampedSecond, true);
         if (!submission.post.accepted) {
             appendPreviewPlaybackLog(
                 QStringLiteral("playing_seek_submission_rejected"),
@@ -76,13 +76,13 @@ void miacode::runtime::PlaybackCoordinator::seekPreviewToSecond(double second, b
                     .arg(static_cast<int>(submission.post.error)));
             return;
         }
-        miacode::preview_audio::playback_flow::State running;
+        miacode::audio::playback_flow::State running;
         running.audioPrepared = true;
         running.uiPlaying = state_.playing_;
-        const miacode::preview_audio::playback_flow::State pending =
-            miacode::preview_audio::playback_flow::beginPlayingRetainedSeek(
+        const miacode::audio::playback_flow::State pending =
+            miacode::audio::playback_flow::beginPlayingRetainedSeek(
                 running,
-                miacode::preview_audio::playback_flow::Request{
+                miacode::audio::playback_flow::Request{
                     submission.identity.generation,
                     submission.identity.transactionId,
                     submission.identity.sequence,
@@ -134,7 +134,7 @@ void miacode::runtime::PlaybackCoordinator::seekPreviewDiscreteToSecond(double s
     QElapsedTimer totalTimer;
     totalTimer.start();
     preview_.ensurePreviewStageMediaRouteInitialized();
-    ensurePreviewSfxRuntimePrepared(state_);
+    ensureAudioServicePrepared(state_);
     const double clampedSecond = qBound(0.0, second, previewDurationSeconds());
     // Leave the negative-time 片头 region on any discrete seek to a chart
     // position (see seekPreviewToSecond) — keeps the region flag from going
@@ -199,10 +199,10 @@ void miacode::runtime::PlaybackCoordinator::seekPreviewDiscreteToSecond(double s
     const quint64 generation = requestPausedPreviewVisualSeek(clampedSecond, centerView, -1, false);
     const double visualElapsedMs = visualTimer.nsecsElapsed() / 1000000.0;
     double retainedResetElapsedMs = 0.0;
-    if (state_.previewSfxRuntime_ != nullptr) {
+    if (state_.audioService_ != nullptr) {
         QElapsedTimer retainedResetTimer;
         retainedResetTimer.start();
-        state_.previewSfxRuntime_->resetRetainedPreviewPlaybackTransaction(clampedSecond);
+        state_.audioService_->resetPlayback(clampedSecond);
         retainedResetElapsedMs = retainedResetTimer.nsecsElapsed() / 1000000.0;
     }
     scheduleDeferredPreviewUiTail(
@@ -298,8 +298,8 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewPlaybackRate(double rate
         playbackState_.qtPreviewElapsed_.restart();
         state_.qtPreviewTimelineStartSecond_ = chartNow;
         state_.qtPreviewTimelineElapsed_.restart();
-        if (state_.previewSfxRuntime_ != nullptr) {
-            state_.previewSfxRuntime_->armDeviceChangeCutoffClock(
+        if (state_.audioService_ != nullptr) {
+            state_.audioService_->armDeviceChangeCutoffClock(
                 chartNow,
                 state_.previewPlaybackRate_,
                 state_.activePreviewPlaybackTransactionId_);
@@ -308,10 +308,10 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewPlaybackRate(double rate
     miacode::oplog::appendStartupBeaconLine("ui/rate/qt_media_about_to_call");
     applyPreviewStageMediaRoutePlaybackRate(state_, state_.previewPlaybackRate_, "ui_rate_change");
     miacode::oplog::appendStartupBeaconLine("ui/rate/qt_media_returned");
-    if (state_.previewSfxRuntime_ != nullptr) {
+    if (state_.audioService_ != nullptr) {
         if (wasPlaying) {
             // G2 Commit 2: live rate change while playing. The backend's
-            // applyPlaybackRateAtChartSecond runs the atomic pause-modify-resume
+            // changePlaybackRate runs the atomic pause-modify-resume
             // sequence (pause BGM flag → BASS_ATTRIB_TEMPO write → re-anchor BGM
             // cursor to chartNow → unpause flag), all while the master mixer
             // keeps running. Pre-G2 this site forced a full
@@ -320,18 +320,18 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewPlaybackRate(double rate
             // call covers the same effect with ~50-100ms BGM gap (per §6.2)
             // instead of a full session restart.
             miacode::oplog::appendStartupBeaconLine("ui/rate/bass_live_about_to_call");
-            state_.previewSfxRuntime_->applyPlaybackRateAtChartSecond(
+            state_.audioService_->changePlaybackRate(
                 state_.previewPlaybackRate_, chartNow);
             miacode::oplog::appendStartupBeaconLine("ui/rate/bass_live_returned");
         } else {
             miacode::oplog::appendStartupBeaconLine("ui/rate/bass_paused_about_to_call");
-            state_.previewSfxRuntime_->setBackgroundTrackPlaybackRate(state_.previewPlaybackRate_);
+            state_.audioService_->setPlaybackRate(state_.previewPlaybackRate_);
             miacode::oplog::appendStartupBeaconLine("ui/rate/bass_paused_returned");
             if (!state_.previewStartupSyncPending_
                 && !state_.previewLateVideoStartPending_
                 && !state_.timeline_.latestTimelineNoteMarkers_.isEmpty()) {
                 miacode::oplog::appendStartupBeaconLine("ui/rate/bass_apply_paused_about_to_call");
-                state_.previewSfxRuntime_->applyPausedPreviewState(
+                state_.audioService_->applyPausedState(
                     state_.timeline_.latestTimelineNoteMarkers_,
                     false,
                     state_.pauseSecond_,
@@ -344,7 +344,7 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewPlaybackRate(double rate
     preferences_.savePortableState();
     // G2 Commit 2: the playback-restart cycle below previously ran whenever
     // playing_ was true, because it was the only way to get the new
-    // TEMPO onto the BGM tempo stream. With applyPlaybackRateAtChartSecond
+    // TEMPO onto the BGM tempo stream. With changePlaybackRate
     // handling that atomically, restart is no longer needed for live rate
     // change. It still kicks in for the startup-pending / late-video-pending
     // paths since those represent a partially-prepared session that must
@@ -395,7 +395,7 @@ double miacode::runtime::PlaybackCoordinator::authoritativeAudioClockSecond() co
     //                                  here is WRONG.
     //
     // d65de51e hoisted the freeze branch to the top of this function because the
-    // branch that then sat below it (previewSfxRuntime_->authoritativePlaybackSecond())
+    // branch that then sat below it (audioService_->chartPosition())
     // was unconditional, which would have made the freeze unreachable. 90ec7c48
     // deleted that BASS-cursor branch but left the hoist behind. With retained
     // resume folded into the async strong group (0d013404) the leftover hoist
@@ -431,16 +431,16 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
     state_.pendingPreviewPlaybackStart_ = false;
 
     preview_.ensurePreviewStageMediaRouteInitialized();
-    ensurePreviewSfxRuntimePrepared(state_);
+    ensureAudioServicePrepared(state_);
     const quint64 playbackTxn = ++state_.previewPlaybackTransactionCounter_;
     state_.activePreviewPlaybackTransactionId_ = playbackTxn;
     bool forceFreshAudioPrepare = false;
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->setPlaybackTransactionId(playbackTxn);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->setPlaybackTransactionId(playbackTxn);
         // Only an explicit Play request reopens command submission after a physical
         // device cutoff. Reopen before applyLatestTimelinePreviewStateToPausedPreview()
         // so ApplyPausedState is never dropped as stale on the recovery play.
-        forceFreshAudioPrepare = state_.previewSfxRuntime_->beginManualPlaybackAfterDeviceCutoff();
+        forceFreshAudioPrepare = state_.audioService_->beginManualPlaybackAfterDeviceCutoff();
     }
     if (state_.previewStageMediaHost_ != nullptr) {
         state_.previewStageMediaHost_->setPlaybackTransactionId(playbackTxn);
@@ -454,8 +454,8 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
     preview_.applyPreviewAudioSettingsToRuntime();
     cancelPreviewStartupSync("start_qt_preview_playback");
     clearPreviewPlayingRetainedSeek();
-    const double startupWorkerSecond = state_.previewSfxRuntime_ != nullptr
-        ? state_.previewSfxRuntime_->authoritativePlaybackSecond()
+    const double startupWorkerSecond = state_.audioService_ != nullptr
+        ? state_.audioService_->chartPosition()
         : 0.0;
     applyLatestTimelinePreviewStateToPausedPreview();
     const double requestedSecond = qBound(0.0, second, previewDurationSeconds());
@@ -530,32 +530,32 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
             .arg(hasVideoMedia ? 1 : 0)
             .arg(previewDurationSeconds(), 0, 'f', 6));
 
-    QtPreviewSfxRuntime::PlaybackSubmission audioSubmission;
+    AudioService::PlaybackSubmission audioSubmission;
     bool retainedStartup = false;
     bool retainedStartupUsedSeek = false;
     int retainedModeValue = -1;
-    if (resumeFromPause && !forceFreshAudioPrepare && state_.previewSfxRuntime_ != nullptr
-        && state_.previewSfxRuntime_->audioEngineInitialized()) {
-        const QtPreviewSfxRuntime::RetainedPlaybackMode retainedMode =
-            state_.previewSfxRuntime_->retainedPlaybackMode();
-        if (retainedMode == QtPreviewSfxRuntime::RetainedPlaybackMode::PausedExact
-            || retainedMode == QtPreviewSfxRuntime::RetainedPlaybackMode::PausedAnchored) {
+    if (resumeFromPause && !forceFreshAudioPrepare && state_.audioService_ != nullptr
+        && state_.audioService_->outputAvailable()) {
+        const AudioService::RetainedPlaybackMode retainedMode =
+            state_.audioService_->retainedMode();
+        if (retainedMode == AudioService::RetainedPlaybackMode::PausedExact
+            || retainedMode == AudioService::RetainedPlaybackMode::PausedAnchored) {
             retainedStartup = true;
             retainedModeValue = static_cast<int>(retainedMode);
-            if (retainedMode == QtPreviewSfxRuntime::RetainedPlaybackMode::PausedExact
-                && qAbs(state_.previewSfxRuntime_->authoritativePlaybackSecond() - requestedSecond)
+            if (retainedMode == AudioService::RetainedPlaybackMode::PausedExact
+                && qAbs(state_.audioService_->chartPosition() - requestedSecond)
                     <= kTimelineZeroSecondTolerance) {
-                audioSubmission = state_.previewSfxRuntime_->resumeRetainedPreviewPlaybackTransaction();
+                audioSubmission = state_.audioService_->resumePlayback();
             } else {
                 retainedStartupUsedSeek = true;
-                audioSubmission = state_.previewSfxRuntime_->seekRetainedPreviewPlaybackTransaction(
+                audioSubmission = state_.audioService_->seekPlayback(
                     requestedSecond,
                     true);
             }
         }
     }
-    if (!retainedStartup && state_.previewSfxRuntime_ != nullptr) {
-        audioSubmission = state_.previewSfxRuntime_->preparePreviewPlaybackTransaction(
+    if (!retainedStartup && state_.audioService_ != nullptr) {
+        audioSubmission = state_.audioService_->preparePlayback(
             startSecond,
             resumeFromPause,
             state_.previewPlaybackRate_);
@@ -582,16 +582,16 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
     // The visual playhead is intentionally optimistic. The completion handler
     // writes previewStartupPreparedSecond_ only after the worker confirms it.
     const double visualStartSecond = retainedStartup ? requestedSecond : startSecond;
-    const miacode::preview_audio::playback_flow::CompletionKind startupCompletionKind =
+    const miacode::audio::playback_flow::CompletionKind startupCompletionKind =
         !retainedStartup
-            ? miacode::preview_audio::playback_flow::CompletionKind::Prepare
+            ? miacode::audio::playback_flow::CompletionKind::Prepare
             : (retainedStartupUsedSeek
-                   ? miacode::preview_audio::playback_flow::CompletionKind::RetainedSeek
-                   : miacode::preview_audio::playback_flow::CompletionKind::RetainedResume);
-    const miacode::preview_audio::playback_flow::State pendingStartup =
-        miacode::preview_audio::playback_flow::beginStartupPlayback(
+                   ? miacode::audio::playback_flow::CompletionKind::RetainedSeek
+                   : miacode::audio::playback_flow::CompletionKind::RetainedResume);
+    const miacode::audio::playback_flow::State pendingStartup =
+        miacode::audio::playback_flow::beginStartupPlayback(
             {},
-            miacode::preview_audio::playback_flow::Request{
+            miacode::audio::playback_flow::Request{
                 audioSubmission.identity.generation,
                 audioSubmission.identity.transactionId,
                 audioSubmission.identity.sequence,
@@ -662,11 +662,11 @@ void miacode::runtime::PlaybackCoordinator::stopQtPreviewPlayback(bool keepPosit
     const quint64 playbackTxn = state_.activePreviewPlaybackTransactionId_;
     bool pauseSecondCaptured = false;
     if (hadStartupSync && !wasPlaying) {
-        miacode::preview_audio::playback_flow::State pendingStartup;
+        miacode::audio::playback_flow::State pendingStartup;
         pendingStartup.visualSecond = state_.previewStartupVisualSecond_;
         miacode::runtime::shared::writePreviewPauseSecond(
             playbackState_.pauseSecond_,
-            miacode::preview_audio::playback_flow::visualSecondAfterStartupCancellation(pendingStartup),
+            miacode::audio::playback_flow::visualSecondAfterStartupCancellation(pendingStartup),
             playbackState_.playing_,
             "stop_qt_preview_playback");
         pauseSecondCaptured = true;
@@ -721,9 +721,9 @@ void miacode::runtime::PlaybackCoordinator::stopQtPreviewPlayback(bool keepPosit
     state_.qtPreviewFixedTickOriginNs_ = -1;
     resetVisualClockSmoothing();
     requestPausedPreviewSeek(state_.pauseSecond_, false, true);
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->disarmDeviceChangeCutoffClock();
-        state_.previewSfxRuntime_->resetRetainedPreviewPlaybackTransaction(state_.pauseSecond_);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->disarmDeviceChangeCutoffClock();
+        state_.audioService_->resetPlayback(state_.pauseSecond_);
     }
     publishPreviewPlayhead();
     scheduleDeferredPreviewUiTail(

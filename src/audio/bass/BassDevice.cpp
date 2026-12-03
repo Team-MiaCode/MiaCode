@@ -61,7 +61,7 @@ BassDevice& BassDevice::operator=(BassDevice&& other) noexcept
 BassDevice BassDevice::acquire(int deviceIndex, int sampleRateHz, quint32 flags, int* errorCode)
 {
     int initializationError = 0;
-    if (!preview_audio::disableBassDefaultDeviceEntry(&initializationError)) {
+    if (!miacode::audio::disableBassDefaultDeviceEntry(&initializationError)) {
         if (errorCode) *errorCode = initializationError;
         return {};
     }

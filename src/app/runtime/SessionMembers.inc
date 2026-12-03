@@ -73,10 +73,10 @@
         bool timelineTabVisible_ = true;
         bool validationTabVisible_ = true;
         bool muriTabVisible_ = true;
-        QtPreviewSfxRuntime* previewSfxRuntime_ = nullptr;
+        AudioService* audioService_ = nullptr;
         // Null on backends other than BASS; see the construction site in
         // MainWindow.FrameBootstrap.cpp for why the watcher is BASS-only.
-        PreviewAudioDeviceWatcher* previewAudioDeviceWatcher_ = nullptr;
+        OutputDeviceMonitor* outputDeviceMonitor_ = nullptr;
         miacode::waveform::WaveformCacheService* waveformCacheService_ = nullptr;
         QThreadPool* previewWarmupPool_ = nullptr;
         QProcess* videoExportWorkerProcess_ = nullptr;
@@ -124,9 +124,9 @@
         TextEncoding currentEncoding_ = TextEncoding::Utf8;
         bool runtimeDebugOutputEnabled_ = false;
         quint64 windowEventDebugSequence_ = 0;
-        bool previewSfxRuntimePrepared_ = false;
-        quint64 previewSfxRuntimePreparationAssetGeneration_ = 0;
-        quint64 previewSfxRuntimePreparationSequence_ = 0;
+        bool audioServicePrepared_ = false;
+        quint64 audioServicePreparationAssetGeneration_ = 0;
+        quint64 audioServicePreparationSequence_ = 0;
         bool previewBackendRecoveryPending_ = false;
         quint64 previewWarmupGeneration_ = 0;
         quint64 previewSfxWarmupAppliedGeneration_ = 0;
@@ -434,8 +434,8 @@
         miacode::chart_transform::ChartNormalizationSyntax chartNormalizeSyntax_ =
             miacode::chart_transform::ChartNormalizationSyntax::SegmentPreserving;
         bool workspacePanelsSwapped_ = false;
-        PreviewAudioSettings softwarePreviewAudioSettings_;
-        PreviewAudioSettings previewAudioSettings_;
+        AudioSettings softwarePreviewAudioSettings_;
+        AudioSettings previewAudioSettings_;
         // Set when the mixer is edited while no chart file is open (welcome
         // page, or a new chart not yet saved). saveProjectAudioPreferences()
         // has nowhere to write in that state, so the next bind to a project
@@ -503,8 +503,8 @@
     bool& timelineTabVisible_ = state_.timelineTabVisible_;
     bool& validationTabVisible_ = state_.validationTabVisible_;
     bool& muriTabVisible_ = state_.muriTabVisible_;
-    QtPreviewSfxRuntime*& previewSfxRuntime_ = state_.previewSfxRuntime_;
-    PreviewAudioDeviceWatcher*& previewAudioDeviceWatcher_ = state_.previewAudioDeviceWatcher_;
+    AudioService*& audioService_ = state_.audioService_;
+    OutputDeviceMonitor*& outputDeviceMonitor_ = state_.outputDeviceMonitor_;
     QThreadPool*& previewWarmupPool_ = state_.previewWarmupPool_;
     QTimer*& autosaveTimer_ = ui_.autosaveTimer_;
     QTimer*& autosaveIdleTimer_ = ui_.autosaveIdleTimer_;
@@ -555,9 +555,9 @@
     TextEncoding& currentEncoding_ = state_.currentEncoding_;
     bool& runtimeDebugOutputEnabled_ = state_.runtimeDebugOutputEnabled_;
     quint64& windowEventDebugSequence_ = state_.windowEventDebugSequence_;
-    bool& previewSfxRuntimePrepared_ = state_.previewSfxRuntimePrepared_;
-    quint64& previewSfxRuntimePreparationAssetGeneration_ = state_.previewSfxRuntimePreparationAssetGeneration_;
-    quint64& previewSfxRuntimePreparationSequence_ = state_.previewSfxRuntimePreparationSequence_;
+    bool& audioServicePrepared_ = state_.audioServicePrepared_;
+    quint64& audioServicePreparationAssetGeneration_ = state_.audioServicePreparationAssetGeneration_;
+    quint64& audioServicePreparationSequence_ = state_.audioServicePreparationSequence_;
     bool& previewBackendRecoveryPending_ = state_.previewBackendRecoveryPending_;
     quint64& previewWarmupGeneration_ = state_.previewWarmupGeneration_;
     quint64& previewSfxWarmupAppliedGeneration_ = state_.previewSfxWarmupAppliedGeneration_;
@@ -732,8 +732,8 @@
     miacode::chart_transform::ChartNormalizationSyntax& chartNormalizeSyntax_ =
         state_.chartNormalizeSyntax_;
     bool& workspacePanelsSwapped_ = state_.workspacePanelsSwapped_;
-    PreviewAudioSettings& softwarePreviewAudioSettings_ = state_.softwarePreviewAudioSettings_;
-    PreviewAudioSettings& previewAudioSettings_ = state_.previewAudioSettings_;
+    AudioSettings& softwarePreviewAudioSettings_ = state_.softwarePreviewAudioSettings_;
+    AudioSettings& previewAudioSettings_ = state_.previewAudioSettings_;
     bool& breakSlideTailCheerMutedPreference_ = state_.breakSlideTailCheerMutedPreference_;
     QString& audioOutputDeviceIdPreference_ = state_.audioOutputDeviceIdPreference_;
     PreviewTimingSettings& softwarePreviewTimingSettings_ = state_.softwarePreviewTimingSettings_;

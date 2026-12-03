@@ -1,6 +1,6 @@
 #pragma once
 
-namespace miacode::preview_audio {
+namespace miacode::audio {
 
 // Windows & macOS: BASS_Init(-1) follows the system default endpoint unless
 // BASS_CONFIG_DEV_DEFAULT is disabled, and the preview engine instead binds each
@@ -16,4 +16,4 @@ namespace miacode::preview_audio {
 // this is a no-op that returns true there.
 bool disableBassDefaultDeviceEntry(int* errorCode = nullptr);
 
-}  // namespace miacode::preview_audio
+}  // namespace miacode::audio

@@ -1,7 +1,7 @@
 #include "audio/bass/BassMixer.h"
 
 #include "audio/bass/BassRuntime.h"
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 
 #include <QtGlobal>
 #include <stdexcept>
@@ -76,14 +76,14 @@ DefaultBassEndpoint resolveDefaultBassEndpoint()
 #endif
 
 
-QVector<preview_audio::PreviewAudioOutputDeviceInfo> bassOutputDevices()
+QVector<miacode::audio::OutputDeviceInfo> bassOutputDevices()
 {
     BassRuntime::initialize();
-    QVector<preview_audio::PreviewAudioOutputDeviceInfo> devices;
+    QVector<miacode::audio::OutputDeviceInfo> devices;
     BASS_DEVICEINFO info{};
     for (DWORD index = 1; BASS_GetDeviceInfo(index, &info); ++index) {
         if (!(info.flags & BASS_DEVICE_ENABLED) || info.driver == nullptr) continue;
-        preview_audio::PreviewAudioOutputDeviceInfo device;
+        miacode::audio::OutputDeviceInfo device;
         device.driver = QString::fromUtf8(info.driver);
 #ifdef Q_OS_MACOS
         device.name = QString::fromUtf8(info.name);
@@ -122,9 +122,9 @@ bool BassMixer::open(const QString& preferredDeviceId)
 #endif
     }
     if (chosen < 0) chosen = fallback;
-    device_ = BassDevice::acquire(chosen, preview_audio::kMixSampleRate, 0, &errorCode_);
+    device_ = BassDevice::acquire(chosen, miacode::audio::kMixSampleRate, 0, &errorCode_);
 #ifdef Q_OS_LINUX
-    if (!device_.acquired() && chosen >= 0) device_ = BassDevice::acquire(-1, preview_audio::kMixSampleRate, 0, &errorCode_);
+    if (!device_.acquired() && chosen >= 0) device_ = BassDevice::acquire(-1, miacode::audio::kMixSampleRate, 0, &errorCode_);
 #endif
     if (!device_.acquired()) return false;
     if (BASS_GetDeviceInfo(static_cast<DWORD>(device_.index()), &info)) {
@@ -135,7 +135,7 @@ bool BassMixer::open(const QString& preferredDeviceId)
 bool BassMixer::openDecode()
 {
     close();
-    device_ = BassDevice::acquire(0, preview_audio::kMixSampleRate, BASS_DEVICE_NOSPEAKER, &errorCode_);
+    device_ = BassDevice::acquire(0, miacode::audio::kMixSampleRate, BASS_DEVICE_NOSPEAKER, &errorCode_);
     return device_.acquired() && create(true);
 }
 bool BassMixer::create(bool decode)
@@ -143,7 +143,7 @@ bool BassMixer::create(bool decode)
     const BassDeviceSelection selection(device_);
     if (!selection.selected()) return false;
     BassRuntime::loadCodecs();
-    handle_ = BASS_Mixer_StreamCreate(preview_audio::kMixSampleRate, preview_audio::kMixChannels,
+    handle_ = BASS_Mixer_StreamCreate(miacode::audio::kMixSampleRate, miacode::audio::kMixChannels,
         BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_POSEX | (decode ? BASS_STREAM_DECODE : 0));
     if (handle_) {
         bytesPerSecond_ = static_cast<double>(BASS_ChannelSeconds2Bytes(handle_, 1.0));
@@ -174,4 +174,11 @@ BassMixer::Lock::Lock(const BassMixer& mixer) : handle_(mixer.handle())
 }
 BassMixer::Lock::~Lock() { if (handle_) BASS_ChannelLock(handle_, FALSE); }
 
+}  // namespace miacode::audio
+
+namespace miacode::audio {
+QVector<OutputDeviceInfo> availableOutputDevices()
+{
+    return miacode::audio::bassOutputDevices();
+}
 }  // namespace miacode::audio

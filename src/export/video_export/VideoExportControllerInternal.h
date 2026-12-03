@@ -14,7 +14,7 @@
 
 #include "export/video_export/VideoExportController.h"
 
-#include "export/video_export/BassExportAudioBackend.h"
+#include "audio/offline/OfflineAudioRenderer.h"
 #include "export/video_export/RawVideoPipeTransport.h"
 #include "export/video_export/VideoExportAudioRenderPlan.h"
 #include "export/video_export/VideoExportPendingFrameRedraw.h"
@@ -27,7 +27,7 @@
 #include "common/OperationLog.h"
 #include "common/DebugOptions.h"
 #include "core/video/LayoutRingConfig.h"
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/scene/PreviewSceneGeometry.h"
 #include "core/scene/PreviewSfxTimeline.h"
@@ -76,8 +76,8 @@ namespace miacode::video_export::detail {
 // ---- file-local constants + using-declarations (from anon namespace) ----
 constexpr double kTimelineEpsilonSeconds = miacode::preview_sfx_timeline::kTimelineEpsilonSeconds;
 
-using miacode::preview_audio::kMixChannels;
-using miacode::preview_audio::kMixSampleRate;
+using miacode::audio::kMixChannels;
+using miacode::audio::kMixSampleRate;
 using miacode::video_export::raw_pipe::enqueueRawVideoFrame;
 using miacode::video_export::raw_pipe::finishRawVideoPipePump;
 using miacode::video_export::raw_pipe::RawVideoPipePlan;
@@ -464,7 +464,6 @@ bool shouldWriteSummaryExportStage(const QString& stage);
 QString summarizedExportLogDetail(const QString& detail);
 void appendVideoExportLog(const QString& stage, const QString& detail = QString());
 bool isImageMediaPath(const QString& path);
-std::unique_ptr<miacode::video_export::VideoExportAudioBackend> createExportAudioBackend(QString* errorMessage);
 bool writeAllToProcess(QProcess* process, const char* data, qint64 size, QString* failureDetail = nullptr);
 ExportPipeBackpressurePlan chooseExportPipeBackpressurePlan(const QSize& frameSize);
 bool waitForProcessBackpressureDrain(

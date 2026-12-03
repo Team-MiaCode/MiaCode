@@ -7,8 +7,8 @@
 #include "app/runtime/playback/Playback.Internal.h"
 #include "app/runtime/validation/ValidationHost.h"
 
-#include "audio/PreviewAudioWorkerFactory.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/devices/OutputDevice.h"
+#include "audio/AudioService.h"
 #include "common/DebugLog.h"
 #include "app/services/HudFontPreferences.h"
 #include "core/scene/PreviewProgressStatsCache.h"
@@ -492,8 +492,8 @@ void miacode::runtime::PlaybackCoordinator::refreshMediaAfterFileOperation()
 
 void miacode::runtime::PlaybackCoordinator::applySfxLevels()
 {
-    if (state_.previewSfxRuntime_ != nullptr && state_.previewSfxRuntime_->audioEngineInitialized()) {
-        state_.previewSfxRuntime_->applyLevels(state_.previewAudioSettings_);
+    if (state_.audioService_ != nullptr && state_.audioService_->outputAvailable()) {
+        state_.audioService_->applyLevels(state_.previewAudioSettings_);
     }
 }
 
@@ -530,12 +530,12 @@ void miacode::runtime::PlaybackCoordinator::prepareForShutdown()
     state_.activePreviewPlaybackTransactionId_ = 0;
 }
 
-PreviewAudioSettings miacode::runtime::PlaybackCoordinator::audioSettings() const
+AudioSettings miacode::runtime::PlaybackCoordinator::audioSettings() const
 {
     return state_.previewAudioSettings_;
 }
 
-void miacode::runtime::PlaybackCoordinator::applyAudioSettings(const PreviewAudioSettings& settings)
+void miacode::runtime::PlaybackCoordinator::applyAudioSettings(const AudioSettings& settings)
 {
     preferences_.applyPreviewAudioSettingsFromUi(settings);
 }
@@ -550,10 +550,10 @@ void miacode::runtime::PlaybackCoordinator::restoreAudioSettingsFromSoftwareDefa
     preferences_.restorePreviewAudioSettingsFromSoftwareDefault();
 }
 
-QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo>
+QVector<miacode::audio::OutputDeviceInfo>
 miacode::runtime::PlaybackCoordinator::availableAudioOutputDevices() const
 {
-    return miacode::preview_audio::enumeratePreviewAudioOutputDevices();
+    return miacode::audio::availableOutputDevices();
 }
 
 QString miacode::runtime::PlaybackCoordinator::preferredAudioOutputDeviceId() const

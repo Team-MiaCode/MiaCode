@@ -4,7 +4,7 @@
 
 #include "app/services/PlaybackStateAuthority.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -524,8 +524,8 @@ void miacode::runtime::DocumentSessionHost::clearTimelineAndPreview(bool preserv
     state_.qtPreviewTimelineStartSecond_ = 0.0;
     state_.qtPreviewPlaybackReturnSecond_ = 0.0;
     state_.qtPreviewPlaybackEndSecond_ = 0.0;
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->clearTimeline();
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->clearTimeline();
     }
     session_.stopQtPreviewPlayback(preservePresentation);
     if (state_.timeline_.stateBridge_ != nullptr) {

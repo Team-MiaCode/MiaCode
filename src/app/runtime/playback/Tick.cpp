@@ -1,9 +1,9 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/Shared.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
-#include "audio/PreviewAudioPlaybackFlowPolicy.h"
+#include "audio/playback/PlaybackFlowPolicy.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
@@ -149,17 +149,17 @@ void miacode::runtime::PlaybackCoordinator::onTimelineCadenceWatchdogTick()
 void miacode::runtime::PlaybackCoordinator::flushQtPreviewTimelinePosition()
 {
     if (state_.playing_) {
-        miacode::preview_audio::playback_flow::State playbackFlowState;
+        miacode::audio::playback_flow::State playbackFlowState;
         playbackFlowState.pendingPlayingSeekSequence = state_.previewPlayingSeekPendingSequence_;
         playbackFlowState.visualSecond = state_.previewPlayingSeekVisualSecond_;
-        const miacode::preview_audio::playback_flow::TickDecision tickDecision =
-            miacode::preview_audio::playback_flow::decidePlayingTick(
+        const miacode::audio::playback_flow::TickDecision tickDecision =
+            miacode::audio::playback_flow::decidePlayingTick(
                 playbackFlowState,
                 qMax(0.0, authoritativeAudioClockSecond()));
         const double second = tickDecision.visualSecond;
         double presentedSecond = second;
-        if (state_.previewSfxRuntime_ != nullptr && !tickDecision.holdsPendingPlayingSeek) {
-            presentedSecond = state_.previewSfxRuntime_->audiblePlaybackSecond(second, state_.previewPlaybackRate_);
+        if (state_.audioService_ != nullptr && !tickDecision.holdsPendingPlayingSeek) {
+            presentedSecond = state_.audioService_->audibleChartPosition(second, state_.previewPlaybackRate_);
         }
         if (state_.timeline_.stateBridge_ != nullptr
             && !tickDecision.holdsPendingPlayingSeek) {
@@ -212,11 +212,11 @@ void miacode::runtime::PlaybackCoordinator::onQtPreviewTick()
     }
     const double elapsedSeconds = static_cast<double>(state_.qtPreviewElapsed_.nsecsElapsed()) / 1000000000.0;
     const double fallbackSecond = state_.qtPreviewStartSecond_ + (elapsedSeconds * state_.previewPlaybackRate_);
-    miacode::preview_audio::playback_flow::State playbackFlowState;
+    miacode::audio::playback_flow::State playbackFlowState;
     playbackFlowState.pendingPlayingSeekSequence = state_.previewPlayingSeekPendingSequence_;
     playbackFlowState.visualSecond = state_.previewPlayingSeekVisualSecond_;
-    const miacode::preview_audio::playback_flow::TickDecision tickDecision =
-        miacode::preview_audio::playback_flow::decidePlayingTick(playbackFlowState, fallbackSecond);
+    const miacode::audio::playback_flow::TickDecision tickDecision =
+        miacode::audio::playback_flow::decidePlayingTick(playbackFlowState, fallbackSecond);
     if (tickDecision.holdsPendingPlayingSeek) {
         applyQtPreviewPosition(tickDecision.visualSecond, false);
         if (previewCanvasUsesFrameSwappedPacing()) {
@@ -226,12 +226,7 @@ void miacode::runtime::PlaybackCoordinator::onQtPreviewTick()
         }
         return;
     }
-    // Live BASS playback owns SFX and pending-BGM timing through the master
-    // mixer. The tick remains responsible for visual advancement, health
-    // observation, and the non-BASS fallback backend.
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->syncBackgroundTrack(fallbackSecond);
-    }
+    // Visual progression observes its own monotonic clock. Audio schedules independently.
     const double second = fallbackSecond;
     const bool hasAudioClock = false;
     onQtPreviewTickAtSecond(second, fallbackSecond, hasAudioClock);
@@ -318,11 +313,10 @@ void miacode::runtime::PlaybackCoordinator::onQtPreviewTickAtSecond(double secon
         if (!state_.playing_) {
             return;
         }
-        if (state_.previewSfxRuntime_ != nullptr) {
+        if (state_.audioService_ != nullptr) {
             // Non-BASS fallback needs a terminal flush. The live BASS backend
             // ignores this call because its master-mixer sync owns the final
             // note timing as well.
-            state_.previewSfxRuntime_->drainEvents(second);
         }
         finishQtPreviewPlaybackAndReturnToEntry();
         return;
@@ -411,12 +405,11 @@ void miacode::runtime::PlaybackCoordinator::onQtPreviewTickAtSecond(double secon
         smoothingElapsedNs = tickProfileTimer.nsecsElapsed() - beforeSmoothingNs;
     }
     const qint64 beforeDrainNs = diagEnabled ? tickProfileTimer.nsecsElapsed() : 0;
-    if (state_.previewSfxRuntime_ != nullptr) {
+    if (state_.audioService_ != nullptr) {
         // BASS ignores this compatibility drain while its mixer scheduler is
         // active; the call remains for the fallback backend, which drains on the
         // wall clock. `second` IS that wall clock: onQtPreviewTick is the only
         // caller and passes fallbackSecond with hasAudioClock=false.
-        state_.previewSfxRuntime_->drainEvents(second);
     }
     maybeFireExportAuditionClockTicks(second);
     if (diagEnabled) {

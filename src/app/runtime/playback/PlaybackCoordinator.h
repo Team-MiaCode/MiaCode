@@ -10,15 +10,15 @@
 #include "app/services/PlaybackStateAuthority.h"
 #include "app/services/PlaybackValidationPort.h"
 #include "app/services/PreviewPlaybackPort.h"
-#include "audio/PreviewAudioDeviceChangePolicy.h"
-#include "audio/PreviewAudioDeviceCutoff.h"
-#include "audio/PreviewAudioOutputDevice.h"
+#include "audio/devices/OutputDevicePolicy.h"
+#include "audio/devices/OutputDeviceCutoff.h"
+#include "audio/devices/OutputDevice.h"
 #include "app/runtime/playback/PlaybackIdentityGate.h"
 
 class QObject;
 
-namespace miacode::preview_audio {
-struct PreviewAudioCompletion;
+namespace miacode::audio {
+struct AudioCompletion;
 }
 
 namespace miacode {
@@ -241,17 +241,17 @@ public:
     void pauseQtPreviewPlaybackExact(
         PauseSecondSource pauseSecondSource = PauseSecondSource::WallClock,
         bool centerTimeline = true);
-    void pausePreviewForAudioDeviceChange(miacode::preview_audio::device_change::Change change);
+    void pausePreviewForAudioDeviceChange(miacode::audio::device_change::Change change);
     void applyPreviewAudioDeviceCutoff(
-        const miacode::preview_audio::PreviewAudioDeviceCutoff& cutoff);
+        const miacode::audio::OutputDeviceCutoff& cutoff);
     void handlePreviewAudioPlaybackStarted(
-        const miacode::preview_audio::PreviewAudioCompletion& completion);
+        const miacode::audio::AudioCompletion& completion);
     void pauseOrCancelForOutputDeviceChange();
     void handlePreviewStartupCanvasPresented();
     void handlePreviewStartupVideoPrepared(double second, quint64 transactionId);
-    void handlePreviewAudioPrepared(const miacode::preview_audio::PreviewAudioCompletion& completion);
+    void handlePreviewAudioPrepared(const miacode::audio::AudioCompletion& completion);
     void handlePreviewRetainedPlaybackCompleted(
-        const miacode::preview_audio::PreviewAudioCompletion& completion);
+        const miacode::audio::AudioCompletion& completion);
     void finishQtPreviewPlaybackAndReturnToEntry();
     void stopQtPreviewPlayback(bool keepPosition = true);
     void applyQtPreviewPosition(double second, bool centerView);
@@ -328,11 +328,11 @@ public:
     void refreshMediaAfterFileOperation();
     void applySfxLevels();
     void prepareForShutdown();
-    PreviewAudioSettings audioSettings() const;
-    void applyAudioSettings(const PreviewAudioSettings& settings);
+    AudioSettings audioSettings() const;
+    void applyAudioSettings(const AudioSettings& settings);
     void saveAudioSettingsAsSoftwareDefault();
     void restoreAudioSettingsFromSoftwareDefault();
-    QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo> availableAudioOutputDevices() const;
+    QVector<miacode::audio::OutputDeviceInfo> availableAudioOutputDevices() const;
     QString preferredAudioOutputDeviceId() const;
     void setPreferredAudioOutputDeviceId(const QString& deviceId);
 
@@ -375,9 +375,9 @@ private:
     void clearPreviewPlayingRetainedSeek();
     void tryCommitPreviewStartupSync();
     void handlePreviewAudioStartupCompletion(
-        const miacode::preview_audio::PreviewAudioCompletion& completion);
+        const miacode::audio::AudioCompletion& completion);
     void handlePreviewPlayingRetainedSeekCompletion(
-        const miacode::preview_audio::PreviewAudioCompletion& completion);
+        const miacode::audio::AudioCompletion& completion);
     void noticePlaybackWithoutAudio(int nativeErrorCode);
     void scheduleDeferredPreviewUiTail(
         bool applyPreviewVisualSettings,

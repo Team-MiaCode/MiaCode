@@ -4,7 +4,7 @@
 #include "export/video_export/VideoExportSnapshot.h"
 #include "common/DebugLog.h"
 #include "common/OperationLog.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 
 #include <QGuiApplication>
 #include <QCommandLineOption>

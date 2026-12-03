@@ -20,12 +20,12 @@
     QWindow* quickShellPreviewCompositeWindow() const;
     void refreshQuickShellPreviewCompositeSurfaceState();
     void refreshPreviewStageMediaRouteDebugState(bool requestUpdate = true);
-    void ensurePreviewSfxRuntimePrepared();
+    void ensureAudioServicePrepared();
     void schedulePreviewSfxWarmup(
         quint64 generation,
         const QString& chartPathSnapshot,
         const QString& trackPathSnapshot,
-        const PreviewAudioSettings& audioSettingsSnapshot,
+        const AudioSettings& audioSettingsSnapshot,
         double playbackRateSnapshot
     );
     void applyPreviewMediaWarmupResult(

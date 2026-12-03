@@ -6,7 +6,7 @@
 #include <QtCore>
 #include <QtGui>
 
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 #include "core/video/PreviewRenderSettings.h"
 #include "core/chart/document/SimaiDocument.h"
 #include "core/chart/parser/SimaiParser.h"
@@ -25,13 +25,13 @@
 #include "export/video_export/VideoExportSnapshot.h"
 
 class IntroBannerSpec;
-class PreviewAudioDeviceWatcher;
+class OutputDeviceMonitor;
 class PreviewRuntime;
 class PreviewStageMediaHost;
 namespace miacode {
 class ExportPagePort;
 }
-class QtPreviewSfxRuntime;
+class AudioService;
 class QuickShellPreviewCompositeSurface;
 namespace miacode::timeline::view { class State; }
 

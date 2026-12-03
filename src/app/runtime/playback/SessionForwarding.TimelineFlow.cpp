@@ -4,7 +4,7 @@
 
 #include "core/chart/document/ChartClockCount.h"
 #include "core/video/PreviewInteractionConfig.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "app/services/ExportPagePort.h"
 #include "app/runtime/export/VideoExportHost.h"
 

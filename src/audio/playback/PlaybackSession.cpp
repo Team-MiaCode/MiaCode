@@ -1,7 +1,7 @@
 #include "audio/playback/PlaybackSession.h"
 
 #include "audio/bass/BassRuntime.h"
-#include "audio/bass/PreviewBassEmergencyPause.h"
+#include "audio/bass/BassOutputCutoff.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 #include "common/FileContentStamp.h"
@@ -30,9 +30,9 @@ double validRate(double rate)
 {
     return std::clamp(std::isfinite(rate) ? rate : 1.0, 0.25, 2.0);
 }
-preview_audio::health::ChannelActivity activity(DWORD state)
+miacode::audio::health::ChannelActivity activity(DWORD state)
 {
-    using A = preview_audio::health::ChannelActivity;
+    using A = miacode::audio::health::ChannelActivity;
     switch (state) {
     case BASS_ACTIVE_PLAYING: return A::Playing;
     case BASS_ACTIVE_STALLED: return A::Stalled;
@@ -43,16 +43,12 @@ preview_audio::health::ChannelActivity activity(DWORD state)
 }
 }
 
-PlaybackSession::PlaybackSession(OutputMode mode) : outputMode_(mode)
+PlaybackSession::PlaybackSession(OutputMode mode, std::shared_ptr<BassOutputCutoff> cutoff)
+    : cutoff_(std::move(cutoff)), outputMode_(mode)
 {
     BassRuntime::initialize(&lastErrorCode_);
 }
 PlaybackSession::~PlaybackSession() { prepareForShutdown(); }
-bool PlaybackSession::canBePrimary(QString* reason) const
-{
-    if (reason) *reason = QStringLiteral("BASS playback session");
-    return true;
-}
 void PlaybackSession::log(const QString& action, const QString& detail) const
 {
     if (!debug_options::audioDebugOutputEnabled()) return;
@@ -127,8 +123,8 @@ bool PlaybackSession::ensureOutput()
         log(QStringLiteral("music_unavailable"));
         return false;
     }
-    if (outputMode_ == OutputMode::Realtime) {
-        preview_audio::PreviewBassEmergencyPause::arm(mixer_.deviceIndex());
+    if (cutoff_ && outputMode_ == OutputMode::Realtime) {
+        cutoff_->arm(mixer_.handle(), mixer_.deviceIndex());
     }
     log(QStringLiteral("output_ready"), mixer_.deviceId());
     return true;
@@ -160,7 +156,7 @@ void PlaybackSession::setChartPath(const QString& path)
     trackStamp_ = stamp;
     assetsLoaded_ = false;
 }
-void PlaybackSession::reloadAssets(const PreviewAudioSettings& settings)
+void PlaybackSession::reloadAssets(const AudioSettings& settings)
 {
     stopAll();
     settings_ = settings;
@@ -174,33 +170,33 @@ void PlaybackSession::reloadAssets(const PreviewAudioSettings& settings)
     trackStamp_ = fs::fileContentStamp(trackPath_);
     loadAssets();
     if (mixer_.valid()) {
-        if (outputMode_ == OutputMode::Realtime) preview_audio::PreviewBassEmergencyPause::disarm();
+        if (cutoff_) cutoff_->disarm();
         mixer_.close();
     }
     ensureOutput();
     rebuildProgram();
     log(QStringLiteral("assets_loaded"));
 }
-void PlaybackSession::setBackgroundTrackOffsetSeconds(double seconds)
+void PlaybackSession::setBackgroundOffset(double seconds)
 {
     const double offset = std::isfinite(seconds) ? seconds : 0.0;
     if (backgroundOffsetSeconds_ == offset) return;
     const bool running = phase_ == Phase::Playing;
-    const double second = authoritativePlaybackSecond();
+    const double second = chartPosition();
     backgroundOffsetSeconds_ = offset;
-    seekRetainedPreviewPlaybackTransaction(second, running);
+    seekPlayback(second, running);
 }
-void PlaybackSession::setBackgroundTrackPlaybackRate(double rate)
+void PlaybackSession::setPlaybackRate(double rate)
 {
-    applyPlaybackRateAtChartSecond(rate, authoritativePlaybackSecond());
+    changePlaybackRate(rate, chartPosition());
 }
-void PlaybackSession::applyPlaybackRateAtChartSecond(double rate, double chartSecond)
+void PlaybackSession::changePlaybackRate(double rate, double chartSecond)
 {
     const double normalized = validRate(rate);
     if (playbackRate_ == normalized) return;
     const bool running = phase_ == Phase::Playing;
-    const double second = mixer_.valid() ? authoritativePlaybackSecond() : chartSecond;
-    pausePreviewPlaybackTransaction();
+    const double second = mixer_.valid() ? chartPosition() : chartSecond;
+    pausePlayback();
     playbackRate_ = normalized;
     rebuildProgram();
     {
@@ -211,7 +207,7 @@ void PlaybackSession::applyPlaybackRateAtChartSecond(double rate, double chartSe
     }
     log(QStringLiteral("rate_changed"));
 }
-void PlaybackSession::applyLevels(const PreviewAudioSettings& settings)
+void PlaybackSession::applyLevels(const AudioSettings& settings)
 {
     const bool rebuild = settings.mineSfxEnabled != settings_.mineSfxEnabled
         || settings.breakSlideTailCheerMuted != settings_.breakSlideTailCheerMuted;
@@ -225,13 +221,17 @@ void PlaybackSession::applyLevels(const PreviewAudioSettings& settings)
         if (rebuild) {
             scheduler_.cancelLocked();
             std::swap(program_, next);
-            if (phase_ == Phase::Playing) scheduleLocked(false);
+            if (phase_ == Phase::Playing) {
+                restoreTouchholdLocked(currentSecondLocked());
+                scheduleLocked(false);
+            }
         }
     }
 }
 void PlaybackSession::configureTimeline(const QVector<TimelineNoteMarker>& notes, double rate,
                                        const PreviewTimingSettings& timing)
 {
+    setPlaybackRate(rate);
     notes_ = notes;
     timing_ = timing;
     timing_.normalize();
@@ -240,9 +240,11 @@ void PlaybackSession::configureTimeline(const QVector<TimelineNoteMarker>& notes
         const BassMixer::Lock lock(mixer_);
         scheduler_.cancelLocked();
         std::swap(program_, next);
-        if (phase_ == Phase::Playing) scheduleLocked(false);
+        if (phase_ == Phase::Playing) {
+            restoreTouchholdLocked(currentSecondLocked());
+            scheduleLocked(false);
+        }
     }
-    Q_UNUSED(rate);
 }
 
 void PlaybackSession::clearTimeline()
@@ -252,18 +254,20 @@ void PlaybackSession::clearTimeline()
     notes_.clear();
     program_ = {};
     if (auto* hold = voice(SoundKind::Touchhold)) hold->pause();
+    if (phase_ == Phase::Playing) scheduleLocked(false);
 }
 double PlaybackSession::currentSecondLocked() const
 {
     return phase_ == Phase::Playing && mixer_.valid() ? clock_.chartAt(mixer_.decodePosition()) : positionSeconds_;
 }
-double PlaybackSession::authoritativePlaybackSecond() const
+double PlaybackSession::chartPosition() const
 {
     const BassMixer::Lock lock(mixer_);
     return currentSecondLocked();
 }
 void PlaybackSession::repositionLocked(double second, bool preserveMusic)
 {
+    second = std::isfinite(second) ? second : 0.0;
     scheduler_.cancelLocked();
     for (auto& sound : voices_) if (sound) sound->pause();
     if (music_) {
@@ -276,7 +280,7 @@ void PlaybackSession::repositionLocked(double second, bool preserveMusic)
     ++continuityEpoch_;
     phase_ = Phase::Paused;
 }
-double PlaybackSession::preparePreviewPlaybackTransaction(double second, bool resume, double rate)
+double PlaybackSession::preparePlayback(double second, bool resume, double rate)
 {
     commitMonotonicNs_ = 0;
     const bool preserve = resume && phase_ == Phase::Paused && mixer_.valid()
@@ -284,7 +288,7 @@ double PlaybackSession::preparePreviewPlaybackTransaction(double second, bool re
     if (!assetsLoaded_) loadAssets();
     ensureOutput();
     if (playbackRate_ != validRate(rate)) {
-        pausePreviewPlaybackTransaction();
+        pausePlayback();
         playbackRate_ = validRate(rate);
         rebuildProgram();
     }
@@ -346,7 +350,7 @@ void PlaybackSession::startLocked(bool includeCurrent)
     scheduleLocked(includeCurrent);
     commitMonotonicNs_ = monotonicNs();
 }
-void PlaybackSession::commitPreparedPreviewPlayback()
+void PlaybackSession::commitPlayback()
 {
     if (phase_ != Phase::Prepared) { commitMonotonicNs_ = 0; return; }
     {
@@ -355,21 +359,21 @@ void PlaybackSession::commitPreparedPreviewPlayback()
     }
     log(QStringLiteral("started"));
 }
-void PlaybackSession::cancelPreparedPreviewPlayback()
+void PlaybackSession::cancelPreparedPlayback()
 {
     if (phase_ == Phase::Prepared) phase_ = Phase::Paused;
 }
-double PlaybackSession::startPreviewPlaybackTransaction(double second, bool resume, double rate)
+double PlaybackSession::startPlayback(double second, bool resume, double rate)
 {
-    preparePreviewPlaybackTransaction(second, resume, rate);
-    commitPreparedPreviewPlayback();
+    preparePlayback(second, resume, rate);
+    commitPlayback();
     return positionSeconds_;
 }
-PlaybackSession::PausePreviewResult PlaybackSession::capturePausedPreviewTransaction()
+PlaybackSession::PausePreviewResult PlaybackSession::capturePause()
 {
-    return pausePreviewPlaybackTransaction();
+    return pausePlayback();
 }
-PlaybackSession::PausePreviewResult PlaybackSession::pausePreviewPlaybackTransaction()
+PlaybackSession::PausePreviewResult PlaybackSession::pausePlayback()
 {
     {
         const BassMixer::Lock lock(mixer_);
@@ -381,41 +385,43 @@ PlaybackSession::PausePreviewResult PlaybackSession::pausePreviewPlaybackTransac
         ++continuityEpoch_;
     }
     log(QStringLiteral("paused"));
-    return {music_ != nullptr, positionSeconds_, retainedPlaybackMode(), retainedBgmState()};
+    return {music_ != nullptr, positionSeconds_, retainedMode(), retainedMusicState()};
 }
 
-double PlaybackSession::resumeRetainedPreviewPlaybackTransaction()
+double PlaybackSession::resumePlayback()
 {
-    preparePreviewPlaybackTransaction(positionSeconds_, true, playbackRate_);
-    commitPreparedPreviewPlayback();
+    preparePlayback(positionSeconds_, true, playbackRate_);
+    commitPlayback();
     return positionSeconds_;
 }
-double PlaybackSession::seekRetainedPreviewPlaybackTransaction(double second, bool continuePlaying)
+double PlaybackSession::seekPlayback(double second, bool continuePlaying)
 {
-    preparePreviewPlaybackTransaction(second, false, playbackRate_);
-    if (continuePlaying) commitPreparedPreviewPlayback(); else phase_ = Phase::Paused;
+    preparePlayback(second, false, playbackRate_);
+    if (continuePlaying) commitPlayback(); else phase_ = Phase::Paused;
     return positionSeconds_;
 }
-void PlaybackSession::resetRetainedPreviewPlaybackTransaction(double second)
+void PlaybackSession::resetPlayback(double second)
 {
     const BassMixer::Lock lock(mixer_);
     repositionLocked(second, false);
 }
-PlaybackSession::RetainedPlaybackMode PlaybackSession::retainedPlaybackMode() const
+PlaybackSession::RetainedPlaybackMode PlaybackSession::retainedMode() const
 {
     if (phase_ != Phase::Paused) return RetainedPlaybackMode::None;
     return mixer_.valid() ? RetainedPlaybackMode::PausedExact : RetainedPlaybackMode::PausedAnchored;
 }
-PlaybackSession::RetainedBgmState PlaybackSession::retainedBgmState() const
+PlaybackSession::RetainedBgmState PlaybackSession::retainedMusicState() const
 {
     if (!musicAsset_) return RetainedBgmState::NoneLoaded;
     return QFileInfo::exists(musicAsset_->path) ? RetainedBgmState::LoadedUsable : RetainedBgmState::MissingOnDiskIgnored;
 }
-void PlaybackSession::applyPausedPreviewState(const QVector<TimelineNoteMarker>& notes, bool changed,
+void PlaybackSession::applyPausedState(const QVector<TimelineNoteMarker>& notes, bool changed,
                                              double second, double rate, const PreviewTimingSettings& timing)
 {
-    if (changed) configureTimeline(notes, rate, timing);
-    setBackgroundTrackPlaybackRate(rate);
+    if (changed || notes.constData() != notes_.constData() || notes.size() != notes_.size()) {
+        configureTimeline(notes, rate, timing);
+    }
+    setPlaybackRate(rate);
     if (phase_ != Phase::Playing && std::abs(positionSeconds_ - second) > 0.002) {
         const BassMixer::Lock lock(mixer_);
         repositionLocked(second, false);
@@ -428,7 +434,7 @@ void PlaybackSession::stopSfxVoices()
 }
 void PlaybackSession::invalidateOutputDevice()
 {
-    if (outputMode_ == OutputMode::Realtime) preview_audio::PreviewBassEmergencyPause::disarm();
+    if (cutoff_) cutoff_->disarm();
     {
         const BassMixer::Lock lock(mixer_);
         positionSeconds_ = currentSecondLocked();
@@ -466,14 +472,14 @@ void PlaybackSession::restoreTouchholdVoices(double second)
 }
 void PlaybackSession::startBackgroundTrack(double second)
 {
-    startPreviewPlaybackTransaction(second, false, playbackRate_);
+    startPlayback(second, false, playbackRate_);
 }
 void PlaybackSession::seekBackgroundTrack(double second)
 {
-    seekRetainedPreviewPlaybackTransaction(second, phase_ == Phase::Playing);
+    seekPlayback(second, phase_ == Phase::Playing);
 }
-void PlaybackSession::pauseBackgroundTrack() { pausePreviewPlaybackTransaction(); }
-double PlaybackSession::backgroundPlaybackSecond() const
+void PlaybackSession::pauseBackgroundTrack() { pausePlayback(); }
+double PlaybackSession::musicChartPosition() const
 {
     return music_ ? music_->sourceSeconds() - backgroundOffsetSeconds_ : positionSeconds_;
 }
@@ -510,17 +516,17 @@ int PlaybackSession::renderFrames(float* samples, int frames)
         static_cast<DWORD>(frames * 2 * sizeof(float)) | BASS_DATA_FLOAT);
     return read == static_cast<DWORD>(-1) ? 0 : static_cast<int>(read / (2 * sizeof(float)));
 }
-preview_audio::PreviewAudioHealthSample PlaybackSession::sampleHealth()
+miacode::audio::AudioHealthSample PlaybackSession::sampleHealth()
 {
     drainEvents(0.0);
-    preview_audio::PreviewAudioHealthSample sample;
+    miacode::audio::AudioHealthSample sample;
     sample.sampledAtMs = monotonicNs() / 1000000;
     sample.continuityEpoch = continuityEpoch_;
     sample.bgmPlaybackRate = playbackRate_;
     if (!mixer_.valid()) return sample;
     sample.mixerActivity = activity(BASS_ChannelIsActive(mixer_.handle()));
     sample.backgroundActivity = music_ ? activity(BASS_Mixer_ChannelIsActive(music_->source()))
-                                      : preview_audio::health::ChannelActivity::Stopped;
+                                      : miacode::audio::health::ChannelActivity::Stopped;
     sample.bgmRawSecond = music_ ? music_->sourceSeconds() : -1.0;
     return sample;
 }

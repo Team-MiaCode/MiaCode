@@ -27,7 +27,7 @@
 #include "common/PixelGeometry.h"
 #include "core/video/PreviewInteractionConfig.h"
 #include "timeline/scene/Theme.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "timeline/scene/SceneBuilder.h"
 #include "timeline/render/GridLayer.h"
 #include "timeline/render/GridLinesLayer.h"
