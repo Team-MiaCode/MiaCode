@@ -12,6 +12,7 @@ Rectangle {
     property int cursorColumn: 1
     property string selectionBeatText: ""
     property string selectionBeatTooltip: ""
+    property bool visualWorkspaceActive: false
     property bool metadataActive: false
     property bool difficultyActive: false
     property bool updateAvailable: false
@@ -93,7 +94,8 @@ Rectangle {
             Tooltip { visible: beatHover.hovered && root.selectionBeatTooltip.length > 0; text: root.selectionBeatTooltip }
         }
         StatusText {
-            text: "simai"
+            objectName: "statusBarEditorMode"
+            text: root.visualWorkspaceActive ? "Visual" : "simai"
             visible: root.difficultyActive
             Layout.preferredWidth: implicitWidth
         }

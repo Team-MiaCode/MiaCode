@@ -11,6 +11,7 @@
 #include "core/analysis/TimelineSlowRefresh.h"
 #include "timeline/view/State.h"
 #include "core/chart/document/ChartClockCount.h"
+#include "core/chart/document/ChartTextFile.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "app/runtime/ContentDurationConfig.h"
 #include "common/DebugLog.h"
@@ -141,35 +142,6 @@ QString resolveChartPathFromCliInput(const QString& inputPath)
         return QDir::cleanPath(dir.filePath(files.constFirst()));
     }
     return QString();
-}
-
-QString readTextFileWithFallbackEncoding(const QString& path, bool* usedSystemEncoding)
-{
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = false;
-    }
-
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return QString();
-    }
-
-    const QByteArray bytes = file.readAll();
-    if (bytes.startsWith("\xEF\xBB\xBF")) {
-        return QString::fromUtf8(bytes.mid(3));
-    }
-
-    QStringDecoder utf8Decoder(QStringConverter::Utf8);
-    const QString utf8Text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) {
-        return utf8Text;
-    }
-
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = true;
-    }
-    QStringDecoder systemDecoder(QStringConverter::System);
-    return systemDecoder.decode(bytes);
 }
 
 QString normalizeLanguageToken(QString token)
@@ -589,16 +561,15 @@ bool miacode::runtime::VideoExportHost::buildVideoExportSnapshotForChartDirector
         return false;
     }
 
-    bool usedSystemEncoding = false;
-    const QString chartText = readTextFileWithFallbackEncoding(chartPath, &usedSystemEncoding);
-    if (chartText.isNull()) {
+    const auto chartFile = miacode::simai::readChartTextFile(chartPath);
+    if (!chartFile.text) {
         if (errorMessage != nullptr) {
             *errorMessage = qtTrId("dialog.batch_export.error.read_chart_failed").arg(QFileInfo(chartPath).fileName());
         }
         return false;
     }
 
-    const SimaiDocument document = SimaiDocument::fromText(chartText);
+    const SimaiDocument document = SimaiDocument::fromText(*chartFile.text);
     const SimaiDifficultyData* difficulty = document.difficulty(difficultyId);
     if (difficulty == nullptr) {
         if (errorMessage != nullptr) {
@@ -676,7 +647,7 @@ bool miacode::runtime::VideoExportHost::buildVideoExportSnapshotForChartDirector
     built.hudFontSettings = miacode::hud_preferences::load();
     built.jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     built.createdAtUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    built.chartTextUtf8 = chartText;
+    built.chartTextUtf8 = *chartFile.text;
     built.difficultyId = difficultyId;
     built.difficultyName = difficultyToken;
     built.originalChartPath = chartPath;
@@ -797,14 +768,13 @@ bool miacode::runtime::VideoExportHost::exportPreviewVideoFromCli(
         );
     }
 
-    bool usedSystemEncoding = false;
-    const QString chartText = readTextFileWithFallbackEncoding(chartPath, &usedSystemEncoding);
-    if (chartText.isNull()) {
+    const auto chartFile = miacode::simai::readChartTextFile(chartPath);
+    if (!chartFile.text) {
         return fail(qtTrId("cli.export.chart_read_failed"), chartPath);
     }
 
     session_.setCurrentFilePath(chartPath);
-    session_.applicationServices_.workspace().openSource(chartText, chartPath);
+    session_.applicationServices_.workspace().openSource(*chartFile.text, chartPath);
     session_.loadDocument();
     session_.refreshWaveformCache();
 
@@ -978,7 +948,7 @@ bool miacode::runtime::VideoExportHost::exportPreviewVideoFromCli(
         QStringList detailLines;
         detailLines << QStringLiteral("chart=%1").arg(chartPath);
         detailLines << QStringLiteral("difficulty=%1").arg(SimaiDocument::difficultyShortName(difficultyId));
-        detailLines << QStringLiteral("encoding=%1").arg(usedSystemEncoding ? QStringLiteral("system") : QStringLiteral("utf8"));
+        detailLines << QStringLiteral("encoding=%1").arg(chartFile.usedSystemEncoding ? QStringLiteral("system") : QStringLiteral("utf8"));
         detailLines << QStringLiteral("noteCount=%1").arg(session_.state_.timeline_.latestTimelineNoteMarkers_.size());
         detailLines << QStringLiteral("trackPath=%1").arg(task.trackPath.isEmpty() ? QStringLiteral("(none)") : task.trackPath);
         detailLines << QStringLiteral("skinLoaded=%1").arg(previewSkinDir.isEmpty() ? 0 : 1);

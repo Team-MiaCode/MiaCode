@@ -21,6 +21,7 @@ Rectangle {
     signal showDetachedPreviewRequested()
     signal unavailableFeatureRequested(string featureName)
 
+    property Item visualWorkspace
     property bool sidebarActive: false
     property bool bottomActive: false
     property bool saveEnabled: false
@@ -61,13 +62,15 @@ Rectangle {
         text: qsTrId("preview.window.show")
     }
 
+    readonly property real layoutActionsWidth: root.visualWorkspace
+        ? visualCodeToggle.implicitWidth + visualExit.implicitWidth : 2 * root.buttonWidth
     readonly property real expandedRightRowWidth: root.previewSettingsVisible
         ? Theme.toolbarLabeledButtonWidth(audioSettingsMetrics)
           + Theme.toolbarLabeledButtonWidth(previewSettingsMetrics)
-          + 2 * root.buttonWidth + 3 * root.buttonSpacing
+          + root.layoutActionsWidth + 3 * root.buttonSpacing
         : Theme.toolbarLabeledButtonWidth(detachedPreviewMetrics)
-          + 2 * root.buttonWidth + 2 * root.buttonSpacing
-    readonly property real collapsedRightRowWidth: (root.previewSettingsVisible ? 4 : 3) * root.buttonWidth
+          + root.layoutActionsWidth + 2 * root.buttonSpacing
+    readonly property real collapsedRightRowWidth: root.layoutActionsWidth + (root.previewSettingsVisible ? 2 : 1) * root.buttonWidth
         + (root.previewSettingsVisible ? 3 : 2) * root.buttonSpacing
     readonly property real expandedTrailingActionsWidth: expandedRightRowWidth + rightActions.anchors.rightMargin
     readonly property real collapsedTrailingActionsWidth: collapsedRightRowWidth + rightActions.anchors.rightMargin
@@ -175,14 +178,16 @@ Rectangle {
             visible: root.previewSettingsVisible
             iconSource: Qt.resolvedUrl("icons/audio-settings.svg")
             label: root.settingsLabelsCollapsed ? "" : qsTrId("action.audio_settings")
-            tooltip: qsTrId("action.audio_settings")
+            tooltip: root.settingsLabelsCollapsed ? qsTrId("action.audio_settings") : ""
+            Accessible.name: qsTrId("action.audio_settings")
             onClicked: root.audioSettingsRequested()
         }
         ToolBarButton {
             visible: root.previewSettingsVisible
             iconSource: Qt.resolvedUrl("icons/preview-settings.svg")
             label: root.settingsLabelsCollapsed ? "" : qsTrId("action.video_settings")
-            tooltip: qsTrId("action.video_settings")
+            tooltip: root.settingsLabelsCollapsed ? qsTrId("action.video_settings") : ""
+            Accessible.name: qsTrId("action.video_settings")
             onClicked: root.previewSettingsRequested()
         }
         ToolBarButton {
@@ -190,11 +195,13 @@ Rectangle {
             visible: !root.previewSettingsVisible
             iconSource: Qt.resolvedUrl("icons/preview-detach.svg")
             label: root.settingsLabelsCollapsed ? "" : qsTrId("preview.window.show")
-            tooltip: qsTrId("preview.window.show")
+            tooltip: root.settingsLabelsCollapsed ? qsTrId("preview.window.show") : ""
+            Accessible.name: qsTrId("preview.window.show")
             onClicked: root.showDetachedPreviewRequested()
         }
         ToolBarButton {
             objectName: "toggleSidebarButton"
+            visible: !root.visualWorkspace
             iconSource: Qt.resolvedUrl("icons/panel-left.svg")
             filledIconSource: Qt.resolvedUrl("icons/panel-left-fill.svg")
             tooltip: root.sidebarActive ? qsTrId("qml.close_sidebar") : qsTrId("qml.open_sidebar")
@@ -203,6 +210,7 @@ Rectangle {
             onClicked: root.toggleSidebarRequested()
         }
         ToolBarButton {
+            visible: !root.visualWorkspace
             iconSource: Qt.resolvedUrl("icons/panel-bottom.svg")
             filledIconSource: Qt.resolvedUrl("icons/panel-bottom-fill.svg")
             tooltip: root.bottomActive ? qsTrId("qml.close_bottom_panel") : qsTrId("qml.open_bottom_panel")
@@ -210,6 +218,26 @@ Rectangle {
             enabled: root.bottomPanelEnabled
             active: root.bottomActive
             onClicked: root.toggleBottomRequested()
+        }
+        ToolBarButton {
+            id: visualCodeToggle
+            objectName: "visualCodeToggle"
+            visible: !!root.visualWorkspace
+            active: root.visualWorkspace?.codeOpen ?? false
+            iconSource: Qt.resolvedUrl("icons/panel-bottom.svg")
+            filledIconSource: Qt.resolvedUrl("icons/panel-bottom-fill.svg")
+            label: active ? qsTrId("visual.code.hide") : qsTrId("visual.code.show")
+            Accessible.name: label
+            onClicked: root.visualWorkspace.codeOpen = !root.visualWorkspace.codeOpen
+        }
+        ToolBarButton {
+            id: visualExit
+            objectName: "visualExit"
+            visible: !!root.visualWorkspace
+            iconSource: Qt.resolvedUrl("icons/chevron-left.svg")
+            label: qsTrId("visual.exit")
+            Accessible.name: label
+            onClicked: root.visualWorkspace.controller.enabled = false
         }
     }
 

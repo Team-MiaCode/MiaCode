@@ -14,6 +14,7 @@ enum class ChartTransformOp {
     Rotate45Clockwise,
 };
 
+int transformedButtonLane(int lane, ChartTransformOp op);
 QString transformChartText(const QString& input, ChartTransformOp op, int* changedCount = nullptr);
 QString transformChartSelectionText(const QString& input, ChartTransformOp op, int* changedCount = nullptr);
 QString toggleBreakForSelection(const QString& input, int* changedCount = nullptr);

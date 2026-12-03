@@ -2254,6 +2254,24 @@ int main(int argc, char** argv)
                QStringLiteral("incremental HS edits match a full rebuild, including downstream note state"));
     }
 
+    {
+        const bool previous = SimaiParser::allowNegativeHsEnabled();
+        const QString chart = QStringLiteral("(120){4}<HS*2>1,<HS*-3>2,<HS*0>3,<HS*0.0000000000001>4,");
+        for (bool allow : {false, true}) {
+            SimaiParser::setAllowNegativeHsEnabled(allow);
+            miacode::timeline::model::Model model;
+            model.rebuildFromText(chart, 0.0);
+            const auto main = SimaiParser::parseForTimeline(chart);
+            const auto notes = model.snapshot().lines.first().notes;
+            const QList<double> expected{2.0, allow ? -3.0 : 2.0, allow ? -3.0 : 2.0, 1e-13};
+            bool matches = notes.size() == expected.size() && main.noteMarkers.size() == expected.size();
+            for (int i = 0; matches && i < expected.size(); ++i)
+                matches = notes[i].hsMultiplier == expected[i] && main.noteMarkers[i].hsMultiplier == expected[i];
+            expect(matches, QStringLiteral("negative HS compatibility, exact zero and tiny positive HS agree: %1").arg(allow));
+        }
+        SimaiParser::setAllowNegativeHsEnabled(previous);
+    }
+
     if (failed > 0) {
         err << "\nTimeline model spec failed: " << failed << " case(s)\n";
         return 1;

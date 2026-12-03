@@ -7,6 +7,7 @@ import MiaCode.UI
 // writes back into the handle.
 RowLayout {
     id: root
+    property var colorScheme: Theme.colors
 
     required property string label
     property int labelWidth: 120
@@ -39,11 +40,12 @@ RowLayout {
         font.pixelSize: Theme.uiFontSize
         Layout.preferredWidth: root.labelWidth
         text: root.label
-        color: Theme.colors.text.secondary
+        color: root.colorScheme.text.secondary
         wrapMode: Text.WordWrap
     }
     AppSlider {
         id: slider
+        colorScheme: root.colorScheme
         Layout.fillWidth: true
         from: root.from
         to: root.to
@@ -73,6 +75,7 @@ RowLayout {
     // update path as a drag and then emits the single commit boundary.
     EditableValue {
         id: valueEditor
+        color: root.colorScheme.text.active
         Layout.preferredWidth: 48
         Layout.preferredHeight: 22
         text: root.readout

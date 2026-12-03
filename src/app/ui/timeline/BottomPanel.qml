@@ -377,6 +377,7 @@ Item {
             onCenterNavigateRequested: second => root.timelineSession.centerNavigate(second)
             onTimelineDragStarted: root.timelineSession.dragStarted()
             onTimelineDragFinished: second => root.timelineSession.dragFinished(second)
+            ChartNavigationGesture { onNavigated: root.previewSession.pauseForNavigation() }
             onTimelineUserInteractionStarted: root.timelineSession.userInteractionStarted()
             onTimelineSurfaceReady: root.timelineSession.surfaceReady()
             onFollowPreviewToggled: enabled => root.timelineSession.followPreviewToggled(enabled)

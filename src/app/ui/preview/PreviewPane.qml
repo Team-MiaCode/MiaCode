@@ -6,6 +6,8 @@ import "qrc:/preview/runtime/qml" as Preview
 
 Rectangle {
     id: root
+    property var visualChartEditor: null
+    property bool visualWorkspace: false
 
     required property var previewSession
     required property var preferences
@@ -80,6 +82,17 @@ Rectangle {
         sidebarTitle: true
 
         ChromeRow {
+            id: visualModeButton
+            objectName: "visualChartModeButton"
+            visible: !root.visualWorkspace && !!root.visualChartEditor && root.documentAvailable
+            selected: root.visualChartEditor?.enabled ?? false
+            text: qsTrId("editor.visual_chart.mode")
+            Accessible.checkable: true
+            Accessible.checked: selected
+            onClicked: root.visualChartEditor.enabled = !root.visualChartEditor.enabled
+        }
+
+        ChromeRow {
             id: renderModeButton
             enabled: root.documentAvailable
             implicitWidth: renderModeLabelText.implicitWidth + leftPadding + rightPadding
@@ -101,12 +114,6 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }
-
-            Tooltip {
-                visible: renderModeButton.hovered
-                text: qsTrId("qml.preview_rendering_mode")
-            }
-
         }
     }
 
@@ -144,6 +151,8 @@ Rectangle {
 
             sourceComponent: Preview.PreviewSurface {
                 anchors.fill: parent
+                editorOverlay: root.visualChartEditor?.enabled && previewSurfaceLoader.presenting
+                               ? visualEditorComponent : null
                 runtime: previewSurfaceLoader.presenting ? root.previewSession.runtime : null
                 mediaHost: root.previewSession.mediaHost
                 logger: root.previewSession
@@ -154,6 +163,19 @@ Rectangle {
             }
         }
 
+        ChartNavigationGesture {
+            anchors.fill: previewSurfaceLoader
+            visible: previewSurfaceLoader.presenting
+            onNavigated: root.previewSession.pauseForNavigation()
+        }
+    }
+
+    Component {
+        id: visualEditorComponent
+        VisualChartOverlay {
+            controller: root.visualChartEditor
+            layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
+        }
     }
 
     PreviewTransport {
@@ -165,6 +187,7 @@ Rectangle {
         preferences: root.preferences
         exportSession: root.exportSession
         exportPageActive: root.exportPageActive
+        allowDetach: !root.visualWorkspace
         detached: root.detached
         transportMirrored: root.transportMirrored
         dataAvailable: root.documentAvailable

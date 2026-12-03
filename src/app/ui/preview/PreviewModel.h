@@ -44,6 +44,7 @@ class PreviewModel final : public QObject
     Q_PROPERTY(int muriHandRadiusPx READ muriHandRadiusPx NOTIFY muriParametersChanged)
     Q_PROPERTY(int muriTapOnSlideThresholdMs READ muriTapOnSlideThresholdMs NOTIFY muriParametersChanged)
     Q_PROPERTY(QVariantMap muriParameterRanges READ muriParameterRanges CONSTANT)
+    Q_PROPERTY(QString iconSkinRevision READ iconSkinRevision NOTIFY iconSkinChanged)
     Q_PROPERTY(QVariantList statistics READ statistics NOTIFY statisticsChanged)
     Q_PROPERTY(bool statisticsAvailable READ statisticsAvailable NOTIFY statisticsChanged)
     Q_PROPERTY(QObject* runtime READ runtime CONSTANT)
@@ -72,6 +73,7 @@ public:
     QVariantList statistics() const;
     bool statisticsAvailable() const;
     QString currentSkinDirectory() const;
+    QString iconSkinRevision() const { return QString::number(qHash(skinDirectory_)); }
     QObject* runtime() const;
     QObject* mediaHost() const;
     double canvasAspectRatio() const;
@@ -86,6 +88,7 @@ public:
     Q_INVOKABLE void setMuriTapOnSlideThresholdMs(int thresholdMs);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void togglePlayback();
+    Q_INVOKABLE void pauseForNavigation();
     Q_INVOKABLE void stopOrPlay();
     Q_INVOKABLE void setPlaybackRangeEnabled(bool enabled, double startSecond, double endSecond);
     // Step the rate one stop (-1 slower / +1 faster) along the menu's ladder.
@@ -98,6 +101,7 @@ public:
 
 signals:
     void positionChanged();
+    void iconSkinChanged();
     void transportChanged();
     void playingChanged();
     void renderModeChanged();
