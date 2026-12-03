@@ -11,8 +11,7 @@
 
 namespace miacode::audio {
 
-struct ScheduledVoiceAction
-{
+struct ScheduledVoiceAction {
     double chartSeconds = 0.0;
     BassVoice* voice = nullptr;
     bool pauseVoice = false;
@@ -21,36 +20,30 @@ struct ScheduledVoiceAction
     double sourceSeconds = 0.0;
 };
 
-class SfxScheduler final
-{
+// Installs sample-accurate BASS mixtime sync callbacks on a locked BassMixer.
+class SfxScheduler final {
 public:
     ~SfxScheduler();
-    // The caller holds BassMixer::Lock across the complete transport transition.
-    bool installSyncsLocked(
-        BassMixer& mixer, const ClockMapping& clock, const std::vector<ScheduledVoiceAction>& actions);
+
+    // Caller must hold BassMixer::Lock across the transport transition.
+    bool installSyncsLocked(BassMixer& mixer, const ClockMapping& clock,
+                            const std::vector<ScheduledVoiceAction>& actions);
     void cancelLocked();
     void cancel() noexcept;
 
-    int takeCallbackError()
-    {
-        return callbackError_.exchange(0, std::memory_order_acq_rel);
-    }
-
-    quint64 triggeredActionCount() const
-    {
-        return triggeredCount_.load(std::memory_order_relaxed);
-    }
+    int takeCallbackError() { return callbackError_.exchange(0, std::memory_order_acq_rel); }
+    quint64 triggeredActionCount() const { return triggeredCount_.load(std::memory_order_relaxed); }
 
 private:
-    struct SyncEntry
-    {
+    struct SyncEntry {
         ScheduledVoiceAction action;
         SfxScheduler* owner = nullptr;
-        quint32 sync = 0;
+        quint32 syncHandle = 0;
     };
 
     static void CALLBACK handlePositionSync(quint32 sync, quint32 channel, quint32 data, void* userData);
     bool executeAction(const ScheduledVoiceAction& action);
+
     BassMixer* mixer_ = nullptr;
     std::vector<SyncEntry> entries_;
     std::atomic_int callbackError_{0};

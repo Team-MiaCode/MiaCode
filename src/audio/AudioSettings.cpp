@@ -2,6 +2,8 @@
 
 #include <QtGlobal>
 
+#include <array>
+
 namespace {
 
 constexpr double kDefaultGlobalVolume = 0.30;
@@ -15,94 +17,115 @@ constexpr double kDefaultSlideVolume = 0.30;
 constexpr double kDefaultTouchVolume = 0.30;
 constexpr double kDefaultFireworkVolume = 0.30;
 constexpr double kDefaultIntroVolume = 1.0;
+
 constexpr double kMaxGlobalVolume = 1.0;
 constexpr double kMuteThreshold = 0.0001;
 
-bool isMutedVolume(double value)
-{
-    return AudioSettings::clamp(value) <= kMuteThreshold;
+struct ChannelVolumeSlot {
+    double AudioSettings::*volume;
+    double AudioSettings::*restoreVolume;
+    double defaultVolume;
+};
+
+constexpr std::array<ChannelVolumeSlot, 8> kNoteSfxChannels{{
+    {&AudioSettings::answerVolume, &AudioSettings::answerRestoreVolume, kDefaultAnswerVolume},
+    {&AudioSettings::tapVolume, &AudioSettings::tapRestoreVolume, kDefaultTapVolume},
+    {&AudioSettings::exVolume, &AudioSettings::exRestoreVolume, kDefaultExVolume},
+    {&AudioSettings::breakVolume, &AudioSettings::breakRestoreVolume, kDefaultBreakVolume},
+    {&AudioSettings::breakSlideVolume, &AudioSettings::breakSlideRestoreVolume, kDefaultBreakSlideVolume},
+    {&AudioSettings::slideVolume, &AudioSettings::slideRestoreVolume, kDefaultSlideVolume},
+    {&AudioSettings::touchVolume, &AudioSettings::touchRestoreVolume, kDefaultTouchVolume},
+    {&AudioSettings::fireworkVolume, &AudioSettings::fireworkRestoreVolume, kDefaultFireworkVolume},
+}};
+
+bool isMutedVolume(double volume) {
+    return AudioSettings::clamp(volume) <= kMuteThreshold;
 }
 
-void normalizeVolumePair(double& currentVolume, double& restoreVolume, double fallbackVolume)
-{
-    currentVolume = AudioSettings::clamp(currentVolume);
+int volumeToPercent(double volume) {
+    return qRound(AudioSettings::clamp(volume) * 100.0);
+}
+
+double percentToVolume(int percent) {
+    return static_cast<double>(qBound(0, percent, 100)) / 100.0;
+}
+
+double restoreFallback(double currentVolume, double defaultVolume) {
+    return currentVolume > kMuteThreshold ? currentVolume : defaultVolume;
+}
+
+void normalizeVolumePair(double& volume, double& restoreVolume, double fallbackVolume) {
+    volume = AudioSettings::clamp(volume);
     restoreVolume = AudioSettings::clamp(restoreVolume);
-    if (currentVolume > kMuteThreshold) {
-        restoreVolume = currentVolume;
+
+    if (volume > kMuteThreshold) {
+        restoreVolume = volume;
     } else if (restoreVolume <= kMuteThreshold) {
         restoreVolume = AudioSettings::clamp(fallbackVolume);
     }
 }
 
-void setVolumePercent(double& currentVolume, double& restoreVolume, int value, double fallbackVolume)
-{
-    currentVolume = AudioSettings::clamp(static_cast<double>(qBound(0, value, 100)) / 100.0);
-    if (currentVolume > kMuteThreshold) {
-        restoreVolume = currentVolume;
-    } else if (AudioSettings::clamp(restoreVolume) <= kMuteThreshold) {
-        restoreVolume = AudioSettings::clamp(fallbackVolume);
-    }
-}
-
-void restoreGlobalIfMuted(AudioSettings& settings)
-{
+void restoreGlobalIfMuted(AudioSettings& settings) {
     if (settings.globalMuted()) {
         settings.toggleGlobalMuted();
     }
 }
 
-void toggleMuted(double& currentVolume, double& restoreVolume, double fallbackVolume)
-{
-    currentVolume = AudioSettings::clamp(currentVolume);
+void setChannelPercent(AudioSettings& settings, double& volume, double& restoreVolume, int percent,
+                       double fallbackVolume) {
+    volume = AudioSettings::clamp(percentToVolume(percent));
+
+    if (volume > kMuteThreshold) {
+        restoreVolume = volume;
+        restoreGlobalIfMuted(settings);
+    } else if (AudioSettings::clamp(restoreVolume) <= kMuteThreshold) {
+        restoreVolume = AudioSettings::clamp(fallbackVolume);
+    }
+}
+
+void toggleChannelMuted(AudioSettings& settings, double& volume, double& restoreVolume,
+                        double fallbackVolume) {
+    if (isMutedVolume(volume)) {
+        restoreGlobalIfMuted(settings);
+    }
+
+    volume = AudioSettings::clamp(volume);
     restoreVolume = AudioSettings::clamp(restoreVolume);
-    if (currentVolume > kMuteThreshold) {
-        restoreVolume = currentVolume;
-        currentVolume = 0.0;
+
+    if (volume > kMuteThreshold) {
+        restoreVolume = volume;
+        volume = 0.0;
         return;
     }
 
     if (restoreVolume <= kMuteThreshold) {
         restoreVolume = AudioSettings::clamp(fallbackVolume);
     }
-    currentVolume = restoreVolume;
+    volume = restoreVolume;
 }
 
-double valueOrDefault(const QJsonObject& object, const char* key, double fallback)
-{
+double readJsonDouble(const QJsonObject& object, const char* key, double fallback) {
     return object.value(QLatin1String(key)).toDouble(fallback);
 }
 
-double maxLegacyValue(double a, double b)
-{
-    return qMax(a, b);
+double readJsonDoubleWithLegacyKey(const QJsonObject& object, const char* primaryKey, const char* legacyKey,
+                                   double fallback) {
+    return readJsonDouble(object, primaryKey, readJsonDouble(object, legacyKey, fallback));
 }
 
 } // namespace
 
-double AudioSettings::clamp(double value)
-{
-    if (value < 0.0) {
-        return 0.0;
-    }
-    if (value > 1.0) {
-        return 1.0;
-    }
-    return value;
+// --- Normalization ---
+
+double AudioSettings::clamp(double value) {
+    return qBound(0.0, value, 1.0);
 }
 
-double AudioSettings::clampGlobal(double value)
-{
-    if (value < 0.0) {
-        return 0.0;
-    }
-    if (value > kMaxGlobalVolume) {
-        return kMaxGlobalVolume;
-    }
-    return value;
+double AudioSettings::clampGlobal(double value) {
+    return qBound(0.0, value, kMaxGlobalVolume);
 }
 
-void AudioSettings::normalize()
-{
+void AudioSettings::normalize() {
     globalVolume = clampGlobal(globalVolume);
     globalRestoreVolume = clampGlobal(globalRestoreVolume);
     if (globalVolume > kMuteThreshold) {
@@ -112,75 +135,28 @@ void AudioSettings::normalize()
     }
 
     normalizeVolumePair(trackVolume, trackRestoreVolume, kDefaultTrackVolume);
-    normalizeVolumePair(answerVolume, answerRestoreVolume, kDefaultAnswerVolume);
-    normalizeVolumePair(tapVolume, tapRestoreVolume, kDefaultTapVolume);
-    normalizeVolumePair(exVolume, exRestoreVolume, kDefaultExVolume);
-    normalizeVolumePair(breakVolume, breakRestoreVolume, kDefaultBreakVolume);
-    normalizeVolumePair(breakSlideVolume, breakSlideRestoreVolume, kDefaultBreakSlideVolume);
-    normalizeVolumePair(slideVolume, slideRestoreVolume, kDefaultSlideVolume);
-    normalizeVolumePair(touchVolume, touchRestoreVolume, kDefaultTouchVolume);
-    normalizeVolumePair(fireworkVolume, fireworkRestoreVolume, kDefaultFireworkVolume);
+    for (const ChannelVolumeSlot& channel : kNoteSfxChannels) {
+        normalizeVolumePair(this->*channel.volume, this->*channel.restoreVolume, channel.defaultVolume);
+    }
     normalizeVolumePair(introVolume, introRestoreVolume, kDefaultIntroVolume);
 }
 
-int AudioSettings::globalPercent() const
-{
-    return qRound(clampGlobal(globalVolume) * 100.0);
-}
+// --- Percentage accessors ---
 
-int AudioSettings::trackPercent() const
-{
-    return qRound(clamp(trackVolume) * 100.0);
-}
+int AudioSettings::globalPercent() const { return qRound(clampGlobal(globalVolume) * 100.0); }
+int AudioSettings::trackPercent() const { return volumeToPercent(trackVolume); }
+int AudioSettings::answerPercent() const { return volumeToPercent(answerVolume); }
+int AudioSettings::tapPercent() const { return volumeToPercent(tapVolume); }
+int AudioSettings::exPercent() const { return volumeToPercent(exVolume); }
+int AudioSettings::breakPercent() const { return volumeToPercent(breakVolume); }
+int AudioSettings::breakSlidePercent() const { return volumeToPercent(breakSlideVolume); }
+int AudioSettings::slidePercent() const { return volumeToPercent(slideVolume); }
+int AudioSettings::touchPercent() const { return volumeToPercent(touchVolume); }
+int AudioSettings::fireworkPercent() const { return volumeToPercent(fireworkVolume); }
+int AudioSettings::introPercent() const { return volumeToPercent(introVolume); }
 
-int AudioSettings::answerPercent() const
-{
-    return qRound(clamp(answerVolume) * 100.0);
-}
-
-int AudioSettings::tapPercent() const
-{
-    return qRound(clamp(tapVolume) * 100.0);
-}
-
-int AudioSettings::exPercent() const
-{
-    return qRound(clamp(exVolume) * 100.0);
-}
-
-int AudioSettings::breakPercent() const
-{
-    return qRound(clamp(breakVolume) * 100.0);
-}
-
-int AudioSettings::breakSlidePercent() const
-{
-    return qRound(clamp(breakSlideVolume) * 100.0);
-}
-
-int AudioSettings::slidePercent() const
-{
-    return qRound(clamp(slideVolume) * 100.0);
-}
-
-int AudioSettings::touchPercent() const
-{
-    return qRound(clamp(touchVolume) * 100.0);
-}
-
-int AudioSettings::fireworkPercent() const
-{
-    return qRound(clamp(fireworkVolume) * 100.0);
-}
-
-int AudioSettings::introPercent() const
-{
-    return qRound(clamp(introVolume) * 100.0);
-}
-
-void AudioSettings::setGlobalPercent(int value)
-{
-    globalVolume = clampGlobal(static_cast<double>(qBound(0, value, 100)) / 100.0);
+void AudioSettings::setGlobalPercent(int value) {
+    globalVolume = clampGlobal(percentToVolume(value));
     if (globalVolume > kMuteThreshold) {
         globalRestoreVolume = globalVolume;
     } else if (clampGlobal(globalRestoreVolume) <= kMuteThreshold) {
@@ -188,291 +164,148 @@ void AudioSettings::setGlobalPercent(int value)
     }
 }
 
-void AudioSettings::setTrackPercent(int value)
-{
-    setVolumePercent(trackVolume, trackRestoreVolume, value, kDefaultTrackVolume);
-    if (trackVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
+void AudioSettings::setTrackPercent(int value) {
+    setChannelPercent(*this, trackVolume, trackRestoreVolume, value, kDefaultTrackVolume);
+}
+
+void AudioSettings::setAnswerPercent(int value) {
+    setChannelPercent(*this, answerVolume, answerRestoreVolume, value, kDefaultAnswerVolume);
+}
+
+void AudioSettings::setTapPercent(int value) {
+    setChannelPercent(*this, tapVolume, tapRestoreVolume, value, kDefaultTapVolume);
+}
+
+void AudioSettings::setExPercent(int value) {
+    setChannelPercent(*this, exVolume, exRestoreVolume, value, kDefaultExVolume);
+}
+
+void AudioSettings::setBreakPercent(int value) {
+    setChannelPercent(*this, breakVolume, breakRestoreVolume, value, kDefaultBreakVolume);
+}
+
+void AudioSettings::setBreakSlidePercent(int value) {
+    setChannelPercent(*this, breakSlideVolume, breakSlideRestoreVolume, value, kDefaultBreakSlideVolume);
+}
+
+void AudioSettings::setSlidePercent(int value) {
+    setChannelPercent(*this, slideVolume, slideRestoreVolume, value, kDefaultSlideVolume);
+}
+
+void AudioSettings::setTouchPercent(int value) {
+    setChannelPercent(*this, touchVolume, touchRestoreVolume, value, kDefaultTouchVolume);
+}
+
+void AudioSettings::setFireworkPercent(int value) {
+    setChannelPercent(*this, fireworkVolume, fireworkRestoreVolume, value, kDefaultFireworkVolume);
+}
+
+void AudioSettings::setIntroPercent(int value) {
+    setChannelPercent(*this, introVolume, introRestoreVolume, value, kDefaultIntroVolume);
+}
+
+// --- Mute state and toggles ---
+
+bool AudioSettings::globalMuted() const { return isMutedVolume(globalVolume); }
+bool AudioSettings::trackMuted() const { return isMutedVolume(trackVolume); }
+bool AudioSettings::answerMuted() const { return isMutedVolume(answerVolume); }
+bool AudioSettings::tapMuted() const { return isMutedVolume(tapVolume); }
+bool AudioSettings::exMuted() const { return isMutedVolume(exVolume); }
+bool AudioSettings::breakMuted() const { return isMutedVolume(breakVolume); }
+bool AudioSettings::breakSlideMuted() const { return isMutedVolume(breakSlideVolume); }
+bool AudioSettings::slideMuted() const { return isMutedVolume(slideVolume); }
+bool AudioSettings::touchMuted() const { return isMutedVolume(touchVolume); }
+bool AudioSettings::fireworkMuted() const { return isMutedVolume(fireworkVolume); }
+bool AudioSettings::introMuted() const { return isMutedVolume(introVolume); }
+
+bool AudioSettings::allNonTrackMuted() const {
+    for (const ChannelVolumeSlot& channel : kNoteSfxChannels) {
+        if (!isMutedVolume(this->*channel.volume)) {
+            return false;
+        }
     }
+    return true;
 }
 
-void AudioSettings::setAnswerPercent(int value)
-{
-    setVolumePercent(answerVolume, answerRestoreVolume, value, kDefaultAnswerVolume);
-    if (answerVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setTapPercent(int value)
-{
-    setVolumePercent(tapVolume, tapRestoreVolume, value, kDefaultTapVolume);
-    if (tapVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setExPercent(int value)
-{
-    setVolumePercent(exVolume, exRestoreVolume, value, kDefaultExVolume);
-    if (exVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setBreakPercent(int value)
-{
-    setVolumePercent(breakVolume, breakRestoreVolume, value, kDefaultBreakVolume);
-    if (breakVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setBreakSlidePercent(int value)
-{
-    setVolumePercent(breakSlideVolume, breakSlideRestoreVolume, value, kDefaultBreakSlideVolume);
-    if (breakSlideVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setSlidePercent(int value)
-{
-    setVolumePercent(slideVolume, slideRestoreVolume, value, kDefaultSlideVolume);
-    if (slideVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setTouchPercent(int value)
-{
-    setVolumePercent(touchVolume, touchRestoreVolume, value, kDefaultTouchVolume);
-    if (touchVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setFireworkPercent(int value)
-{
-    setVolumePercent(fireworkVolume, fireworkRestoreVolume, value, kDefaultFireworkVolume);
-    if (fireworkVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-void AudioSettings::setIntroPercent(int value)
-{
-    setVolumePercent(introVolume, introRestoreVolume, value, kDefaultIntroVolume);
-    if (introVolume > kMuteThreshold) {
-        restoreGlobalIfMuted(*this);
-    }
-}
-
-bool AudioSettings::globalMuted() const
-{
-    return isMutedVolume(globalVolume);
-}
-
-bool AudioSettings::trackMuted() const
-{
-    return isMutedVolume(trackVolume);
-}
-
-bool AudioSettings::answerMuted() const
-{
-    return isMutedVolume(answerVolume);
-}
-
-bool AudioSettings::tapMuted() const
-{
-    return isMutedVolume(tapVolume);
-}
-
-bool AudioSettings::exMuted() const
-{
-    return isMutedVolume(exVolume);
-}
-
-bool AudioSettings::breakMuted() const
-{
-    return isMutedVolume(breakVolume);
-}
-
-bool AudioSettings::breakSlideMuted() const
-{
-    return isMutedVolume(breakSlideVolume);
-}
-
-bool AudioSettings::slideMuted() const
-{
-    return isMutedVolume(slideVolume);
-}
-
-bool AudioSettings::touchMuted() const
-{
-    return isMutedVolume(touchVolume);
-}
-
-bool AudioSettings::fireworkMuted() const
-{
-    return isMutedVolume(fireworkVolume);
-}
-
-bool AudioSettings::introMuted() const
-{
-    return isMutedVolume(introVolume);
-}
-
-bool AudioSettings::allNonTrackMuted() const
-{
-    return answerMuted() && tapMuted() && exMuted() && breakMuted() && breakSlideMuted() && slideMuted()
-        && touchMuted() && fireworkMuted();
-}
-
-void AudioSettings::toggleGlobalMuted()
-{
+void AudioSettings::toggleGlobalMuted() {
     globalVolume = clampGlobal(globalVolume);
     globalRestoreVolume = clampGlobal(globalRestoreVolume);
+
     if (globalVolume > kMuteThreshold) {
         globalRestoreVolume = globalVolume;
         globalVolume = 0.0;
         return;
     }
+
     if (globalRestoreVolume <= kMuteThreshold) {
         globalRestoreVolume = kDefaultGlobalVolume;
     }
     globalVolume = globalRestoreVolume;
 }
 
-void AudioSettings::toggleTrackMuted()
-{
-    if (trackMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(trackVolume, trackRestoreVolume, kDefaultTrackVolume);
+void AudioSettings::toggleTrackMuted() {
+    toggleChannelMuted(*this, trackVolume, trackRestoreVolume, kDefaultTrackVolume);
 }
 
-void AudioSettings::toggleAnswerMuted()
-{
-    if (answerMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(answerVolume, answerRestoreVolume, kDefaultAnswerVolume);
+void AudioSettings::toggleAnswerMuted() {
+    toggleChannelMuted(*this, answerVolume, answerRestoreVolume, kDefaultAnswerVolume);
 }
 
-void AudioSettings::toggleTapMuted()
-{
-    if (tapMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(tapVolume, tapRestoreVolume, kDefaultTapVolume);
+void AudioSettings::toggleTapMuted() {
+    toggleChannelMuted(*this, tapVolume, tapRestoreVolume, kDefaultTapVolume);
 }
 
-void AudioSettings::toggleExMuted()
-{
-    if (exMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(exVolume, exRestoreVolume, kDefaultExVolume);
+void AudioSettings::toggleExMuted() {
+    toggleChannelMuted(*this, exVolume, exRestoreVolume, kDefaultExVolume);
 }
 
-void AudioSettings::toggleBreakMuted()
-{
-    if (breakMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(breakVolume, breakRestoreVolume, kDefaultBreakVolume);
+void AudioSettings::toggleBreakMuted() {
+    toggleChannelMuted(*this, breakVolume, breakRestoreVolume, kDefaultBreakVolume);
 }
 
-void AudioSettings::toggleBreakSlideMuted()
-{
-    if (breakSlideMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(breakSlideVolume, breakSlideRestoreVolume, kDefaultBreakSlideVolume);
+void AudioSettings::toggleBreakSlideMuted() {
+    toggleChannelMuted(*this, breakSlideVolume, breakSlideRestoreVolume, kDefaultBreakSlideVolume);
 }
 
-void AudioSettings::toggleSlideMuted()
-{
-    if (slideMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(slideVolume, slideRestoreVolume, kDefaultSlideVolume);
+void AudioSettings::toggleSlideMuted() {
+    toggleChannelMuted(*this, slideVolume, slideRestoreVolume, kDefaultSlideVolume);
 }
 
-void AudioSettings::toggleTouchMuted()
-{
-    if (touchMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(touchVolume, touchRestoreVolume, kDefaultTouchVolume);
+void AudioSettings::toggleTouchMuted() {
+    toggleChannelMuted(*this, touchVolume, touchRestoreVolume, kDefaultTouchVolume);
 }
 
-void AudioSettings::toggleFireworkMuted()
-{
-    if (fireworkMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(fireworkVolume, fireworkRestoreVolume, kDefaultFireworkVolume);
+void AudioSettings::toggleFireworkMuted() {
+    toggleChannelMuted(*this, fireworkVolume, fireworkRestoreVolume, kDefaultFireworkVolume);
 }
 
-void AudioSettings::toggleIntroMuted()
-{
-    if (introMuted()) {
-        restoreGlobalIfMuted(*this);
-    }
-    toggleMuted(introVolume, introRestoreVolume, kDefaultIntroVolume);
+void AudioSettings::toggleIntroMuted() {
+    toggleChannelMuted(*this, introVolume, introRestoreVolume, kDefaultIntroVolume);
 }
 
-void AudioSettings::toggleAllNonTrackMuted()
-{
-    if (!allNonTrackMuted()) {
-        if (!answerMuted()) {
-            toggleAnswerMuted();
+void AudioSettings::toggleAllNonTrackMuted() {
+    const bool unmuteAll = allNonTrackMuted();
+
+    for (const ChannelVolumeSlot& channel : kNoteSfxChannels) {
+        if (unmuteAll || !isMutedVolume(this->*channel.volume)) {
+            toggleChannelMuted(*this, this->*channel.volume, this->*channel.restoreVolume,
+                               channel.defaultVolume);
         }
-        if (!tapMuted()) {
-            toggleTapMuted();
-        }
-        if (!exMuted()) {
-            toggleExMuted();
-        }
-        if (!breakMuted()) {
-            toggleBreakMuted();
-        }
-        if (!breakSlideMuted()) {
-            toggleBreakSlideMuted();
-        }
-        if (!slideMuted()) {
-            toggleSlideMuted();
-        }
-        if (!touchMuted()) {
-            toggleTouchMuted();
-        }
-        if (!fireworkMuted()) {
-            toggleFireworkMuted();
-        }
-        return;
     }
-
-    toggleAnswerMuted();
-    toggleTapMuted();
-    toggleExMuted();
-    toggleBreakMuted();
-    toggleBreakSlideMuted();
-    toggleSlideMuted();
-    toggleTouchMuted();
-    toggleFireworkMuted();
 }
 
-QJsonObject AudioSettings::toJson() const
-{
+// --- Serialization ---
+
+QJsonObject AudioSettings::toJson() const {
     AudioSettings normalized = *this;
     normalized.normalize();
+
     QJsonObject object;
     object.insert("global_volume", normalized.globalVolume);
     object.insert("global_restore_volume", normalized.globalRestoreVolume);
     object.insert("track_volume", normalized.trackVolume);
     object.insert("track_restore_volume", normalized.trackRestoreVolume);
+
     object.insert("answer_volume", normalized.answerVolume);
     object.insert("answer_restore_volume", normalized.answerRestoreVolume);
     object.insert("tap_volume", normalized.tapVolume);
@@ -485,159 +318,143 @@ QJsonObject AudioSettings::toJson() const
     object.insert("break_slide_restore_volume", normalized.breakSlideRestoreVolume);
     object.insert("slide_volume", normalized.slideVolume);
     object.insert("slide_restore_volume", normalized.slideRestoreVolume);
-    object.insert("break_slide_tail_cheer_muted", normalized.breakSlideTailCheerMuted);
-    object.insert("mine_sfx_enabled", normalized.mineSfxEnabled);
     object.insert("touch_volume", normalized.touchVolume);
     object.insert("touch_restore_volume", normalized.touchRestoreVolume);
     object.insert("firework_volume", normalized.fireworkVolume);
     object.insert("firework_restore_volume", normalized.fireworkRestoreVolume);
     object.insert("intro_volume", normalized.introVolume);
     object.insert("intro_restore_volume", normalized.introRestoreVolume);
+
+    object.insert("break_slide_tail_cheer_muted", normalized.breakSlideTailCheerMuted);
+    object.insert("mine_sfx_enabled", normalized.mineSfxEnabled);
     return object;
 }
 
-AudioSettings AudioSettings::fromJson(const QJsonObject& object)
-{
+AudioSettings AudioSettings::fromJson(const QJsonObject& object) {
     AudioSettings settings;
-    const bool hasNewBucketSchema =
-        object.contains("global_volume") || object.contains("track_volume") || object.contains("tap_volume");
+    const bool hasCurrentSchema = object.contains("global_volume") || object.contains("track_volume")
+        || object.contains("tap_volume");
 
-    settings.globalVolume = valueOrDefault(
-        object, "global_volume", valueOrDefault(object, "master_volume", settings.globalVolume));
-    settings.globalRestoreVolume = valueOrDefault(object, "global_restore_volume",
-        valueOrDefault(object, "master_restore_volume",
-            settings.globalVolume > kMuteThreshold ? settings.globalVolume : kDefaultGlobalVolume));
+    settings.globalVolume =
+        readJsonDoubleWithLegacyKey(object, "global_volume", "master_volume", settings.globalVolume);
+    settings.globalRestoreVolume = readJsonDoubleWithLegacyKey(
+        object, "global_restore_volume", "master_restore_volume",
+        restoreFallback(settings.globalVolume, kDefaultGlobalVolume));
 
     settings.trackVolume =
-        valueOrDefault(object, "track_volume", valueOrDefault(object, "bgm_volume", settings.trackVolume));
-    settings.trackRestoreVolume = valueOrDefault(object, "track_restore_volume",
-        valueOrDefault(object, "bgm_restore_volume",
-            settings.trackVolume > kMuteThreshold ? settings.trackVolume : kDefaultTrackVolume));
+        readJsonDoubleWithLegacyKey(object, "track_volume", "bgm_volume", settings.trackVolume);
+    settings.trackRestoreVolume = readJsonDoubleWithLegacyKey(
+        object, "track_restore_volume", "bgm_restore_volume",
+        restoreFallback(settings.trackVolume, kDefaultTrackVolume));
 
-    const double legacySfx = valueOrDefault(object, "sfx_volume", kDefaultTapVolume);
+    const double legacySfx = readJsonDouble(object, "sfx_volume", kDefaultTapVolume);
 
-    settings.answerVolume = valueOrDefault(object, "answer_volume", legacySfx);
-    settings.answerRestoreVolume = valueOrDefault(object, "answer_restore_volume",
-        settings.answerVolume > kMuteThreshold ? settings.answerVolume : kDefaultAnswerVolume);
+    settings.answerVolume = readJsonDouble(object, "answer_volume", legacySfx);
+    settings.answerRestoreVolume = readJsonDouble(
+        object, "answer_restore_volume", restoreFallback(settings.answerVolume, kDefaultAnswerVolume));
 
-    settings.tapVolume =
-        valueOrDefault(object, "tap_volume", valueOrDefault(object, "judge_volume", legacySfx));
-    settings.tapRestoreVolume = valueOrDefault(object, "tap_restore_volume",
-        valueOrDefault(object, "judge_restore_volume",
-            settings.tapVolume > kMuteThreshold ? settings.tapVolume : kDefaultTapVolume));
+    settings.tapVolume = readJsonDoubleWithLegacyKey(object, "tap_volume", "judge_volume", legacySfx);
+    settings.tapRestoreVolume = readJsonDoubleWithLegacyKey(
+        object, "tap_restore_volume", "judge_restore_volume",
+        restoreFallback(settings.tapVolume, kDefaultTapVolume));
 
-    settings.exVolume = valueOrDefault(object, "ex_volume", legacySfx);
-    settings.exRestoreVolume = valueOrDefault(object, "ex_restore_volume",
-        settings.exVolume > kMuteThreshold ? settings.exVolume : kDefaultExVolume);
+    settings.exVolume = readJsonDouble(object, "ex_volume", legacySfx);
+    settings.exRestoreVolume =
+        readJsonDouble(object, "ex_restore_volume", restoreFallback(settings.exVolume, kDefaultExVolume));
 
-    settings.breakVolume = valueOrDefault(object, "break_volume", legacySfx);
-    settings.breakRestoreVolume = valueOrDefault(object, "break_restore_volume",
-        settings.breakVolume > kMuteThreshold ? settings.breakVolume : kDefaultBreakVolume);
+    settings.breakVolume = readJsonDouble(object, "break_volume", legacySfx);
+    settings.breakRestoreVolume = readJsonDouble(
+        object, "break_restore_volume", restoreFallback(settings.breakVolume, kDefaultBreakVolume));
 
-    settings.breakSlideVolume = valueOrDefault(object, "break_slide_volume", settings.breakVolume);
-    settings.breakSlideRestoreVolume = valueOrDefault(object, "break_slide_restore_volume",
-        settings.breakSlideVolume > kMuteThreshold ? settings.breakSlideVolume : kDefaultBreakSlideVolume);
+    settings.breakSlideVolume = readJsonDouble(object, "break_slide_volume", settings.breakVolume);
+    settings.breakSlideRestoreVolume = readJsonDouble(
+        object, "break_slide_restore_volume",
+        restoreFallback(settings.breakSlideVolume, kDefaultBreakSlideVolume));
 
-    const double legacySlide = valueOrDefault(object, "slide_volume", legacySfx);
-    settings.slideVolume =
-        hasNewBucketSchema ? valueOrDefault(object, "slide_volume", legacySlide) : legacySlide;
-    settings.slideRestoreVolume = valueOrDefault(object, "slide_restore_volume",
-        hasNewBucketSchema
-            ? (settings.slideVolume > kMuteThreshold ? settings.slideVolume : kDefaultSlideVolume)
-            : settings.slideVolume > kMuteThreshold ? settings.slideVolume
-                                                    : kDefaultSlideVolume);
+    settings.slideVolume = readJsonDouble(object, "slide_volume", legacySfx);
+    settings.slideRestoreVolume = readJsonDouble(
+        object, "slide_restore_volume", restoreFallback(settings.slideVolume, kDefaultSlideVolume));
+
+    const double legacyTouch = qMax(readJsonDouble(object, "touch_volume", legacySfx),
+                                    readJsonDouble(object, "touchhold_volume", legacySfx));
+    settings.touchVolume =
+        hasCurrentSchema ? readJsonDouble(object, "touch_volume", legacyTouch) : legacyTouch;
+    const double touchRestoreFallback = restoreFallback(settings.touchVolume, kDefaultTouchVolume);
+    settings.touchRestoreVolume = readJsonDouble(
+        object, "touch_restore_volume",
+        hasCurrentSchema ? touchRestoreFallback
+                         : readJsonDouble(object, "touchhold_restore_volume", touchRestoreFallback));
+
+    settings.fireworkVolume =
+        readJsonDoubleWithLegacyKey(object, "firework_volume", "hanabi_volume", legacySfx);
+    settings.fireworkRestoreVolume = readJsonDoubleWithLegacyKey(
+        object, "firework_restore_volume", "hanabi_restore_volume",
+        restoreFallback(settings.fireworkVolume, kDefaultFireworkVolume));
+
+    settings.introVolume = readJsonDouble(object, "intro_volume", kDefaultIntroVolume);
+    settings.introRestoreVolume = readJsonDouble(
+        object, "intro_restore_volume", restoreFallback(settings.introVolume, kDefaultIntroVolume));
 
     settings.breakSlideTailCheerMuted =
         object.value(QLatin1String("break_slide_tail_cheer_muted")).toBool(false);
     settings.mineSfxEnabled = object.value(QLatin1String("mine_sfx_enabled")).toBool(true);
 
-    const double legacyTouch = maxLegacyValue(valueOrDefault(object, "touch_volume", legacySfx),
-        valueOrDefault(object, "touchhold_volume", legacySfx));
-    settings.touchVolume =
-        hasNewBucketSchema ? valueOrDefault(object, "touch_volume", legacyTouch) : legacyTouch;
-    settings.touchRestoreVolume = valueOrDefault(object, "touch_restore_volume",
-        hasNewBucketSchema
-            ? (settings.touchVolume > kMuteThreshold ? settings.touchVolume : kDefaultTouchVolume)
-            : valueOrDefault(object, "touchhold_restore_volume",
-                  settings.touchVolume > kMuteThreshold ? settings.touchVolume : kDefaultTouchVolume));
-
-    const double legacyFirework =
-        valueOrDefault(object, "firework_volume", valueOrDefault(object, "hanabi_volume", legacySfx));
-    settings.fireworkVolume = valueOrDefault(object, "firework_volume", legacyFirework);
-    settings.fireworkRestoreVolume = valueOrDefault(object, "firework_restore_volume",
-        valueOrDefault(object, "hanabi_restore_volume",
-            settings.fireworkVolume > kMuteThreshold ? settings.fireworkVolume : kDefaultFireworkVolume));
-
-    settings.introVolume = valueOrDefault(object, "intro_volume", kDefaultIntroVolume);
-    settings.introRestoreVolume = valueOrDefault(object, "intro_restore_volume",
-        settings.introVolume > kMuteThreshold ? settings.introVolume : kDefaultIntroVolume);
-
     settings.normalize();
     return settings;
 }
 
-AudioSettings makePreviewLatencyAuditionLevels(const AudioSettings& mix, int sfxPercent)
-{
+// --- Derived audition mixes ---
+
+AudioSettings makePreviewLatencyAuditionLevels(const AudioSettings& mix, int sfxPercent) {
     AudioSettings levels = mix;
-    // Keep the song audio at the user's normal effective volume by collapsing the
-    // chained (global * track) multiplier into a single trackVolume term and
-    // pinning globalVolume to 1.0. Only answer uses the sandbox slider's value,
-    // independently of the user's normal SFX mix.
-    const double effectiveTrackVolume = previewTrackVolume(mix);
+
+    // Collapse (global * track) into trackVolume so globalVolume stays 1.0 and
+    // answerVolume can be driven independently by the sandbox SFX slider.
     levels.globalVolume = 1.0;
     levels.globalRestoreVolume = 1.0;
-    levels.trackVolume = AudioSettings::clamp(effectiveTrackVolume);
+    levels.trackVolume = AudioSettings::clamp(previewTrackVolume(mix));
     levels.trackRestoreVolume = levels.trackVolume;
 
-    const double sfxLevel = qBound(0.0, static_cast<double>(sfxPercent) / 100.0, 1.0);
-    levels.tapVolume = 0.0;
-    levels.tapRestoreVolume = 0.0;
-    levels.exVolume = 0.0;
-    levels.exRestoreVolume = 0.0;
-    levels.breakVolume = 0.0;
-    levels.breakRestoreVolume = 0.0;
-    levels.breakSlideVolume = 0.0;
-    levels.breakSlideRestoreVolume = 0.0;
-    levels.slideVolume = 0.0;
-    levels.slideRestoreVolume = 0.0;
-    levels.touchVolume = 0.0;
-    levels.touchRestoreVolume = 0.0;
-    levels.fireworkVolume = 0.0;
-    levels.fireworkRestoreVolume = 0.0;
+    for (const ChannelVolumeSlot& channel : kNoteSfxChannels) {
+        levels.*channel.volume = 0.0;
+        levels.*channel.restoreVolume = 0.0;
+    }
     levels.introVolume = 0.0;
     levels.introRestoreVolume = 0.0;
-    levels.answerVolume = sfxLevel;
-    levels.answerRestoreVolume = sfxLevel;
+
+    const double answerLevel = percentToVolume(sfxPercent);
+    levels.answerVolume = answerLevel;
+    levels.answerRestoreVolume = answerLevel;
+
     levels.normalize();
     return levels;
 }
 
-AudioSettings makePreviewIntroSegmentLevels(const AudioSettings& mix, double trackGain)
-{
+AudioSettings makePreviewIntroSegmentLevels(const AudioSettings& mix, double trackGain) {
     AudioSettings levels = mix;
     levels.trackVolume = AudioSettings::clamp(mix.trackVolume * qBound(0.0, trackGain, 1.0));
-    for (double* volume : {&levels.answerVolume, &levels.tapVolume, &levels.exVolume, &levels.breakVolume,
-             &levels.breakSlideVolume, &levels.slideVolume, &levels.touchVolume, &levels.fireworkVolume,
-             &levels.introVolume}) {
-        *volume = 0.0;
+
+    for (const ChannelVolumeSlot& channel : kNoteSfxChannels) {
+        levels.*channel.volume = 0.0;
     }
+    levels.introVolume = 0.0;
     levels.mineSfxEnabled = false;
+
     levels.normalize();
     return levels;
 }
 
-bool resolveBreakSlideTailCheerMutedPreference(const QJsonObject& preview)
-{
+bool resolveBreakSlideTailCheerMutedPreference(const QJsonObject& preview) {
     const QJsonValue canonical = preview.value(QStringLiteral("break_slide_tail_cheer_muted"));
     if (canonical.isBool()) {
         return canonical.toBool();
     }
+
     const QJsonObject audio = preview.value(QStringLiteral("audio")).toObject();
     return audio.value(QStringLiteral("break_slide_tail_cheer_muted")).toBool(false);
 }
 
-AudioSettings previewAudioSettingsWithBreakSlideTailCheerPreference(AudioSettings settings, bool muted)
-{
+AudioSettings previewAudioSettingsWithBreakSlideTailCheerPreference(AudioSettings settings, bool muted) {
     settings.breakSlideTailCheerMuted = muted;
     settings.normalize();
     return settings;

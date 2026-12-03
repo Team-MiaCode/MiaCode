@@ -5,27 +5,21 @@
 
 namespace miacode::audio_decode {
 
-struct DecodedMonoAudio
-{
+struct DecodedMonoAudio {
     QVector<float> samples;
     int sampleRate = 0;
     double durationSeconds = 0.0;
 
-    bool isEmpty() const
-    {
-        return samples.isEmpty() || sampleRate <= 0;
-    }
+    bool isEmpty() const { return samples.isEmpty() || sampleRate <= 0; }
 };
 
-// Decodes an audio file to mono float samples. The host supplies the
-// implementation (audio/decode/AudioDecoder.h on desktop); consumers such
-// as the waveform cache receive it by injection.
-class AudioFileDecoder
-{
+// Abstract interface for decoding audio files to mono float samples.
+// Host code injects the concrete backend (BASS on desktop) into consumers like WaveformCache.
+class AudioFileDecoder {
 public:
     virtual ~AudioFileDecoder() = default;
 
-    // Short decoder label written to diagnostics ("bass").
+    // Short label written to diagnostics (for example "bass").
     virtual QString decoderName() const = 0;
     virtual DecodedMonoAudio decodeFileToMono(const QString& path, int targetSampleRate) const = 0;
 

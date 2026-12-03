@@ -6,13 +6,13 @@
 
 namespace miacode::audio {
 
-// Shared by one service and its session. Native route notifications never own streams.
-class BassOutputCutoff final
-{
+// Shared emergency-pause bridge between one AudioService and its PlaybackSession.
+// Native route notifications can silence the mixer without owning stream handles.
+class BassOutputCutoff final {
 public:
     void arm(quint32 mixerHandle, int deviceIndex);
     void disarm();
-    miacode::audio::OutputCutoffResult pause();
+    OutputCutoffResult pause();
 
 private:
     std::mutex mutex_;

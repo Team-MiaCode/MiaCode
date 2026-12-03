@@ -1,19 +1,20 @@
 #pragma once
 
 #include "core/scene/PreviewSfxAssets.h"
-
 #include "core/scene/PreviewSfxSemantics.h"
 
 #include <QJsonObject>
 #include <QString>
 #include <QtGlobal>
 
-struct AudioSettings
-{
+struct AudioSettings {
+    // Master and music levels.
     double globalVolume = 0.30;
     double globalRestoreVolume = 0.30;
     double trackVolume = 1.0;
     double trackRestoreVolume = 1.0;
+
+    // Note SFX channel levels.
     double answerVolume = 0.80;
     double answerRestoreVolume = 0.80;
     double tapVolume = 0.30;
@@ -30,16 +31,22 @@ struct AudioSettings
     double touchRestoreVolume = 0.30;
     double fireworkVolume = 0.30;
     double fireworkRestoreVolume = 0.30;
-    // Opening jingle ("track_start"). Not a note SFX, so it stays out of
-    // allNonTrackMuted(); like every other channel it sits under globalVolume.
+
+    // Opening jingle ("track_start"); excluded from allNonTrackMuted() but scaled by globalVolume.
     double introVolume = 1.0;
     double introRestoreVolume = 1.0;
+
+    // Feature toggles.
     bool breakSlideTailCheerMuted = false;
     bool mineSfxEnabled = true;
+
+    // --- Normalization ---
 
     static double clamp(double value);
     static double clampGlobal(double value);
     void normalize();
+
+    // --- Percentage accessors ---
 
     int globalPercent() const;
     int trackPercent() const;
@@ -52,6 +59,7 @@ struct AudioSettings
     int touchPercent() const;
     int fireworkPercent() const;
     int introPercent() const;
+
     void setGlobalPercent(int value);
     void setTrackPercent(int value);
     void setAnswerPercent(int value);
@@ -63,6 +71,8 @@ struct AudioSettings
     void setTouchPercent(int value);
     void setFireworkPercent(int value);
     void setIntroPercent(int value);
+
+    // --- Mute state and toggles ---
 
     bool globalMuted() const;
     bool trackMuted() const;
@@ -90,61 +100,56 @@ struct AudioSettings
     void toggleIntroMuted();
     void toggleAllNonTrackMuted();
 
+    // --- Serialization ---
+
     QJsonObject toJson() const;
     static AudioSettings fromJson(const QJsonObject& object);
 };
 
-inline double previewSfxVolumeForKind(const AudioSettings& settings, const QString& kind)
-{
-    const double globalVolume = AudioSettings::clampGlobal(settings.globalVolume);
-    const QString lowered = previewSfxNormalizedKind(kind);
-    if (lowered == "answer") {
-        return settings.answerVolume * globalVolume;
+inline double previewSfxVolumeForKind(const AudioSettings& settings, const QString& kind) {
+    const double globalScale = AudioSettings::clampGlobal(settings.globalVolume);
+    const QString normalizedKind = previewSfxNormalizedKind(kind);
+
+    if (normalizedKind == "answer" || normalizedKind == "clock") {
+        return settings.answerVolume * globalScale;
     }
-    if (lowered == "judge") {
-        return settings.tapVolume * globalVolume;
+    if (normalizedKind == "judge") {
+        return settings.tapVolume * globalScale;
     }
-    if (lowered == "judge_break" || lowered == "break_touch" || lowered == "break") {
-        return settings.breakVolume * globalVolume;
+    if (normalizedKind == "judge_break" || normalizedKind == "break_touch" || normalizedKind == "break") {
+        return settings.breakVolume * globalScale;
     }
-    if (lowered == "break_slide" || lowered == "break_slide_start" || lowered == "break_slide_finish"
-        || lowered == "break_slide_tail_break" || lowered == "judge_break_slide") {
-        return settings.breakSlideVolume * globalVolume;
+    if (normalizedKind == "break_slide" || normalizedKind == "break_slide_start"
+        || normalizedKind == "break_slide_finish" || normalizedKind == "break_slide_tail_break"
+        || normalizedKind == "judge_break_slide") {
+        return settings.breakSlideVolume * globalScale;
     }
-    if (lowered == "slide") {
-        return settings.slideVolume * globalVolume;
+    if (normalizedKind == "slide") {
+        return settings.slideVolume * globalScale;
     }
-    if (lowered == "ex") {
-        return settings.exVolume * globalVolume;
+    if (normalizedKind == "ex") {
+        return settings.exVolume * globalScale;
     }
-    if (lowered == "touch" || lowered == "touchhold") {
-        return settings.touchVolume * globalVolume;
+    if (normalizedKind == "touch" || normalizedKind == "touchhold") {
+        return settings.touchVolume * globalScale;
     }
-    if (lowered == "firework") {
-        return settings.fireworkVolume * globalVolume;
+    if (normalizedKind == "firework") {
+        return settings.fireworkVolume * globalScale;
     }
-    if (lowered == "clock") {
-        return settings.answerVolume * globalVolume;
-    }
-    if (lowered == "track_start") {
-        return AudioSettings::clamp(settings.introVolume) * globalVolume;
+    if (normalizedKind == "track_start") {
+        return AudioSettings::clamp(settings.introVolume) * globalScale;
     }
     return 0.0;
 }
 
-inline double previewTrackVolume(const AudioSettings& settings)
-{
+inline double previewTrackVolume(const AudioSettings& settings) {
     return AudioSettings::clamp(settings.trackVolume) * AudioSettings::clampGlobal(settings.globalVolume);
 }
 
-// Latency audition keeps the effective song level and uses its own SFX percentage.
-// Only the answer voice is enabled; the normal mix remains unchanged.
+// Preserves the effective track volume while isolating the answer voice at sfxPercent.
 AudioSettings makePreviewLatencyAuditionLevels(const AudioSettings& mix, int sfxPercent);
 
-// The export page's PV-preview intro audition plays the song from the chosen
-// segment through the normal transport: every note SFX kind is silent and the
-// song keeps the user's level scaled by `trackGain` (the intro's fade envelope).
-// Pure function of the mix, like the latency audition levels.
+// Silences all SFX channels and scales trackVolume by trackGain for PV intro previews.
 AudioSettings makePreviewIntroSegmentLevels(const AudioSettings& mix, double trackGain);
 
 bool resolveBreakSlideTailCheerMutedPreference(const QJsonObject& preview);

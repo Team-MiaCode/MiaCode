@@ -9,8 +9,7 @@
 
 namespace miacode::audio {
 
-struct EnqueueResult
-{
+struct EnqueueResult {
     bool accepted = false;
     bool replaced = false;
     bool coalesced = false;
@@ -19,18 +18,21 @@ struct EnqueueResult
     std::vector<AudioCommand> invalidatedCommands;
 };
 
-class CommandQueue
-{
+// Priority-stratified, bounded command queue for AudioThread with dedicated
+// slots for shutdown, device-change cutoff barriers, and manual pauses.
+class CommandQueue {
 public:
     static constexpr qsizetype kHighCapacity = 16;
     static constexpr qsizetype kOrderedCapacity = 128;
     static constexpr qsizetype kAuditionCapacity = 32;
 
     EnqueueResult enqueue(AudioCommand command);
-    // The device pause must establish its generation watermark and reserve its command
-    // under one queue lock, so no old playback work can slip in between those actions.
+
+    // Atomically advances the generation watermark, evicts stale playback work,
+    // and installs the device-change pause barrier under one lock.
     EnqueueResult enqueueDeviceChangePauseBarrier(AudioCommand command);
     EnqueueResult beginShutdown(AudioCommand shutdown = makeHigh(CommandKind::Shutdown));
+
     std::optional<AudioCommand> takeNext();
 
     void invalidateBefore(quint64 generation);
@@ -40,14 +42,16 @@ public:
     bool isShuttingDown() const;
 
 private:
-    struct Entry
-    {
+    struct Entry {
         AudioCommand command;
         quint64 order = 0;
     };
 
     Entry makeEntry(AudioCommand command);
-    std::optional<AudioCommand> takeHigh();
+    EnqueueResult pushBoundedLocked(std::deque<Entry>& lane, qsizetype capacity, AudioCommand command);
+    void invalidateStalePlaybackLocked(quint64 generation,
+                                       std::vector<AudioCommand>* invalidatedOut = nullptr);
+    std::optional<AudioCommand> takeHighLocked();
 
     mutable std::mutex mutex_;
     std::deque<Entry> high_;
@@ -56,6 +60,7 @@ private:
     std::optional<Entry> shutdown_;
     std::optional<Entry> devicePause_;
     std::optional<Entry> manualPause_;
+
     quint64 nextOrder_ = 1;
     quint64 minimumPlaybackGeneration_ = 0;
     bool shuttingDown_ = false;

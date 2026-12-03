@@ -12,10 +12,42 @@
 
 #include "bass.h"
 
-int main(int argc, char** argv)
-{
+namespace {
+
+constexpr int kSourceSampleRate = 48000;
+constexpr int kTargetSampleRate = 24000;
+constexpr quint32 kSampleCount = 4800;
+
+bool writeSawtoothMonoWav(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+
+    QDataStream wav(&file);
+    wav.setByteOrder(QDataStream::LittleEndian);
+
+    const quint32 dataBytes = kSampleCount * sizeof(qint16);
+    wav.writeRawData("RIFF", 4);
+    wav << quint32(36 + dataBytes);
+    wav.writeRawData("WAVEfmt ", 8);
+    wav << quint32(16) << quint16(1) << quint16(1) << quint32(kSourceSampleRate)
+        << quint32(kSourceSampleRate * 2) << quint16(2) << quint16(16);
+    wav.writeRawData("data", 4);
+    wav << dataBytes;
+
+    for (quint32 i = 0; i < kSampleCount; ++i) {
+        wav << qint16((i % 64) * 64);
+    }
+    return true;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTextStream out(stdout);
+
     int failures = 0;
     const auto expect = [&](bool condition, const char* label) {
         out << (condition ? "[PASS] " : "[FAIL] ") << label << Qt::endl;
@@ -23,74 +55,68 @@ int main(int argc, char** argv)
             ++failures;
         }
     };
+
     QTemporaryDir temporary;
-    const QString path = temporary.filePath(QStringLiteral("decode.wav"));
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
+    const QString wavPath = temporary.filePath(QStringLiteral("decode.wav"));
+    if (!writeSawtoothMonoWav(wavPath)) {
         return 1;
     }
-    QDataStream wav(&file);
-    wav.setByteOrder(QDataStream::LittleEndian);
-    constexpr quint32 sampleCount = 4800;
-    wav.writeRawData("RIFF", 4);
-    wav << quint32(36 + sampleCount * 2);
-    wav.writeRawData("WAVEfmt ", 8);
-    wav << quint32(16) << quint16(1) << quint16(1) << quint32(48000) << quint32(96000) << quint16(2)
-        << quint16(16);
-    wav.writeRawData("data", 4);
-    wav << quint32(sampleCount * 2);
-    for (quint32 i = 0; i < sampleCount; ++i) {
-        wav << qint16((i % 64) * 64);
-    }
-    file.close();
 
     using miacode::audio::BassDevice;
-    auto first = BassDevice::acquire(0, 48000, BASS_DEVICE_NOSPEAKER);
-    auto second = BassDevice::acquire(0, 48000, BASS_DEVICE_NOSPEAKER);
-    expect(first.isAcquired() && second.isAcquired(), "decode consumers share a concrete device");
-    if (!second.select()) {
+
+    auto firstLease = BassDevice::acquire(0, kSourceSampleRate, BASS_DEVICE_NOSPEAKER);
+    auto secondLease = BassDevice::acquire(0, kSourceSampleRate, BASS_DEVICE_NOSPEAKER);
+    expect(firstLease.isAcquired() && secondLease.isAcquired(), "decode consumers share a concrete device");
+    if (!secondLease.select()) {
         return 1;
     }
-    const QByteArray encodedPath = QFile::encodeName(path);
+
+    const QByteArray encodedPath = QFile::encodeName(wavPath);
     const HSTREAM stream = BASS_StreamCreateFile(FALSE, encodedPath.constData(), 0, 0, BASS_STREAM_DECODE);
     expect(stream != 0, "independent decode stream opens");
-    first.release();
-    expect(BASS_ChannelGetLength(stream, BASS_POS_BYTE) != static_cast<QWORD>(-1),
-        "releasing the first consumer preserves the remaining stream");
 
-    std::vector<std::future<bool>> decoders;
-    for (int index = 0; index < 4; ++index) {
-        decoders.push_back(std::async(std::launch::async, [path] {
+    firstLease.release();
+    expect(BASS_ChannelGetLength(stream, BASS_POS_BYTE) != static_cast<QWORD>(-1),
+           "releasing the first consumer preserves the remaining stream");
+
+    std::vector<std::future<bool>> workers;
+    workers.reserve(4);
+    for (int workerIndex = 0; workerIndex < 4; ++workerIndex) {
+        workers.push_back(std::async(std::launch::async, [wavPath] {
             for (int iteration = 0; iteration < 8; ++iteration) {
-                const auto audio = miacode::audio_decode::decodeFileToMono(path, 24000);
-                if (audio.sampleRate != 24000 || audio.samples.size() != 2400) {
+                const auto audio = miacode::audio_decode::decodeFileToMono(wavPath, kTargetSampleRate);
+                if (audio.sampleRate != kTargetSampleRate || audio.samples.size() != 2400) {
                     return false;
                 }
             }
             return true;
         }));
     }
-    bool decoded = true;
-    for (auto& decoder : decoders) {
-        decoded = decoder.get() && decoded;
-    }
-    expect(decoded, "parallel waveform decoders retain independent streams");
-    expect(BASS_ChannelGetLength(stream, BASS_POS_BYTE) != static_cast<QWORD>(-1),
-        "parallel decoder teardown preserves the original consumer");
-    BASS_StreamFree(stream);
-    second.release();
 
-    auto output = BassDevice::acquire(-1, 48000);
-    if (output.isAcquired() && output.select()) {
+    bool allDecoded = true;
+    for (auto& worker : workers) {
+        allDecoded = worker.get() && allDecoded;
+    }
+    expect(allDecoded, "parallel waveform decoders retain independent streams");
+    expect(BASS_ChannelGetLength(stream, BASS_POS_BYTE) != static_cast<QWORD>(-1),
+           "parallel decoder teardown preserves the original consumer");
+
+    BASS_StreamFree(stream);
+    secondLease.release();
+
+    auto outputLease = BassDevice::acquire(-1, kSourceSampleRate);
+    if (outputLease.isAcquired() && outputLease.select()) {
         const DWORD outputIndex = BASS_GetDevice();
-        const auto audio = miacode::audio_decode::decodeFileToMono(path, 24000);
+        const auto audio = miacode::audio_decode::decodeFileToMono(wavPath, kTargetSampleRate);
         expect(!audio.isEmpty() && BASS_GetDevice() == outputIndex,
-            "waveform decoding restores the calling thread's output selection");
-        expect(output.select(), "output lease survives decoder teardown");
+               "waveform decoding restores the calling thread's output selection");
+        expect(outputLease.select(), "output lease survives decoder teardown");
     } else {
         out << "[SKIP] no physical output device; decode isolation still exercised" << Qt::endl;
     }
-    auto retried = BassDevice::acquire(0, 48000, BASS_DEVICE_NOSPEAKER);
-    expect(retried.isAcquired(), "decode device can be reacquired after the last release");
+
+    auto reacquiredLease = BassDevice::acquire(0, kSourceSampleRate, BASS_DEVICE_NOSPEAKER);
+    expect(reacquiredLease.isAcquired(), "decode device can be reacquired after the last release");
+
     return failures == 0 ? 0 : 1;
 }

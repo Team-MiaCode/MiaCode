@@ -6,11 +6,9 @@
 
 namespace miacode::audio {
 
-struct OutputDeviceInfo
-{
-    // Empty id represents "System Default". For concrete endpoints this carries
-    // a stable platform identifier (WASAPI endpoint GUID on Windows, Core Audio
-    // UID on macOS, or ALSA/PipeWire driver/name on Linux).
+struct OutputDeviceInfo {
+    // Empty id selects "System Default". Concrete endpoints use a stable platform
+    // identifier (WASAPI GUID on Windows, Core Audio UID on macOS, driver/name on Linux).
     QString id;
     QString name;
     QString driver;
