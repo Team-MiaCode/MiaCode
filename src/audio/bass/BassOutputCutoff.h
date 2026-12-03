@@ -20,4 +20,4 @@ private:
     int deviceIndex_ = -1;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

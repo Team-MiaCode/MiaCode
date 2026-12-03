@@ -27,19 +27,22 @@ inline constexpr int kWaveformMinTopLevelColumns = 2048;
 inline constexpr double kWaveformTopLevelColumnsPerSecond = 512.0;
 inline constexpr int kWaveformDecodeSampleRate = 24000;
 
-struct WaveformColumn {
+struct WaveformColumn
+{
     float min = 0.0f;
     float max = 0.0f;
 };
 
-struct WaveformLevel {
+struct WaveformLevel
+{
     double secondsPerColumn = 0.0;
     QVector<WaveformColumn> columns;
 
     double columnsPerSecond() const;
 };
 
-struct WaveformData {
+struct WaveformData
+{
     QString normalizedTrackPath;
     qint64 fileSize = -1;
     qint64 lastModifiedMs = -1;
@@ -59,34 +62,21 @@ QString waveformTrackDebugId(const QString& normalizedTrackPath);
 QString waveformDataDebugSummary(const WaveformData& data);
 int recommendedTopLevelColumnCount(double durationSeconds);
 WaveformDataPtr makeWaveformPlaceholder(double durationSeconds);
-WaveformDataPtr buildWaveformDataFromSamples(
-    const QString& trackPath,
-    qint64 fileSize,
-    qint64 lastModifiedMs,
-    const QVector<float>& samples,
-    double durationSeconds);
+WaveformDataPtr buildWaveformDataFromSamples(const QString& trackPath, qint64 fileSize, qint64 lastModifiedMs,
+    const QVector<float>& samples, double durationSeconds);
 // Decodes through `decoder`; without one the result carries no samples.
-WaveformDataPtr buildWaveformDataFromFile(
-    const QString& trackPath,
-    qint64 fileSize,
-    qint64 lastModifiedMs,
+WaveformDataPtr buildWaveformDataFromFile(const QString& trackPath, qint64 fileSize, qint64 lastModifiedMs,
     const miacode::audio_decode::AudioFileDecoder* decoder);
-WaveformDataPtr readWaveformDataCache(
-    const QString& cacheFilePath,
-    const QString& normalizedTrackPath,
-    qint64 expectedFileSize,
-    qint64 expectedLastModifiedMs);
+WaveformDataPtr readWaveformDataCache(const QString& cacheFilePath, const QString& normalizedTrackPath,
+    qint64 expectedFileSize, qint64 expectedLastModifiedMs);
 bool writeWaveformDataCache(const QString& cacheFilePath, const WaveformData& data);
 const WaveformLevel* selectWaveformLevelForVisibleRange(
-    const WaveformData& data,
-    double visibleDurationSeconds,
-    int targetPixelWidth);
+    const WaveformData& data, double visibleDurationSeconds, int targetPixelWidth);
 QPair<int, int> visibleWaveformColumnRange(
-    const WaveformLevel& level,
-    double visibleStartSecond,
-    double visibleEndSecond);
+    const WaveformLevel& level, double visibleStartSecond, double visibleEndSecond);
 
-class WaveformCacheService : public QObject {
+class WaveformCacheService : public QObject
+{
 public:
     using RequestCallback = std::function<void(WaveformDataPtr)>;
 
@@ -96,13 +86,12 @@ public:
     // Decoder for cache misses, supplied by the host.
     void setDecoder(std::shared_ptr<const miacode::audio_decode::AudioFileDecoder> decoder);
     void requestWaveform(
-        const QString& trackPath,
-        const QString& cacheDirectoryPath,
-        RequestCallback callback);
+        const QString& trackPath, const QString& cacheDirectoryPath, RequestCallback callback);
     void clear();
 
 private:
-    struct PendingRequest {
+    struct PendingRequest
+    {
         QString cacheKey;
         QString trackPath;
         QString normalizedTrackPath;
@@ -121,4 +110,4 @@ private:
     QHash<QString, std::shared_ptr<PendingRequest>> pendingRequests_;
 };
 
-}  // namespace miacode::waveform
+} // namespace miacode::waveform

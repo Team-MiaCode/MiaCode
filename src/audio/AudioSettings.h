@@ -8,7 +8,8 @@
 #include <QString>
 #include <QtGlobal>
 
-struct AudioSettings {
+struct AudioSettings
+{
     double globalVolume = 0.30;
     double globalRestoreVolume = 0.30;
     double trackVolume = 1.0;
@@ -103,16 +104,11 @@ inline double previewSfxVolumeForKind(const AudioSettings& settings, const QStri
     if (lowered == "judge") {
         return settings.tapVolume * globalVolume;
     }
-    if (lowered == "judge_break"
-        || lowered == "break_touch"
-        || lowered == "break") {
+    if (lowered == "judge_break" || lowered == "break_touch" || lowered == "break") {
         return settings.breakVolume * globalVolume;
     }
-    if (lowered == "break_slide"
-        || lowered == "break_slide_start"
-        || lowered == "break_slide_finish"
-        || lowered == "break_slide_tail_break"
-        || lowered == "judge_break_slide") {
+    if (lowered == "break_slide" || lowered == "break_slide_start" || lowered == "break_slide_finish"
+        || lowered == "break_slide_tail_break" || lowered == "judge_break_slide") {
         return settings.breakSlideVolume * globalVolume;
     }
     if (lowered == "slide") {
@@ -138,16 +134,11 @@ inline double previewSfxVolumeForKind(const AudioSettings& settings, const QStri
 
 inline double previewTrackVolume(const AudioSettings& settings)
 {
-    return AudioSettings::clamp(settings.trackVolume)
-        * AudioSettings::clampGlobal(settings.globalVolume);
+    return AudioSettings::clamp(settings.trackVolume) * AudioSettings::clampGlobal(settings.globalVolume);
 }
 
-// Derive the latency-page audition levels from the user's normal preview mix.
-// Pure function: only answer plays at `sfxPercent` (independent of the user's
-// per-kind SFX volumes), while the song keeps its normal *effective* volume
-// (global*track folded into trackVolume, globalVolume pinned to 1.0). This is the
-// LatencyAudition half of the single level-dispatch entry
-// (MainWindow::applyPreviewAudioSettingsToRuntime); there is no snapshot/restore.
+// Latency audition keeps the effective song level and uses its own SFX percentage.
+// Only the answer voice is enabled; the normal mix remains unchanged.
 AudioSettings makePreviewLatencyAuditionLevels(const AudioSettings& mix, int sfxPercent);
 
 // The export page's PV-preview intro audition plays the song from the chosen
@@ -157,6 +148,4 @@ AudioSettings makePreviewLatencyAuditionLevels(const AudioSettings& mix, int sfx
 AudioSettings makePreviewIntroSegmentLevels(const AudioSettings& mix, double trackGain);
 
 bool resolveBreakSlideTailCheerMutedPreference(const QJsonObject& preview);
-AudioSettings previewAudioSettingsWithBreakSlideTailCheerPreference(
-    AudioSettings settings,
-    bool muted);
+AudioSettings previewAudioSettingsWithBreakSlideTailCheerPreference(AudioSettings settings, bool muted);

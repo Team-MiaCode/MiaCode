@@ -6,7 +6,8 @@
 
 namespace miacode::audio {
 
-struct ClockMapping {
+struct ClockMapping
+{
     double chartSeconds = 0.0;
     double playbackRate = 1.0;
     quint64 mixerBytes = 0;
@@ -17,6 +18,7 @@ struct ClockMapping {
         const double delta = static_cast<double>(position) - static_cast<double>(mixerBytes);
         return chartSeconds + delta / bytesPerSecond * playbackRate;
     }
+
     quint64 positionAt(double second) const
     {
         constexpr quint64 kFrameBytes = 2 * sizeof(float);
@@ -25,4 +27,4 @@ struct ClockMapping {
     }
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

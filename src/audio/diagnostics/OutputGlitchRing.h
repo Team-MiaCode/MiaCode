@@ -8,23 +8,13 @@
 
 #include "audio/diagnostics/OutputGlitchProbe.h"
 
-// Lock-free single-producer/single-consumer ring buffer carrying
-// output_glitch::GlitchEvent from the BASS DSP callback (producer, BASS's own
-// mixing thread) to AudioThread (consumer, drained once per health
-// sample -- see OutputMonitor::drain). Fixed-
-// capacity POD storage: no allocation, no locks, no exceptions on either side,
-// so pushing from the audio-callback thread cannot violate the constraints
-// documented at the top of OutputGlitchProbe.h.
+// Fixed-capacity SPSC ring: the DSP callback produces, AudioThread consumes.
 namespace miacode::audio::output_glitch {
 
 class GlitchRing
 {
 public:
-    // A drained-once-per-second cadence only needs to absorb bursts within that
-    // window. Sized well above the volumes exercised in
-    // PreviewAudioOutputGlitchProbeSpec's clip/step stress cases; a full ring
-    // only means the worker missed some events in a single drain window, not
-    // that any state is corrupted -- droppedCount() below still reports it.
+    // Overflow drops diagnostic events and increments the dropped counter.
     static constexpr std::size_t kCapacity = 512;
 
     // Producer side. Call only from the BASS DSP callback thread.
@@ -60,14 +50,7 @@ public:
         return droppedCount_.exchange(0, std::memory_order_relaxed);
     }
 
-    // Drops any unread events and resets bookkeeping. Only safe to call when the
-    // producer thread cannot be pushing concurrently -- i.e. after the DSP has
-    // been detached (see OutputMonitor::detach), not
-    // from inside the DSP callback itself. The atomics here make this class
-    // non-copyable/non-movable by default (see the deleted operator= this
-    // method exists to stand in for), which is intentional: a torn copy while
-    // the audio thread might still be pushing would be a real bug, so the
-    // backend resets the ring in place instead of assigning a fresh one over it.
+    // Reset only after the DSP producer has detached.
     void reset()
     {
         head_.store(0, std::memory_order_relaxed);
@@ -88,4 +71,4 @@ private:
     std::atomic<quint64> droppedCount_{0};
 };
 
-}  // namespace miacode::audio::output_glitch
+} // namespace miacode::audio::output_glitch

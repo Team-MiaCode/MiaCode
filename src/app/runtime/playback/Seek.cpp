@@ -26,38 +26,22 @@
 #include <QtCore>
 #include <QtGui>
 
-#include <cstdio>  // G2 Diag: std::snprintf for sync rate-change beacon lines
+#include <cstdio>
 #include "app/runtime/playback/Playback.Internal.h"
 
 using namespace miacode::runtime::shared;
 using namespace miacode::runtime::playback_detail;
 
-void miacode::runtime::PlaybackCoordinator::scheduleDeferredPreviewUiTail(
-    bool applyPreviewVisualSettings,
-    bool applyDeferredAnalysis,
-    bool dispatchTimelineAnalysis,
-    bool writeProfilingSummary,
-    bool updatePauseButton,
-    bool updateObjectStats,
-    double objectStatsSecond,
-    bool refreshStageMediaDebugState,
-    bool updatePausedPreviewFollowDecoration)
+void miacode::runtime::PlaybackCoordinator::scheduleDeferredPreviewUiTail(bool applyPreviewVisualSettings,
+    bool applyDeferredAnalysis, bool dispatchTimelineAnalysis, bool writeProfilingSummary,
+    bool updatePauseButton, bool updateObjectStats, double objectStatsSecond,
+    bool refreshStageMediaDebugState, bool updatePausedPreviewFollowDecoration)
 {
     const quint64 generation = ++state_.deferredPreviewUiTailGeneration_;
-    QTimer::singleShot(
-        0,
-        &owner_,
-        [this,
-         generation,
-         applyPreviewVisualSettings,
-         applyDeferredAnalysis,
-         dispatchTimelineAnalysis,
-         writeProfilingSummary,
-         updatePauseButton,
-         updateObjectStats,
-         objectStatsSecond,
-         refreshStageMediaDebugState,
-         updatePausedPreviewFollowDecoration]() {
+    QTimer::singleShot(0, &owner_,
+        [this, generation, applyPreviewVisualSettings, applyDeferredAnalysis, dispatchTimelineAnalysis,
+            writeProfilingSummary, updatePauseButton, updateObjectStats, objectStatsSecond,
+            refreshStageMediaDebugState, updatePausedPreviewFollowDecoration]() {
             if (generation != state_.deferredPreviewUiTailGeneration_) {
                 return;
             }
@@ -95,10 +79,7 @@ void miacode::runtime::PlaybackCoordinator::schedulePreviewSeek(double second, b
 }
 
 quint64 miacode::runtime::PlaybackCoordinator::requestPausedPreviewVisualSeek(
-    double second,
-    bool centerView,
-    int submitNowLogValue,
-    bool logHotPath)
+    double second, bool centerView, int submitNowLogValue, bool logHotPath)
 {
     const double clampedSecond = qBound(0.0, second, previewDurationSeconds());
     const quint64 generation = ++state_.pausedSeekGeneration_;
@@ -110,57 +91,37 @@ quint64 miacode::runtime::PlaybackCoordinator::requestPausedPreviewVisualSeek(
     state_.previewPendingSeekSecond_ = clampedSecond;
     state_.previewPendingSeekCenterView_ = centerView;
     if (logHotPath) {
-        appendQuickShellBackendLog(
-            QStringLiteral("paused_seek_request"),
+        appendQuickShellBackendLog(QStringLiteral("paused_seek_request"),
             QString("generation=%1 second=%2 center=%3 submit_now=%4 media_pending=%5")
                 .arg(generation)
                 .arg(clampedSecond, 0, 'f', 6)
                 .arg(centerView ? 1 : 0)
                 .arg(submitNowLogValue)
-                .arg(state_.pausedSeekMediaPending_ ? 1 : 0)
-        );
+                .arg(state_.pausedSeekMediaPending_ ? 1 : 0));
     }
     {
         const QScopedValueRollback<bool> suppressSecondaryUiUpdates(
-            state_.suppressPausedPreviewSecondaryUiUpdates_,
-            true);
+            state_.suppressPausedPreviewSecondaryUiUpdates_, true);
         applyPausedPreviewVisualSecond(clampedSecond, centerView);
     }
     if (logHotPath) {
-        appendQuickShellBackendLog(
-            QStringLiteral("paused_seek_visual_apply"),
+        appendQuickShellBackendLog(QStringLiteral("paused_seek_visual_apply"),
             QString("generation=%1 second=%2 center=%3")
                 .arg(generation)
                 .arg(clampedSecond, 0, 'f', 6)
-                .arg(centerView ? 1 : 0)
-        );
+                .arg(centerView ? 1 : 0));
     }
     scheduleDeferredPreviewUiTail(
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        clampedSecond,
-        true,
-        state_.previewFollowEnabled_);
+        false, false, false, false, false, true, clampedSecond, true, state_.previewFollowEnabled_);
     return generation;
 }
 
 void miacode::runtime::PlaybackCoordinator::requestPausedPreviewSeek(
-    double second,
-    bool centerView,
-    bool submitMediaImmediately,
-    bool logHotPath
-)
+    double second, bool centerView, bool submitMediaImmediately, bool logHotPath)
 {
     const double clampedSecond = qBound(0.0, second, previewDurationSeconds());
-    const quint64 generation = requestPausedPreviewVisualSeek(
-        clampedSecond,
-        centerView,
-        submitMediaImmediately ? 1 : 0,
-        logHotPath);
+    const quint64 generation =
+        requestPausedPreviewVisualSeek(clampedSecond, centerView, submitMediaImmediately ? 1 : 0, logHotPath);
     if (!previewStageMediaRouteHasVideo()) {
         state_.pausedSeekMediaPending_ = false;
         state_.pausedSeekMediaAckGeneration_ = generation;
@@ -187,8 +148,8 @@ void miacode::runtime::PlaybackCoordinator::applyPausedPreviewVisualSecond(doubl
 {
     const double clampedSecond = qBound(0.0, second, previewDurationSeconds());
     playbackState_.qtPreviewStartSecond_ = clampedSecond;
-    miacode::runtime::shared::writePreviewPauseSecond(
-        playbackState_.pauseSecond_, clampedSecond, playbackState_.playing_, "apply_paused_preview_visual_second");
+    miacode::runtime::shared::writePreviewPauseSecond(playbackState_.pauseSecond_, clampedSecond,
+        playbackState_.playing_, "apply_paused_preview_visual_second");
     state_.qtPreviewTimelineStartSecond_ = clampedSecond;
     state_.qtPreviewTimelineElapsed_.restart();
     state_.qtPreviewPendingTimelineSecond_ = clampedSecond;
@@ -214,12 +175,8 @@ void miacode::runtime::PlaybackCoordinator::submitPausedMediaSeek(double second,
     }
     state_.pausedSeekMediaPending_ = true;
     state_.pausedSeekMediaSubmittedGeneration_ = generation;
-    appendQuickShellBackendLog(
-        QStringLiteral("paused_seek_media_submit"),
-        QString("generation=%1 second=%2")
-            .arg(generation)
-            .arg(clampedSecond, 0, 'f', 6)
-    );
+    appendQuickShellBackendLog(QStringLiteral("paused_seek_media_submit"),
+        QString("generation=%1 second=%2").arg(generation).arg(clampedSecond, 0, 'f', 6));
     submitPreviewStageMediaRoutePausedSeek(clampedSecond, generation);
 }
 
@@ -234,18 +191,17 @@ void miacode::runtime::PlaybackCoordinator::maybeSubmitLatestPausedMediaSeek()
     submitPausedMediaSeek(state_.pausedSeekTargetSecond_, state_.pausedSeekGeneration_);
 }
 
-void miacode::runtime::PlaybackCoordinator::handlePausedPreviewMediaSeekCompleted(double second, quint64 generation)
+void miacode::runtime::PlaybackCoordinator::handlePausedPreviewMediaSeekCompleted(
+    double second, quint64 generation)
 {
     const bool staleSubmitted = generation != state_.pausedSeekMediaSubmittedGeneration_;
-    appendQuickShellBackendLog(
-        QStringLiteral("paused_seek_media_ack"),
+    appendQuickShellBackendLog(QStringLiteral("paused_seek_media_ack"),
         QString("generation=%1 submitted=%2 latest=%3 second=%4 stale_submitted=%5")
             .arg(generation)
             .arg(state_.pausedSeekMediaSubmittedGeneration_)
             .arg(state_.pausedSeekGeneration_)
             .arg(second, 0, 'f', 6)
-            .arg(staleSubmitted ? 1 : 0)
-    );
+            .arg(staleSubmitted ? 1 : 0));
     if (staleSubmitted) {
         return;
     }
@@ -254,10 +210,8 @@ void miacode::runtime::PlaybackCoordinator::handlePausedPreviewMediaSeekComplete
     state_.pausedSeekMediaAckGeneration_ = generation;
     refreshPreviewStageMediaRouteDebugState(state_, false);
     if (generation < state_.pausedSeekGeneration_) {
-        appendQuickShellBackendLog(
-            QStringLiteral("paused_seek_media_drop"),
-            QString("acked=%1 latest=%2").arg(generation).arg(state_.pausedSeekGeneration_)
-        );
+        appendQuickShellBackendLog(QStringLiteral("paused_seek_media_drop"),
+            QString("acked=%1 latest=%2").arg(generation).arg(state_.pausedSeekGeneration_));
         maybeSubmitLatestPausedMediaSeek();
     }
 }
@@ -270,11 +224,7 @@ bool miacode::runtime::PlaybackCoordinator::stepPreviewBySeconds(double deltaSec
     if (qAbs(deltaSeconds) < 1e-9) {
         return false;
     }
-    const double nextSecond = qBound(
-        0.0,
-        state_.pauseSecond_ + deltaSeconds,
-        previewDurationSeconds()
-    );
+    const double nextSecond = qBound(0.0, state_.pauseSecond_ + deltaSeconds, previewDurationSeconds());
     const bool moved = qAbs(nextSecond - state_.pauseSecond_) >= 1e-9;
     if (moved) {
         seekPreviewToSecond(nextSecond, centerView);
@@ -303,9 +253,7 @@ bool miacode::runtime::PlaybackCoordinator::handlePreviewSeekWheel(QWheelEvent* 
     const int steps = delta > 0 ? qMax(1, qRound(static_cast<double>(delta) / 120.0))
                                 : qMin(-1, qRound(static_cast<double>(delta) / 120.0));
     const bool handled = stepPreviewBySeconds(
-        static_cast<double>(steps) * miacode::preview_interaction::kSeekSingleStepSeconds,
-        true
-    );
+        static_cast<double>(steps) * miacode::preview_interaction::kSeekSingleStepSeconds, true);
     if (handled) {
         event->accept();
     }
@@ -317,12 +265,8 @@ void miacode::runtime::PlaybackCoordinator::beginPreviewHeldSeek(int direction, 
     if (direction == 0) {
         return;
     }
-    appendQuickShellBackendLog(
-        QStringLiteral("native_hold_begin"),
-        QString("direction=%1 key=%2 has_focus=0")
-            .arg(direction > 0 ? 1 : -1)
-            .arg(key)
-    );
+    appendQuickShellBackendLog(QStringLiteral("native_hold_begin"),
+        QString("direction=%1 key=%2 has_focus=0").arg(direction > 0 ? 1 : -1).arg(key));
     state_.previewHeldSeekDirection_ = direction > 0 ? 1 : -1;
     state_.previewSeekHeldArrowKey_ = key;
     state_.previewSeekHeldArrowLastElapsedMs_ = 0;
@@ -337,12 +281,8 @@ void miacode::runtime::PlaybackCoordinator::stopPreviewHeldSeek(int key)
     if (key != 0 && state_.previewSeekHeldArrowKey_ != key) {
         return;
     }
-    appendQuickShellBackendLog(
-        QStringLiteral("native_hold_stop"),
-        QString("key=%1 active_key=%2 has_focus=0")
-            .arg(key)
-            .arg(state_.previewSeekHeldArrowKey_)
-    );
+    appendQuickShellBackendLog(QStringLiteral("native_hold_stop"),
+        QString("key=%1 active_key=%2 has_focus=0").arg(key).arg(state_.previewSeekHeldArrowKey_));
     state_.previewHeldSeekDirection_ = 0;
     state_.previewSeekHeldArrowKey_ = 0;
     state_.previewSeekHeldArrowLastElapsedMs_ = 0;
@@ -354,8 +294,7 @@ void miacode::runtime::PlaybackCoordinator::stopPreviewHeldSeek(int key)
 
 void miacode::runtime::PlaybackCoordinator::applyPreviewHeldSeekTick()
 {
-    if (state_.previewHeldSeekDirection_ == 0
-        || state_.previewSeekHeldArrowKey_ == 0
+    if (state_.previewHeldSeekDirection_ == 0 || state_.previewSeekHeldArrowKey_ == 0
         || !state_.previewSeekHeldArrowElapsed_.isValid()) {
         return;
     }
@@ -365,24 +304,17 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewHeldSeekTick()
         : miacode::preview_interaction::kSeekHoldTickIntervalMs;
     state_.previewSeekHeldArrowLastElapsedMs_ = elapsedMs;
     const double heldSeconds = static_cast<double>(elapsedMs) / 1000.0;
-    const double deltaSeconds =
-        static_cast<double>(state_.previewHeldSeekDirection_)
+    const double deltaSeconds = static_cast<double>(state_.previewHeldSeekDirection_)
         * miacode::preview_interaction::heldSeekStepSecondsForDeltaMs(deltaMs, heldSeconds);
-    appendQuickShellBackendLog(
-        QStringLiteral("native_hold_tick"),
+    appendQuickShellBackendLog(QStringLiteral("native_hold_tick"),
         QString("direction=%1 key=%2 delta_ms=%3 held=%4 delta=%5 has_focus=0 pos=%6")
             .arg(state_.previewHeldSeekDirection_)
             .arg(state_.previewSeekHeldArrowKey_)
             .arg(deltaMs)
             .arg(heldSeconds, 0, 'f', 6)
             .arg(deltaSeconds, 0, 'f', 6)
-            .arg(positionSeconds(), 0, 'f', 6)
-    );
-    const double nextSecond = qBound(
-        0.0,
-        state_.pauseSecond_ + deltaSeconds,
-        previewDurationSeconds()
-    );
+            .arg(positionSeconds(), 0, 'f', 6));
+    const double nextSecond = qBound(0.0, state_.pauseSecond_ + deltaSeconds, previewDurationSeconds());
     if (qAbs(nextSecond - state_.pauseSecond_) >= 1e-9) {
         seekPreviewToSecond(nextSecond, true);
     }

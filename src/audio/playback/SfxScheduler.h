@@ -11,7 +11,8 @@
 
 namespace miacode::audio {
 
-struct ScheduledVoiceAction {
+struct ScheduledVoiceAction
+{
     double chartSeconds = 0.0;
     BassVoice* voice = nullptr;
     bool pause = false;
@@ -25,19 +26,29 @@ class SfxScheduler final
 public:
     ~SfxScheduler();
     // The caller holds BassMixer::Lock across the complete transport transition.
-    bool armLocked(BassMixer& mixer, const ClockMapping& clock,
-                   const std::vector<ScheduledVoiceAction>& actions);
+    bool armLocked(
+        BassMixer& mixer, const ClockMapping& clock, const std::vector<ScheduledVoiceAction>& actions);
     void cancelLocked();
     void cancel() noexcept;
-    int takeError() { return callbackError_.exchange(0, std::memory_order_acq_rel); }
-    quint64 triggeredCount() const { return triggeredCount_.load(std::memory_order_relaxed); }
+
+    int takeError()
+    {
+        return callbackError_.exchange(0, std::memory_order_acq_rel);
+    }
+
+    quint64 triggeredCount() const
+    {
+        return triggeredCount_.load(std::memory_order_relaxed);
+    }
 
 private:
-    struct Entry {
+    struct Entry
+    {
         ScheduledVoiceAction action;
         SfxScheduler* owner = nullptr;
         quint32 sync = 0;
     };
+
     static void CALLBACK onSync(quint32 sync, quint32 channel, quint32 data, void* user);
     bool execute(const ScheduledVoiceAction& action);
     BassMixer* mixer_ = nullptr;
@@ -46,4 +57,4 @@ private:
     std::atomic<quint64> triggeredCount_{0};
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

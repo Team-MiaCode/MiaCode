@@ -7,11 +7,7 @@
 // Native channel queries belong to PlaybackSession; this header needs no sound device.
 namespace miacode::audio::health {
 
-// How often the periodic buffer-health line is emitted, in authoritative playback
-// seconds. Buffer health is a slow signal and never needs a per-frame log.
-// Stall edges bypass this throttle and log
-// immediately, because an underrun that lasts less than one sampling period is exactly
-// the event we are hunting.
+// Periodic log interval in chart seconds. Stall edges are logged immediately.
 inline constexpr double kHealthSampleIntervalSeconds = 5.0;
 
 // Mirrors BASS_ACTIVE_*. The mapping from BASS's DWORD lives in the BASS implementation so this
@@ -57,7 +53,8 @@ enum class StallEdge {
 
 // Latched stall state, so a multi-second underrun produces exactly two lines (begin/end)
 // plus its duration, instead of one line per poll.
-struct StallTracker {
+struct StallTracker
+{
     bool stalled = false;
     quint64 stallCount = 0;
     double stallStartSecond = -1.0;
@@ -94,9 +91,7 @@ inline qint64 stallDurationMs(const StallTracker& tracker, double second)
 // Playback can be seeked backwards, which makes the delta negative; treat that as due so
 // a seek does not suppress sampling until the playhead catches up again.
 inline bool shouldLogHealth(
-    double second,
-    double lastLoggedSecond,
-    double intervalSeconds = kHealthSampleIntervalSeconds)
+    double second, double lastLoggedSecond, double intervalSeconds = kHealthSampleIntervalSeconds)
 {
     if (lastLoggedSecond < 0.0) {
         return true;
@@ -105,17 +100,12 @@ inline bool shouldLogHealth(
     return delta < 0.0 || delta >= intervalSeconds;
 }
 
-// A1: `BASS_MIXER_NONSTOP` (see PREVIEW_AUDIO_MASTER_MIXER_STALL_REVIEW_ZH.md) makes the
-// mixer output silence instead of stalling when a source runs dry, so
-// `BASS_ChannelIsActive`/`BASS_Mixer_ChannelIsActive` report PLAYING even during a
-// under-delivery event -- `isUnderrun` above can never trip for that failure mode. This is
-// a backend-independent substitute: it compares how far the BGM's own decode position
-// (bgmRawSecond) advanced between two samples against how much wall-clock time (scaled by
-// playback rate) actually elapsed. A ratio well under 1.0 means BASS delivered less audio
-// than it should have.
-struct AdvanceProbe {
-    bool valid = false;          // false: the sample pair is not comparable; ignore.
-    double advanceRatio = -1.0;  // -1.0 when !valid; otherwise (Δbgm_raw) / (Δt * rate).
+// A nonstop mixer can output silence while reporting Playing. Compare music-source
+// advance against elapsed time to detect under-delivery that activity alone misses.
+struct AdvanceProbe
+{
+    bool valid = false;         // false: the sample pair is not comparable; ignore.
+    double advanceRatio = -1.0; // -1.0 when !valid; otherwise (Δbgm_raw) / (Δt * rate).
     bool underrunEstimate = false;
 };
 
@@ -123,30 +113,19 @@ struct AdvanceProbe {
 // timer/scheduling jitter between two ~1 Hz worker samples.
 inline constexpr double kAdvanceProbeUnderrunThreshold = 0.97;
 
-// Only meaningful when both samples come from the same continuous playback segment (same
-// continuityEpoch) and both observed the BGM source actually running -- otherwise a
-// deliberate seek/pause/live-rate-change jump would read as a bogus underrun or mask a
-// real one. Any other case returns `valid=false` and the caller should log the raw values
-// without an estimate.
-inline AdvanceProbe computeAdvanceProbe(
-    ChannelActivity previousActivity,
-    double previousBgmRawSecond,
-    qint64 previousSampledAtMs,
-    quint64 previousContinuityEpoch,
-    ChannelActivity currentActivity,
-    double currentBgmRawSecond,
-    qint64 currentSampledAtMs,
-    quint64 currentContinuityEpoch,
+// Compare only running samples from the same continuity epoch; seeks, pauses and
+// rate changes invalidate the pair.
+inline AdvanceProbe computeAdvanceProbe(ChannelActivity previousActivity, double previousBgmRawSecond,
+    qint64 previousSampledAtMs, quint64 previousContinuityEpoch, ChannelActivity currentActivity,
+    double currentBgmRawSecond, qint64 currentSampledAtMs, quint64 currentContinuityEpoch,
     double playbackRate)
 {
     AdvanceProbe result;
-    if (previousActivity != ChannelActivity::Playing
-        || currentActivity != ChannelActivity::Playing
+    if (previousActivity != ChannelActivity::Playing || currentActivity != ChannelActivity::Playing
         || previousContinuityEpoch != currentContinuityEpoch) {
         return result;
     }
-    const double elapsedSeconds =
-        static_cast<double>(currentSampledAtMs - previousSampledAtMs) / 1000.0;
+    const double elapsedSeconds = static_cast<double>(currentSampledAtMs - previousSampledAtMs) / 1000.0;
     const double rate = playbackRate > 0.0 ? playbackRate : 1.0;
     const double expectedAdvance = elapsedSeconds * rate;
     if (expectedAdvance <= 0.0) {
@@ -160,42 +139,28 @@ inline AdvanceProbe computeAdvanceProbe(
 
 // Buffer / device numbers read straight out of BASS. `-1` marks a field the backend could
 // not read (engine not initialised, channel handle zero, unsupported device).
-struct BufferSnapshot {
-    qint64 minBufferMs = -1;      // BASS_INFO::minbuf — device's minimum safe buffer
-    qint64 initLatencyMs = -1;    // BASS_INFO::latency; 0 unless BASS_DEVICE_LATENCY at init
-    qint64 configBufferMs = -1;   // BASS_CONFIG_BUFFER — playback buffer length
-    qint64 updatePeriodMs = -1;   // BASS_CONFIG_UPDATEPERIOD — update-thread cadence
-    qint64 updateThreads = -1;    // BASS_CONFIG_UPDATETHREADS
-    qint64 deviceFreq = -1;       // BASS_INFO::freq
-    qint64 bufferedBytes = -1;    // BASS_ChannelGetData(BASS_DATA_AVAILABLE) on the mixer
-    qint64 bufferedMs = -1;       // the above converted through BASS_ChannelBytes2Seconds
+struct BufferSnapshot
+{
+    qint64 minBufferMs = -1;    // BASS_INFO::minbuf — device's minimum safe buffer
+    qint64 initLatencyMs = -1;  // BASS_INFO::latency; 0 unless BASS_DEVICE_LATENCY at init
+    qint64 configBufferMs = -1; // BASS_CONFIG_BUFFER — playback buffer length
+    qint64 updatePeriodMs = -1; // BASS_CONFIG_UPDATEPERIOD — update-thread cadence
+    qint64 updateThreads = -1;  // BASS_CONFIG_UPDATETHREADS
+    qint64 deviceFreq = -1;     // BASS_INFO::freq
+    qint64 bufferedBytes = -1;  // BASS_ChannelGetData(BASS_DATA_AVAILABLE) on the mixer
+    qint64 bufferedMs = -1;     // the above converted through BASS_ChannelBytes2Seconds
 };
 
-// Build the periodic buffer-health payload.
-//
-// `mmcssRegisteredOnAudioThreads` records whether MiaCode registers any BASS thread with
-// MMCSS. It is false: the only MMCSS registration in the default code path is on the QSG
-// render thread (preview/quick_scene/PreviewQuickSceneRoot.cpp). Logging that explicitly
-// turns a "we think so" into evidence — under CPU contention from OBS/x264 an
-// unprotected audio thread is a live suspect, and the log should say plainly that it is
-// unprotected rather than leaving the reader to grep the source.
-inline QString healthPayload(
-    quint64 transactionId,
-    double second,
-    ChannelActivity mixerActivity,
-    ChannelActivity backgroundActivity,
-    const StallTracker& tracker,
-    const BufferSnapshot& buffers,
-    bool mmcssRegisteredOnAudioThreads,
-    const QString& appMmcssTaskClass,
-    const AdvanceProbe& advanceProbe)
+// Include whether the application registered BASS threads with MMCSS.
+inline QString healthPayload(quint64 transactionId, double second, ChannelActivity mixerActivity,
+    ChannelActivity backgroundActivity, const StallTracker& tracker, const BufferSnapshot& buffers,
+    bool mmcssRegisteredOnAudioThreads, const QString& appMmcssTaskClass, const AdvanceProbe& advanceProbe)
 {
-    return QStringLiteral(
-               "bass_audio_health txn=%1 second=%2 mixer_active=%3 bgm_active=%4 underrun=%5 "
-               "stall_count=%6 stall_ms=%7 buffered_ms=%8 buffered_bytes=%9 config_buffer_ms=%10 "
-               "min_buffer_ms=%11 update_period_ms=%12 update_threads=%13 init_latency_ms=%14 "
-               "device_freq=%15 bass_mmcss_registered_by_app=%16 app_mmcss_task_class=%17 "
-               "advance_ratio=%18 underrun_est=%19")
+    return QStringLiteral("bass_audio_health txn=%1 second=%2 mixer_active=%3 bgm_active=%4 underrun=%5 "
+                          "stall_count=%6 stall_ms=%7 buffered_ms=%8 buffered_bytes=%9 config_buffer_ms=%10 "
+                          "min_buffer_ms=%11 update_period_ms=%12 update_threads=%13 init_latency_ms=%14 "
+                          "device_freq=%15 bass_mmcss_registered_by_app=%16 app_mmcss_task_class=%17 "
+                          "advance_ratio=%18 underrun_est=%19")
         .arg(transactionId)
         .arg(second, 0, 'f', 3)
         .arg(QLatin1String(activityName(mixerActivity)))
@@ -219,17 +184,11 @@ inline QString healthPayload(
 
 // Build the immediate stall-edge payload. Emitted the moment BASS reports STALLED and
 // again when it recovers, so a sub-sampling-interval underrun still leaves a trace.
-inline QString stallEdgePayload(
-    StallEdge edge,
-    quint64 transactionId,
-    double second,
-    ChannelActivity mixerActivity,
-    ChannelActivity backgroundActivity,
-    const StallTracker& tracker)
+inline QString stallEdgePayload(StallEdge edge, quint64 transactionId, double second,
+    ChannelActivity mixerActivity, ChannelActivity backgroundActivity, const StallTracker& tracker)
 {
-    return QStringLiteral(
-               "bass_audio_stall edge=%1 txn=%2 second=%3 mixer_active=%4 bgm_active=%5 "
-               "stall_count=%6 stall_ms=%7")
+    return QStringLiteral("bass_audio_stall edge=%1 txn=%2 second=%3 mixer_active=%4 bgm_active=%5 "
+                          "stall_count=%6 stall_ms=%7")
         .arg(edge == StallEdge::Begin ? QStringLiteral("begin") : QStringLiteral("end"))
         .arg(transactionId)
         .arg(second, 0, 'f', 3)
@@ -239,4 +198,4 @@ inline QString stallEdgePayload(
         .arg(stallDurationMs(tracker, second));
 }
 
-}  // namespace miacode::audio::health
+} // namespace miacode::audio::health

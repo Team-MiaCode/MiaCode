@@ -7,10 +7,7 @@ namespace miacode::audio {
 
 namespace {
 
-EnqueueResult accepted(
-    bool replaced = false,
-    bool coalesced = false,
-    quint64 retiredSequence = 0)
+EnqueueResult accepted(bool replaced = false, bool coalesced = false, quint64 retiredSequence = 0)
 {
     return {true, replaced, coalesced, CommandError::None, retiredSequence};
 }
@@ -22,30 +19,23 @@ EnqueueResult rejected(CommandError error)
 
 template <typename Container>
 void eraseStalePlayback(
-    Container& entries,
-    quint64 generation,
-    std::vector<AudioCommand>* invalidatedCommands = nullptr)
+    Container& entries, quint64 generation, std::vector<AudioCommand>* invalidatedCommands = nullptr)
 {
-    entries.erase(
-        std::remove_if(
-            entries.begin(),
-            entries.end(),
-            [generation, invalidatedCommands](auto& entry) {
-                const bool stale = commandPolicy(entry.command.kind).invalidatedByPlaybackBoundary
-                    && entry.command.identity.generation < generation;
-                if (stale && invalidatedCommands != nullptr) {
-                    invalidatedCommands->push_back(std::move(entry.command));
-                }
-                return stale;
-            }),
+    entries.erase(std::remove_if(entries.begin(), entries.end(),
+                      [generation, invalidatedCommands](auto& entry) {
+                          const bool stale = commandPolicy(entry.command.kind).invalidatedByPlaybackBoundary
+                              && entry.command.identity.generation < generation;
+                          if (stale && invalidatedCommands != nullptr) {
+                              invalidatedCommands->push_back(std::move(entry.command));
+                          }
+                          return stale;
+                      }),
         entries.end());
 }
 
 template <typename Entry>
 void resetStalePlayback(
-    std::optional<Entry>& entry,
-    quint64 generation,
-    std::vector<AudioCommand>* invalidatedCommands = nullptr)
+    std::optional<Entry>& entry, quint64 generation, std::vector<AudioCommand>* invalidatedCommands = nullptr)
 {
     if (entry && commandPolicy(entry->command.kind).invalidatedByPlaybackBoundary
         && entry->command.identity.generation < generation) {
@@ -59,25 +49,20 @@ void resetStalePlayback(
 template <typename Container>
 bool containerContainsInvalidatablePlaybackGeneration(const Container& entries, quint64 generation)
 {
-    return std::any_of(
-        entries.begin(),
-        entries.end(),
-        [generation](const auto& entry) {
-            return commandPolicy(entry.command.kind).invalidatedByPlaybackBoundary
-                && entry.command.identity.generation == generation;
-        });
+    return std::any_of(entries.begin(), entries.end(), [generation](const auto& entry) {
+        return commandPolicy(entry.command.kind).invalidatedByPlaybackBoundary
+            && entry.command.identity.generation == generation;
+    });
 }
 
 template <typename Entry>
-bool optionalContainsInvalidatablePlaybackGeneration(
-    const std::optional<Entry>& entry,
-    quint64 generation)
+bool optionalContainsInvalidatablePlaybackGeneration(const std::optional<Entry>& entry, quint64 generation)
 {
     return entry && commandPolicy(entry->command.kind).invalidatedByPlaybackBoundary
         && entry->command.identity.generation == generation;
 }
 
-}  // namespace
+} // namespace
 
 CommandQueue::Entry CommandQueue::makeEntry(AudioCommand command)
 {
@@ -98,8 +83,7 @@ EnqueueResult CommandQueue::enqueue(AudioCommand command)
         return rejected(CommandError::ShuttingDown);
     }
     const CommandPolicy policy = commandPolicy(command.kind);
-    if (policy.invalidatedByPlaybackBoundary
-        && command.identity.generation < minimumPlaybackGeneration_) {
+    if (policy.invalidatedByPlaybackBoundary && command.identity.generation < minimumPlaybackGeneration_) {
         return rejected(CommandError::Stale);
     }
 
@@ -308,10 +292,8 @@ bool CommandQueue::empty() const
 qsizetype CommandQueue::size() const
 {
     std::lock_guard lock(mutex_);
-    return qsizetype(high_.size() + ordered_.size() + auditions_.size())
-        + (shutdown_ ? 1 : 0)
-        + (devicePause_ ? 1 : 0)
-        + (manualPause_ ? 1 : 0);
+    return qsizetype(high_.size() + ordered_.size() + auditions_.size()) + (shutdown_ ? 1 : 0)
+        + (devicePause_ ? 1 : 0) + (manualPause_ ? 1 : 0);
 }
 
 bool CommandQueue::isShuttingDown() const
@@ -320,4 +302,4 @@ bool CommandQueue::isShuttingDown() const
     return shuttingDown_;
 }
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

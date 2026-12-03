@@ -20,21 +20,52 @@ public:
     bool isRunning() const;
     bool ensureRunning();
     void close();
-    bool valid() const { return handle_ != 0; }
-    quint32 handle() const { return handle_; }
-    int deviceIndex() const { return device_.index(); }
-    QString deviceId() const { return deviceId_; }
-    int errorCode() const { return errorCode_; }
-    quint64 decodePosition() const;
-    double bytesPerSecond() const { return bytesPerSecond_; }
-    void drainDiagnostics(quint64 transactionId) { monitor_.drain(transactionId); }
 
-    class Lock final {
+    bool valid() const
+    {
+        return handle_ != 0;
+    }
+
+    quint32 handle() const
+    {
+        return handle_;
+    }
+
+    int deviceIndex() const
+    {
+        return device_.index();
+    }
+
+    QString deviceId() const
+    {
+        return deviceId_;
+    }
+
+    int errorCode() const
+    {
+        return errorCode_;
+    }
+
+    quint64 decodePosition() const;
+
+    double bytesPerSecond() const
+    {
+        return bytesPerSecond_;
+    }
+
+    void drainDiagnostics(quint64 transactionId)
+    {
+        monitor_.drain(transactionId);
+    }
+
+    class Lock final
+    {
     public:
         explicit Lock(const BassMixer& mixer);
         ~Lock();
         Lock(const Lock&) = delete;
         Lock& operator=(const Lock&) = delete;
+
     private:
         quint32 handle_;
     };
@@ -50,4 +81,4 @@ private:
     bool decode_ = false;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

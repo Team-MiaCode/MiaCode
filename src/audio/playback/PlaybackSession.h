@@ -19,46 +19,102 @@ public:
     using PausePreviewResult = miacode::audio::PausePreviewResult;
     using RetainedPlaybackMode = miacode::audio::RetainedPlaybackMode;
     using RetainedBgmState = miacode::audio::RetainedBgmState;
-    enum class Phase { Stopped, Prepared, Playing, Paused, Closed };
+    enum class Phase {
+        Stopped,
+        Prepared,
+        Playing,
+        Paused,
+        Closed
+    };
 
     using OutputMode = miacode::audio::AudioOutputMode;
-    explicit PlaybackSession(OutputMode mode = OutputMode::Realtime,
-                             std::shared_ptr<class BassOutputCutoff> cutoff = {});
+    explicit PlaybackSession(
+        OutputMode mode = OutputMode::Realtime, std::shared_ptr<class BassOutputCutoff> cutoff = {});
     int renderFrames(float* samples, int frames);
     ~PlaybackSession();
-    QString engineId() const { return QStringLiteral("bass"); }
-    int nativeErrorCode() const noexcept { return lastErrorCode_; }
-    void clearNativeErrorCode() noexcept { lastErrorCode_ = 0; }
+
+    QString engineId() const
+    {
+        return QStringLiteral("bass");
+    }
+
+    int nativeErrorCode() const noexcept
+    {
+        return lastErrorCode_;
+    }
+
+    void clearNativeErrorCode() noexcept
+    {
+        lastErrorCode_ = 0;
+    }
+
     void reloadAssets(const AudioSettings& settings);
-    bool outputAvailable() const { return mixer_.valid(); }
+
+    bool outputAvailable() const
+    {
+        return mixer_.valid();
+    }
+
     void setChartPath(const QString& path);
     void setBackgroundOffset(double seconds);
     void setPlaybackRate(double rate);
     void changePlaybackRate(double rate, double chartSecond);
     void applyLevels(const AudioSettings& settings);
-    void configureTimeline(const QVector<TimelineNoteMarker>& notes, double playbackRate,
-                           const PreviewTimingSettings& timing);
+    void configureTimeline(
+        const QVector<TimelineNoteMarker>& notes, double playbackRate, const PreviewTimingSettings& timing);
     void clearTimeline();
-    void setPlaybackTransactionId(quint64 id) { transactionId_ = id; }
+
+    void setPlaybackTransactionId(quint64 id)
+    {
+        transactionId_ = id;
+    }
+
     double preparePlayback(double second, bool resume, double rate);
     void commitPlayback();
     void cancelPreparedPlayback();
-    double preparedPosition() const { return positionSeconds_; }
+
+    double preparedPosition() const
+    {
+        return positionSeconds_;
+    }
+
     double startPlayback(double second, bool resume, double rate);
     PausePreviewResult pausePlayback(std::optional<double> requestedSecond = std::nullopt);
     double resumePlayback(std::optional<double> requestedSecond = std::nullopt);
     double seekPlayback(double second, bool continuePlaying);
     void resetPlayback(double second);
-    void clearPlayback() { stopAll(); }
+
+    void clearPlayback()
+    {
+        stopAll();
+    }
+
     RetainedPlaybackMode retainedMode() const;
     RetainedBgmState retainedMusicState() const;
     double chartPosition() const;
     void invalidateOutputDevice(std::optional<double> cutoffSeconds = std::nullopt);
     void setOutputDeviceId(const QString& id);
-    QString activeOutputDeviceId() const { return mixer_.deviceId(); }
-    qint64 lastCommitMonotonicNs() const { return commitMonotonicNs_; }
-    bool hasMusic() const { return musicAsset_ != nullptr; }
-    bool isMusicRunning() const { return music_ && music_->running(); }
+
+    QString activeOutputDeviceId() const
+    {
+        return mixer_.deviceId();
+    }
+
+    qint64 lastCommitMonotonicNs() const
+    {
+        return commitMonotonicNs_;
+    }
+
+    bool hasMusic() const
+    {
+        return musicAsset_ != nullptr;
+    }
+
+    bool isMusicRunning() const
+    {
+        return music_ && music_->running();
+    }
+
     double musicChartPosition() const;
     bool audition(const QString& kind, double gain);
     void stopAll();
@@ -66,7 +122,12 @@ public:
     miacode::audio::AudioHealthSample sampleHealth();
 
 private:
-    struct CachedAsset { QString stamp; std::shared_ptr<const AudioAsset> asset; };
+    struct CachedAsset
+    {
+        QString stamp;
+        std::shared_ptr<const AudioAsset> asset;
+    };
+
     std::shared_ptr<const AudioAsset> asset(const QString& path, bool normalize);
     void loadAssets();
     void drainDiagnostics();
@@ -114,4 +175,4 @@ private:
     int lastErrorCode_ = 0;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

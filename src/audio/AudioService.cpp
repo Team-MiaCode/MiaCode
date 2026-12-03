@@ -10,15 +10,13 @@
 
 using namespace miacode::audio;
 
-AudioService::AudioService(QObject* parent)
-    : AudioService(AudioOutputMode::Realtime, parent)
+AudioService::AudioService(QObject* parent) : AudioService(AudioOutputMode::Realtime, parent)
 {
 }
 
 AudioService::AudioService(AudioOutputMode mode, QObject* parent)
-    : QObject(parent)
-    , callbackState_(std::make_shared<CallbackState>())
-    , cutoff_(std::make_shared<miacode::audio::BassOutputCutoff>())
+    : QObject(parent), callbackState_(std::make_shared<CallbackState>()),
+      cutoff_(std::make_shared<miacode::audio::BassOutputCutoff>())
 {
     const std::shared_ptr<CallbackState> callbackState = callbackState_;
     worker_ = std::make_unique<AudioThread>(
@@ -73,9 +71,7 @@ AudioService::AssetSubmission AudioService::reloadAssets(const AudioSettings& se
     return submission;
 }
 
-AudioService::AssetSubmission AudioService::loadChart(
-    const QString& chartPath,
-    const AudioSettings& settings)
+AudioService::AssetSubmission AudioService::loadChart(const QString& chartPath, const AudioSettings& settings)
 {
     AudioCommand command = makeCommand(CommandKind::ReloadAssets);
     command.payload = ReloadAssetsRequest{chartPath, true, settings};
@@ -134,10 +130,8 @@ void AudioService::applyLevels(const AudioSettings& settings)
     post(std::move(command));
 }
 
-WorkerPostResult AudioService::configureTimeline(
-    const QVector<TimelineNoteMarker>& noteMarkers,
-    double playbackRate,
-    const PreviewTimingSettings& timingSettings)
+WorkerPostResult AudioService::configureTimeline(const QVector<TimelineNoteMarker>& noteMarkers,
+    double playbackRate, const PreviewTimingSettings& timingSettings)
 {
     AudioCommand command = makeCommand(CommandKind::ConfigureTimeline);
     command.payload = TimelineRequest{noteMarkers, playbackRate, timingSettings};
@@ -155,9 +149,7 @@ void AudioService::setPlaybackTransactionId(quint64 transactionId)
 }
 
 AudioService::PlaybackSubmission AudioService::preparePlayback(
-    double startSecond,
-    bool resumeFromPause,
-    double playbackRate)
+    double startSecond, bool resumeFromPause, double playbackRate)
 {
     AudioCommand command = makeCommand(CommandKind::Prepare);
     command.payload = PrepareRequest{startSecond, resumeFromPause, playbackRate};
@@ -181,9 +173,7 @@ void AudioService::cancelPreparedPlayback()
     post(makeCommand(CommandKind::Cancel));
 }
 
-AudioService::PauseSubmission AudioService::requestManualPause(
-    quint64 transactionId,
-    double wallSecond)
+AudioService::PauseSubmission AudioService::requestManualPause(quint64 transactionId, double wallSecond)
 {
     AudioCommand command = makeCommand(CommandKind::ManualPause);
     command.payload = PauseRequest{wallSecond, false};
@@ -198,18 +188,12 @@ AudioService::PauseSubmission AudioService::requestManualPause(
 }
 
 AudioService::DevicePauseRequest AudioService::requestDeviceChangePause(
-    quint64 transactionId,
-    quint64 deviceSequence,
-    quint64 pauseToken,
-    double pauseSecond)
+    quint64 transactionId, quint64 deviceSequence, quint64 pauseToken, double pauseSecond)
 {
     quint64 observedDeviceSequence = deviceSequence_.load(std::memory_order_acquire);
     while (observedDeviceSequence < deviceSequence
-           && !deviceSequence_.compare_exchange_weak(
-               observedDeviceSequence,
-               deviceSequence,
-               std::memory_order_acq_rel,
-               std::memory_order_acquire)) {
+        && !deviceSequence_.compare_exchange_weak(
+            observedDeviceSequence, deviceSequence, std::memory_order_acq_rel, std::memory_order_acquire)) {
     }
     AudioCommand command = makeCommand(CommandKind::DeviceChangePause);
     command.payload = PauseRequest{pauseSecond, false};
@@ -225,10 +209,7 @@ AudioService::DevicePauseRequest AudioService::requestDeviceChangePause(
     return request;
 }
 
-void AudioService::armDeviceChangeCutoffClock(
-    double startSecond,
-    double playbackRate,
-    quint64 transactionId)
+void AudioService::armDeviceChangeCutoffClock(double startSecond, double playbackRate, quint64 transactionId)
 {
     std::lock_guard lock(deviceChangeCutoffClockMutex_);
     deviceChangeCutoffClock_.armed = true;
@@ -259,8 +240,7 @@ miacode::audio::OutputDeviceCutoff AudioService::requestDeviceChangeCutoff()
             deviceChangeCutoffClock_.armed = false;
             const auto elapsed = now - deviceChangeCutoffClock_.anchoredAt;
             cutoff.cutoffSecond = deviceChangeCutoffClock_.startSecond
-                + std::chrono::duration<double>(elapsed).count()
-                    * deviceChangeCutoffClock_.playbackRate;
+                + std::chrono::duration<double>(elapsed).count() * deviceChangeCutoffClock_.playbackRate;
             transactionId = deviceChangeCutoffClock_.transactionId;
         }
     }
@@ -316,12 +296,10 @@ bool AudioService::isDeviceCutoffActive() const noexcept
     return deviceCutoffActive_.load(std::memory_order_acquire);
 }
 
-std::optional<AudioService::Completion>
-AudioService::takeCompletedDeviceChangeCutoff(quint64 sequence)
+std::optional<AudioService::Completion> AudioService::takeCompletedDeviceChangeCutoff(quint64 sequence)
 {
     std::lock_guard lock(completedDeviceCutoffMutex_);
-    if (!completedDeviceCutoff_
-        || completedDeviceCutoff_->identity.sequence != sequence) {
+    if (!completedDeviceCutoff_ || completedDeviceCutoff_->identity.sequence != sequence) {
         return std::nullopt;
     }
     return std::exchange(completedDeviceCutoff_, std::nullopt);
@@ -340,9 +318,7 @@ AudioService::PlaybackSubmission AudioService::resumePlayback(double requestedSe
     return submission;
 }
 
-AudioService::PlaybackSubmission AudioService::seekPlayback(
-    double targetSecond,
-    bool continuePlaying)
+AudioService::PlaybackSubmission AudioService::seekPlayback(double targetSecond, bool continuePlaying)
 {
     AudioCommand command = makeCommand(CommandKind::SeekRetained);
     command.payload = SeekRequest{targetSecond, continuePlaying};
@@ -414,14 +390,13 @@ double AudioService::audibleChartPosition(double fallbackSecond, double playback
     const quint64 expectedGeneration = playbackGeneration_.load(std::memory_order_acquire);
     const quint64 expectedAssetGeneration = assetGeneration_.load(std::memory_order_acquire);
     const quint64 expectedTransactionId = transactionId_.load(std::memory_order_acquire);
-    const bool hasAudibleSample = snapshot.musicRunning
-        && std::isfinite(snapshot.musicChartPosition)
-        && snapshot.backgroundSampledAtNs > 0
-        && snapshot.identity.generation == expectedGeneration
+    const bool hasAudibleSample = snapshot.musicRunning && std::isfinite(snapshot.musicChartPosition)
+        && snapshot.backgroundSampledAtNs > 0 && snapshot.identity.generation == expectedGeneration
         && snapshot.identity.assetGeneration == expectedAssetGeneration
         && snapshot.identity.transactionId == expectedTransactionId;
     const auto nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+        std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
     const double clampedRate = qMax(0.0, playbackRate);
     const double elapsed = qMax<qint64>(0, nowNs - snapshot.backgroundSampledAtNs) / 1000000000.0;
     const double rawAudibleSecond = snapshot.musicChartPosition + elapsed * clampedRate;
@@ -445,8 +420,8 @@ double AudioService::audibleChartPosition(double fallbackSecond, double playback
     } else {
         // Bound correction speed by elapsed time so every frame rate follows the same
         // curve. Sample loss and large offsets converge through this path as well.
-        const double updateSeconds = qBound(0.0,
-            static_cast<double>(nowNs - audibleOffsetState_.updatedAtNs) / 1000000000.0, 0.1);
+        const double updateSeconds =
+            qBound(0.0, static_cast<double>(nowNs - audibleOffsetState_.updatedAtNs) / 1000000000.0, 0.1);
         const double response = -std::expm1(-3.0 * updateSeconds);
         const double maximumCorrection = 0.015 * clampedRate * updateSeconds;
         const double error = rawOffsetSeconds - audibleOffsetState_.offsetSeconds;
@@ -483,18 +458,15 @@ void AudioService::prepareForShutdown()
 
 NonGuiBarrierWaitStatus AudioService::waitForReadyForNonGui(std::chrono::milliseconds timeout)
 {
-    return worker_ != nullptr
-        ? worker_->waitForReadyForNonGui(timeout)
-        : NonGuiBarrierWaitStatus::ShuttingDown;
+    return worker_ != nullptr ? worker_->waitForReadyForNonGui(timeout)
+                              : NonGuiBarrierWaitStatus::ShuttingDown;
 }
 
 NonGuiBarrierWaitStatus AudioService::waitForCompletionForNonGui(
-    quint64 sequence,
-    std::chrono::milliseconds timeout)
+    quint64 sequence, std::chrono::milliseconds timeout)
 {
-    return worker_ != nullptr
-        ? worker_->waitForCompletionForNonGui(sequence, timeout)
-        : NonGuiBarrierWaitStatus::ShuttingDown;
+    return worker_ != nullptr ? worker_->waitForCompletionForNonGui(sequence, timeout)
+                              : NonGuiBarrierWaitStatus::ShuttingDown;
 }
 
 WorkerPostResult AudioService::post(AudioCommand command)
@@ -537,7 +509,8 @@ WorkerPostResult AudioService::postDeviceChangePauseBarrier(AudioCommand command
         completion.identity.sequence = result.sequence;
         completion.error = result.error;
         completion.success = false;
-        completion.detail = QStringLiteral("preview audio facade rejected device pause before worker execution");
+        completion.detail =
+            QStringLiteral("preview audio facade rejected device pause before worker execution");
         handleCompletion(completion);
     }
     return result;
@@ -597,7 +570,9 @@ void AudioService::handleSnapshot(const AudioSnapshot& snapshot)
     bool readyChanged = false;
     {
         std::lock_guard lock(snapshotMutex_);
-        if (!isNewerSnapshotSequence(snapshot.sequence, lastSnapshot_.sequence)) return;
+        if (!isNewerSnapshotSequence(snapshot.sequence, lastSnapshot_.sequence)) {
+            return;
+        }
         readyChanged = lastSnapshot_.outputAvailable != snapshot.outputAvailable;
         lastSnapshot_ = snapshot;
     }

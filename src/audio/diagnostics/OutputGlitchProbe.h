@@ -3,21 +3,8 @@
 #include <QString>
 #include <QtGlobal>
 
-// Pure output discontinuity detectors. OutputMonitor runs these per PCM block
-// and writes fixed-size events; its DSP callback cannot log, lock or allocate.
-//
-// Candidate failure modes measured by this probe:
-//  - kind=step: a sample-to-sample jump too large to be ordinary program
-//    content. Catches BOTH a device-buffer underrun splice (silence/glue
-//    dropped in) and a SoundTouch tempo-stream overlap-add seam, since both
-//    leave a discontinuity in the final output waveform.
-//  - kind=clip: consecutive samples pinned at/above the float format ceiling.
-//    Catches gain-stage clipping (Sample.h's normalize ceiling is 4.0x and
-//    clampSampleVolume's is 2.0x, with no limiter downstream).
-//  - kind=late_callback: this DSP invocation's wall-clock arrival is later
-//    than the previous block's nominal duration predicts. A buffer-
-//    granularity underrun probe, far finer than bass_audio_health's 5s
-//    sampling window or its ~1 Hz advance-ratio estimate.
+// Pure detectors for sample discontinuities, clipping and late DSP callbacks.
+// OutputMonitor records their results without logging, locking or allocating in DSP.
 namespace miacode::audio::output_glitch {
 
 // A sample-to-sample delta this large is not ordinary program content at any
@@ -54,18 +41,15 @@ inline const char* glitchKindName(GlitchKind kind)
 
 // Per-channel state carried across DSP callback invocations. A step can
 // straddle a block boundary, so the previous block's last sample must be kept.
-struct StepDetectorState {
+struct StepDetectorState
+{
     float lastSample = 0.0f;
     bool hasLastSample = false;
 };
 
 // Detects |x[n] - x[n-1]| > threshold. Pure state transition: reads/writes only
 // the state and the sample given -- no globals, no I/O, no allocation.
-inline bool updateStepDetector(
-    StepDetectorState* state,
-    float sample,
-    float threshold,
-    float* outMagnitude)
+inline bool updateStepDetector(StepDetectorState* state, float sample, float threshold, float* outMagnitude)
 {
     if (state == nullptr) {
         return false;
@@ -90,7 +74,8 @@ inline bool updateStepDetector(
 // mixer-relative frame index (a cumulative counter the DSP glue owns) where the
 // current run began, so a run that straddles a block boundary is still reported
 // with its true start once it closes.
-struct ClipRunState {
+struct ClipRunState
+{
     bool active = false;
     quint64 startFrame = 0;
     quint32 length = 0;
@@ -99,17 +84,14 @@ struct ClipRunState {
 // Result of feeding one sample into the clip-run tracker: `runEnded` is true
 // exactly on the sample after a run drops back under threshold (the falling
 // edge), at which point startFrame/length describe the run that just closed.
-struct ClipRunUpdate {
+struct ClipRunUpdate
+{
     bool runEnded = false;
     quint64 startFrame = 0;
     quint32 length = 0;
 };
 
-inline ClipRunUpdate updateClipRun(
-    ClipRunState* state,
-    float sample,
-    float threshold,
-    quint64 currentFrame)
+inline ClipRunUpdate updateClipRun(ClipRunState* state, float sample, float threshold, quint64 currentFrame)
 {
     ClipRunUpdate update;
     if (state == nullptr) {
@@ -151,31 +133,23 @@ inline ClipRunUpdate flushClipRun(ClipRunState* state)
     return update;
 }
 
-// Buffer-granularity underrun probe. `previousArrivalNs < 0` means "no
-// previous block to compare against" (first callback, or the tracker was just
-// reset) and the call is not comparable. `previousBlockFrames`/`sampleRateHz`
-// describe how long the PREVIOUS block's audio should take to consume;
-// comparing that to how long actually elapsed before THIS callback arrived is
-// what makes this a buffer-level probe rather than the file/multi-second-level
-// bass_audio_health one.
-struct LateCallbackProbe {
+// Compare callback arrival with the duration of the preceding block.
+// A negative previous timestamp marks an unavailable comparison.
+struct LateCallbackProbe
+{
     bool valid = false;
-    qint64 lateMs = 0;  // wall-clock arrival minus expected arrival, in ms.
+    qint64 lateMs = 0; // wall-clock arrival minus expected arrival, in ms.
 };
 
 inline LateCallbackProbe computeLateCallback(
-    qint64 previousArrivalNs,
-    quint32 previousBlockFrames,
-    quint32 sampleRateHz,
-    qint64 currentArrivalNs)
+    qint64 previousArrivalNs, quint32 previousBlockFrames, quint32 sampleRateHz, qint64 currentArrivalNs)
 {
     LateCallbackProbe probe;
     if (previousArrivalNs < 0 || sampleRateHz == 0 || previousBlockFrames == 0) {
         return probe;
     }
     const qint64 expectedBlockNs =
-        (static_cast<qint64>(previousBlockFrames) * 1000000000LL)
-        / static_cast<qint64>(sampleRateHz);
+        (static_cast<qint64>(previousBlockFrames) * 1000000000LL) / static_cast<qint64>(sampleRateHz);
     const qint64 expectedArrivalNs = previousArrivalNs + expectedBlockNs;
     probe.valid = true;
     probe.lateMs = (currentArrivalNs - expectedArrivalNs) / 1000000LL;
@@ -187,17 +161,11 @@ inline bool isLate(const LateCallbackProbe& probe, qint64 thresholdMs)
     return probe.valid && probe.lateMs > thresholdMs;
 }
 
-// One glitch event: pushed into the lock-free ring by the DSP callback (see
-// OutputGlitchRing.h) and, on the worker-thread drain side, handed
-// straight to glitchEventPayload below. Kept as one POD shape end to end so
-// there is exactly one place that knows the field meanings.
-//
-// `channel` is not meaningful for LateCallback (left at its default 0).
-// `magnitude` holds the step delta for Step, and is unused (0) for Clip; for
-// LateCallback it holds the lateness in milliseconds. `length` holds the clip
-// run length in samples for Clip, and the just-delivered block's frame count
-// for LateCallback; unused (0) for Step.
-struct GlitchEvent {
+// Fixed-size DSP event. Step uses magnitude; Clip uses its sample run length.
+// LateCallback uses magnitude for lateness in ms and length for delivered frames;
+// its channel field is unused.
+struct GlitchEvent
+{
     GlitchKind kind = GlitchKind::Step;
     quint8 channel = 0;
     quint64 frame = 0;
@@ -209,25 +177,19 @@ struct GlitchEvent {
 // bass_audio_health's key=value style. `sampleRateHz == 0` renders
 // mixer_pos as -1.0000 (unreadable, matches AudioHealth.h's -1 sentinel
 // convention) rather than dividing by zero.
-inline QString glitchEventPayload(
-    quint64 transactionId,
-    quint32 sampleRateHz,
-    const GlitchEvent& event)
+inline QString glitchEventPayload(quint64 transactionId, quint32 sampleRateHz, const GlitchEvent& event)
 {
-    const double positionSeconds = sampleRateHz > 0
-        ? static_cast<double>(event.frame) / static_cast<double>(sampleRateHz)
-        : -1.0;
+    const double positionSeconds =
+        sampleRateHz > 0 ? static_cast<double>(event.frame) / static_cast<double>(sampleRateHz) : -1.0;
     switch (event.kind) {
     case GlitchKind::Step:
-        return QStringLiteral(
-                   "bass_output_glitch kind=step txn=%1 mixer_pos=%2 channel=%3 magnitude=%4")
+        return QStringLiteral("bass_output_glitch kind=step txn=%1 mixer_pos=%2 channel=%3 magnitude=%4")
             .arg(transactionId)
             .arg(positionSeconds, 0, 'f', 4)
             .arg(event.channel)
             .arg(event.magnitude, 0, 'f', 4);
     case GlitchKind::Clip:
-        return QStringLiteral(
-                   "bass_output_glitch kind=clip txn=%1 mixer_pos=%2 channel=%3 samples=%4")
+        return QStringLiteral("bass_output_glitch kind=clip txn=%1 mixer_pos=%2 channel=%3 samples=%4")
             .arg(transactionId)
             .arg(positionSeconds, 0, 'f', 4)
             .arg(event.channel)
@@ -235,7 +197,7 @@ inline QString glitchEventPayload(
     case GlitchKind::LateCallback:
     default:
         return QStringLiteral(
-                   "bass_output_glitch kind=late_callback txn=%1 mixer_pos=%2 late_ms=%3 block_frames=%4")
+            "bass_output_glitch kind=late_callback txn=%1 mixer_pos=%2 late_ms=%3 block_frames=%4")
             .arg(transactionId)
             .arg(positionSeconds, 0, 'f', 4)
             .arg(static_cast<qint64>(event.magnitude))
@@ -245,9 +207,7 @@ inline QString glitchEventPayload(
 
 inline QString glitchDroppedPayload(quint64 transactionId, quint64 droppedCount)
 {
-    return QStringLiteral("bass_output_glitch_dropped txn=%1 count=%2")
-        .arg(transactionId)
-        .arg(droppedCount);
+    return QStringLiteral("bass_output_glitch_dropped txn=%1 count=%2").arg(transactionId).arg(droppedCount);
 }
 
-}  // namespace miacode::audio::output_glitch
+} // namespace miacode::audio::output_glitch

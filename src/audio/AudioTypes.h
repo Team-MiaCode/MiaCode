@@ -20,7 +20,8 @@ enum class RetainedBgmState {
     MissingOnDiskIgnored,
 };
 
-struct PausePreviewResult {
+struct PausePreviewResult
+{
     bool usedBackgroundTrack = false;
     double pauseSecond = 0.0;
     RetainedPlaybackMode retainedMode = RetainedPlaybackMode::None;
@@ -28,7 +29,8 @@ struct PausePreviewResult {
 };
 
 // Sampled by AudioThread on the session-owning thread; unavailable fields retain their sentinels.
-struct AudioHealthSample {
+struct AudioHealthSample
+{
     health::ChannelActivity mixerActivity = health::ChannelActivity::Unknown;
     health::ChannelActivity backgroundActivity = health::ChannelActivity::Unknown;
     health::BufferSnapshot buffer;
@@ -45,9 +47,14 @@ struct AudioHealthSample {
     double bgmPlaybackRate = 1.0;
 };
 
-enum class AudioOutputMode { Realtime, Decode, Silent };
+enum class AudioOutputMode {
+    Realtime,
+    Decode,
+    Silent
+};
 
-struct OutputCutoffResult {
+struct OutputCutoffResult
+{
     bool available = false;
     bool attempted = false;
     bool paused = false;
@@ -57,4 +64,4 @@ struct OutputCutoffResult {
     qint64 finishedMonotonicNs = 0;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

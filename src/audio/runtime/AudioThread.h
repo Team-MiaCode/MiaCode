@@ -27,14 +27,24 @@ class AudioHealthSampleSchedule
 public:
     using Clock = std::chrono::steady_clock;
 
-    explicit AudioHealthSampleSchedule(Clock::time_point startedAt)
-        : deadline_(startedAt + kInterval)
+    explicit AudioHealthSampleSchedule(Clock::time_point startedAt) : deadline_(startedAt + kInterval)
     {
     }
 
-    bool isDue(Clock::time_point now) const { return now >= deadline_; }
-    Clock::time_point deadline() const { return deadline_; }
-    void markSampled(Clock::time_point sampledAt) { deadline_ = sampledAt + kInterval; }
+    bool isDue(Clock::time_point now) const
+    {
+        return now >= deadline_;
+    }
+
+    Clock::time_point deadline() const
+    {
+        return deadline_;
+    }
+
+    void markSampled(Clock::time_point sampledAt)
+    {
+        deadline_ = sampledAt + kInterval;
+    }
 
 private:
     static constexpr auto kInterval = std::chrono::seconds(1);
@@ -51,8 +61,7 @@ public:
     // GUI facades must queue delivery to their QObject receiver.
     using SnapshotCallback = std::function<void(const AudioSnapshot&)>;
 
-    explicit AudioThread(
-        AudioOutputMode outputMode = AudioOutputMode::Realtime,
+    explicit AudioThread(AudioOutputMode outputMode = AudioOutputMode::Realtime,
         std::shared_ptr<miacode::audio::BassOutputCutoff> cutoff = {},
         CompletionCallback completionCallback = {},
         std::thread::id facadeOwningThreadId = std::this_thread::get_id(),
@@ -66,16 +75,10 @@ public:
     WorkerPostResult postDeviceChangePauseBarrier(AudioCommand command);
     AudioSnapshot snapshot() const;
 
-    // These barriers are for non-GUI callers only. Calling them from the facade-owning
-    // thread is a contract violation and returns FacadeOwningThread without waiting.
-    // Completed and CompletionRetired are non-consuming: every caller observes the
-    // same status while its bounded entry is retained (up to 128 completed and 128
-    // retired sequences). Callers that need a result must wait before that window
-    // is exhausted.
+    // The facade-owning thread cannot wait. Other callers may observe retained
+    // results repeatedly; completion and retirement caches each hold 128 entries.
     NonGuiBarrierWaitStatus waitForReadyForNonGui(std::chrono::milliseconds timeout);
-    NonGuiBarrierWaitStatus waitForCompletionForNonGui(
-        quint64 sequence,
-        std::chrono::milliseconds timeout);
+    NonGuiBarrierWaitStatus waitForCompletionForNonGui(quint64 sequence, std::chrono::milliseconds timeout);
     void shutdownAndJoin();
 
 private:
@@ -84,53 +87,29 @@ private:
 
     void run();
     void execute(
-        AudioCommand command,
-        std::unique_ptr<miacode::audio::PlaybackSession>& session,
-        RuntimeState& state);
-    void executeReload(
-        const AudioCommand& command,
-        std::unique_ptr<miacode::audio::PlaybackSession>& session,
-        RuntimeState& state,
-        AudioCompletion& completion);
+        AudioCommand command, std::unique_ptr<miacode::audio::PlaybackSession>& session, RuntimeState& state);
+    void executeReload(const AudioCommand& command, std::unique_ptr<miacode::audio::PlaybackSession>& session,
+        RuntimeState& state, AudioCompletion& completion);
     SessionSnapshot captureSessionSnapshot(miacode::audio::PlaybackSession& session) const;
-    void publishLifecycle(
-        WorkerLifecycle lifecycle,
-        CommandError error = CommandError::None,
-        const QString& detail = {},
-        const CommandIdentity* identity = nullptr,
-        int nativeErrorCode = 0);
-    AudioSnapshot updateLifecycleSnapshot(
-        WorkerLifecycle lifecycle,
-        CommandError error,
-        const QString& detail,
-        const CommandIdentity* identity,
-        int nativeErrorCode);
-    bool publishAssetLifecycleIfCurrent(
-        WorkerLifecycle lifecycle,
-        const CommandIdentity& identity);
-    void publishSessionLifecycle(
-        WorkerLifecycle lifecycle,
-        const SessionSnapshot& sessionSnapshot,
+    void publishLifecycle(WorkerLifecycle lifecycle, CommandError error = CommandError::None,
+        const QString& detail = {}, const CommandIdentity* identity = nullptr, int nativeErrorCode = 0);
+    AudioSnapshot updateLifecycleSnapshot(WorkerLifecycle lifecycle, CommandError error,
+        const QString& detail, const CommandIdentity* identity, int nativeErrorCode);
+    bool publishAssetLifecycleIfCurrent(WorkerLifecycle lifecycle, const CommandIdentity& identity);
+    void publishSessionLifecycle(WorkerLifecycle lifecycle, const SessionSnapshot& sessionSnapshot,
         const CommandIdentity* identity = nullptr);
-    bool publishCompletion(
-        const AudioCompletion& completion,
+    bool publishCompletion(const AudioCompletion& completion,
         const SessionSnapshot* sessionSnapshot = nullptr,
-        std::optional<WorkerLifecycle> lifecycle = std::nullopt,
-        bool requireCurrentAssetGeneration = false);
-    void finishCompletion(
-        AudioCompletion completion,
-        const SessionSnapshot* sessionSnapshot = nullptr,
-        std::optional<WorkerLifecycle> lifecycle = std::nullopt,
-        bool requireCurrentAssetGeneration = false);
+        std::optional<WorkerLifecycle> lifecycle = std::nullopt, bool requireCurrentAssetGeneration = false);
+    void finishCompletion(AudioCompletion completion, const SessionSnapshot* sessionSnapshot = nullptr,
+        std::optional<WorkerLifecycle> lifecycle = std::nullopt, bool requireCurrentAssetGeneration = false);
     void publishNonGuiLifecycle(WorkerLifecycle lifecycle);
     void markCompletionRetiredForNonGui(quint64 sequence);
     void rememberRetiredCompletionForNonGuiLocked(quint64 sequence);
     void retainCompletionForNonGui(const AudioCompletion& completion);
     void deliverCompletion(const AudioCompletion& completion);
     void deliverSnapshot(const AudioSnapshot& snapshot);
-    void sampleHealth(
-        miacode::audio::PlaybackSession& session,
-        RuntimeState& state);
+    void sampleHealth(miacode::audio::PlaybackSession& session, RuntimeState& state);
     bool hasDeferredDevicePauseInvalidations() const;
     std::optional<AudioCommand> takeDeferredDevicePauseInvalidation();
     void deliverDevicePauseBarrierStale(AudioCommand command);
@@ -180,4 +159,4 @@ private:
     std::unique_ptr<QThread> thread_;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

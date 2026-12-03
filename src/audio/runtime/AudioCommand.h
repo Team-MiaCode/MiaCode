@@ -70,7 +70,8 @@ enum class CommandClass {
     Audition,
 };
 
-struct CommandIdentity {
+struct CommandIdentity
+{
     quint64 sequence = 0;
     quint64 generation = 0;
     quint64 assetGeneration = 0;
@@ -79,43 +80,89 @@ struct CommandIdentity {
     quint64 pauseToken = 0;
 };
 
-struct OutputDeviceRequest { QString deviceId; };
-struct ReloadAssetsRequest {
+struct OutputDeviceRequest
+{
+    QString deviceId;
+};
+
+struct ReloadAssetsRequest
+{
     QString chartPath;
     bool replaceChart = false;
     AudioSettings settings;
 };
-struct BackgroundOffsetRequest { double offsetSeconds = 0.0; };
-struct PlaybackRateRequest { double playbackRate = 1.0; double chartSeconds = 0.0; };
-struct MixLevelsRequest { AudioSettings settings; };
-struct TimelineRequest {
+
+struct BackgroundOffsetRequest
+{
+    double offsetSeconds = 0.0;
+};
+
+struct PlaybackRateRequest
+{
+    double playbackRate = 1.0;
+    double chartSeconds = 0.0;
+};
+
+struct MixLevelsRequest
+{
+    AudioSettings settings;
+};
+
+struct TimelineRequest
+{
     QVector<TimelineNoteMarker> notes;
     double playbackRate = 1.0;
     PreviewTimingSettings timing;
 };
-struct PrepareRequest {
+
+struct PrepareRequest
+{
     double chartSeconds = 0.0;
     bool resumeFromPause = false;
     double playbackRate = 1.0;
 };
-struct SeekRequest { double chartSeconds = 0.0; bool continuePlaying = false; };
-struct PauseRequest { double chartSeconds = 0.0; bool invalidateOutputOnly = false; };
-struct PositionRequest { double chartSeconds = 0.0; };
-struct AuditionRequest { QString sound; double gain = 1.0; };
 
-struct AudioCommand {
+struct SeekRequest
+{
+    double chartSeconds = 0.0;
+    bool continuePlaying = false;
+};
+
+struct PauseRequest
+{
+    double chartSeconds = 0.0;
+    bool invalidateOutputOnly = false;
+};
+
+struct PositionRequest
+{
+    double chartSeconds = 0.0;
+};
+
+struct AuditionRequest
+{
+    QString sound;
+    double gain = 1.0;
+};
+
+struct AudioCommand
+{
     using Payload = std::variant<std::monostate, OutputDeviceRequest, ReloadAssetsRequest,
-        BackgroundOffsetRequest, PlaybackRateRequest, MixLevelsRequest, TimelineRequest,
-        PrepareRequest, SeekRequest, PauseRequest, PositionRequest, AuditionRequest>;
+        BackgroundOffsetRequest, PlaybackRateRequest, MixLevelsRequest, TimelineRequest, PrepareRequest,
+        SeekRequest, PauseRequest, PositionRequest, AuditionRequest>;
     CommandKind kind = CommandKind::StopAll;
     CommandIdentity identity;
     Payload payload;
     qint64 enqueuedAtNs = 0;
 
-    template <typename T> const T& request() const { return std::get<T>(payload); }
+    template <typename T> const T& request() const
+    {
+        return std::get<T>(payload);
+    }
 };
 
-struct WorkerPostResult {
+struct WorkerPostResult
+{
     bool accepted = false;
     bool replaced = false;
     bool coalesced = false;
@@ -123,7 +170,8 @@ struct WorkerPostResult {
     quint64 sequence = 0;
 };
 
-struct AudioCompletion {
+struct AudioCompletion
+{
     CommandKind kind = CommandKind::StopAll;
     CommandIdentity identity;
     CommandError error = CommandError::None;
@@ -140,7 +188,8 @@ struct AudioCompletion {
     qint64 commitMonotonicNs = 0;
 };
 
-struct AudioSnapshot {
+struct AudioSnapshot
+{
     quint64 sequence = 0;
     CommandIdentity identity;
     WorkerLifecycle lifecycle = WorkerLifecycle::Constructing;
@@ -164,7 +213,8 @@ struct AudioSnapshot {
     AudioHealthSample healthSample;
 };
 
-struct CommandPolicy {
+struct CommandPolicy
+{
     bool usesPlaybackGeneration = false;
     bool playbackCompletionEligible = false;
     bool invalidatedByPlaybackBoundary = false;
@@ -236,10 +286,7 @@ constexpr CommandClass commandClass(CommandKind kind) noexcept
     }
 }
 
-inline AudioCommand makeHigh(
-    CommandKind kind,
-    quint64 generation = 0,
-    quint64 transactionId = 0)
+inline AudioCommand makeHigh(CommandKind kind, quint64 generation = 0, quint64 transactionId = 0)
 {
     AudioCommand command;
     command.kind = kind;
@@ -248,10 +295,7 @@ inline AudioCommand makeHigh(
     return command;
 }
 
-inline AudioCommand makeOrdered(
-    CommandKind kind,
-    quint64 generation = 0,
-    quint64 transactionId = 0)
+inline AudioCommand makeOrdered(CommandKind kind, quint64 generation = 0, quint64 transactionId = 0)
 {
     AudioCommand command;
     command.kind = kind;
@@ -269,9 +313,7 @@ inline AudioCommand makeAudition(quint64 assetGeneration, const QString& kind, d
     return command;
 }
 
-inline bool canCoalesce(
-    const AudioCommand& existing,
-    const AudioCommand& incoming) noexcept
+inline bool canCoalesce(const AudioCommand& existing, const AudioCommand& incoming) noexcept
 {
     if (existing.kind != incoming.kind) {
         return false;
@@ -293,50 +335,35 @@ constexpr bool isNewerSnapshotSequence(quint64 candidate, quint64 current) noexc
     return candidate > current;
 }
 
-inline bool acceptsPlaybackCompletion(
-    quint64 currentGeneration,
-    quint64 latestAssetGeneration,
-    quint64 activeTransactionId,
-    const AudioCompletion& completion) noexcept
+inline bool acceptsPlaybackCompletion(quint64 currentGeneration, quint64 latestAssetGeneration,
+    quint64 activeTransactionId, const AudioCompletion& completion) noexcept
 {
     const CommandPolicy policy = commandPolicy(completion.kind);
-    if (!policy.playbackCompletionEligible
-        || policy.requiresDevicePauseToken
-        || (policy.usesPlaybackGeneration
-            && completion.identity.generation != currentGeneration)
-        || (policy.usesAssetGeneration
-            && completion.identity.assetGeneration != latestAssetGeneration)) {
+    if (!policy.playbackCompletionEligible || policy.requiresDevicePauseToken
+        || (policy.usesPlaybackGeneration && completion.identity.generation != currentGeneration)
+        || (policy.usesAssetGeneration && completion.identity.assetGeneration != latestAssetGeneration)) {
         return false;
     }
     if (policy.requiresTransaction) {
-        return activeTransactionId != 0
-            && completion.identity.transactionId == activeTransactionId;
+        return activeTransactionId != 0 && completion.identity.transactionId == activeTransactionId;
     }
     return completion.identity.transactionId == 0;
 }
 
-inline bool acceptsDevicePauseCompletion(
-    quint64 currentGeneration,
-    quint64 pendingTransactionId,
-    quint64 pendingPauseToken,
-    const AudioCompletion& completion) noexcept
+inline bool acceptsDevicePauseCompletion(quint64 currentGeneration, quint64 pendingTransactionId,
+    quint64 pendingPauseToken, const AudioCompletion& completion) noexcept
 {
     return commandPolicy(completion.kind).requiresDevicePauseToken
-        && completion.identity.generation == currentGeneration
-        && pendingTransactionId != 0
-        && completion.identity.transactionId == pendingTransactionId
-        && pendingPauseToken != 0
+        && completion.identity.generation == currentGeneration && pendingTransactionId != 0
+        && completion.identity.transactionId == pendingTransactionId && pendingPauseToken != 0
         && completion.identity.pauseToken == pendingPauseToken;
 }
 
-inline bool acceptsAssetCompletion(
-    quint64 latestAssetGeneration,
-    const AudioCompletion& completion) noexcept
+inline bool acceptsAssetCompletion(quint64 latestAssetGeneration, const AudioCompletion& completion) noexcept
 {
     const CommandPolicy policy = commandPolicy(completion.kind);
-    return policy.usesAssetGeneration
-        && policy.assetCompletionEligible
+    return policy.usesAssetGeneration && policy.assetCompletionEligible
         && completion.identity.assetGeneration == latestAssetGeneration;
 }
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

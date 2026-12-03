@@ -10,12 +10,8 @@
 
 class QMediaDevices;
 
-// Turns Qt's output-enumeration notification into a "the output configuration really
-// changed" signal. Qt re-notifies on re-enumeration and emits several times for one
-// physical hotplug; PreviewAudioDeviceChangePolicy decides which of those are real, and
-// this class holds the snapshot the policy compares against.
-//
-// Playback-state changes belong to the consumer; this watcher reports device changes.
+// Reports output changes after comparing normalized device snapshots.
+// The consumer owns playback state and decides how to handle each change.
 class OutputDeviceMonitor : public QObject
 {
     Q_OBJECT
@@ -38,9 +34,7 @@ public:
     // run outside the Qt GUI thread; it first posts the audio cutoff barrier, then
     // queues only the GUI-freeze notification back to this QObject's thread.
     void handleNativeOutputChanged(
-        Change change,
-        const QString& deviceId = QString(),
-        bool deviceBecameUnavailable = false);
+        Change change, const QString& deviceId = QString(), bool deviceBecameUnavailable = false);
 
 signals:
     void deviceCutoffRequested(const OutputDeviceMonitor::DeviceCutoff& cutoff);

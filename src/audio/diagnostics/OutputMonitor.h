@@ -21,4 +21,4 @@ private:
     quint32 dsp_ = 0;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio
