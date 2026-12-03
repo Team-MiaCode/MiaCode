@@ -1,18 +1,18 @@
 #pragma once
 
-#include <memory>
+#include "audio/decode/AudioFileDecoder.h"
 
 #include <QString>
 #include <QVector>
 
-#include "audio/decode/AudioFileDecoder.h"
+#include <memory>
 
 namespace miacode::audio_decode {
 
 DecodedMonoAudio decodeFileToMono(const QString& path, int targetRate);
 double probeFileDurationSeconds(const QString& path);
 
-// decodeFileToMono() behind the AudioFileDecoder interface ("bass").
+// Returns the process-wide BASS implementation of AudioFileDecoder ("bass").
 std::shared_ptr<const AudioFileDecoder> bassAudioFileDecoder();
 
 } // namespace miacode::audio_decode

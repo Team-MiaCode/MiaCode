@@ -5,8 +5,7 @@
 
 namespace miacode::audio {
 
-struct AudioClip
-{
+struct AudioClip {
     QString path;
     double mixStartSeconds = 0.0;
     double sourceStartSeconds = 0.0;
@@ -18,17 +17,15 @@ struct AudioClip
     QString label;
 };
 
-struct OfflineMixPlan
-{
+struct OfflineMixPlan {
     double durationSeconds = 0.0;
     QVector<AudioClip> clips;
 };
 
-// Offline BASS mixing owns a decode device and has no dependency on export or a live output.
-class OfflineAudioRenderer final
-{
+// Renders an OfflineMixPlan into a 16-bit PCM WAV using an isolated BASS decode device.
+class OfflineAudioRenderer final {
 public:
-    bool renderToWav(const OfflineMixPlan& plan, const QString& path, QString* error = nullptr) const;
+    bool renderToWav(const OfflineMixPlan& plan, const QString& outputPath, QString* error = nullptr) const;
 };
 
 } // namespace miacode::audio

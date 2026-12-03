@@ -23,18 +23,20 @@ enum class SoundKind {
     Firework,
     Clock,
     Intro,
-    Count
+    Count,
 };
+
 inline constexpr std::size_t kSoundCount = static_cast<std::size_t>(SoundKind::Count);
+
 QString soundKindName(SoundKind kind);
 SoundKind soundKindFromName(const QString& name);
 
-struct SoundEvent
-{
+struct SoundEvent {
     enum class Action {
         Pause,
-        Trigger
+        Trigger,
     };
+
     double chartSeconds = 0.0;
     SoundKind sound = SoundKind::Answer;
     Action action = Action::Trigger;
@@ -42,13 +44,13 @@ struct SoundEvent
     double sourceSeconds = 0.0;
 };
 
-// Immutable after publication. All string and chart semantics are resolved here.
-struct AudioProgram
-{
+// Compiled, immutable sound schedule resolved from chart notes, timing, and mix settings.
+struct AudioProgram {
     QVector<SoundEvent> events;
     QVector<preview_sfx_timeline::TouchholdOwnershipSegment> touchholdSegments;
+
     static AudioProgram compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
-        const PreviewTimingSettings& timing, const AudioSettings& mix);
+                                const PreviewTimingSettings& timing, const AudioSettings& mix);
 };
 
 } // namespace miacode::audio

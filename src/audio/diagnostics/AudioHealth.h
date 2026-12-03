@@ -3,15 +3,17 @@
 #include <QString>
 #include <QtGlobal>
 
-// Pure audio health policy: channel activity, stall edges, sampling and log payloads.
-// Native channel queries belong to PlaybackSession; this header needs no sound device.
+// Pure audio health policy: channel activity, stall edges, advance-rate probes,
+// and log formatting. Backend channel queries live in PlaybackSession.
 namespace miacode::audio::health {
 
-// Periodic log interval in chart seconds. Stall edges are logged immediately.
 inline constexpr double kHealthSampleIntervalSeconds = 5.0;
 
-// Mirrors BASS_ACTIVE_*. The mapping from BASS's DWORD lives in the BASS implementation so this
-// header never needs bass.h.
+// Below this ratio, BGM progress is treated as under-delivery (allows normal ~1 Hz timer jitter).
+inline constexpr double kAdvanceProbeUnderrunThreshold = 0.97;
+
+// --- Channel activity ---
+
 enum class ChannelActivity {
     Unknown,
     Stopped,
@@ -21,8 +23,7 @@ enum class ChannelActivity {
     PausedDevice,
 };
 
-inline const char* activityName(ChannelActivity activity)
-{
+inline const char* activityName(ChannelActivity activity) {
     switch (activity) {
     case ChannelActivity::Stopped:
         return "stopped";
@@ -40,10 +41,11 @@ inline const char* activityName(ChannelActivity activity)
     }
 }
 
-inline bool isUnderrun(ChannelActivity activity)
-{
+inline bool isUnderrun(ChannelActivity activity) {
     return activity == ChannelActivity::Stalled;
 }
+
+// --- Stall tracking ---
 
 enum class StallEdge {
     None,
@@ -51,23 +53,18 @@ enum class StallEdge {
     End,
 };
 
-// Latched stall state, so a multi-second underrun produces exactly two lines (begin/end)
-// plus its duration, instead of one line per poll.
-struct StallTracker
-{
+// Latches stall state so a multi-second underrun logs only its begin/end edges and duration.
+struct StallTracker {
     bool stalled = false;
     quint64 stallCount = 0;
     double stallStartSecond = -1.0;
 };
 
-inline StallEdge updateStall(StallTracker* tracker, bool stalledNow, double second)
-{
-    if (tracker == nullptr) {
+inline StallEdge updateStall(StallTracker* tracker, bool stalledNow, double second) {
+    if (tracker == nullptr || stalledNow == tracker->stalled) {
         return StallEdge::None;
     }
-    if (stalledNow == tracker->stalled) {
-        return StallEdge::None;
-    }
+
     tracker->stalled = stalledNow;
     if (stalledNow) {
         tracker->stallStartSecond = second;
@@ -77,9 +74,7 @@ inline StallEdge updateStall(StallTracker* tracker, bool stalledNow, double seco
     return StallEdge::End;
 }
 
-// Milliseconds the current (or just-ended) stall has lasted; -1 when never stalled.
-inline qint64 stallDurationMs(const StallTracker& tracker, double second)
-{
+inline qint64 stallDurationMs(const StallTracker& tracker, double second) {
     if (tracker.stallStartSecond < 0.0) {
         return -1;
     }
@@ -87,12 +82,9 @@ inline qint64 stallDurationMs(const StallTracker& tracker, double second)
     return elapsed > 0.0 ? static_cast<qint64>(elapsed * 1000.0) : 0;
 }
 
-// Throttle for the periodic line. `lastLoggedSecond < 0` means "never logged".
-// Playback can be seeked backwards, which makes the delta negative; treat that as due so
-// a seek does not suppress sampling until the playhead catches up again.
-inline bool shouldLogHealth(
-    double second, double lastLoggedSecond, double intervalSeconds = kHealthSampleIntervalSeconds)
-{
+// Throttle periodic health logs; backward seeks trigger an immediate sample.
+inline bool shouldLogHealth(double second, double lastLoggedSecond,
+                            double intervalSeconds = kHealthSampleIntervalSeconds) {
     if (lastLoggedSecond < 0.0) {
         return true;
     }
@@ -100,67 +92,64 @@ inline bool shouldLogHealth(
     return delta < 0.0 || delta >= intervalSeconds;
 }
 
-// A nonstop mixer can output silence while reporting Playing. Compare music-source
-// advance against elapsed time to detect under-delivery that activity alone misses.
-struct AdvanceProbe
-{
-    bool valid = false;         // false: the sample pair is not comparable; ignore.
-    double advanceRatio = -1.0; // -1.0 when !valid; otherwise (Δbgm_raw) / (Δt * rate).
+// --- Advance-rate probe ---
+
+// Compares music-source advance against wall-clock time to detect silence hidden
+// by a nonstop mixer.
+struct AdvanceProbe {
+    bool valid = false;
+    double advanceRatio = -1.0; // (deltaBgmRaw) / (deltaWall * rate) when valid.
     bool underrunEstimate = false;
 };
 
-// Below this, the probe is treated as under-delivery. 0.97 (not 1.0) tolerates ordinary
-// timer/scheduling jitter between two ~1 Hz worker samples.
-inline constexpr double kAdvanceProbeUnderrunThreshold = 0.97;
-
-// Compare only running samples from the same continuity epoch; seeks, pauses and
-// rate changes invalidate the pair.
 inline AdvanceProbe computeAdvanceProbe(ChannelActivity previousActivity, double previousBgmRawSecond,
-    qint64 previousSampledAtMs, quint64 previousContinuityEpoch, ChannelActivity currentActivity,
-    double currentBgmRawSecond, qint64 currentSampledAtMs, quint64 currentContinuityEpoch,
-    double playbackRate)
-{
+                                        qint64 previousSampledAtMs, quint64 previousContinuityEpoch,
+                                        ChannelActivity currentActivity, double currentBgmRawSecond,
+                                        qint64 currentSampledAtMs, quint64 currentContinuityEpoch,
+                                        double playbackRate) {
     AdvanceProbe result;
     if (previousActivity != ChannelActivity::Playing || currentActivity != ChannelActivity::Playing
         || previousContinuityEpoch != currentContinuityEpoch) {
         return result;
     }
+
     const double elapsedSeconds = static_cast<double>(currentSampledAtMs - previousSampledAtMs) / 1000.0;
     const double rate = playbackRate > 0.0 ? playbackRate : 1.0;
     const double expectedAdvance = elapsedSeconds * rate;
     if (expectedAdvance <= 0.0) {
         return result;
     }
+
     result.valid = true;
     result.advanceRatio = (currentBgmRawSecond - previousBgmRawSecond) / expectedAdvance;
     result.underrunEstimate = result.advanceRatio < kAdvanceProbeUnderrunThreshold;
     return result;
 }
 
-// Buffer / device numbers read straight out of BASS. `-1` marks a field the backend could
-// not read (engine not initialised, channel handle zero, unsupported device).
-struct BufferSnapshot
-{
-    qint64 minBufferMs = -1;    // BASS_INFO::minbuf — device's minimum safe buffer
-    qint64 initLatencyMs = -1;  // BASS_INFO::latency; 0 unless BASS_DEVICE_LATENCY at init
-    qint64 configBufferMs = -1; // BASS_CONFIG_BUFFER — playback buffer length
-    qint64 updatePeriodMs = -1; // BASS_CONFIG_UPDATEPERIOD — update-thread cadence
+// --- Buffer snapshot & log payloads ---
+
+// Native BASS device/buffer metrics; -1 marks an unavailable field.
+struct BufferSnapshot {
+    qint64 minBufferMs = -1;    // BASS_INFO::minbuf
+    qint64 initLatencyMs = -1;  // BASS_INFO::latency
+    qint64 configBufferMs = -1; // BASS_CONFIG_BUFFER
+    qint64 updatePeriodMs = -1; // BASS_CONFIG_UPDATEPERIOD
     qint64 updateThreads = -1;  // BASS_CONFIG_UPDATETHREADS
     qint64 deviceFreq = -1;     // BASS_INFO::freq
-    qint64 bufferedBytes = -1;  // BASS_ChannelGetData(BASS_DATA_AVAILABLE) on the mixer
-    qint64 bufferedMs = -1;     // the above converted through BASS_ChannelBytes2Seconds
+    qint64 bufferedBytes = -1;  // BASS_DATA_AVAILABLE on the mixer
+    qint64 bufferedMs = -1;
 };
 
-// Include whether the application registered BASS threads with MMCSS.
 inline QString healthPayload(quint64 transactionId, double second, ChannelActivity mixerActivity,
-    ChannelActivity backgroundActivity, const StallTracker& tracker, const BufferSnapshot& buffers,
-    bool mmcssRegisteredOnAudioThreads, const QString& appMmcssTaskClass, const AdvanceProbe& advanceProbe)
-{
-    return QStringLiteral("bass_audio_health txn=%1 second=%2 mixer_active=%3 bgm_active=%4 underrun=%5 "
-                          "stall_count=%6 stall_ms=%7 buffered_ms=%8 buffered_bytes=%9 config_buffer_ms=%10 "
-                          "min_buffer_ms=%11 update_period_ms=%12 update_threads=%13 init_latency_ms=%14 "
-                          "device_freq=%15 bass_mmcss_registered_by_app=%16 app_mmcss_task_class=%17 "
-                          "advance_ratio=%18 underrun_est=%19")
+                             ChannelActivity backgroundActivity, const StallTracker& tracker,
+                             const BufferSnapshot& buffers, bool mmcssRegisteredOnAudioThreads,
+                             const QString& appMmcssTaskClass, const AdvanceProbe& advanceProbe) {
+    return QStringLiteral(
+               "bass_audio_health txn=%1 second=%2 mixer_active=%3 bgm_active=%4 underrun=%5 "
+               "stall_count=%6 stall_ms=%7 buffered_ms=%8 buffered_bytes=%9 config_buffer_ms=%10 "
+               "min_buffer_ms=%11 update_period_ms=%12 update_threads=%13 init_latency_ms=%14 "
+               "device_freq=%15 bass_mmcss_registered_by_app=%16 app_mmcss_task_class=%17 "
+               "advance_ratio=%18 underrun_est=%19")
         .arg(transactionId)
         .arg(second, 0, 'f', 3)
         .arg(QLatin1String(activityName(mixerActivity)))
@@ -182,11 +171,9 @@ inline QString healthPayload(quint64 transactionId, double second, ChannelActivi
         .arg(advanceProbe.underrunEstimate ? 1 : 0);
 }
 
-// Build the immediate stall-edge payload. Emitted the moment BASS reports STALLED and
-// again when it recovers, so a sub-sampling-interval underrun still leaves a trace.
 inline QString stallEdgePayload(StallEdge edge, quint64 transactionId, double second,
-    ChannelActivity mixerActivity, ChannelActivity backgroundActivity, const StallTracker& tracker)
-{
+                                ChannelActivity mixerActivity, ChannelActivity backgroundActivity,
+                                const StallTracker& tracker) {
     return QStringLiteral("bass_audio_stall edge=%1 txn=%2 second=%3 mixer_active=%4 bgm_active=%5 "
                           "stall_count=%6 stall_ms=%7")
         .arg(edge == StallEdge::Begin ? QStringLiteral("begin") : QStringLiteral("end"))

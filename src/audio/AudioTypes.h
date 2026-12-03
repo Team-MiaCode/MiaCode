@@ -1,11 +1,17 @@
 #pragma once
 
+#include "audio/diagnostics/AudioHealth.h"
+
 #include <QString>
 #include <QVector>
 
-#include "audio/diagnostics/AudioHealth.h"
-
 namespace miacode::audio {
+
+enum class AudioOutputMode {
+    Realtime,
+    Decode,
+    Silent,
+};
 
 enum class RetainedPlaybackMode {
     None,
@@ -20,41 +26,31 @@ enum class RetainedBgmState {
     MissingOnDiskIgnored,
 };
 
-struct PausePreviewResult
-{
+struct PausePreviewResult {
     bool usedBackgroundTrack = false;
     double pauseSecond = 0.0;
     RetainedPlaybackMode retainedMode = RetainedPlaybackMode::None;
     RetainedBgmState retainedMusicState = RetainedBgmState::NoneLoaded;
 };
 
-// Sampled by AudioThread on the session-owning thread; unavailable fields retain their sentinels.
-struct AudioHealthSample
-{
+// Sampled by AudioThread on the session-owning thread; unavailable fields keep their sentinels.
+struct AudioHealthSample {
     health::ChannelActivity mixerActivity = health::ChannelActivity::Unknown;
     health::ChannelActivity backgroundActivity = health::ChannelActivity::Unknown;
     health::BufferSnapshot buffer;
     double bgmRawSecond = -1.0;
     qint64 sampledAtMs = 0;
     quint64 sequence = 0;
-    // Identifies the continuous BGM playback segment. The session bumps this whenever the
-    // BGM cursor is discontinuously repositioned (seek, live rate change) so two samples'
-    // bgmRawSecond are only compared for an advance-rate probe when both carry the same
-    // epoch -- otherwise a deliberate jump reads as a false underrun (or hides a real one).
+
+    // Incremented on discontinuous BGM jumps (seek, live rate change) so advance-rate
+    // probes only compare samples from the same continuous segment.
     quint64 continuityEpoch = 0;
-    // BGM tempo rate in effect when bgmRawSecond was sampled. bgmRawSecond is a content
-    // second and advances at this rate per wall-clock second, not 1:1 with sampledAtMs.
+
+    // Content advance rate relative to wall-clock time when bgmRawSecond was captured.
     double bgmPlaybackRate = 1.0;
 };
 
-enum class AudioOutputMode {
-    Realtime,
-    Decode,
-    Silent
-};
-
-struct OutputCutoffResult
-{
+struct OutputCutoffResult {
     bool available = false;
     bool attempted = false;
     bool paused = false;

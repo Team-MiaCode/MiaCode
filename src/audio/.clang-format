@@ -2,22 +2,14 @@ BasedOnStyle: LLVM
 IndentWidth: 4
 ContinuationIndentWidth: 4
 ColumnLimit: 110
-AlignAfterOpenBracket: false
+AlignAfterOpenBracket: Align
 AlignOperands: DontAlign
 BreakBeforeBinaryOperators: NonAssignment
 PointerAlignment: Left
 ReferenceAlignment: Pointer
 AccessModifierOffset: -4
-BreakBeforeBraces: Custom
-BraceWrapping:
-  AfterClass: true
-  AfterStruct: true
-  AfterFunction: true
-  AfterControlStatement: Never
-  AfterNamespace: false
-  BeforeElse: false
-  BeforeCatch: false
-AllowShortFunctionsOnASingleLine: None
+BreakBeforeBraces: Attach
+AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
 AllowShortBlocksOnASingleLine: Never

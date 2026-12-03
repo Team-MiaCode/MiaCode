@@ -13,21 +13,29 @@
 
 namespace miacode::audio {
 namespace {
-struct BassLibraries
-{
+
+// BASS_FX SoundTouch tempo window attribute IDs and Compact40 tuning (ms).
+constexpr DWORD kTempoSequenceMsAttrib = 0x10013;
+constexpr DWORD kTempoSeekWindowMsAttrib = 0x10014;
+constexpr DWORD kTempoOverlapMsAttrib = 0x10015;
+constexpr float kTempoSequenceMs = 40.0f;
+constexpr float kTempoSeekWindowMs = 15.0f;
+constexpr float kTempoOverlapMs = 8.0f;
+
+constexpr std::size_t kCodecCount = 3;
+
+struct BassLibraries {
     std::mutex mutex;
     QLibrary tempo;
-    std::array<HPLUGIN, 3> codecs{};
+    std::array<HPLUGIN, kCodecCount> codecs{};
 };
 
-BassLibraries& loadedLibraries()
-{
+BassLibraries& loadedLibraries() {
     static BassLibraries libraries;
     return libraries;
 }
 
-QString platformLibraryName(const QString& baseName)
-{
+QString platformLibraryName(const QString& baseName) {
 #ifdef Q_OS_WIN
     return baseName + QStringLiteral(".dll");
 #elif defined(Q_OS_MACOS)
@@ -36,34 +44,72 @@ QString platformLibraryName(const QString& baseName)
     return QStringLiteral("lib") + baseName + QStringLiteral(".so");
 #endif
 }
+
+HPLUGIN loadCodecPlugin(const QString& pluginName, bool allowSystemFallback) {
+    HPLUGIN plugin = 0;
+    const QString path = BassRuntime::libraryPath(platformLibraryName(pluginName));
+
+    if (QFileInfo::exists(path)) {
+#ifdef Q_OS_WIN
+        plugin = BASS_PluginLoad(path.utf16(), BASS_UNICODE);
+#else
+        const QByteArray encodedPath = QFile::encodeName(path);
+        plugin = BASS_PluginLoad(encodedPath.constData(), 0);
+#endif
+    }
+
+    if (plugin == 0 && allowSystemFallback) {
+        const QByteArray fallbackName = pluginName.toLatin1();
+        plugin = BASS_PluginLoad(fallbackName.constData(), 0);
+    }
+    return plugin;
+}
+
+bool ensureTempoLibraryLoaded(BassLibraries& libraries, QString* error) {
+    if (libraries.tempo.isLoaded()) {
+        return true;
+    }
+
+    libraries.tempo.setFileName(BassRuntime::libraryPath(platformLibraryName(QStringLiteral("bass_fx"))));
+    libraries.tempo.setLoadHints(QLibrary::PreventUnloadHint);
+    if (libraries.tempo.load()) {
+        return true;
+    }
+
+    if (error != nullptr) {
+        *error = libraries.tempo.errorString();
+    }
+    return false;
+}
+
 } // namespace
 
-bool BassRuntime::initialize(int* errorCode)
-{
+bool BassRuntime::initialize(int* errorCode) {
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     static std::once_flag once;
-    static bool success = false;
-    static int error = BASS_OK;
+    static bool initialized = false;
+    static int initError = BASS_OK;
+
     std::call_once(once, [] {
-        success = BASS_SetConfig(BASS_CONFIG_DEV_DEFAULT, FALSE) != FALSE;
-        if (!success) {
-            error = static_cast<int>(BASS_ErrorGetCode());
+        initialized = BASS_SetConfig(BASS_CONFIG_DEV_DEFAULT, FALSE) != FALSE;
+        if (!initialized) {
+            initError = static_cast<int>(BASS_ErrorGetCode());
         }
     });
-    if (errorCode) {
-        *errorCode = error;
+
+    if (errorCode != nullptr) {
+        *errorCode = initError;
     }
-    return success;
+    return initialized;
 #else
-    if (errorCode) {
+    if (errorCode != nullptr) {
         *errorCode = BASS_OK;
     }
     return true;
 #endif
 }
 
-QString BassRuntime::libraryPath(const QString& libraryName)
-{
+QString BassRuntime::libraryPath(const QString& libraryName) {
     const QDir appDir(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_MACOS
     const QString frameworkPath = appDir.filePath(QStringLiteral("../Frameworks/") + libraryName);
@@ -74,72 +120,61 @@ QString BassRuntime::libraryPath(const QString& libraryName)
     return appDir.filePath(libraryName);
 }
 
-void BassRuntime::loadCodecs()
-{
+void BassRuntime::loadCodecs() {
     initialize();
-    auto& state = loadedLibraries();
-    const std::lock_guard lock(state.mutex);
-    const std::array<QString, 3> names{
-        QStringLiteral("bassflac"), QStringLiteral("bass_aac"), QStringLiteral("bassopus")};
-    for (std::size_t index = 0; index < names.size(); ++index) {
-        if (state.codecs[index] != 0) {
+
+    auto& libraries = loadedLibraries();
+    const std::lock_guard lock(libraries.mutex);
+
+    const std::array<QString, kCodecCount> codecNames{
+        QStringLiteral("bassflac"),
+        QStringLiteral("bass_aac"),
+        QStringLiteral("bassopus"),
+    };
+
+    for (std::size_t index = 0; index < codecNames.size(); ++index) {
+        if (libraries.codecs[index] != 0) {
             continue;
         }
-        const QString path = libraryPath(platformLibraryName(names[index]));
-#ifdef Q_OS_WIN
-        if (QFileInfo::exists(path)) {
-            state.codecs[index] = BASS_PluginLoad(path.utf16(), BASS_UNICODE);
-        }
-#else
-        const QByteArray encodedPath = QFile::encodeName(path);
-        if (QFileInfo::exists(path)) {
-            state.codecs[index] = BASS_PluginLoad(encodedPath.constData(), 0);
-        }
-#endif
-        if (state.codecs[index] == 0 && index == 0) {
-            state.codecs[index] = BASS_PluginLoad("bassflac", 0);
-        }
+        libraries.codecs[index] = loadCodecPlugin(codecNames[index], index == 0);
     }
 }
 
-quint32 BassRuntime::createTempoStream(quint32 source, QString* error)
-{
-    auto& state = loadedLibraries();
-    const std::lock_guard lock(state.mutex);
-    if (!state.tempo.isLoaded()) {
-        state.tempo.setFileName(libraryPath(platformLibraryName(QStringLiteral("bass_fx"))));
-        state.tempo.setLoadHints(QLibrary::PreventUnloadHint);
-        if (!state.tempo.load()) {
-            if (error) {
-                *error = state.tempo.errorString();
-            }
-            return 0;
-        }
+quint32 BassRuntime::createTempoStream(quint32 sourceStream, QString* error) {
+    auto& libraries = loadedLibraries();
+    const std::lock_guard lock(libraries.mutex);
+
+    if (!ensureTempoLibraryLoaded(libraries, error)) {
+        return 0;
     }
-    using TempoCreate = DWORD(WINAPI*)(DWORD, DWORD);
-    const auto createTempo = reinterpret_cast<TempoCreate>(state.tempo.resolve("BASS_FX_TempoCreate"));
-    if (!createTempo) {
-        if (error) {
-            *error = state.tempo.errorString();
+
+    using TempoCreateFn = DWORD(WINAPI*)(DWORD, DWORD);
+    const auto createTempo = reinterpret_cast<TempoCreateFn>(libraries.tempo.resolve("BASS_FX_TempoCreate"));
+    if (createTempo == nullptr) {
+        if (error != nullptr) {
+            *error = libraries.tempo.errorString();
         }
         return 0;
     }
-    // The caller retains its decoder; the tempo module has process lifetime.
-    const DWORD tempoStream = createTempo(source, BASS_STREAM_DECODE);
-    if (!tempoStream) {
+
+    // Caller retains ownership of sourceStream; the tempo library stays loaded for process lifetime.
+    const DWORD tempoStream = createTempo(sourceStream, BASS_STREAM_DECODE);
+    if (tempoStream == 0) {
         return 0;
     }
-    // Compact40 sequence, seek window and overlap durations in milliseconds.
-    if (!BASS_ChannelSetAttribute(tempoStream, 0x10013, 40.0f)
-        || !BASS_ChannelSetAttribute(tempoStream, 0x10014, 15.0f)
-        || !BASS_ChannelSetAttribute(tempoStream, 0x10015, 8.0f)) {
-        if (error) {
+
+    const bool configured = BASS_ChannelSetAttribute(tempoStream, kTempoSequenceMsAttrib, kTempoSequenceMs)
+        && BASS_ChannelSetAttribute(tempoStream, kTempoSeekWindowMsAttrib, kTempoSeekWindowMs)
+        && BASS_ChannelSetAttribute(tempoStream, kTempoOverlapMsAttrib, kTempoOverlapMs);
+    if (!configured) {
+        if (error != nullptr) {
             *error = QStringLiteral("BASS tempo window configuration failed err=%1")
                          .arg(static_cast<int>(BASS_ErrorGetCode()));
         }
         BASS_StreamFree(tempoStream);
         return 0;
     }
+
     return tempoStream;
 }
 

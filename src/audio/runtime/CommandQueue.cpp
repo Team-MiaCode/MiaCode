@@ -4,249 +4,150 @@
 #include <utility>
 
 namespace miacode::audio {
-
 namespace {
 
-EnqueueResult accepted(bool replaced = false, bool coalesced = false, quint64 retiredSequence = 0)
-{
-    return {true, replaced, coalesced, CommandError::None, retiredSequence};
+EnqueueResult acceptedResult(bool replaced = false, bool coalesced = false, quint64 retiredSequence = 0) {
+    return {true, replaced, coalesced, CommandError::None, retiredSequence, {}};
 }
 
-EnqueueResult rejected(CommandError error)
-{
-    return {false, false, false, error, 0};
+EnqueueResult rejectedResult(CommandError error) {
+    return {false, false, false, error, 0, {}};
+}
+
+bool isStalePlaybackCommand(const AudioCommand& command, quint64 minGeneration) {
+    return commandPolicy(command.kind).invalidatedByPlaybackBoundary
+        && command.identity.generation < minGeneration;
+}
+
+bool matchesInvalidatableGeneration(const AudioCommand& command, quint64 generation) {
+    return commandPolicy(command.kind).invalidatedByPlaybackBoundary
+        && command.identity.generation == generation;
 }
 
 template <typename Container>
-void eraseStalePlayback(
-    Container& entries, quint64 generation, std::vector<AudioCommand>* invalidatedCommands = nullptr)
-{
-    entries.erase(std::remove_if(entries.begin(), entries.end(),
-                      [generation, invalidatedCommands](auto& entry) {
-                          const bool stale = commandPolicy(entry.command.kind).invalidatedByPlaybackBoundary
-                              && entry.command.identity.generation < generation;
-                          if (stale && invalidatedCommands != nullptr) {
-                              invalidatedCommands->push_back(std::move(entry.command));
-                          }
-                          return stale;
-                      }),
-        entries.end());
+void eraseStaleFromLane(Container& entries, quint64 minGeneration,
+                        std::vector<AudioCommand>* invalidatedOut) {
+    const auto newEnd = std::remove_if(entries.begin(), entries.end(), [&](auto& entry) {
+        if (!isStalePlaybackCommand(entry.command, minGeneration)) {
+            return false;
+        }
+        if (invalidatedOut != nullptr) {
+            invalidatedOut->push_back(std::move(entry.command));
+        }
+        return true;
+    });
+    entries.erase(newEnd, entries.end());
 }
 
 template <typename Entry>
-void resetStalePlayback(
-    std::optional<Entry>& entry, quint64 generation, std::vector<AudioCommand>* invalidatedCommands = nullptr)
-{
-    if (entry && commandPolicy(entry->command.kind).invalidatedByPlaybackBoundary
-        && entry->command.identity.generation < generation) {
-        if (invalidatedCommands != nullptr) {
-            invalidatedCommands->push_back(std::move(entry->command));
-        }
-        entry.reset();
+void resetStaleSlot(std::optional<Entry>& slot, quint64 minGeneration,
+                    std::vector<AudioCommand>* invalidatedOut) {
+    if (!slot || !isStalePlaybackCommand(slot->command, minGeneration)) {
+        return;
     }
+    if (invalidatedOut != nullptr) {
+        invalidatedOut->push_back(std::move(slot->command));
+    }
+    slot.reset();
 }
 
 template <typename Container>
-bool containerContainsInvalidatablePlaybackGeneration(const Container& entries, quint64 generation)
-{
+bool laneContainsGeneration(const Container& entries, quint64 generation) {
     return std::any_of(entries.begin(), entries.end(), [generation](const auto& entry) {
-        return commandPolicy(entry.command.kind).invalidatedByPlaybackBoundary
-            && entry.command.identity.generation == generation;
+        return matchesInvalidatableGeneration(entry.command, generation);
     });
 }
 
 template <typename Entry>
-bool optionalContainsInvalidatablePlaybackGeneration(const std::optional<Entry>& entry, quint64 generation)
-{
-    return entry && commandPolicy(entry->command.kind).invalidatedByPlaybackBoundary
-        && entry->command.identity.generation == generation;
+bool slotContainsGeneration(const std::optional<Entry>& slot, quint64 generation) {
+    return slot && matchesInvalidatableGeneration(slot->command, generation);
 }
 
 } // namespace
 
-CommandQueue::Entry CommandQueue::makeEntry(AudioCommand command)
-{
-    Entry entry;
-    entry.command = std::move(command);
-    entry.order = nextOrder_++;
-    return entry;
-}
+// --- Producer operations ---
 
-EnqueueResult CommandQueue::enqueue(AudioCommand command)
-{
+EnqueueResult CommandQueue::enqueue(AudioCommand command) {
     if (command.kind == CommandKind::Shutdown) {
         return beginShutdown(std::move(command));
     }
 
     std::lock_guard lock(mutex_);
     if (shuttingDown_) {
-        return rejected(CommandError::ShuttingDown);
+        return rejectedResult(CommandError::ShuttingDown);
     }
-    const CommandPolicy policy = commandPolicy(command.kind);
-    if (policy.invalidatedByPlaybackBoundary && command.identity.generation < minimumPlaybackGeneration_) {
-        return rejected(CommandError::Stale);
+    if (isStalePlaybackCommand(command, minimumPlaybackGeneration_)) {
+        return rejectedResult(CommandError::Stale);
     }
 
     if (command.kind == CommandKind::DeviceChangePause) {
         if (devicePause_) {
             if (canCoalesce(devicePause_->command, command)) {
-                return accepted(false, true, command.identity.sequence);
+                return acceptedResult(false, true, command.identity.sequence);
             }
-            return rejected(CommandError::QueueFull);
+            return rejectedResult(CommandError::QueueFull);
         }
         devicePause_ = makeEntry(std::move(command));
-        return accepted();
+        return acceptedResult();
     }
 
     if (command.kind == CommandKind::ManualPause) {
         if (!manualPause_) {
             manualPause_ = makeEntry(std::move(command));
-            return accepted();
+            return acceptedResult();
         }
-        if (qsizetype(high_.size()) >= kHighCapacity) {
-            return rejected(CommandError::QueueFull);
-        }
-        high_.push_back(makeEntry(std::move(command)));
-        return accepted();
+        return pushBoundedLocked(high_, kHighCapacity, std::move(command));
     }
 
     switch (commandClass(command.kind)) {
     case CommandClass::High:
-        if (qsizetype(high_.size()) >= kHighCapacity) {
-            return rejected(CommandError::QueueFull);
-        }
-        high_.push_back(makeEntry(std::move(command)));
-        return accepted();
+        return pushBoundedLocked(high_, kHighCapacity, std::move(command));
     case CommandClass::Ordered:
-        if (qsizetype(ordered_.size()) >= kOrderedCapacity) {
-            return rejected(CommandError::QueueFull);
-        }
-        ordered_.push_back(makeEntry(std::move(command)));
-        return accepted();
+        return pushBoundedLocked(ordered_, kOrderedCapacity, std::move(command));
     case CommandClass::Audition:
-        if (qsizetype(auditions_.size()) >= kAuditionCapacity) {
-            return rejected(CommandError::QueueFull);
-        }
-        auditions_.push_back(makeEntry(std::move(command)));
-        return accepted();
+        return pushBoundedLocked(auditions_, kAuditionCapacity, std::move(command));
     }
-    return rejected(CommandError::EngineFailure);
+    return rejectedResult(CommandError::EngineFailure);
 }
 
-EnqueueResult CommandQueue::enqueueDeviceChangePauseBarrier(AudioCommand command)
-{
+EnqueueResult CommandQueue::enqueueDeviceChangePauseBarrier(AudioCommand command) {
     if (command.kind != CommandKind::DeviceChangePause) {
-        return rejected(CommandError::EngineFailure);
+        return rejectedResult(CommandError::EngineFailure);
     }
 
     std::lock_guard lock(mutex_);
     if (shuttingDown_) {
-        return rejected(CommandError::ShuttingDown);
+        return rejectedResult(CommandError::ShuttingDown);
     }
-    // A barrier's caller records the queued command's complete identity for its
-    // eventual completion. MainWindow coalesces duplicate device notifications
-    // before this point, so an occupied reserved slot must reject atomically.
     if (devicePause_) {
-        return rejected(CommandError::QueueFull);
+        return rejectedResult(CommandError::QueueFull);
     }
 
-    EnqueueResult result = accepted();
-    minimumPlaybackGeneration_ = std::max(minimumPlaybackGeneration_, command.identity.generation);
-    eraseStalePlayback(high_, minimumPlaybackGeneration_, &result.invalidatedCommands);
-    eraseStalePlayback(ordered_, minimumPlaybackGeneration_, &result.invalidatedCommands);
-    eraseStalePlayback(auditions_, minimumPlaybackGeneration_, &result.invalidatedCommands);
-    resetStalePlayback(shutdown_, minimumPlaybackGeneration_, &result.invalidatedCommands);
-    resetStalePlayback(devicePause_, minimumPlaybackGeneration_, &result.invalidatedCommands);
-    resetStalePlayback(manualPause_, minimumPlaybackGeneration_, &result.invalidatedCommands);
-
+    EnqueueResult result = acceptedResult();
+    invalidateStalePlaybackLocked(command.identity.generation, &result.invalidatedCommands);
     devicePause_ = makeEntry(std::move(command));
     return result;
 }
 
-EnqueueResult CommandQueue::beginShutdown(AudioCommand shutdown)
-{
+EnqueueResult CommandQueue::beginShutdown(AudioCommand shutdown) {
     std::lock_guard lock(mutex_);
     if (shuttingDown_) {
-        return rejected(CommandError::ShuttingDown);
+        return rejectedResult(CommandError::ShuttingDown);
     }
+
     shutdown.kind = CommandKind::Shutdown;
     shutdown_ = makeEntry(std::move(shutdown));
     shuttingDown_ = true;
-    return accepted();
+    return acceptedResult();
 }
 
-std::optional<AudioCommand> CommandQueue::takeHigh()
-{
-    enum class Source {
-        None,
-        Ordinary,
-        Shutdown,
-        DevicePause,
-        ManualPause,
-    };
+// --- Consumer operations ---
 
-    // A device-cutoff barrier is a safety boundary, not merely another high-priority
-    // action.  It must run before an already-queued StopAll/manual pause/ordinary
-    // command so no stale playback command can observe the newly selected output.
-    if (shutdown_) {
-        AudioCommand command = std::move(shutdown_->command);
-        shutdown_.reset();
-        return command;
-    }
-    if (devicePause_) {
-        AudioCommand command = std::move(devicePause_->command);
-        devicePause_.reset();
-        return command;
-    }
-
-    Source source = Source::None;
-    quint64 firstOrder = std::numeric_limits<quint64>::max();
-    const auto consider = [&source, &firstOrder](Source candidate, const Entry* entry) {
-        if (entry != nullptr && entry->order < firstOrder) {
-            source = candidate;
-            firstOrder = entry->order;
-        }
-    };
-    if (!high_.empty()) {
-        firstOrder = high_.front().order;
-        source = Source::Ordinary;
-    }
-    consider(Source::ManualPause, manualPause_ ? &*manualPause_ : nullptr);
-
-    if (source == Source::None) {
-        return std::nullopt;
-    }
-    if (source == Source::Ordinary) {
-        AudioCommand command = std::move(high_.front().command);
-        high_.pop_front();
-        return command;
-    }
-
-    std::optional<Entry>* selectedEntry = nullptr;
-    switch (source) {
-    case Source::Shutdown:
-        selectedEntry = &shutdown_;
-        break;
-    case Source::DevicePause:
-        selectedEntry = &devicePause_;
-        break;
-    case Source::ManualPause:
-        selectedEntry = &manualPause_;
-        break;
-    case Source::None:
-    case Source::Ordinary:
-        break;
-    }
-    AudioCommand command = std::move((*selectedEntry)->command);
-    selectedEntry->reset();
-    return command;
-}
-
-std::optional<AudioCommand> CommandQueue::takeNext()
-{
+std::optional<AudioCommand> CommandQueue::takeNext() {
     std::lock_guard lock(mutex_);
-    if (std::optional<AudioCommand> command = takeHigh()) {
-        return command;
+
+    if (std::optional<AudioCommand> highCommand = takeHighLocked()) {
+        return highCommand;
     }
     if (!ordered_.empty()) {
         AudioCommand command = std::move(ordered_.front().command);
@@ -261,45 +162,91 @@ std::optional<AudioCommand> CommandQueue::takeNext()
     return std::nullopt;
 }
 
-void CommandQueue::invalidateBefore(quint64 generation)
-{
+// --- Invalidation & queries ---
+
+void CommandQueue::invalidateBefore(quint64 generation) {
     std::lock_guard lock(mutex_);
-    minimumPlaybackGeneration_ = std::max(minimumPlaybackGeneration_, generation);
-    eraseStalePlayback(high_, minimumPlaybackGeneration_);
-    eraseStalePlayback(ordered_, minimumPlaybackGeneration_);
-    eraseStalePlayback(auditions_, minimumPlaybackGeneration_);
-    resetStalePlayback(shutdown_, minimumPlaybackGeneration_);
-    resetStalePlayback(devicePause_, minimumPlaybackGeneration_);
-    resetStalePlayback(manualPause_, minimumPlaybackGeneration_);
+    invalidateStalePlaybackLocked(generation);
 }
 
-bool CommandQueue::containsInvalidatablePlaybackGeneration(quint64 generation) const
-{
+bool CommandQueue::containsInvalidatablePlaybackGeneration(quint64 generation) const {
     std::lock_guard lock(mutex_);
-    return containerContainsInvalidatablePlaybackGeneration(high_, generation)
-        || containerContainsInvalidatablePlaybackGeneration(ordered_, generation)
-        || containerContainsInvalidatablePlaybackGeneration(auditions_, generation)
-        || optionalContainsInvalidatablePlaybackGeneration(shutdown_, generation)
-        || optionalContainsInvalidatablePlaybackGeneration(devicePause_, generation)
-        || optionalContainsInvalidatablePlaybackGeneration(manualPause_, generation);
+    return laneContainsGeneration(high_, generation) || laneContainsGeneration(ordered_, generation)
+        || laneContainsGeneration(auditions_, generation) || slotContainsGeneration(shutdown_, generation)
+        || slotContainsGeneration(devicePause_, generation)
+        || slotContainsGeneration(manualPause_, generation);
 }
 
-bool CommandQueue::empty() const
-{
+bool CommandQueue::empty() const {
     return size() == 0;
 }
 
-qsizetype CommandQueue::size() const
-{
+qsizetype CommandQueue::size() const {
     std::lock_guard lock(mutex_);
-    return qsizetype(high_.size() + ordered_.size() + auditions_.size()) + (shutdown_ ? 1 : 0)
-        + (devicePause_ ? 1 : 0) + (manualPause_ ? 1 : 0);
+    return static_cast<qsizetype>(high_.size() + ordered_.size() + auditions_.size())
+        + (shutdown_ ? 1 : 0) + (devicePause_ ? 1 : 0) + (manualPause_ ? 1 : 0);
 }
 
-bool CommandQueue::isShuttingDown() const
-{
+bool CommandQueue::isShuttingDown() const {
     std::lock_guard lock(mutex_);
     return shuttingDown_;
+}
+
+// --- Private helpers ---
+
+CommandQueue::Entry CommandQueue::makeEntry(AudioCommand command) {
+    return Entry{std::move(command), nextOrder_++};
+}
+
+EnqueueResult CommandQueue::pushBoundedLocked(std::deque<Entry>& lane, qsizetype capacity,
+                                              AudioCommand command) {
+    if (static_cast<qsizetype>(lane.size()) >= capacity) {
+        return rejectedResult(CommandError::QueueFull);
+    }
+    lane.push_back(makeEntry(std::move(command)));
+    return acceptedResult();
+}
+
+void CommandQueue::invalidateStalePlaybackLocked(quint64 generation,
+                                                 std::vector<AudioCommand>* invalidatedOut) {
+    minimumPlaybackGeneration_ = std::max(minimumPlaybackGeneration_, generation);
+    eraseStaleFromLane(high_, minimumPlaybackGeneration_, invalidatedOut);
+    eraseStaleFromLane(ordered_, minimumPlaybackGeneration_, invalidatedOut);
+    eraseStaleFromLane(auditions_, minimumPlaybackGeneration_, invalidatedOut);
+    resetStaleSlot(shutdown_, minimumPlaybackGeneration_, invalidatedOut);
+    resetStaleSlot(devicePause_, minimumPlaybackGeneration_, invalidatedOut);
+    resetStaleSlot(manualPause_, minimumPlaybackGeneration_, invalidatedOut);
+}
+
+std::optional<AudioCommand> CommandQueue::takeHighLocked() {
+    // Shutdown and device-change barriers always preempt ordinary high-priority commands
+    // so no stale playback work can touch a newly switched output route.
+    if (shutdown_) {
+        AudioCommand command = std::move(shutdown_->command);
+        shutdown_.reset();
+        return command;
+    }
+    if (devicePause_) {
+        AudioCommand command = std::move(devicePause_->command);
+        devicePause_.reset();
+        return command;
+    }
+
+    const bool hasOrdinaryHigh = !high_.empty();
+    const bool hasManualPause = manualPause_.has_value();
+    if (!hasOrdinaryHigh && !hasManualPause) {
+        return std::nullopt;
+    }
+
+    if (hasManualPause && (!hasOrdinaryHigh || manualPause_->order < high_.front().order)) {
+        AudioCommand command = std::move(manualPause_->command);
+        manualPause_.reset();
+        return command;
+    }
+
+    AudioCommand command = std::move(high_.front().command);
+    high_.pop_front();
+    return command;
 }
 
 } // namespace miacode::audio
