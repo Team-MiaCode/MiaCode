@@ -153,6 +153,32 @@ void testDenseSfxScheduling(SpecContext& spec, const QString& trackPath) {
                 "cancellation retires all callback storage before reuse");
 }
 
+void testSameFrameVoiceHandoff(SpecContext& spec, const QString& trackPath) {
+    BassMixer mixer;
+    BassVoice voice;
+    if (!mixer.openDecode() || !voice.open(AudioAsset::load(trackPath, false), mixer.handle(), false)) {
+        spec.expect(false, "the handoff test opens a shared voice");
+        return;
+    }
+
+    SfxScheduler scheduler;
+    {
+        const BassMixer::Lock lock(mixer);
+        spec.expect(voice.trigger(1.0), "the original voice starts before the handoff");
+        spec.expect(scheduler.installSyncsLocked(
+                        mixer, {0.0, 1.0, mixer.decodePosition(), mixer.bytesPerSecond()},
+                        {{0.020, &voice, true, true, 1.0, 0.0},
+                         {0.020 + 0.25 / kSampleRate, &voice, false, true, 1.0, 0.0}}),
+                    "the pause and trigger round to one scheduled frame");
+    }
+
+    std::vector<float> pcm(kBlockFrames * 2);
+    BASS_ChannelGetData(mixer.handle(), pcm.data(), static_cast<DWORD>(pcm.size() * sizeof(float)));
+    spec.expect(scheduler.triggeredActionCount() == 2 && voice.isPlaying()
+                    && std::abs(pcm[(kBlockFrames - 1) * 2]) > 0.01f,
+                "the new voice stays audible when two touchhold segments share a mixer frame");
+}
+
 void testResamplerSampleOffset(SpecContext& spec, const QString& trackPath) {
     const int immediateOnset = measureScheduledOnsetFrame(trackPath, 0.0);
     const int delayedOnset = measureScheduledOnsetFrame(trackPath, 0.020);
@@ -509,6 +535,7 @@ int main(int argc, char** argv) {
     }
 
     testDenseSfxScheduling(spec, trackPath);
+    testSameFrameVoiceHandoff(spec, trackPath);
     testResamplerSampleOffset(spec, trackPath);
     testLiveOutputWakeup(spec);
     testSessionTransportAndRecovery(spec, chartPath);

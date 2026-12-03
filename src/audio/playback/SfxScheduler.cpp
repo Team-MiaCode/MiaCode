@@ -1,6 +1,6 @@
 #include "audio/playback/SfxScheduler.h"
 
-#include "bass.h"
+#include <algorithm>
 
 namespace miacode::audio {
 namespace {
@@ -19,24 +19,40 @@ bool SfxScheduler::installSyncsLocked(BassMixer& mixer, const ClockMapping& cloc
     callbackError_.store(0, std::memory_order_release);
     mixer_ = &mixer;
 
-    // Populate all entries first so every SyncEntry address stays stable once callbacks are armed.
-    entries_.reserve(actions.size());
+    actions_.reserve(actions.size());
     for (const auto& action : actions) {
-        entries_.push_back({action, this, 0});
+        const quint64 position = action.chartSeconds <= clock.chartAnchor + kImmediateTriggerToleranceSeconds
+            ? clock.mixerAnchor
+            : clock.mixerBytePositionAt(action.chartSeconds);
+        actions_.push_back({position, action});
+    }
+    std::stable_sort(actions_.begin(), actions_.end(), [](const auto& left, const auto& right) {
+        return left.position < right.position;
+    });
+
+    // BASS may call separate syncs at the same frame in any order.
+    entries_.reserve(actions.size());
+    for (std::size_t begin = 0; begin < actions_.size();) {
+        std::size_t end = begin + 1;
+        while (end < actions_.size() && actions_[end].position == actions_[begin].position) {
+            ++end;
+        }
+        entries_.push_back({this, begin, end});
+        begin = end;
     }
 
     for (auto& entry : entries_) {
-        if (entry.action.chartSeconds <= clock.chartAnchor + kImmediateTriggerToleranceSeconds) {
-            if (!executeAction(entry.action)) {
+        const QWORD position = actions_[entry.begin].position;
+        if (position == clock.mixerAnchor) {
+            if (!executeActions(entry)) {
                 cancelLocked();
                 return false;
             }
             continue;
         }
 
-        const QWORD syncBytePosition = clock.mixerBytePositionAt(entry.action.chartSeconds);
         entry.syncHandle = BASS_ChannelSetSync(
-            mixer.handle(), BASS_SYNC_POS | BASS_SYNC_MIXTIME | BASS_SYNC_ONETIME, syncBytePosition,
+            mixer.handle(), BASS_SYNC_POS | BASS_SYNC_MIXTIME | BASS_SYNC_ONETIME, position,
             &SfxScheduler::handlePositionSync, &entry);
         if (entry.syncHandle == 0) {
             callbackError_.store(static_cast<int>(BASS_ErrorGetCode()), std::memory_order_release);
@@ -56,6 +72,7 @@ void SfxScheduler::cancelLocked() {
         }
     }
     entries_.clear();
+    actions_.clear();
     mixer_ = nullptr;
 }
 
@@ -71,6 +88,16 @@ void SfxScheduler::cancel() noexcept {
         // Invalid native mixer has no producer left; retire callback records anyway.
         cancelLocked();
     }
+}
+
+bool SfxScheduler::executeActions(const SyncEntry& entry) {
+    bool succeeded = true;
+    for (std::size_t index = entry.begin; index < entry.end; ++index) {
+        if (!executeAction(actions_[index].action)) {
+            succeeded = false;
+        }
+    }
+    return succeeded;
 }
 
 bool SfxScheduler::executeAction(const ScheduledVoiceAction& action) {
@@ -96,7 +123,7 @@ bool SfxScheduler::executeAction(const ScheduledVoiceAction& action) {
 
 void CALLBACK SfxScheduler::handlePositionSync(quint32, quint32, quint32, void* userData) {
     auto* entry = static_cast<SyncEntry*>(userData);
-    entry->owner->executeAction(entry->action);
+    entry->owner->executeActions(*entry);
 }
 
 } // namespace miacode::audio
