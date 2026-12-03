@@ -1,7 +1,7 @@
 #pragma once
 
 #include "export/video_export/VideoExportAudioBackend.h"
-#include "audio/bass/PreviewBassDeviceLease.h"
+#include "audio/bass/BassDevice.h"
 
 namespace miacode::video_export {
 
@@ -23,7 +23,7 @@ private:
     bool initializeBass(QString* errorMessage);
     void shutdownBass();
 
-    miacode::preview_audio::PreviewBassDeviceLease bassDeviceLease_;
+    miacode::audio::BassDevice bassDeviceLease_;
 };
 
 }  // namespace miacode::video_export

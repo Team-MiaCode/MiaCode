@@ -306,8 +306,8 @@ miacode_add_module(miacode_audio_bass
         src/audio/bass/OfflineAudioDecoder.h
         src/audio/bass/PreviewBassDefaultDevice.cpp
         src/audio/bass/PreviewBassDefaultDevice.h
-        src/audio/bass/PreviewBassDeviceLease.cpp
-        src/audio/bass/PreviewBassDeviceLease.h
+        src/audio/bass/BassDevice.cpp
+        src/audio/bass/BassDevice.h
         src/audio/bass/PreviewBassEmergencyPause.cpp
         src/audio/bass/PreviewBassEmergencyPause.h
     PUBLIC miacode_audio
