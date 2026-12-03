@@ -15,10 +15,10 @@ public:
     void drain(quint64 transactionId);
 
 private:
-    struct State;
-    std::unique_ptr<State> state_;
-    quint32 mixer_ = 0;
-    quint32 dsp_ = 0;
+    struct DspState;
+    std::unique_ptr<DspState> dspState_;
+    quint32 mixerHandle_ = 0;
+    quint32 dspHandle_ = 0;
 };
 
 } // namespace miacode::audio

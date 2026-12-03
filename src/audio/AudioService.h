@@ -55,7 +55,7 @@ public:
     };
 
     explicit AudioService(QObject* parent = nullptr);
-    explicit AudioService(miacode::audio::AudioOutputMode mode, QObject* parent = nullptr);
+    explicit AudioService(miacode::audio::AudioOutputMode outputMode, QObject* parent = nullptr);
     ~AudioService() override;
 
     AssetSubmission reloadAssets(const AudioSettings& settings);
@@ -79,7 +79,7 @@ public:
     PlaybackSubmission preparePlayback(double startSecond, bool resumeFromPause, double playbackRate);
     miacode::audio::WorkerPostResult commitPlayback();
     void cancelPreparedPlayback();
-    PauseSubmission requestManualPause(quint64 transactionId, double wallSecond);
+    PauseSubmission requestManualPause(quint64 transactionId, double hostChartSeconds);
     DevicePauseRequest requestDeviceChangePause(
         quint64 transactionId, quint64 deviceSequence, quint64 pauseToken, double pauseSecond);
     // Native device notifications use this path without touching QObject state.

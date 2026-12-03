@@ -43,7 +43,7 @@ private:
     struct Entry
     {
         AudioCommand command;
-        quint64 order = 0;
+        quint64 enqueueOrder = 0;
     };
 
     Entry makeEntry(AudioCommand command);
@@ -56,7 +56,7 @@ private:
     std::optional<Entry> shutdown_;
     std::optional<Entry> devicePause_;
     std::optional<Entry> manualPause_;
-    quint64 nextOrder_ = 1;
+    quint64 nextEnqueueOrder_ = 1;
     quint64 minimumPlaybackGeneration_ = 0;
     bool shuttingDown_ = false;
 };

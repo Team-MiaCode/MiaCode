@@ -52,16 +52,16 @@ public:
 
     bool outputAvailable() const
     {
-        return mixer_.valid();
+        return masterMixer_.isOpen();
     }
 
     void setChartPath(const QString& path);
-    void setBackgroundOffset(double seconds);
-    void setPlaybackRate(double rate);
-    void changePlaybackRate(double rate, double chartSecond);
+    void setBackgroundOffset(double offsetSeconds);
+    void setPlaybackRate(double playbackRate);
+    void changePlaybackRate(double playbackRate, double chartSecond);
     void applyLevels(const AudioSettings& settings);
-    void configureTimeline(
-        const QVector<TimelineNoteMarker>& notes, double playbackRate, const PreviewTimingSettings& timing);
+    void configureTimeline(const QVector<TimelineNoteMarker>& noteMarkers, double playbackRate,
+        const PreviewTimingSettings& timingSettings);
     void clearTimeline();
 
     void setPlaybackTransactionId(quint64 id)
@@ -69,20 +69,20 @@ public:
         transactionId_ = id;
     }
 
-    double preparePlayback(double second, bool resume, double rate);
+    double preparePlayback(double chartSeconds, bool resumeFromPause, double playbackRate);
     void commitPlayback();
     void cancelPreparedPlayback();
 
     double preparedPosition() const
     {
-        return positionSeconds_;
+        return chartPositionSeconds_;
     }
 
-    double startPlayback(double second, bool resume, double rate);
-    PausePreviewResult pausePlayback(std::optional<double> requestedSecond = std::nullopt);
-    double resumePlayback(std::optional<double> requestedSecond = std::nullopt);
-    double seekPlayback(double second, bool continuePlaying);
-    void resetPlayback(double second);
+    double startPlayback(double chartSeconds, bool resumeFromPause, double playbackRate);
+    PausePreviewResult pausePlayback(std::optional<double> requestedChartSeconds = std::nullopt);
+    double resumePlayback(std::optional<double> requestedChartSeconds = std::nullopt);
+    double seekPlayback(double chartSeconds, bool continuePlaying);
+    void resetPlayback(double chartSeconds);
 
     void clearPlayback()
     {
@@ -92,12 +92,12 @@ public:
     RetainedPlaybackMode retainedMode() const;
     RetainedBgmState retainedMusicState() const;
     double chartPosition() const;
-    void invalidateOutputDevice(std::optional<double> cutoffSeconds = std::nullopt);
+    void invalidateOutputDevice(std::optional<double> cutoffChartSeconds = std::nullopt);
     void setOutputDeviceId(const QString& id);
 
     QString activeOutputDeviceId() const
     {
-        return mixer_.deviceId();
+        return masterMixer_.deviceId();
     }
 
     qint64 lastCommitMonotonicNs() const
@@ -112,7 +112,7 @@ public:
 
     bool isMusicRunning() const
     {
-        return music_ && music_->running();
+        return musicVoice_ && musicVoice_->isPlaying();
     }
 
     double musicChartPosition() const;
@@ -124,51 +124,51 @@ public:
 private:
     struct CachedAsset
     {
-        QString stamp;
+        QString contentStamp;
         std::shared_ptr<const AudioAsset> asset;
     };
 
-    std::shared_ptr<const AudioAsset> asset(const QString& path, bool normalize);
+    std::shared_ptr<const AudioAsset> loadCachedAsset(const QString& path, bool normalize);
     void loadAssets();
     void drainDiagnostics();
     bool ensureOutput();
     void clearVoices();
     void applyGainsLocked();
     void rebuildProgram();
-    void repositionLocked(double second, bool preserveMusic);
-    void startLocked(bool includeCurrent);
-    void scheduleLocked(bool includeCurrent);
-    void restoreTouchholdLocked(double second);
-    double currentSecondLocked() const;
+    void setPositionLocked(double chartSeconds, bool preserveMusicPosition);
+    void startSourcesLocked(bool includeCurrentEvents);
+    void scheduleEventsLocked(bool includeCurrentEvents);
+    void restoreTouchholdAtLocked(double chartSeconds);
+    double currentChartSecondsLocked() const;
     void log(const QString& action, const QString& detail = {}) const;
-    BassVoice* voice(SoundKind kind) const;
+    BassVoice* soundVoice(SoundKind kind) const;
 
-    std::shared_ptr<BassOutputCutoff> cutoff_;
-    BassMixer mixer_;
-    std::array<std::unique_ptr<BassVoice>, kSoundCount> voices_;
-    std::unique_ptr<BassVoice> music_;
+    std::shared_ptr<BassOutputCutoff> outputCutoff_;
+    BassMixer masterMixer_;
+    std::array<std::unique_ptr<BassVoice>, kSoundCount> soundVoices_;
+    std::unique_ptr<BassVoice> musicVoice_;
     SfxScheduler scheduler_;
     AudioProgram program_;
-    QVector<TimelineNoteMarker> notes_;
-    AudioSettings settings_;
-    PreviewTimingSettings timing_;
+    QVector<TimelineNoteMarker> noteMarkers_;
+    AudioSettings audioSettings_;
+    PreviewTimingSettings timingSettings_;
     QHash<QString, CachedAsset> assetCache_;
     std::array<std::shared_ptr<const AudioAsset>, kSoundCount> soundAssets_;
     std::shared_ptr<const AudioAsset> musicAsset_;
     QString chartPath_;
-    QString trackPath_;
-    QString trackStamp_;
+    QString musicPath_;
+    QString musicContentStamp_;
     QString outputDeviceId_;
-    Phase phase_ = Phase::Stopped;
-    ClockMapping clock_;
-    double positionSeconds_ = 0.0;
+    Phase playbackPhase_ = Phase::Stopped;
+    ClockMapping clockMapping_;
+    double chartPositionSeconds_ = 0.0;
     // Host coordinate corresponding to the retained audio pause, before later navigation.
-    double pauseRequestSeconds_ = 0.0;
+    double hostPausePositionSeconds_ = 0.0;
     double playbackRate_ = 1.0;
     double backgroundOffsetSeconds_ = 0.0;
     OutputMode outputMode_ = OutputMode::Realtime;
     bool assetsLoaded_ = false;
-    bool includeCurrentOnCommit_ = true;
+    bool includeCurrentEventsOnCommit_ = true;
     quint64 transactionId_ = 0;
     quint64 continuityEpoch_ = 0;
     qint64 commitMonotonicNs_ = 0;

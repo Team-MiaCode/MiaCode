@@ -59,12 +59,12 @@ struct AudioThread::SessionSnapshot
 {
     QString engineId;
     QString activeOutputDeviceId;
-    bool ready = false;
+    bool outputAvailable = false;
     bool musicAvailable = false;
     bool musicRunning = false;
     double preparedSecond = 0.0;
     double authoritativeSecond = 0.0;
-    double backgroundSecond = 0.0;
+    double musicChartSeconds = 0.0;
     qint64 backgroundSampledAtNs = 0;
     RetainedPlaybackMode retainedMode = RetainedPlaybackMode::None;
     RetainedBgmState retainedMusicState = RetainedBgmState::NoneLoaded;
@@ -268,8 +268,8 @@ void AudioThread::run()
     std::unique_ptr<miacode::audio::PlaybackSession> session;
     try {
         session = std::make_unique<miacode::audio::PlaybackSession>(outputMode_, cutoff_);
-        const SessionSnapshot sessionState = captureSessionSnapshot(*session);
-        publishSessionLifecycle(WorkerLifecycle::Ready, sessionState);
+        const SessionSnapshot sessionSnapshot = captureSessionSnapshot(*session);
+        publishSessionLifecycle(WorkerLifecycle::Ready, sessionSnapshot);
     } catch (const std::exception& error) {
         session.reset();
         publishLifecycle(WorkerLifecycle::Degraded, CommandError::EngineUnavailable, exceptionDetail(error));
@@ -398,9 +398,9 @@ void AudioThread::execute(
             deliverCompletion(completion);
         } else if (completion.success && session != nullptr) {
             try {
-                const SessionSnapshot sessionState = captureSessionSnapshot(*session);
+                const SessionSnapshot sessionSnapshot = captureSessionSnapshot(*session);
                 completion.executionDurationNs = steadyNowNs() - startedAtNs;
-                finishCompletion(completion, &sessionState, WorkerLifecycle::Ready, true);
+                finishCompletion(completion, &sessionSnapshot, WorkerLifecycle::Ready, true);
             } catch (const std::exception& error) {
                 completion.success = false;
                 completion.error = CommandError::EngineFailure;
@@ -516,7 +516,7 @@ void AudioThread::execute(
             break;
         case CommandKind::ConfigureTimeline: {
             const auto& request = command.request<TimelineRequest>();
-            session->configureTimeline(request.notes, request.playbackRate, request.timing);
+            session->configureTimeline(request.noteMarkers, request.playbackRate, request.timingSettings);
             break;
         }
         case CommandKind::ClearTimeline:
@@ -584,9 +584,9 @@ void AudioThread::execute(
             return;
         }
         completion.audioEngineUnavailable = !session->outputAvailable();
-        const SessionSnapshot sessionState = captureSessionSnapshot(*session);
+        const SessionSnapshot sessionSnapshot = captureSessionSnapshot(*session);
         completion.executionDurationNs = steadyNowNs() - startedAtNs;
-        finishCompletion(completion, &sessionState, std::nullopt, policy.usesAssetGeneration);
+        finishCompletion(completion, &sessionSnapshot, std::nullopt, policy.usesAssetGeneration);
     } catch (const std::exception& error) {
         const int nativeErrorCode = session->nativeErrorCode();
         recordFirstSessionFailure(exceptionDetail(error), nativeErrorCode);
@@ -668,12 +668,12 @@ AudioThread::SessionSnapshot AudioThread::captureSessionSnapshot(
     SessionSnapshot state;
     state.engineId = session.engineId();
     state.activeOutputDeviceId = session.activeOutputDeviceId();
-    state.ready = session.outputAvailable();
+    state.outputAvailable = session.outputAvailable();
     state.musicAvailable = session.hasMusic();
     state.musicRunning = session.isMusicRunning();
     state.preparedSecond = session.preparedPosition();
     state.authoritativeSecond = session.chartPosition();
-    state.backgroundSecond = session.musicChartPosition();
+    state.musicChartSeconds = session.musicChartPosition();
     state.backgroundSampledAtNs = steadyNowNs();
     state.retainedMode = session.retainedMode();
     state.retainedMusicState = session.retainedMusicState();
@@ -683,13 +683,13 @@ AudioThread::SessionSnapshot AudioThread::captureSessionSnapshot(
 void AudioThread::sampleHealth(miacode::audio::PlaybackSession& session, RuntimeState& state)
 {
     AudioHealthSample sample;
-    SessionSnapshot sessionState;
+    SessionSnapshot sessionSnapshot;
     try {
         sample = session.sampleHealth();
-        sessionState = captureSessionSnapshot(session);
+        sessionSnapshot = captureSessionSnapshot(session);
     } catch (...) {
         session.invalidateOutputDevice();
-        sessionState = captureSessionSnapshot(session);
+        sessionSnapshot = captureSessionSnapshot(session);
         sample.sampledAtMs = steadyNowNs() / 1000000;
     }
 
@@ -702,22 +702,22 @@ void AudioThread::sampleHealth(miacode::audio::PlaybackSession& session, Runtime
         sample.sequence = nextSnapshotSequence(snapshot_.healthSample.sequence);
         snapshot_.sequence = nextSnapshotSequence(snapshot_.sequence);
         snapshot_.healthSample = sample;
-        if (snapshot_.outputAvailable && !sessionState.ready) {
+        if (snapshot_.outputAvailable && !sessionSnapshot.outputAvailable) {
             snapshot_.lastError = CommandError::EngineFailure;
             snapshot_.lastSuccess = false;
             snapshot_.nativeErrorCode = session.nativeErrorCode();
             snapshot_.detail = QStringLiteral("audio output invalidated during health recovery");
         }
-        snapshot_.outputAvailable = sessionState.ready;
-        snapshot_.activeOutputDeviceId = sessionState.activeOutputDeviceId;
-        snapshot_.musicAvailable = sessionState.musicAvailable;
-        snapshot_.preparedSecond = sessionState.preparedSecond;
-        snapshot_.retainedMode = sessionState.retainedMode;
-        snapshot_.retainedMusicState = sessionState.retainedMusicState;
-        snapshot_.authoritativeSecond = sessionState.authoritativeSecond;
-        snapshot_.musicChartPosition = sessionState.backgroundSecond;
-        snapshot_.backgroundSampledAtNs = sessionState.backgroundSampledAtNs;
-        snapshot_.musicRunning = sessionState.musicRunning;
+        snapshot_.outputAvailable = sessionSnapshot.outputAvailable;
+        snapshot_.activeOutputDeviceId = sessionSnapshot.activeOutputDeviceId;
+        snapshot_.musicAvailable = sessionSnapshot.musicAvailable;
+        snapshot_.preparedSecond = sessionSnapshot.preparedSecond;
+        snapshot_.retainedMode = sessionSnapshot.retainedMode;
+        snapshot_.retainedMusicState = sessionSnapshot.retainedMusicState;
+        snapshot_.authoritativeSecond = sessionSnapshot.authoritativeSecond;
+        snapshot_.musicChartPosition = sessionSnapshot.musicChartSeconds;
+        snapshot_.backgroundSampledAtNs = sessionSnapshot.backgroundSampledAtNs;
+        snapshot_.musicRunning = sessionSnapshot.musicRunning;
         snapshot_.workerThreadId = workerThreadId_.load(std::memory_order_acquire);
         publishedSnapshot = snapshot_;
     }
@@ -805,7 +805,7 @@ bool AudioThread::publishAssetLifecycleIfCurrent(WorkerLifecycle lifecycle, cons
 }
 
 void AudioThread::publishSessionLifecycle(
-    WorkerLifecycle lifecycle, const SessionSnapshot& sessionState, const CommandIdentity* identity)
+    WorkerLifecycle lifecycle, const SessionSnapshot& sessionSnapshot, const CommandIdentity* identity)
 {
     AudioSnapshot publishedSnapshot;
     {
@@ -817,17 +817,17 @@ void AudioThread::publishSessionLifecycle(
         }
         snapshot_.lastError = CommandError::None;
         snapshot_.lastSuccess = true;
-        snapshot_.outputAvailable = sessionState.ready;
-        snapshot_.musicAvailable = sessionState.musicAvailable;
-        snapshot_.musicRunning = sessionState.musicRunning;
-        snapshot_.preparedSecond = sessionState.preparedSecond;
-        snapshot_.authoritativeSecond = sessionState.authoritativeSecond;
-        snapshot_.musicChartPosition = sessionState.backgroundSecond;
-        snapshot_.backgroundSampledAtNs = sessionState.backgroundSampledAtNs;
-        snapshot_.retainedMode = sessionState.retainedMode;
-        snapshot_.retainedMusicState = sessionState.retainedMusicState;
-        snapshot_.engineId = sessionState.engineId;
-        snapshot_.activeOutputDeviceId = sessionState.activeOutputDeviceId;
+        snapshot_.outputAvailable = sessionSnapshot.outputAvailable;
+        snapshot_.musicAvailable = sessionSnapshot.musicAvailable;
+        snapshot_.musicRunning = sessionSnapshot.musicRunning;
+        snapshot_.preparedSecond = sessionSnapshot.preparedSecond;
+        snapshot_.authoritativeSecond = sessionSnapshot.authoritativeSecond;
+        snapshot_.musicChartPosition = sessionSnapshot.musicChartSeconds;
+        snapshot_.backgroundSampledAtNs = sessionSnapshot.backgroundSampledAtNs;
+        snapshot_.retainedMode = sessionSnapshot.retainedMode;
+        snapshot_.retainedMusicState = sessionSnapshot.retainedMusicState;
+        snapshot_.engineId = sessionSnapshot.engineId;
+        snapshot_.activeOutputDeviceId = sessionSnapshot.activeOutputDeviceId;
         snapshot_.detail.clear();
         snapshot_.nativeErrorCode = 0;
         snapshot_.workerThreadId = workerThreadId_.load(std::memory_order_acquire);
@@ -837,7 +837,7 @@ void AudioThread::publishSessionLifecycle(
     deliverSnapshot(publishedSnapshot);
 }
 
-bool AudioThread::publishCompletion(const AudioCompletion& completion, const SessionSnapshot* sessionState,
+bool AudioThread::publishCompletion(const AudioCompletion& completion, const SessionSnapshot* sessionSnapshot,
     std::optional<WorkerLifecycle> lifecycle, bool requireCurrentAssetGeneration)
 {
     AudioSnapshot publishedSnapshot;
@@ -851,7 +851,7 @@ bool AudioThread::publishCompletion(const AudioCompletion& completion, const Ses
         }
         std::lock_guard lock(snapshotMutex_);
         const bool preserveDegradedCause = snapshot_.lifecycle == WorkerLifecycle::Degraded
-            && completion.success && !lifecycle.has_value() && sessionState == nullptr;
+            && completion.success && !lifecycle.has_value() && sessionSnapshot == nullptr;
         const CommandIdentity previousIdentity = snapshot_.identity;
         snapshot_.sequence = nextSnapshotSequence(snapshot_.sequence);
         snapshot_.identity = completion.identity;
@@ -872,29 +872,30 @@ bool AudioThread::publishCompletion(const AudioCompletion& completion, const Ses
         }
         snapshot_.lastValue = completion.value;
         snapshot_.workerThreadId = completion.workerThreadId;
-        if (sessionState != nullptr) {
+        if (sessionSnapshot != nullptr) {
             // Preserve the anchor timestamp while BASS reports the same mixer block
             // so high-frequency tick completions do not reset extrapolation back to zero.
-            const bool keepBackgroundSampleTimestamp = snapshot_.musicRunning && sessionState->musicRunning
+            const bool keepBackgroundSampleTimestamp = snapshot_.musicRunning && sessionSnapshot->musicRunning
                 && previousIdentity.generation == completion.identity.generation
                 && previousIdentity.assetGeneration == completion.identity.assetGeneration
                 && previousIdentity.transactionId == completion.identity.transactionId
                 && snapshot_.backgroundSampledAtNs > 0 && std::isfinite(snapshot_.musicChartPosition)
-                && std::isfinite(sessionState->backgroundSecond)
-                && std::abs(snapshot_.musicChartPosition - sessionState->backgroundSecond) <= 1e-6;
-            snapshot_.engineId = sessionState->engineId;
-            snapshot_.activeOutputDeviceId = sessionState->activeOutputDeviceId;
-            snapshot_.outputAvailable = snapshot_.lifecycle == WorkerLifecycle::Ready && sessionState->ready;
-            snapshot_.musicAvailable = sessionState->musicAvailable;
-            snapshot_.musicRunning = sessionState->musicRunning;
-            snapshot_.preparedSecond = sessionState->preparedSecond;
-            snapshot_.authoritativeSecond = sessionState->authoritativeSecond;
-            snapshot_.musicChartPosition = sessionState->backgroundSecond;
+                && std::isfinite(sessionSnapshot->musicChartSeconds)
+                && std::abs(snapshot_.musicChartPosition - sessionSnapshot->musicChartSeconds) <= 1e-6;
+            snapshot_.engineId = sessionSnapshot->engineId;
+            snapshot_.activeOutputDeviceId = sessionSnapshot->activeOutputDeviceId;
+            snapshot_.outputAvailable =
+                snapshot_.lifecycle == WorkerLifecycle::Ready && sessionSnapshot->outputAvailable;
+            snapshot_.musicAvailable = sessionSnapshot->musicAvailable;
+            snapshot_.musicRunning = sessionSnapshot->musicRunning;
+            snapshot_.preparedSecond = sessionSnapshot->preparedSecond;
+            snapshot_.authoritativeSecond = sessionSnapshot->authoritativeSecond;
+            snapshot_.musicChartPosition = sessionSnapshot->musicChartSeconds;
             if (!keepBackgroundSampleTimestamp) {
-                snapshot_.backgroundSampledAtNs = sessionState->backgroundSampledAtNs;
+                snapshot_.backgroundSampledAtNs = sessionSnapshot->backgroundSampledAtNs;
             }
-            snapshot_.retainedMode = sessionState->retainedMode;
-            snapshot_.retainedMusicState = sessionState->retainedMusicState;
+            snapshot_.retainedMode = sessionSnapshot->retainedMode;
+            snapshot_.retainedMusicState = sessionSnapshot->retainedMusicState;
         }
         publishedSnapshot = snapshot_;
     }
@@ -906,10 +907,10 @@ bool AudioThread::publishCompletion(const AudioCompletion& completion, const Ses
     return true;
 }
 
-void AudioThread::finishCompletion(AudioCompletion completion, const SessionSnapshot* sessionState,
+void AudioThread::finishCompletion(AudioCompletion completion, const SessionSnapshot* sessionSnapshot,
     std::optional<WorkerLifecycle> lifecycle, bool requireCurrentAssetGeneration)
 {
-    if (publishCompletion(completion, sessionState, lifecycle, requireCurrentAssetGeneration)) {
+    if (publishCompletion(completion, sessionSnapshot, lifecycle, requireCurrentAssetGeneration)) {
         return;
     }
     completion.error = CommandError::Stale;
