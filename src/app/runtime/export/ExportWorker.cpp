@@ -8,7 +8,7 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
@@ -16,7 +16,7 @@
 #include "common/FileWriteFailure.h"
 #include "common/GpuDevicePolicy.h"
 #include "common/OperationLog.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "export/video_export/VideoExportController.h"
 #include "export/video_export/VideoExportRuntimePolicy.h"

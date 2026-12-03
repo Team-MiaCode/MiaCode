@@ -1,7 +1,7 @@
 #include "export/video_export/VideoExportController.h"
 #include "export/video_export/VideoExportGif.h"
 
-#include "export/video_export/BassExportAudioBackend.h"
+#include "audio/offline/OfflineAudioRenderer.h"
 #include "export/video_export/RawVideoPipeTransport.h"
 #include "export/video_export/VideoExportAudioRenderPlan.h"
 #include "export/video_export/VideoExportQuickRenderBackend.h"
@@ -14,7 +14,7 @@
 #include "common/OperationLog.h"
 #include "common/DebugOptions.h"
 #include "core/video/LayoutRingConfig.h"
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/scene/PreviewSfxAssets.h"
 #include "core/scene/PreviewSceneGeometry.h"
@@ -604,32 +604,23 @@ VideoExportResult VideoExportController::exportPreparedTask(
 
     const QString mixedAudioWavPath = QDir(tempDir.path()).filePath(QStringLiteral("export_audio.wav"));
     QString audioBackendError;
-    std::unique_ptr<miacode::video_export::VideoExportAudioBackend> audioBackend =
-        createExportAudioBackend(&audioBackendError);
-    if (!audioBackend) {
-        result.message = QStringLiteral("Unable to select export audio backend.");
-        result.details = withExportLogPath(audioBackendError);
-        appendVideoExportLog(QStringLiteral("fail_audio_backend_select"), audioBackendError);
-        return result;
-    }
-    appendVideoExportLog(
-        QStringLiteral("audio_backend_select"),
-        QStringLiteral("backend=%1 path=%2").arg(audioBackend->backendId(), mixedAudioWavPath));
+    miacode::audio::OfflineAudioRenderer audioRenderer;
+    appendVideoExportLog(QStringLiteral("audio_mix_begin"), mixedAudioWavPath);
     QElapsedTimer audioMixTimer;
     audioMixTimer.start();
-    if (!audioBackend->renderMixedTrackToWav(audioRenderPlan, mixedAudioWavPath, &audioBackendError)) {
+    if (!audioRenderer.renderToWav(miacode::video_export::offlineMixPlan(audioRenderPlan), mixedAudioWavPath, &audioBackendError)) {
         result.message = QStringLiteral("Unable to generate mixed export audio track.");
         result.details = withExportLogPath(audioBackendError);
         appendVideoExportLog(
             QStringLiteral("fail_audio_mix"),
             QStringLiteral("backend=%1 output=%2 error=%3")
-                .arg(audioBackend->backendId(), mixedAudioWavPath, audioBackendError));
+                .arg(QStringLiteral("bass"), mixedAudioWavPath, audioBackendError));
         return result;
     }
     appendVideoExportLog(
         QStringLiteral("audio_mix_ok"),
         QStringLiteral("backend=%1 output=%2 elapsedMs=%3")
-            .arg(audioBackend->backendId(), mixedAudioWavPath)
+            .arg(QStringLiteral("bass"), mixedAudioWavPath)
             .arg(audioMixTimer.elapsed()));
     const qint64 audioMixElapsedMs = audioMixTimer.elapsed();
 

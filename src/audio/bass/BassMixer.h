@@ -1,14 +1,14 @@
 #pragma once
 
 #include "audio/bass/BassDevice.h"
-#include "audio/PreviewAudioOutputDevice.h"
+#include "audio/devices/OutputDevice.h"
 
 #include <QString>
 #include <QVector>
 
 namespace miacode::audio {
 
-QVector<preview_audio::PreviewAudioOutputDeviceInfo> bassOutputDevices();
+QVector<miacode::audio::OutputDeviceInfo> bassOutputDevices();
 
 class BassMixer final
 {

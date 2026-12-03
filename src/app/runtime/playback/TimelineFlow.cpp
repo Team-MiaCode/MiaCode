@@ -6,8 +6,8 @@
 #include "app/services/ApplicationServices.h"
 #include "app/services/LatencyEngine.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
-#include "audio/bass/OfflineAudioDecoder.h"
+#include "audio/AudioService.h"
+#include "audio/decode/AudioDecoder.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/platform/PlatformDiagnostics.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
@@ -20,7 +20,7 @@
 #include "common/ProcessDiagnostics.h"
 #include "common/DebugOptions.h"
 #include "core/video/PreviewInteractionConfig.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
 #include "core/scene/PreviewProgressStatsCache.h"
@@ -248,8 +248,8 @@ void miacode::runtime::PlaybackCoordinator::cachePreviewFollowBinding(
 
 void miacode::runtime::PlaybackCoordinator::resetPreviewTrackTimelineOffsets()
 {
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->setBackgroundTrackOffsetSeconds(0.0);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->setBackgroundOffset(0.0);
     }
     resetPreviewStageMediaRouteTimelineOffset();
 }
@@ -603,7 +603,7 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
         preferences_.loadProjectRenderState();
         // Rebind the project-scoped mixer BEFORE the SFX reload / level
         // dispatch below, so the new chart's volumes are the ones handed to
-        // reloadAssetsForChart and applyPreviewAudioSettingsToRuntime rather
+        // loadChart and applyPreviewAudioSettingsToRuntime rather
         // than the outgoing chart's.
         preview_.loadProjectAudioPreferences();
     }
@@ -611,13 +611,13 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
     if (state_.scene_ != nullptr) {
         state_.scene_->setPlayheadSeconds(state_.pauseSecond_, false);
     }
-    if (state_.previewSfxRuntime_ != nullptr && pathChanged) {
+    if (state_.audioService_ != nullptr && pathChanged) {
         // The next warm-up result submits one atomic path+asset reload. Mark
         // the old chart's completed (or pending) assets unusable immediately
         // so an early Play cannot start them while that preload is queued.
-        state_.previewSfxRuntimePrepared_ = false;
-        state_.previewSfxRuntimePreparationAssetGeneration_ = 0;
-        state_.previewSfxRuntimePreparationSequence_ = 0;
+        state_.audioServicePrepared_ = false;
+        state_.audioServicePreparationAssetGeneration_ = 0;
+        state_.audioServicePreparationSequence_ = 0;
     }
     preview_.applyPreviewAudioSettingsToRuntime();
     if (!suppressImmediateRefresh) {
@@ -728,7 +728,7 @@ void miacode::runtime::PlaybackCoordinator::onTimelineCenterNavigateRequested(do
         || elapsedMs >= kPreviewScrubRenderIntervalMs;
     if (shouldRenderNow) {
         preview_.ensurePreviewStageMediaRouteInitialized();
-        ensurePreviewSfxRuntimePrepared(state_);
+        ensureAudioServicePrepared(state_);
         requestPausedPreviewSeek(clampedSecond, false, false, false);
         state_.previewScrubRenderElapsed_.restart();
     } else {
@@ -830,8 +830,8 @@ void miacode::runtime::PlaybackCoordinator::applyLatestTimelinePreviewStateToPau
     miacode::diag::MemoryStageScope memScope("preview/mem_stage", "preview_state_push");
     const bool noteMarkersChanged = state_.timeline_.latestTimelineNoteMarkerSignature_ != state_.lastPreviewNoteMarkerSignature_;
     bool audioPausedStateAccepted = true;
-    if (state_.previewSfxRuntime_ != nullptr) {
-        audioPausedStateAccepted = state_.previewSfxRuntime_->applyPausedPreviewState(
+    if (state_.audioService_ != nullptr) {
+        audioPausedStateAccepted = state_.audioService_->applyPausedState(
             state_.timeline_.latestTimelineNoteMarkers_,
             noteMarkersChanged,
             state_.pauseSecond_,

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 #include "core/scene/PreviewSfxTimeline.h"
 
 #include <array>
@@ -29,7 +29,7 @@ struct AudioProgram {
     QVector<SoundEvent> events;
     QVector<preview_sfx_timeline::TouchholdOwnershipSegment> touchholdSegments;
     static AudioProgram compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
-                                const PreviewTimingSettings& timing, const PreviewAudioSettings& mix);
+                                const PreviewTimingSettings& timing, const AudioSettings& mix);
 };
 
 }  // namespace miacode::audio

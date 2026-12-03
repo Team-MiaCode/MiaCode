@@ -6,8 +6,8 @@
 #include "app/runtime/document/DocumentSessionHost.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/PreviewAudioDeviceWatcher.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/devices/OutputDeviceMonitor.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/services/PreferenceDocument.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
@@ -179,14 +179,14 @@ void miacode::runtime::EditorHost::loadPortableState()
     // Re-apply the restored bottom-tabs divider height. The constructor already
     session_.refreshPreviewFrameRateTimers();
     session_.applyPreviewStageMediaRoutePlaybackRate(state_.previewPlaybackRate_, "editor_display_apply_settings");
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->setBackgroundTrackPlaybackRate(state_.previewPlaybackRate_);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->setPlaybackRate(state_.previewPlaybackRate_);
     }
 }
 
 void miacode::runtime::EditorHost::resetPortablePreviewSettingsToDefaults()
 {
-    state_.softwarePreviewAudioSettings_ = PreviewAudioSettings();
+    state_.softwarePreviewAudioSettings_ = AudioSettings();
     state_.previewAudioSettings_ = state_.softwarePreviewAudioSettings_;
     state_.softwarePreviewTimingSettings_ = PreviewTimingSettings();
     state_.previewTimingSettings_ = state_.softwarePreviewTimingSettings_;
@@ -498,9 +498,9 @@ void miacode::runtime::EditorHost::applyPortablePreviewSettings(const QJsonObjec
     state_.previewCanvasAspectRatio_ = 1.0;
     state_.previewAutoRestoreSquareAfterExport_ = false;
     if (preview.value("audio").isObject()) {
-        state_.softwarePreviewAudioSettings_ = PreviewAudioSettings::fromJson(preview.value("audio").toObject());
+        state_.softwarePreviewAudioSettings_ = AudioSettings::fromJson(preview.value("audio").toObject());
     } else {
-        state_.softwarePreviewAudioSettings_ = PreviewAudioSettings::fromJson(preview);
+        state_.softwarePreviewAudioSettings_ = AudioSettings::fromJson(preview);
     }
     state_.softwarePreviewAudioSettings_.normalize();
     state_.breakSlideTailCheerMutedPreference_ = resolveBreakSlideTailCheerMutedPreference(preview);
@@ -508,14 +508,14 @@ void miacode::runtime::EditorHost::applyPortablePreviewSettings(const QJsonObjec
         state_.softwarePreviewAudioSettings_, state_.breakSlideTailCheerMutedPreference_);
     state_.previewAudioSettings_ = state_.softwarePreviewAudioSettings_;
     state_.audioOutputDeviceIdPreference_ = preview.value("audio_output_device_id").toString().trimmed();
-    if (state_.previewAudioDeviceWatcher_ != nullptr) {
-        state_.previewAudioDeviceWatcher_->setOutputRoutingPolicy(
+    if (state_.outputDeviceMonitor_ != nullptr) {
+        state_.outputDeviceMonitor_->setOutputRoutingPolicy(
             state_.audioOutputDeviceIdPreference_,
-            state_.previewSfxRuntime_ != nullptr ? state_.previewSfxRuntime_->activeOutputDeviceId()
+            state_.audioService_ != nullptr ? state_.audioService_->activeOutputDeviceId()
                                                  : QString());
     }
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->setOutputDeviceId(state_.audioOutputDeviceIdPreference_);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->setOutputDeviceId(state_.audioOutputDeviceIdPreference_);
     }
     state_.softwarePreviewTimingSettings_ = PreviewTimingSettings::fromJson(preview.value("timing").toObject());
     state_.softwarePreviewTimingSettings_.normalize();
@@ -672,7 +672,7 @@ void miacode::runtime::EditorHost::savePortableState() const
     preview.insert("swap_side_panels", state_.workspacePanelsSwapped_);
     preview.insert("canvas_aspect_ratio", 1.0);
     preview.insert("auto_restore_square_after_export", false);
-    PreviewAudioSettings storedAudio = previewAudioSettingsWithBreakSlideTailCheerPreference(
+    AudioSettings storedAudio = previewAudioSettingsWithBreakSlideTailCheerPreference(
         state_.softwarePreviewAudioSettings_, state_.breakSlideTailCheerMutedPreference_);
     preview.insert("audio", storedAudio.toJson());
     preview.insert("break_slide_tail_cheer_muted", state_.breakSlideTailCheerMutedPreference_);

@@ -3,7 +3,7 @@
 #include "app/runtime/Shared.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -398,7 +398,7 @@ void miacode::runtime::PlaybackCoordinator::advanceFixedIntervalGateAfterPresent
                         .arg(previewCanvasUsesFramePreparationPacing() ? QStringLiteral("prepare") : QStringLiteral("present"))
                         .arg(static_cast<double>(sinceLastNs) / 1000000.0, 0, 'f', 3)
                         .arg(static_cast<double>(targetIntervalNs) / 1000000.0, 0, 'f', 3)
-                        .arg(state_.previewSfxRuntime_ != nullptr
+                        .arg(state_.audioService_ != nullptr
                             ? QStringLiteral("audio")
                             : QStringLiteral("elapsed_fallback"))
                 );

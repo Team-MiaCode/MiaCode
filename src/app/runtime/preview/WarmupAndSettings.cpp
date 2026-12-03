@@ -2,8 +2,8 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/Shared.h"
 
-#include "audio/PreviewAudioDeviceWatcher.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/devices/OutputDeviceMonitor.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -109,9 +109,9 @@ void warmupFileIntoOsCache(const QString& path, qint64 maxBytes = -1)
 }  // namespace
 
 
-void miacode::runtime::StageMediaHost::ensurePreviewSfxRuntimePrepared()
+void miacode::runtime::StageMediaHost::ensureAudioServicePrepared()
 {
-    miacode::runtime::shared::ensurePreviewSfxRuntimePrepared(state_);
+    miacode::runtime::shared::ensureAudioServicePrepared(state_);
 }
 
 void miacode::runtime::StageMediaHost::schedulePreviewSubsystemWarmup()
@@ -120,7 +120,7 @@ void miacode::runtime::StageMediaHost::schedulePreviewSubsystemWarmup()
         return;
     }
     const quint64 generation = ++state_.previewWarmupGeneration_;
-    PreviewAudioSettings audioSettingsSnapshot = state_.previewAudioSettings_;
+    AudioSettings audioSettingsSnapshot = state_.previewAudioSettings_;
     audioSettingsSnapshot.normalize();
     const QString chartPathSnapshot = state_.currentFilePath_;
     const QString trackPathSnapshot = state_.lastTrackPath_;
@@ -192,7 +192,7 @@ void miacode::runtime::StageMediaHost::schedulePreviewSfxWarmup(
     quint64 generation,
     const QString& chartPathSnapshot,
     const QString& trackPathSnapshot,
-    const PreviewAudioSettings& audioSettingsSnapshot,
+    const AudioSettings& audioSettingsSnapshot,
     double playbackRateSnapshot)
 {
     Q_UNUSED(audioSettingsSnapshot);
@@ -269,26 +269,26 @@ void miacode::runtime::StageMediaHost::applyPreviewSfxWarmupResult(
     state_.previewSfxWarmupTrackPath_ = trackPath;
     state_.previewSfxWarmupSfxDir_ = sfxDir;
     appendStartupTimingStage("mainwindow/preview_sfx_data_warmup", workerElapsedMs, workerElapsedMs);
-    if (state_.previewSfxRuntime_ == nullptr
-        || state_.previewSfxRuntimePrepared_
-        || state_.previewSfxRuntimePreparationSequence_ != 0
-        || state_.previewSfxRuntime_->isDeviceCutoffActive()
+    if (state_.audioService_ == nullptr
+        || state_.audioServicePrepared_
+        || state_.audioServicePreparationSequence_ != 0
+        || state_.audioService_->isDeviceCutoffActive()
         || chartPath != state_.currentFilePath_) {
         return;
     }
     QElapsedTimer preloadTimer;
     preloadTimer.start();
-    const QtPreviewSfxRuntime::AssetSubmission reload =
-        state_.previewSfxRuntime_->reloadAssetsForChartWithWarmupPaths(
-            chartPath, trackPath, sfxDir, state_.previewAudioSettings_);
-    state_.previewSfxRuntimePrepared_ = false;
-    state_.previewSfxRuntimePreparationAssetGeneration_ = reload.post.accepted
+    const AudioService::AssetSubmission reload =
+        state_.audioService_->loadChart(
+            chartPath, state_.previewAudioSettings_);
+    state_.audioServicePrepared_ = false;
+    state_.audioServicePreparationAssetGeneration_ = reload.post.accepted
         ? reload.identity.assetGeneration
         : 0;
-    state_.previewSfxRuntimePreparationSequence_ = reload.post.accepted
+    state_.audioServicePreparationSequence_ = reload.post.accepted
         ? reload.identity.sequence
         : 0;
-    state_.previewSfxRuntime_->setBackgroundTrackPlaybackRate(state_.previewPlaybackRate_);
+    state_.audioService_->setPlaybackRate(state_.previewPlaybackRate_);
     const qint64 preloadElapsedMs = preloadTimer.elapsed();
     appendStartupTimingStage(
         "mainwindow/preview_sfx_runtime_preload_queued",
@@ -408,7 +408,7 @@ void miacode::runtime::StageMediaHost::setTouchPadAuthoringCtrlHoldActive(bool a
     applyEffectivePreviewOutlineVariantToCanvas();
 }
 
-void Session::applyPreviewAudioSettingsFromUi(const PreviewAudioSettings& settings)
+void Session::applyPreviewAudioSettingsFromUi(const AudioSettings& settings)
 {
     state_.previewAudioSettings_ = settings;
     state_.previewAudioSettings_.normalize();
@@ -455,11 +455,11 @@ void Session::setPreferredAudioOutputDeviceId(const QString& deviceId)
     }
     state_.audioOutputDeviceIdPreference_ = trimmed;
     savePortableState();
-    if (state_.previewAudioDeviceWatcher_ != nullptr) {
-        state_.previewAudioDeviceWatcher_->setOutputRoutingPolicy(trimmed, QString());
+    if (state_.outputDeviceMonitor_ != nullptr) {
+        state_.outputDeviceMonitor_->setOutputRoutingPolicy(trimmed, QString());
     }
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->setOutputDeviceId(trimmed);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->setOutputDeviceId(trimmed);
     }
 }
 
@@ -821,7 +821,7 @@ void miacode::runtime::StageMediaHost::applyPreviewAudioSettingsToRuntime()
 {
     state_.previewAudioSettings_.normalize();
     applyPreviewStageMediaRoutePlaybackRate(state_.previewPlaybackRate_, "preview_audio_settings");
-    if (state_.previewSfxRuntime_ == nullptr) {
+    if (state_.audioService_ == nullptr) {
         return;
     }
     // Single level-dispatch entry. The runtime's SFX/track levels are a PURE
@@ -841,12 +841,12 @@ void miacode::runtime::StageMediaHost::applyPreviewAudioSettingsToRuntime()
     // plays from the chosen segment with note SFX silent, on the intro's fade.
     auto* sandbox = session_.latencySandboxController();
     const bool latencyAudition = sandbox != nullptr && sandbox->isOnPage();
-    const PreviewAudioSettings levels = latencyAudition
+    const AudioSettings levels = latencyAudition
         ? makePreviewLatencyAuditionLevels(state_.previewAudioSettings_, sandbox->sfxVolumePercent())
         : state_.exportIntroPvSegmentActive_
               ? makePreviewIntroSegmentLevels(state_.previewAudioSettings_, state_.exportIntroPvSegmentTrackGain_)
               : state_.previewAudioSettings_;
-    state_.previewSfxRuntime_->applyLevels(levels);
+    state_.audioService_->applyLevels(levels);
 }
 
 void miacode::runtime::StageMediaHost::loadProjectAudioPreferences()
@@ -867,8 +867,8 @@ void miacode::runtime::StageMediaHost::loadProjectAudioPreferences()
     // save it), instead of being thrown away in favor of the preset.
     const bool adoptSessionMixer =
         !projectHasStoredMixer && state_.previewAudioSettingsEditedWithoutProject_;
-    PreviewAudioSettings loaded = projectHasStoredMixer
-        ? PreviewAudioSettings::fromJson(storedAudio.toObject())
+    AudioSettings loaded = projectHasStoredMixer
+        ? AudioSettings::fromJson(storedAudio.toObject())
         : (adoptSessionMixer ? state_.previewAudioSettings_ : state_.softwarePreviewAudioSettings_);
     loaded.normalize();
     // break-slide tail cheer stays an APP-scoped preference (it is a sound-design
@@ -894,7 +894,7 @@ void miacode::runtime::StageMediaHost::saveProjectAudioPreferences() const
         state_.previewAudioSettingsEditedWithoutProject_ = true;
         return;
     }
-    PreviewAudioSettings stored = previewAudioSettingsWithBreakSlideTailCheerPreference(
+    AudioSettings stored = previewAudioSettingsWithBreakSlideTailCheerPreference(
         state_.previewAudioSettings_, state_.breakSlideTailCheerMutedPreference_);
     stored.normalize();
     QJsonObject projectPreferences = miacode::project_preferences::load(state_.currentFilePath_);
@@ -912,9 +912,9 @@ void Session::saveProjectAudioPreferences() const
     stageMedia_->saveProjectAudioPreferences();
 }
 
-void Session::ensurePreviewSfxRuntimePrepared()
+void Session::ensureAudioServicePrepared()
 {
-    stageMedia_->ensurePreviewSfxRuntimePrepared();
+    stageMedia_->ensureAudioServicePrepared();
 }
 
 void Session::schedulePreviewSubsystemWarmup()
@@ -926,7 +926,7 @@ void Session::schedulePreviewSfxWarmup(
     quint64 generation,
     const QString& chartPathSnapshot,
     const QString& trackPathSnapshot,
-    const PreviewAudioSettings& audioSettingsSnapshot,
+    const AudioSettings& audioSettingsSnapshot,
     double playbackRateSnapshot)
 {
     stageMedia_->schedulePreviewSfxWarmup(
@@ -1045,14 +1045,14 @@ QString Session::resolvePreviewSkinDir() const
 
 void Session::applyPreviewSfxLevels(bool reloadAssets)
 {
-    if (previewSfxRuntime_ == nullptr || !previewSfxRuntime_->audioEngineInitialized()) {
+    if (audioService_ == nullptr || !audioService_->outputAvailable()) {
         return;
     }
     if (reloadAssets) {
-        previewSfxRuntime_->reloadAssets(previewAudioSettings_);
+        audioService_->reloadAssets(previewAudioSettings_);
         return;
     }
-    previewSfxRuntime_->applyLevels(previewAudioSettings_);
+    audioService_->applyLevels(previewAudioSettings_);
 }
 
 void Session::onPreviewAppearanceSkinChanged()

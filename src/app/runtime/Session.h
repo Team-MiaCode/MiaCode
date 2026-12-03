@@ -19,7 +19,7 @@
 #include <QVariantMap>
 #include <QVector>
 
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 #include "core/video/PreviewTimingSettings.h"
 #include "core/video/PreviewRenderSettings.h"
 #include "core/chart/document/SimaiDocument.h"
@@ -69,8 +69,8 @@ class QProcess;
 class QTimer;
 class QWheelEvent;
 class QWindow;
-class PreviewAudioDeviceWatcher;
-class QtPreviewSfxRuntime;
+class OutputDeviceMonitor;
+class AudioService;
 namespace miacode::timeline::view { class State; }
 class QuickShellPreviewCompositeSurface;
 
@@ -303,7 +303,7 @@ public:
     // 音频设置 page. The mixer is a value type, so the page reads a copy and
     // hands one back; every write lands on the same runtime-apply and persist
     // path the Widgets dialog used, rather than the page poking members.
-    void applyPreviewAudioSettingsFromUi(const PreviewAudioSettings& settings) override;
+    void applyPreviewAudioSettingsFromUi(const AudioSettings& settings) override;
     void savePreviewAudioSettingsAsSoftwareDefault() override;
     void restorePreviewAudioSettingsFromSoftwareDefault() override;
     QString preferredAudioOutputDeviceId() const override;
@@ -487,7 +487,7 @@ public:
     // The live-surface half of the preview appearance settings. The values
     // themselves belong to miacode::PreviewAppearanceState; these two push
     // them into the objects only this window holds, so the QML pages no longer
-    // need `friend` access to scene_ / previewSfxRuntime_ to make an
+    // need `friend` access to scene_ / audioService_ to make an
     // appearance change take effect.
     // Pushes the current mixer levels into the live SFX runtime, reloading the
     // sound bank first when the selected intro sound changed. A no-op until the

@@ -2,7 +2,7 @@
 #include "app/runtime/Shared.h"
 
 #include "app/services/ExportPagePort.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -287,9 +287,9 @@ void miacode::runtime::PlaybackCoordinator::startExportIntroAdvance(double fromP
     // prepared by installExportPreviewAuditionScene; ensure it anyway (idempotent).
     // The PV preview has no opening jingle.
     if (!spec.pvPreview && elapsedSeconds <= 0.1) {
-        ensurePreviewSfxRuntimePrepared(state_);
-        if (state_.previewSfxRuntime_ != nullptr) {
-            state_.previewSfxRuntime_->audition(QStringLiteral("track_start"), 1.0);
+        ensureAudioServicePrepared(state_);
+        if (state_.audioService_ != nullptr) {
+            state_.audioService_->audition(QStringLiteral("track_start"), 1.0);
         }
     }
 
@@ -555,7 +555,7 @@ void miacode::runtime::PlaybackCoordinator::maybeFireExportAuditionClockTicks(do
     if (!state_.exportPreviewAuditionActive_
         || state_.exportAuditionClockCount_ <= 0
         || state_.exportAuditionClockBeatSeconds_ <= 0.0
-        || state_.previewSfxRuntime_ == nullptr) {
+        || state_.audioService_ == nullptr) {
         return;
     }
     while (state_.exportAuditionClockNextIndex_ < state_.exportAuditionClockCount_) {
@@ -569,7 +569,7 @@ void miacode::runtime::PlaybackCoordinator::maybeFireExportAuditionClockTicks(do
         // and on-time ticks (≤ one frame late) still fire — gain 1.0 so the loaded
         // clock sample's own clock-volume level applies.
         if (second - tickSecond <= state_.exportAuditionClockBeatSeconds_) {
-            state_.previewSfxRuntime_->audition(QStringLiteral("clock"), 1.0);
+            state_.audioService_->audition(QStringLiteral("clock"), 1.0);
         }
         ++state_.exportAuditionClockNextIndex_;
     }

@@ -1,3 +1,4 @@
+#include "audio/AudioService.h"
 #include "audio/bass/BassMixer.h"
 #include "audio/bass/BassVoice.h"
 #include "audio/playback/PlaybackSession.h"
@@ -5,6 +6,9 @@
 
 #include <QCoreApplication>
 #include <QDataStream>
+#include <QEventLoop>
+#include <QHash>
+#include <QTimer>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -103,43 +107,94 @@ int main(int argc, char** argv)
         PlaybackSession session(PlaybackSession::OutputMode::Decode);
         session.setChartPath(chartPath);
         session.reloadAssets({});
-        expect(session.audioEngineInitialized() && session.hasBackgroundTrack(), "session prepares normalized music on BASS_FX");
-        session.startPreviewPlaybackTransaction(0.0, false, 1.0);
+        expect(session.outputAvailable() && session.hasMusic(), "session prepares normalized music on BASS_FX");
+        session.startPlayback(0.0, false, 1.0);
         expect(session.renderFrames(pcm.data(), 4800) == 4800, "session renders music");
-        const auto pause = session.pausePreviewPlaybackTransaction();
+        const auto pause = session.pausePlayback();
         expect(std::abs(pause.pauseSecond - 0.1) < 0.0001, "pause captures the common mixer chart position");
-        const double musicBefore = session.backgroundPlaybackSecond();
+        const double musicBefore = session.musicChartPosition();
         for (int block = 0; block < 100; ++block) session.renderFrames(pcm.data(), 4800);
-        expect(std::abs(session.backgroundPlaybackSecond() - musicBefore) < 0.0001,
+        expect(std::abs(session.musicChartPosition() - musicBefore) < 0.0001,
                "an extended paused mixer never consumes the retained music source");
-        session.resumeRetainedPreviewPlaybackTransaction();
+        session.resumePlayback();
         session.renderFrames(pcm.data(), 4800);
-        expect(std::abs(session.authoritativePlaybackSecond() - 0.2) < 0.0001,
+        expect(std::abs(session.chartPosition() - 0.2) < 0.0001,
                "resume reanchors the unchanged source and schedule together");
-        session.seekRetainedPreviewPlaybackTransaction(0.5, true);
-        session.applyPlaybackRateAtChartSecond(0.5, 0.5);
+        session.seekPlayback(0.5, true);
+        session.changePlaybackRate(0.5, 0.5);
         session.renderFrames(pcm.data(), 4800);
-        out << "half_rate_chart=" << session.authoritativePlaybackSecond()
-            << " music=" << session.backgroundPlaybackSecond() << Qt::endl;
-        expect(std::abs(session.authoritativePlaybackSecond() - 0.55) < 0.0001,
+        out << "half_rate_chart=" << session.chartPosition()
+            << " music=" << session.musicChartPosition() << Qt::endl;
+        expect(std::abs(session.chartPosition() - 0.55) < 0.0001,
                "seek and live tempo changes share the mixer anchor");
-        session.pausePreviewPlaybackTransaction();
+        session.pausePlayback();
         session.invalidateOutputDevice();
-        session.resumeRetainedPreviewPlaybackTransaction();
-        expect(session.audioEngineInitialized() && session.isBackgroundTrackRunning(),
+        session.resumePlayback();
+        expect(session.outputAvailable() && session.isMusicRunning(),
                "an explicit resume rebuilds output from retained immutable assets");
     }
     {
         PlaybackSession session(PlaybackSession::OutputMode::Silent);
         session.setChartPath(chartPath);
         session.reloadAssets({});
-        const double second = session.preparePreviewPlaybackTransaction(0.75, false, 1.0);
-        session.commitPreparedPreviewPlayback();
-        expect(!session.audioEngineInitialized() && second == 0.75,
+        const double second = session.preparePlayback(0.75, false, 1.0);
+        session.commitPlayback();
+        expect(!session.outputAvailable() && second == 0.75,
                "unavailable output still prepares and commits a silent transport");
-        session.resetRetainedPreviewPlaybackTransaction(1.0);
-        expect(session.resumeRetainedPreviewPlaybackTransaction() == 1.0,
+        session.resetPlayback(1.0);
+        expect(session.resumePlayback() == 1.0,
                "silent playback retains explicit pause and resume coordinates");
+    }
+    {
+        AudioService service(AudioOutputMode::Silent);
+        QHash<quint64, AudioService::Completion> completions;
+        QEventLoop* waiting = nullptr;
+        quint64 awaited = 0;
+        QObject::connect(&service, &AudioService::commandCompleted, &app,
+            [&](const AudioService::Completion& completion) {
+                completions.insert(completion.identity.sequence, completion);
+                if (waiting && completion.identity.sequence == awaited) waiting->quit();
+            });
+        const auto wait = [&](quint64 sequence) {
+            if (!completions.contains(sequence)) {
+                QEventLoop loop;
+                QTimer timeout;
+                timeout.setSingleShot(true);
+                QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+                awaited = sequence;
+                waiting = &loop;
+                timeout.start(3000);
+                loop.exec();
+                waiting = nullptr;
+            }
+            expect(completions.contains(sequence), "accepted asynchronous request publishes a completion");
+            return completions.value(sequence);
+        };
+        service.setPlaybackTransactionId(1);
+        const auto loaded = service.loadChart(chartPath, {});
+        const auto loadResult = wait(loaded.identity.sequence);
+        expect(loadResult.success && loadResult.audioEngineUnavailable,
+               "output failure leaves the asynchronous service ready for silent playback");
+        const auto prepared = service.preparePlayback(0.75, false, 1.0);
+        const auto prepareResult = wait(prepared.identity.sequence);
+        expect(prepareResult.success && prepareResult.audioEngineUnavailable && prepareResult.value == 0.75,
+               "silent preparation publishes its requested position");
+        const auto committed = service.commitPlayback();
+        expect(wait(committed.sequence).success, "silent playback commits through the production control path");
+        const auto paused = service.requestManualPause(1, 1.25);
+        expect(wait(paused.identity.sequence).pauseResult.pauseSecond == 1.25,
+               "silent pause uses the host's live monotonic position");
+        const auto resumed = service.resumePlayback();
+        expect(wait(resumed.identity.sequence).value == 1.25, "silent resume retains the confirmed pause position");
+        service.armDeviceChangeCutoffClock(1.25, 1.0, 1);
+        const auto cutoff = service.requestDeviceChangeCutoff();
+        expect(cutoff.post.accepted && wait(cutoff.identity.sequence).success,
+               "device cutoff completes even when no physical device exists");
+        expect(service.beginManualPlaybackAfterDeviceCutoff(), "explicit play reopens the output recovery boundary");
+        const auto recovered = service.preparePlayback(1.5, false, 1.0);
+        expect(wait(recovered.identity.sequence).value == 1.5,
+               "playback can prepare again after a silent device cutoff");
+        service.prepareForShutdown();
     }
     return failures == 0 ? 0 : 1;
 }

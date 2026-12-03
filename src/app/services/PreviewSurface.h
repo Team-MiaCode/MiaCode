@@ -1,8 +1,8 @@
 #pragma once
 
 #include "app/services/PlaybackControl.h"
-#include "audio/PreviewAudioOutputDevice.h"
-#include "audio/PreviewAudioSettings.h"
+#include "audio/devices/OutputDevice.h"
+#include "audio/AudioSettings.h"
 #include "core/analysis/MuriRenderOptions.h"
 #include "core/video/PreviewRenderSettings.h"
 
@@ -84,11 +84,11 @@ public:
     virtual void prepareForShutdown() = 0;
 
     // ---- audio mixer ----
-    virtual PreviewAudioSettings audioSettings() const = 0;
-    virtual void applyAudioSettings(const PreviewAudioSettings& settings) = 0;
+    virtual AudioSettings audioSettings() const = 0;
+    virtual void applyAudioSettings(const AudioSettings& settings) = 0;
     virtual void saveAudioSettingsAsSoftwareDefault() = 0;
     virtual void restoreAudioSettingsFromSoftwareDefault() = 0;
-    virtual QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo> availableAudioOutputDevices() const
+    virtual QVector<miacode::audio::OutputDeviceInfo> availableAudioOutputDevices() const
     {
         return {};
     }

@@ -2,13 +2,13 @@
 
 #include "export/video_export/VideoExportController.h"
 
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 #include "core/scene/PreviewSfxAssets.h"
 #include "core/scene/PreviewSfxSemantics.h"
 #include "core/scene/PreviewSfxTimeline.h"
 #include "core/chart/IntroConfig.h"
 #include "export/video_export/VideoExportConfig.h"
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -165,7 +165,7 @@ void suppressSfxBeforePreRangeEnd(
 
 void appendClockCountPlaybacks(
     const VideoExportTask& task,
-    const PreviewAudioSettings& audioSettings,
+    const AudioSettings& audioSettings,
     miacode::video_export::VideoExportAudioRenderPlan* plan
 )
 {
@@ -260,7 +260,7 @@ bool buildVideoExportAudioRenderPlan(
         return false;
     }
 
-    PreviewAudioSettings normalizedAudioSettings = task.audioSettings;
+    AudioSettings normalizedAudioSettings = task.audioSettings;
     normalizedAudioSettings.normalize();
     PreviewTimingSettings normalizedTimingSettings = task.timingSettings;
     normalizedTimingSettings.normalize();
@@ -388,7 +388,7 @@ bool buildVideoExportAudioRenderPlan(
             // playing the whole sample and doubling the SFX (e.g. a hold tail whose end
             // lands microseconds before a coincident tap). Drop the masked hit here so
             // export matches preview instead of emitting a full, un-truncated overlap.
-            if (maskWindowSeconds * miacode::preview_audio::kMixSampleRate < 1.0) {
+            if (maskWindowSeconds * miacode::audio::kMixSampleRate < 1.0) {
                 continue;
             }
             scheduled.maxDurationSeconds = maskWindowSeconds;
@@ -417,6 +417,31 @@ bool buildVideoExportAudioRenderPlan(
 
     *plan = built;
     return true;
+}
+
+miacode::audio::OfflineMixPlan offlineMixPlan(const VideoExportAudioRenderPlan& plan)
+{
+    miacode::audio::OfflineMixPlan mix;
+    mix.durationSeconds = plan.alignedTotalSeconds;
+    const auto addTrack = [&](const BackgroundTrackRenderPlan& track, const QString& label) {
+        if (!track.enabled) return;
+        mix.clips.push_back({track.path, track.mixStartSecond, track.sourceStartSecond,
+            track.durationSeconds, track.gain, track.fadeInSeconds, track.fadeOutSeconds, true, label});
+    };
+    addTrack(plan.backgroundTrack, QStringLiteral("bgm"));
+    addTrack(plan.introPreviewTrack, QStringLiteral("bgm_intro"));
+    for (const auto& playback : plan.scheduledSfxPlaybacks) {
+        mix.clips.push_back({miacode::preview_sfx::assetFilePathForKind(plan.sfxDirectory, playback.assetKind),
+            playback.mixSecond, 0.0,
+            playback.maxDurationSeconds >= 0.0 ? playback.maxDurationSeconds : plan.alignedTotalSeconds,
+            playback.gain, 0.0, 0.0, false, QStringLiteral("sfx:") + playback.kind});
+    }
+    for (const auto& span : plan.touchholdSpanPlaybacks) {
+        mix.clips.push_back({miacode::preview_sfx::assetFilePathForKind(plan.sfxDirectory, span.assetKind),
+            span.mixSecond, span.sourceStartSecond, span.durationSeconds, span.gain,
+            0.0, 0.0, false, QStringLiteral("touchhold")});
+    }
+    return mix;
 }
 
 }  // namespace miacode::video_export

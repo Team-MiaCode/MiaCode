@@ -1,6 +1,6 @@
 #include "app/runtime/Shared.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/video/AssetPaths.h"
 #include "common/DebugLog.h"
@@ -105,45 +105,36 @@ void appendPreviewFramePacingStatusLog(const QString& action, const QString& pay
 }  // namespace
 
 
-void ensurePreviewSfxRuntimePrepared(RuntimeContext::State& state)
+void ensureAudioServicePrepared(RuntimeContext::State& state)
 {
     // A reload already in flight counts as prepared-in-progress. A chart change
     // invalidates readiness, then its background data warm-up posts the atomic
     // path+asset load on the worker (see StageMediaHost::applyPreviewSfxWarmupResult).
     // The completion handler in sections/frame/MainWindow.FrameBootstrap.cpp flips
-    // previewSfxRuntimePrepared_. Without the sequence check below, pressing play (or
+    // audioServicePrepared_. Without the sequence check below, pressing play (or
     // scrubbing) inside that window re-posted a SECOND full engine + sample + BGM
     // load, and its newer assetGeneration invalidated the first reload's completion —
     // so the redundant work also delayed the ready edge it was racing. The completion
     // handler clears the sequence on failure too, so a failed reload still gets
     // retried by the next call here.
-    if (state.previewSfxRuntime_ == nullptr
-        || state.previewSfxRuntimePrepared_
-        || state.previewSfxRuntimePreparationSequence_ != 0) {
+    if (state.audioService_ == nullptr
+        || state.audioServicePrepared_
+        || state.audioServicePreparationSequence_ != 0) {
         return;
     }
     QElapsedTimer initTimer;
     initTimer.start();
-    const bool hasCurrentWarmupPaths =
-        state.previewSfxWarmupAppliedGeneration_ == state.previewWarmupGeneration_
-        && state.previewSfxWarmupChartPath_ == state.currentFilePath_;
-    const QString trackPath = hasCurrentWarmupPaths
-        ? state.previewSfxWarmupTrackPath_
-        : state.lastTrackPath_;
-    const QString sfxDir = hasCurrentWarmupPaths
-        ? state.previewSfxWarmupSfxDir_
-        : miacode::preview_sfx::resolveSfxDirectory();
-    const QtPreviewSfxRuntime::AssetSubmission reload =
-        state.previewSfxRuntime_->reloadAssetsForChartWithWarmupPaths(
-            state.currentFilePath_, trackPath, sfxDir, state.previewAudioSettings_);
-    state.previewSfxRuntimePrepared_ = false;
-    state.previewSfxRuntimePreparationAssetGeneration_ = reload.post.accepted
+    const AudioService::AssetSubmission reload =
+        state.audioService_->loadChart(
+            state.currentFilePath_, state.previewAudioSettings_);
+    state.audioServicePrepared_ = false;
+    state.audioServicePreparationAssetGeneration_ = reload.post.accepted
         ? reload.identity.assetGeneration
         : 0;
-    state.previewSfxRuntimePreparationSequence_ = reload.post.accepted
+    state.audioServicePreparationSequence_ = reload.post.accepted
         ? reload.identity.sequence
         : 0;
-    state.previewSfxRuntime_->setBackgroundTrackPlaybackRate(state.previewPlaybackRate_);
+    state.audioService_->setPlaybackRate(state.previewPlaybackRate_);
     const qint64 elapsedMs = initTimer.elapsed();
     appendStartupTimingStage("mainwindow/preview_sfx_runtime_prepare_on_demand", elapsedMs, elapsedMs);
 }

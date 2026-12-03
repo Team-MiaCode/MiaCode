@@ -10,7 +10,7 @@
 #include "app/runtime/validation/ValidationHost.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -166,7 +166,7 @@ void Session::finishFrameBootstrap(const std::function<void(const QString&)>& lo
                     .arg(state_.activePreviewPlaybackTransactionId_)
                     .arg(qMax(0.0, pauseSecond_), 0, 'f', 6)
                     .arg(qMax(0.0, currentPreviewAuthoritativeAudioClockSecond()), 0, 'f', 6)
-                    .arg(previewSfxRuntime_ != nullptr
+                    .arg(audioService_ != nullptr
                         ? QStringLiteral("audio")
                         : QStringLiteral("elapsed_fallback"))
             );

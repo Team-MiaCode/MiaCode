@@ -1,5 +1,5 @@
 #include "audio/bass/BassDevice.h"
-#include "audio/bass/OfflineAudioDecoder.h"
+#include "audio/decode/AudioDecoder.h"
 
 #include <QCoreApplication>
 #include <QDataStream>

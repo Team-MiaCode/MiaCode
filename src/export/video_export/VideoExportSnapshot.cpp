@@ -341,7 +341,7 @@ bool VideoExportSnapshot::fromJson(
     parsed.skinLoadWaitMs =
         render.value(QStringLiteral("skin_wait_ms")).toInt(parsed.skinLoadWaitMs);
 
-    parsed.audioSettings = PreviewAudioSettings::fromJson(object.value(QStringLiteral("audio")).toObject());
+    parsed.audioSettings = AudioSettings::fromJson(object.value(QStringLiteral("audio")).toObject());
     parsed.audioSettings.normalize();
     parsed.timingSettings = PreviewTimingSettings::fromJson(object.value(QStringLiteral("timing")).toObject());
     parsed.timingSettings.normalize();

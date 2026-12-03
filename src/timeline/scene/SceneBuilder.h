@@ -8,7 +8,7 @@
 #include <memory>
 
 #include "timeline/scene/Theme.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "timeline/model/Snapshot.h"
 #include "timeline/scene/Scene.h"
 

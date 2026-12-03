@@ -7,7 +7,7 @@
 #include "app/services/PreviewSurface.h"
 
 class QTimer;
-class QtPreviewSfxRuntime;
+class AudioService;
 
 namespace miacode::ui {
 
@@ -81,7 +81,7 @@ private:
     // Both are created on the first audition rather than with the model: the
     // runtime spins up an audio worker thread, and most sessions never open
     // this page.
-    QtPreviewSfxRuntime* auditionRuntime_ = nullptr;
+    AudioService* auditionRuntime_ = nullptr;
     QTimer* auditionTimer_ = nullptr;
     QString pendingAudition_;
     QString auditionSfxDir_;

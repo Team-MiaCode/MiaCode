@@ -1,5 +1,7 @@
 #pragma once
 
+#include "audio/offline/OfflineAudioRenderer.h"
+
 #include <QString>
 #include <QVector>
 
@@ -85,6 +87,8 @@ struct VideoExportAudioRenderPlan {
     QVector<ScheduledSfxPlaybackRenderPlan> scheduledSfxPlaybacks;
     QVector<TouchholdSpanRenderPlan> touchholdSpanPlaybacks;
 };
+
+miacode::audio::OfflineMixPlan offlineMixPlan(const VideoExportAudioRenderPlan& plan);
 
 bool buildVideoExportAudioRenderPlan(
     const VideoExportTask& task,

@@ -6,7 +6,7 @@
 #include <QString>
 #include <QVector>
 
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 #include "app/services/LatencyEngine.h"
 #include "core/chart/model/TimelineData.h"
 #include "timeline/model/Snapshot.h"

@@ -1,5 +1,5 @@
 # Stage the BASS runtime beside a diagnostic tool. The import libraries come
-# from miacode_audio_bass, which the tool links.
+# from miacode_audio, which the tool links.
 function(miacode_link_dev_audio NAME)
     if(WIN32)
         set(runtime_files ${MIACODE_BASS_WINDOWS_DLLS})
@@ -49,7 +49,7 @@ miacode_link_dev_audio(miacode_cover_render)
 miacode_add_dev_tool(miacode_audio_probe
     SOURCES
         src/devtools/AudioProbe.cpp
-    LIBS miacode_audio_bass Qt6::Concurrent Qt6::Core Qt6::Gui Qt6::Widgets soundtouch
+    LIBS miacode_audio Qt6::Concurrent Qt6::Core Qt6::Gui Qt6::Widgets soundtouch
     INCLUDES src
 )
 miacode_link_dev_audio(miacode_audio_probe)
@@ -62,7 +62,7 @@ miacode_add_dev_tool(miacode_latency_offset_batch
         src/devtools/LatencyOffsetBatch.cpp
         src/app/runtime/latency/LatencyAnalysis.h
         src/app/runtime/latency/LatencyAnalysis.cpp
-    LIBS miacode_audio_bass Qt6::Core
+    LIBS miacode_audio Qt6::Core
     INCLUDES src
 )
 miacode_link_dev_audio(miacode_latency_offset_batch)

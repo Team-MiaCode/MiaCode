@@ -204,7 +204,7 @@ set_target_properties(miniz PROPERTIES
     AUTORCC OFF
 )
 
-# BASS runtime and import libraries (linked by miacode_audio_bass and
+# BASS runtime and import libraries (linked by miacode_audio and
 # miacode_export, staged beside MiaCode below).
 if (WIN32)
     if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
@@ -970,7 +970,7 @@ target_link_libraries(MiaCode PRIVATE
     miacode_editor_core
     miacode_scene
     miacode_audio
-    miacode_audio_bass
+    miacode_audio
     miacode_timeline
     miacode_timeline_view
     miacode_timeline_viewplugin

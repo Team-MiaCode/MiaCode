@@ -39,7 +39,7 @@ QString platformLibraryName(const QString& name)
 
 bool BassRuntime::initialize(int* errorCode)
 {
-    return preview_audio::disableBassDefaultDeviceEntry(errorCode);
+    return miacode::audio::disableBassDefaultDeviceEntry(errorCode);
 }
 QString BassRuntime::libraryPath(const QString& libraryName)
 {

@@ -13,14 +13,14 @@
 #include "app/runtime/shell/ShellHost.h"
 
 #include "AppVersion.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "core/chart/document/ChartClockCount.h"
 #include "app/services/Id3TagReader.h"
 #include "common/OperationLog.h"
 #include "core/scene/PreviewSfxAssets.h"
 #include "core/video/PreviewGameplayConfig.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "app/runtime/latency/LatencyAnalysis.h"
 

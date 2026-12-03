@@ -21,7 +21,6 @@ miacode_add_dev_tool(android_module_boundary_spec TEST
         miacode_base miacode_chart miacode_analysis miacode_scene miacode_audio
         miacode_preview_quick miacode_preview_quickplugin
         miacode_timeline miacode_timeline_view miacode_timeline_viewplugin
-        miacode_audio_bass
         Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
     INCLUDES src
 )

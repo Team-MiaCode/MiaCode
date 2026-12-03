@@ -1,6 +1,6 @@
 #include "export/video_export/VideoExportController.h"
 
-#include "export/video_export/BassExportAudioBackend.h"
+#include "audio/offline/OfflineAudioRenderer.h"
 #include "export/video_export/RawVideoPipeTransport.h"
 #include "export/video_export/VideoExportAudioRenderPlan.h"
 #include "export/video_export/VideoExportQuickRenderBackend.h"
@@ -12,7 +12,7 @@
 #include "common/OperationLog.h"
 #include "common/DebugOptions.h"
 #include "core/video/LayoutRingConfig.h"
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/scene/PreviewSceneGeometry.h"
 #include "core/scene/PreviewSfxTimeline.h"
@@ -169,18 +169,6 @@ bool isImageMediaPath(const QString& path)
         || suffix == QLatin1String("webp");
 }
 
-std::unique_ptr<miacode::video_export::VideoExportAudioBackend> createExportAudioBackend(QString* errorMessage)
-{
-    auto backend = std::make_unique<miacode::video_export::BassExportAudioBackend>();
-    QString reason;
-    if (!backend->isSupported(&reason)) {
-        if (errorMessage != nullptr) {
-            *errorMessage = reason;
-        }
-        return {};
-    }
-    return backend;
-}
 
 bool writeAllToProcess(QProcess* process, const char* data, qint64 size, QString* failureDetail)
 {

@@ -26,7 +26,7 @@ SoundKind soundKind(const QString& name)
     return SoundKind::Count;
 }
 AudioProgram AudioProgram::compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
-                                  const PreviewTimingSettings& timing, const PreviewAudioSettings& mix)
+                                  const PreviewTimingSettings& timing, const AudioSettings& mix)
 {
     AudioProgram program;
     QVector<preview_sfx_timeline::Event> events;

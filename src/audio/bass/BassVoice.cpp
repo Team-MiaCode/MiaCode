@@ -2,7 +2,7 @@
 
 #include "audio/bass/BassDevice.h"
 #include "audio/bass/BassRuntime.h"
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 
 #include <QFile>
 #include <QtMath>
@@ -24,7 +24,7 @@ std::shared_ptr<const AudioAsset> AudioAsset::load(const QString& path, bool nor
     asset->bytes = file.readAll();
     if (asset->bytes.isEmpty()) return {};
     if (!normalize) return asset;
-    auto device = BassDevice::acquire(0, preview_audio::kMixSampleRate, BASS_DEVICE_NOSPEAKER);
+    auto device = BassDevice::acquire(0, miacode::audio::kMixSampleRate, BASS_DEVICE_NOSPEAKER);
     const BassDeviceSelection selection(device);
     if (!selection.selected()) return asset;
     BassRuntime::loadCodecs();
@@ -65,7 +65,7 @@ bool BassVoice::open(std::shared_ptr<const AudioAsset> asset, quint32 mixer, boo
     }
     BASS_CHANNELINFO info{};
     if (!BASS_ChannelGetInfo(source_, &info)) { close(); return false; }
-    resampler_ = BASS_Mixer_StreamCreate(info.freq, preview_audio::kMixChannels,
+    resampler_ = BASS_Mixer_StreamCreate(info.freq, miacode::audio::kMixChannels,
         BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_POSEX);
     if (!resampler_
         || !BASS_Mixer_StreamAddChannel(resampler_, source_, BASS_MIXER_CHAN_PAUSE)

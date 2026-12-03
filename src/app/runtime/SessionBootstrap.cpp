@@ -14,8 +14,8 @@
 #include "app/runtime/validation/ValidationHost.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/PreviewAudioDeviceWatcher.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/devices/OutputDeviceMonitor.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/services/ShortcutRegistry.h"
 #include "app/runtime/shell/WindowParityMetrics.h"
@@ -230,92 +230,90 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
     }
     logStartupStage("preview_skin_async_dispatched");
 
-    previewSfxRuntime_ = new QtPreviewSfxRuntime(this);
-    connect(previewSfxRuntime_,
-            &QtPreviewSfxRuntime::commandCompleted,
+    audioService_ = new AudioService(this);
+    connect(audioService_,
+            &AudioService::commandCompleted,
             this,
-            [this](const QtPreviewSfxRuntime::Completion& completion) {
-                using namespace miacode::preview_audio;
+            [this](const AudioService::Completion& completion) {
+                using namespace miacode::audio;
                 if (completion.kind != CommandKind::ReloadAssets
-                    || completion.identity.sequence != state_.previewSfxRuntimePreparationSequence_
+                    || completion.identity.sequence != state_.audioServicePreparationSequence_
                     || !acceptsAssetCompletion(
-                        state_.previewSfxRuntimePreparationAssetGeneration_, completion)) {
+                        state_.audioServicePreparationAssetGeneration_, completion)) {
                     return;
                 }
-                state_.previewSfxRuntimePrepared_ = completion.success
-                    && previewSfxRuntime_ != nullptr
-                    && previewSfxRuntime_->audioEngineInitialized();
-                state_.previewSfxRuntimePreparationAssetGeneration_ = 0;
-                state_.previewSfxRuntimePreparationSequence_ = 0;
+                state_.audioServicePrepared_ = completion.success || completion.audioEngineUnavailable;
+                state_.audioServicePreparationAssetGeneration_ = 0;
+                state_.audioServicePreparationSequence_ = 0;
             });
-    connect(previewSfxRuntime_,
-            &QtPreviewSfxRuntime::previewPrepared,
+    connect(audioService_,
+            &AudioService::previewPrepared,
             this,
-            [this](const QtPreviewSfxRuntime::Completion& completion) {
+            [this](const AudioService::Completion& completion) {
                 if (playback_ != nullptr) {
                     playback_->handlePreviewAudioPrepared(completion);
                 }
             });
-    connect(previewSfxRuntime_,
-            &QtPreviewSfxRuntime::previewPlaybackStarted,
+    connect(audioService_,
+            &AudioService::previewPlaybackStarted,
             this,
-            [this](const QtPreviewSfxRuntime::Completion& completion) {
+            [this](const AudioService::Completion& completion) {
                 if (playback_ != nullptr) {
                     playback_->handlePreviewAudioPlaybackStarted(completion);
                 }
             });
-    connect(previewSfxRuntime_,
-            &QtPreviewSfxRuntime::retainedPlaybackCompleted,
+    connect(audioService_,
+            &AudioService::retainedPlaybackCompleted,
             this,
-            [this](const QtPreviewSfxRuntime::Completion& completion) {
+            [this](const AudioService::Completion& completion) {
                 if (playback_ != nullptr) {
                     playback_->handlePreviewRetainedPlaybackCompleted(completion);
                 }
             });
-    connect(previewSfxRuntime_,
-            &QtPreviewSfxRuntime::previewPlaybackPaused,
+    connect(audioService_,
+            &AudioService::previewPlaybackPaused,
             this,
-            [this](const QtPreviewSfxRuntime::Completion& completion) {
+            [this](const AudioService::Completion& completion) {
                 if (playback_ != nullptr) {
                     playback_->handlePreviewRetainedPlaybackCompleted(completion);
                 }
             });
     logStartupStage("preview_sfx_runtime_created");
-    previewAudioDeviceWatcher_ = new PreviewAudioDeviceWatcher(this);
-    previewAudioDeviceWatcher_->setDirectCutoffHandler(
-        [runtime = previewSfxRuntime_](PreviewAudioDeviceWatcher::Change) {
+    outputDeviceMonitor_ = new OutputDeviceMonitor(this);
+    outputDeviceMonitor_->setDirectCutoffHandler(
+        [runtime = audioService_](OutputDeviceMonitor::Change) {
             return runtime != nullptr
                 ? runtime->requestDeviceChangeCutoff()
-                : miacode::preview_audio::PreviewAudioDeviceCutoff{};
+                : miacode::audio::OutputDeviceCutoff{};
         });
-    connect(previewSfxRuntime_,
-            &QtPreviewSfxRuntime::commandCompleted,
+    connect(audioService_,
+            &AudioService::commandCompleted,
             this,
-            [this](const QtPreviewSfxRuntime::Completion&) {
-                if (previewAudioDeviceWatcher_ != nullptr && previewSfxRuntime_ != nullptr) {
-                    previewAudioDeviceWatcher_->setOutputRoutingPolicy(
+            [this](const AudioService::Completion&) {
+                if (outputDeviceMonitor_ != nullptr && audioService_ != nullptr) {
+                    outputDeviceMonitor_->setOutputRoutingPolicy(
                         state_.audioOutputDeviceIdPreference_,
-                        previewSfxRuntime_->activeOutputDeviceId());
+                        audioService_->activeOutputDeviceId());
                 }
             });
-    connect(previewAudioDeviceWatcher_,
-            &PreviewAudioDeviceWatcher::deviceCutoffRequested,
+    connect(outputDeviceMonitor_,
+            &OutputDeviceMonitor::deviceCutoffRequested,
             this,
-            [this](const PreviewAudioDeviceWatcher::DeviceCutoff& cutoff) {
+            [this](const OutputDeviceMonitor::DeviceCutoff& cutoff) {
                 if (playback_ != nullptr) {
                     playback_->applyPreviewAudioDeviceCutoff(cutoff);
                 }
             });
-    connect(previewAudioDeviceWatcher_,
-            &PreviewAudioDeviceWatcher::outputRouteInvalidated,
+    connect(outputDeviceMonitor_,
+            &OutputDeviceMonitor::outputRouteInvalidated,
             this,
-            [this](const PreviewAudioDeviceWatcher::DeviceCutoff& cutoff) {
+            [this](const OutputDeviceMonitor::DeviceCutoff& cutoff) {
                 if (playback_ != nullptr) {
                     playback_->applyPreviewAudioDeviceCutoff(cutoff);
                 }
             });
-    connect(previewAudioDeviceWatcher_,
-            &PreviewAudioDeviceWatcher::outputDevicesChanged,
+    connect(outputDeviceMonitor_,
+            &OutputDeviceMonitor::outputDevicesChanged,
             this,
             [&notifications = services.shellNotifications()]() {
                 emit notifications.audioOutputDevicesChanged();

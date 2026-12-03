@@ -3,7 +3,7 @@
 #include "app/services/EditorSyncController.h"
 #include "app/runtime/Shared.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -13,7 +13,7 @@
 #include "common/OperationLog.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/video/PreviewInteractionConfig.h"
-#include "audio/PreviewAudioPlaybackFlowPolicy.h"
+#include "audio/playback/PlaybackFlowPolicy.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
 #include "core/chart/IntroConfig.h"
@@ -65,8 +65,8 @@ void miacode::runtime::PlaybackCoordinator::cancelPreviewStartupSync(const char*
                 .arg(state_.previewStartupSyncPending_ ? 1 : 0)
                 .arg(state_.previewLateVideoStartPending_ ? 1 : 0)
                 .arg(state_.previewStartupStrongGroupCommitted_ ? 1 : 0));
-        if (state_.previewSfxRuntime_ != nullptr) {
-            state_.previewSfxRuntime_->cancelPreparedPreviewPlayback();
+        if (state_.audioService_ != nullptr) {
+            state_.audioService_->cancelPreparedPlayback();
         }
         if (state_.previewStageMediaHost_ != nullptr) {
             state_.previewStageMediaHost_->cancelPreparedPlaybackStart(playbackTxn);
@@ -170,24 +170,24 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewStartupVideoPrepared(do
 }
 
 void miacode::runtime::PlaybackCoordinator::handlePreviewAudioPrepared(
-    const miacode::preview_audio::PreviewAudioCompletion& completion)
+    const miacode::audio::AudioCompletion& completion)
 {
     handlePreviewAudioStartupCompletion(completion);
 }
 
 void miacode::runtime::PlaybackCoordinator::handlePreviewAudioPlaybackStarted(
-    const miacode::preview_audio::PreviewAudioCompletion& completion)
+    const miacode::audio::AudioCompletion& completion)
 {
-    using namespace miacode::preview_audio;
+    using namespace miacode::audio;
     if (completion.kind != CommandKind::Commit
         || !completion.success
         || !state_.playing_
-        || state_.previewSfxRuntime_ == nullptr
+        || state_.audioService_ == nullptr
         || state_.previewStartupCommitPostedMonotonicNs_ <= 0
         || completion.commitMonotonicNs < state_.previewStartupCommitPostedMonotonicNs_
         || completion.identity.transactionId == 0
         || completion.identity.transactionId != state_.activePreviewPlaybackTransactionId_
-        || completion.identity.generation != state_.previewSfxRuntime_->playbackGeneration()) {
+        || completion.identity.generation != state_.audioService_->playbackGeneration()) {
         return;
     }
     state_.previewStartupCommitPostedMonotonicNs_ = 0;
@@ -215,7 +215,7 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewAudioPlaybackStarted(
         // the explicit commit path, which seeks and handles the media in-point.
         state_.previewStageMediaHost_->commitPreparedPlaybackStart(commitAnchoredSecond);
     }
-    state_.previewSfxRuntime_->armDeviceChangeCutoffClock(
+    state_.audioService_->armDeviceChangeCutoffClock(
         commitAnchoredSecond,
         state_.previewPlaybackRate_,
         state_.activePreviewPlaybackTransactionId_);
@@ -239,10 +239,10 @@ void miacode::runtime::PlaybackCoordinator::pauseOrCancelForOutputDeviceChange()
 }
 
 void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackCompleted(
-    const miacode::preview_audio::PreviewAudioCompletion& completion)
+    const miacode::audio::AudioCompletion& completion)
 {
-    using namespace miacode::preview_audio;
-    using namespace miacode::preview_audio::playback_flow;
+    using namespace miacode::audio;
+    using namespace miacode::audio::playback_flow;
 
     if (completion.kind == CommandKind::ManualPause
         || completion.kind == CommandKind::DeviceChangePause) {
@@ -250,8 +250,8 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackComplet
             ? PauseKind::Manual
             : PauseKind::DeviceChange;
         PauseState pending;
-        pending.currentGeneration = state_.previewSfxRuntime_ != nullptr
-            ? state_.previewSfxRuntime_->playbackGeneration()
+        pending.currentGeneration = state_.audioService_ != nullptr
+            ? state_.audioService_->playbackGeneration()
             : (pauseKind == PauseKind::Manual
                    ? state_.previewPendingManualPauseGeneration_
                    : state_.previewPendingDevicePauseGeneration_);
@@ -268,11 +268,11 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackComplet
         pending.visualSecond = state_.pauseSecond_;
         pending.authoritativeRetainedSecond = state_.previewRetainedAuthoritativeSecond_;
         pending.retainedMode = state_.previewRetainedPlaybackMode_;
-        pending.retainedBgmState = state_.previewRetainedBgmState_;
+        pending.retainedMusicState = state_.previewRetainedBgmState_;
 
         const bool degraded = !completion.success
-            || state_.previewSfxRuntime_ == nullptr
-            || !state_.previewSfxRuntime_->audioEngineInitialized();
+            || state_.audioService_ == nullptr
+            || !state_.audioService_->outputAvailable();
         const PauseDecision decision = decidePauseCompletion(
             pending,
             PauseCompletion{
@@ -284,7 +284,7 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackComplet
                 completion.identity.pauseToken,
                 completion.pauseResult.pauseSecond,
                 static_cast<int>(completion.pauseResult.retainedMode),
-                static_cast<int>(completion.pauseResult.retainedBgmState),
+                static_cast<int>(completion.pauseResult.retainedMusicState),
                 completion.success,
                 degraded,
             });
@@ -327,7 +327,7 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackComplet
             const double wallSecond = state_.previewPendingManualPauseWallSecond_;
             state_.previewRetainedAuthoritativeSecond_ = decision.state.authoritativeRetainedSecond;
             state_.previewRetainedPlaybackMode_ = decision.state.retainedMode;
-            state_.previewRetainedBgmState_ = decision.state.retainedBgmState;
+            state_.previewRetainedBgmState_ = decision.state.retainedMusicState;
             appendPreviewPlaybackLog(
                 QStringLiteral("manual_pause_completion_accepted"),
                 QString("txn=%1 generation=%2 sequence=%3 visual_second=%4 backend_second=%5 delta_ms=%6 retained_mode=%7 retained_bgm=%8")
@@ -356,7 +356,7 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackComplet
         return;
     }
 
-    if (completion.kind == miacode::preview_audio::CommandKind::SeekRetained
+    if (completion.kind == miacode::audio::CommandKind::SeekRetained
         && state_.previewPlayingSeekPendingSequence_ != 0) {
         handlePreviewPlayingRetainedSeekCompletion(completion);
         return;
@@ -365,10 +365,10 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewRetainedPlaybackComplet
 }
 
 void miacode::runtime::PlaybackCoordinator::handlePreviewAudioStartupCompletion(
-    const miacode::preview_audio::PreviewAudioCompletion& completion)
+    const miacode::audio::AudioCompletion& completion)
 {
-    using namespace miacode::preview_audio;
-    using namespace miacode::preview_audio::playback_flow;
+    using namespace miacode::audio;
+    using namespace miacode::audio::playback_flow;
 
     CompletionKind kind;
     switch (completion.kind) {
@@ -404,8 +404,8 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewAudioStartupCompletion(
     flowCompletion.effectiveSecond = completion.value;
     flowCompletion.success = completion.success;
     flowCompletion.degraded = !completion.success
-        || state_.previewSfxRuntime_ == nullptr
-        || !state_.previewSfxRuntime_->audioEngineInitialized();
+        || state_.audioService_ == nullptr
+        || !state_.audioService_->outputAvailable();
     flowCompletion.audioUnavailable = completion.audioEngineUnavailable;
     const Decision decision = decideCompletion(pending, flowCompletion);
     if (!decision.matchesPending) {
@@ -483,10 +483,10 @@ void miacode::runtime::PlaybackCoordinator::noticePlaybackWithoutAudio(int nativ
 }
 
 void miacode::runtime::PlaybackCoordinator::handlePreviewPlayingRetainedSeekCompletion(
-    const miacode::preview_audio::PreviewAudioCompletion& completion)
+    const miacode::audio::AudioCompletion& completion)
 {
-    using namespace miacode::preview_audio;
-    using namespace miacode::preview_audio::playback_flow;
+    using namespace miacode::audio;
+    using namespace miacode::audio::playback_flow;
 
     State pending;
     pending.currentGeneration = state_.previewPlayingSeekAudioGeneration_;
@@ -508,8 +508,8 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewPlayingRetainedSeekComp
     flowCompletion.effectiveSecond = completion.value;
     flowCompletion.success = completion.success;
     flowCompletion.degraded = !completion.success
-        || state_.previewSfxRuntime_ == nullptr
-        || !state_.previewSfxRuntime_->audioEngineInitialized();
+        || state_.audioService_ == nullptr
+        || !state_.audioService_->outputAvailable();
     flowCompletion.audioUnavailable = completion.audioEngineUnavailable;
     const Decision decision = decideCompletion(pending, flowCompletion);
     if (!decision.matchesPending) {
@@ -548,8 +548,8 @@ void miacode::runtime::PlaybackCoordinator::handlePreviewPlayingRetainedSeekComp
         playbackState_.pauseSecond_, effectiveSecond, playbackState_.playing_, "playing_seek_completion");
     playbackState_.qtPreviewElapsed_.restart();
     state_.qtPreviewTimelineElapsed_.restart();
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->armDeviceChangeCutoffClock(
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->armDeviceChangeCutoffClock(
             effectiveSecond,
             state_.previewPlaybackRate_,
             state_.activePreviewPlaybackTransactionId_);
@@ -575,18 +575,15 @@ void miacode::runtime::PlaybackCoordinator::tryCommitPreviewStartupSync()
     if (!state_.previewStartupAudioPrepared_) {
         return;
     }
-    if (state_.scene_ != nullptr && !state_.previewStartupCanvasPresented_) {
-        return;
-    }
 
     state_.previewStartupCommitPostedMonotonicNs_ = 0;
-    if (state_.previewSfxRuntime_ != nullptr) {
+    if (state_.audioService_ != nullptr) {
         const qint64 commitPostedNs = static_cast<qint64>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch())
                 .count());
-        const miacode::preview_audio::WorkerPostResult commitResult =
-            state_.previewSfxRuntime_->commitPreparedPreviewPlayback();
+        const miacode::audio::WorkerPostResult commitResult =
+            state_.audioService_->commitPlayback();
         if (!commitResult.accepted) {
             appendPreviewPlaybackLog(
                 QStringLiteral("commit_rejected"),
@@ -665,8 +662,8 @@ void miacode::runtime::PlaybackCoordinator::finalizeQtPreviewPlaybackStart(doubl
     miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), true);
     services_.editorSync().setPlaybackActive(true);
     services_.analysis().setDiagnosticsDeferred(true);
-    if (state_.previewSfxRuntime_ != nullptr) {
-        state_.previewSfxRuntime_->armDeviceChangeCutoffClock(
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->armDeviceChangeCutoffClock(
             effectiveStartSecond,
             state_.previewPlaybackRate_,
             state_.activePreviewPlaybackTransactionId_);
@@ -748,7 +745,7 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
     const bool deviceChangePause = pauseSecondSource == PauseSecondSource::AudioPosition
         || pauseSecondSource == PauseSecondSource::NativeDeviceCutoff;
     const bool nativeDeviceCutoff = pauseSecondSource == PauseSecondSource::NativeDeviceCutoff;
-    if (!wasPlaying || state_.previewSfxRuntime_ == nullptr) {
+    if (!wasPlaying || state_.audioService_ == nullptr) {
         stopQtPreviewPlayback(true);
         return;
     }
@@ -765,9 +762,9 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
     // Disarming happens before the GUI freezes. A later Qt/IMM duplicate observes
     // the same physical cutoff as already handled and cannot create a second clock
     // sample or a second worker pause.
-    state_.previewSfxRuntime_->disarmDeviceChangeCutoffClock();
+    state_.audioService_->disarmDeviceChangeCutoffClock();
     // Freeze the UI-side playback state before entering the audio backend. A device
-    // switch can make pausePreviewPlaybackTransaction() block long enough for the
+    // switch can make pausePlayback() block long enough for the
     // preview timers/frame callbacks to advance the timeline after the pause was
     // requested. The captured wall-clock second remains the pause anchor; the
     // backend pause is allowed to complete after the UI has become inert.
@@ -887,8 +884,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
                     .arg(state_.previewPendingDevicePauseWallSecond_, 0, 'f', 6));
             return;
         }
-        const QtPreviewSfxRuntime::DevicePauseRequest request =
-            state_.previewSfxRuntime_->requestDeviceChangePause(
+        const AudioService::DevicePauseRequest request =
+            state_.audioService_->requestDeviceChangePause(
                 state_.previewPendingDevicePauseTransactionId_,
                 state_.previewAudioDeviceChangeSequence_,
                 state_.previewPendingDevicePauseToken_,
@@ -920,8 +917,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
         return;
     }
 
-    const QtPreviewSfxRuntime::PauseSubmission request =
-        state_.previewSfxRuntime_->requestManualPause(playbackTxn, wallClockPauseSecond);
+    const AudioService::PauseSubmission request =
+        state_.audioService_->requestManualPause(playbackTxn, wallClockPauseSecond);
     if (request.post.accepted) {
         state_.previewPendingManualPauseGeneration_ = request.identity.generation;
         state_.previewPendingManualPauseTransactionId_ = request.identity.transactionId;
@@ -944,9 +941,9 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
 }
 
 void miacode::runtime::PlaybackCoordinator::applyPreviewAudioDeviceCutoff(
-    const miacode::preview_audio::PreviewAudioDeviceCutoff& cutoff)
+    const miacode::audio::OutputDeviceCutoff& cutoff)
 {
-    using miacode::preview_audio::device_change::Change;
+    using miacode::audio::device_change::Change;
 
     if (cutoff.change == Change::None) {
         return;
@@ -990,13 +987,13 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewAudioDeviceCutoff(
                 .arg(state_.previewPendingDevicePauseWallSecond_, 0, 'f', 6));
         return;
     }
-    if (!miacode::preview_audio::device_change::shouldPausePreview(
+    if (!miacode::audio::device_change::shouldPausePreview(
             cutoff.change, state_.playing_)) {
         appendPreviewPlaybackLog(
             QStringLiteral("device_change_ignored"),
             QString("device_change_seq=%1 change=%2 playing=%3 cutoff_second=%4 source=native")
                 .arg(cutoff.identity.deviceSequence)
-                .arg(QLatin1String(miacode::preview_audio::device_change::changeName(cutoff.change)))
+                .arg(QLatin1String(miacode::audio::device_change::changeName(cutoff.change)))
                 .arg(state_.playing_ ? 1 : 0)
                 .arg(cutoff.cutoffSecond, 0, 'f', 6));
         return;
@@ -1018,7 +1015,7 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewAudioDeviceCutoff(
                 "generation=%14 sequence=%15 token=%16 posted=%17 source=native")
             .arg(cutoff.identity.deviceSequence)
             .arg(cutoff.identity.transactionId)
-            .arg(QLatin1String(miacode::preview_audio::device_change::changeName(cutoff.change)))
+            .arg(QLatin1String(miacode::audio::device_change::changeName(cutoff.change)))
             .arg(cutoff.cutoffSecond, 0, 'f', 6)
             .arg(cutoff.eventMonotonicNs)
             .arg(cutoff.guiDeliveryMonotonicNs)
@@ -1043,8 +1040,8 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewAudioDeviceCutoff(
     // delivered. Replay the retained completion from the runtime in that race so the
     // pending identity is not left behind; the later queued duplicate is harmlessly
     // rejected by the normal identity check.
-    if (state_.previewSfxRuntime_ != nullptr) {
-        if (const auto completed = state_.previewSfxRuntime_->takeCompletedDeviceChangeCutoff(
+    if (state_.audioService_ != nullptr) {
+        if (const auto completed = state_.audioService_->takeCompletedDeviceChangeCutoff(
                 cutoff.identity.sequence)) {
             handlePreviewRetainedPlaybackCompleted(*completed);
         }
@@ -1064,10 +1061,10 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewAudioDeviceCutoff(
 }
 
 void miacode::runtime::PlaybackCoordinator::pausePreviewForAudioDeviceChange(
-    miacode::preview_audio::device_change::Change change)
+    miacode::audio::device_change::Change change)
 {
     const quint64 deviceChangeSequence = ++state_.previewAudioDeviceChangeSequence_;
-    if (change == miacode::preview_audio::device_change::Change::None) {
+    if (change == miacode::audio::device_change::Change::None) {
         appendPreviewPlaybackLog(
             QStringLiteral("device_change_ignored"),
             QString("device_change_seq=%1 change=none playing=%2")
@@ -1085,12 +1082,12 @@ void miacode::runtime::PlaybackCoordinator::pausePreviewForAudioDeviceChange(
                 .arg(state_.previewPendingDevicePauseWallSecond_, 0, 'f', 6));
         return;
     }
-    if (!miacode::preview_audio::device_change::shouldPausePreview(change, state_.playing_)) {
+    if (!miacode::audio::device_change::shouldPausePreview(change, state_.playing_)) {
         appendPreviewPlaybackLog(
             QStringLiteral("device_change_ignored"),
             QString("device_change_seq=%1 change=%2 playing=%3 startup_pending=%4 pause_second=%5")
                 .arg(deviceChangeSequence)
-                .arg(QLatin1String(miacode::preview_audio::device_change::changeName(change)))
+                .arg(QLatin1String(miacode::audio::device_change::changeName(change)))
                 .arg(state_.playing_ ? 1 : 0)
                 .arg(state_.previewStartupSyncPending_ ? 1 : 0)
                 .arg(state_.pauseSecond_, 0, 'f', 6));
@@ -1108,7 +1105,7 @@ void miacode::runtime::PlaybackCoordinator::pausePreviewForAudioDeviceChange(
                 "pause_second=%6 authoritative_second=%7 pending_play_op=%8")
             .arg(deviceChangeSequence)
             .arg(state_.previewPendingDevicePauseTransactionId_)
-            .arg(QLatin1String(miacode::preview_audio::device_change::changeName(change)))
+            .arg(QLatin1String(miacode::audio::device_change::changeName(change)))
             .arg(state_.playing_ ? 1 : 0)
             .arg(state_.previewStartupSyncPending_ ? 1 : 0)
             .arg(state_.pauseSecond_, 0, 'f', 6)
@@ -1189,7 +1186,7 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackForReanchor()
 {
     const bool wasPlaying = state_.playing_;
     const quint64 playbackTxn = state_.activePreviewPlaybackTransactionId_;
-    if (!wasPlaying || state_.previewSfxRuntime_ == nullptr) {
+    if (!wasPlaying || state_.audioService_ == nullptr) {
         stopQtPreviewPlayback(true);
         return;
     }
@@ -1239,8 +1236,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackForReanchor()
             .arg(playbackTxn)
             .arg(state_.pauseSecond_, 0, 'f', 6)
             .arg(timer.nsecsElapsed() / 1000000.0, 0, 'f', 3));
-    const QtPreviewSfxRuntime::PauseSubmission request =
-        state_.previewSfxRuntime_->requestManualPause(playbackTxn, wallClockPauseSecond);
+    const AudioService::PauseSubmission request =
+        state_.audioService_->requestManualPause(playbackTxn, wallClockPauseSecond);
     if (request.post.accepted) {
         state_.previewPendingManualPauseGeneration_ = request.identity.generation;
         state_.previewPendingManualPauseTransactionId_ = request.identity.transactionId;
@@ -1295,17 +1292,17 @@ void miacode::runtime::PlaybackCoordinator::anchorQtPreviewPlaybackToSecond(doub
     state_.qtPreviewNextFixedTickDueNs_ = -1;
     state_.qtPreviewFixedTickOriginNs_ = -1;
     requestPausedPreviewSeek(clampedSecond, centerView, true);
-    if (state_.previewSfxRuntime_ != nullptr) {
+    if (state_.audioService_ != nullptr) {
         appendPreviewPlaybackLog(
             QStringLiteral("retained_reset_submitted"),
             QString("cause=anchor_qt_preview_playback_to_second target=%1 generation_before=%2 "
                     "manual_pause_generation=%3 manual_pause_txn=%4 manual_pause_sequence=%5")
                 .arg(clampedSecond, 0, 'f', 6)
-                .arg(state_.previewSfxRuntime_->playbackGeneration())
+                .arg(state_.audioService_->playbackGeneration())
                 .arg(state_.previewPendingManualPauseGeneration_)
                 .arg(state_.previewPendingManualPauseTransactionId_)
                 .arg(state_.previewPendingManualPauseSequence_));
-        state_.previewSfxRuntime_->resetRetainedPreviewPlaybackTransaction(clampedSecond);
+        state_.audioService_->resetPlayback(clampedSecond);
     }
     scheduleDeferredPreviewUiTail(
         true,

@@ -6,14 +6,14 @@
 #include "app/runtime/shell/ShellHost.h"
 
 #include "AppVersion.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "core/chart/document/ChartClockCount.h"
 #include "app/services/Id3TagReader.h"
 #include "common/OperationLog.h"
 #include "core/scene/PreviewSfxAssets.h"
 #include "core/video/PreviewGameplayConfig.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "app/runtime/latency/LatencyAnalysis.h"
 
@@ -84,22 +84,20 @@ void miacode::runtime::MediaJobsHost::reloadPreviewMediaAfterFileOperation(bool 
         if (state_.waveformCacheService_ != nullptr) {
             state_.waveformCacheService_->clear();
         }
-        if (session_.previewSfxRuntime_ != nullptr) {
-            const QtPreviewSfxRuntime::AssetSubmission reload =
-                session_.previewSfxRuntime_->reloadAssetsForChartWithWarmupPaths(
+        if (session_.audioService_ != nullptr) {
+            const AudioService::AssetSubmission reload =
+                session_.audioService_->loadChart(
                     session_.currentFilePath_,
-                    session_.lastTrackPath_,
-                    miacode::preview_sfx::resolveSfxDirectory(),
                     session_.previewAudioSettings_);
-            session_.previewSfxRuntimePrepared_ = false;
-            session_.previewSfxRuntimePreparationAssetGeneration_ = reload.post.accepted
+            session_.audioServicePrepared_ = false;
+            session_.audioServicePreparationAssetGeneration_ = reload.post.accepted
                 ? reload.identity.assetGeneration
                 : 0;
-            session_.previewSfxRuntimePreparationSequence_ = reload.post.accepted
+            session_.audioServicePreparationSequence_ = reload.post.accepted
                 ? reload.identity.sequence
                 : 0;
-            session_.previewSfxRuntime_->setBackgroundTrackPlaybackRate(session_.previewPlaybackRate_);
-            session_.previewSfxRuntime_->resetRetainedPreviewPlaybackTransaction(qMax(0.0, session_.pauseSecond_));
+            session_.audioService_->setPlaybackRate(session_.previewPlaybackRate_);
+            session_.audioService_->resetPlayback(qMax(0.0, session_.pauseSecond_));
         }
         session_.refreshWaveformCache();
         session_.publishPreviewPlayhead();

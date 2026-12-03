@@ -218,12 +218,12 @@ void PlaybackPreviewSurfaceAdapter::prepareForShutdown()
     }
 }
 
-PreviewAudioSettings PlaybackPreviewSurfaceAdapter::audioSettings() const
+AudioSettings PlaybackPreviewSurfaceAdapter::audioSettings() const
 {
-    return coordinator_ != nullptr ? coordinator_->audioSettings() : PreviewAudioSettings();
+    return coordinator_ != nullptr ? coordinator_->audioSettings() : AudioSettings();
 }
 
-void PlaybackPreviewSurfaceAdapter::applyAudioSettings(const PreviewAudioSettings& settings)
+void PlaybackPreviewSurfaceAdapter::applyAudioSettings(const AudioSettings& settings)
 {
     if (coordinator_ != nullptr) {
         coordinator_->applyAudioSettings(settings);
@@ -244,12 +244,12 @@ void PlaybackPreviewSurfaceAdapter::restoreAudioSettingsFromSoftwareDefault()
     }
 }
 
-QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo>
+QVector<miacode::audio::OutputDeviceInfo>
 PlaybackPreviewSurfaceAdapter::availableAudioOutputDevices() const
 {
     return coordinator_ != nullptr
         ? coordinator_->availableAudioOutputDevices()
-        : QVector<miacode::preview_audio::PreviewAudioOutputDeviceInfo>();
+        : QVector<miacode::audio::OutputDeviceInfo>();
 }
 
 QString PlaybackPreviewSurfaceAdapter::preferredAudioOutputDeviceId() const
