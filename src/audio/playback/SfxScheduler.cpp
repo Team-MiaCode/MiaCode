@@ -9,6 +9,7 @@ bool SfxScheduler::armLocked(BassMixer& mixer, const ClockMapping& clock,
                              const std::vector<ScheduledVoiceAction>& actions)
 {
     cancelLocked();
+    callbackError_.store(0, std::memory_order_release);
     mixer_ = &mixer;
     entries_.reserve(actions.size());
     for (const auto& action : actions) entries_.push_back({action, this, 0});
@@ -39,11 +40,16 @@ void SfxScheduler::cancelLocked()
     entries_.clear();
     mixer_ = nullptr;
 }
-void SfxScheduler::cancel()
+void SfxScheduler::cancel() noexcept
 {
     if (!mixer_) return;
-    const BassMixer::Lock lock(*mixer_);
-    cancelLocked();
+    try {
+        const BassMixer::Lock lock(*mixer_);
+        cancelLocked();
+    } catch (...) {
+        // An invalid native mixer has no producer left; retire its callback records.
+        cancelLocked();
+    }
 }
 bool SfxScheduler::execute(const ScheduledVoiceAction& action)
 {
@@ -54,7 +60,7 @@ bool SfxScheduler::execute(const ScheduledVoiceAction& action)
     triggeredCount_.fetch_add(1, std::memory_order_relaxed);
     return success;
 }
-void SfxScheduler::onSync(quint32, quint32, quint32, void* user)
+void CALLBACK SfxScheduler::onSync(quint32, quint32, quint32, void* user)
 {
     auto* entry = static_cast<Entry*>(user);
     entry->owner->execute(entry->action);

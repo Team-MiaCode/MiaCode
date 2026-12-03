@@ -970,7 +970,6 @@ target_link_libraries(MiaCode PRIVATE
     miacode_editor_core
     miacode_scene
     miacode_audio
-    miacode_audio
     miacode_timeline
     miacode_timeline_view
     miacode_timeline_viewplugin

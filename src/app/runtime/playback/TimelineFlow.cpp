@@ -829,12 +829,10 @@ void miacode::runtime::PlaybackCoordinator::applyLatestTimelinePreviewStateToPau
 
     miacode::diag::MemoryStageScope memScope("preview/mem_stage", "preview_state_push");
     const bool noteMarkersChanged = state_.timeline_.latestTimelineNoteMarkerSignature_ != state_.lastPreviewNoteMarkerSignature_;
-    bool audioPausedStateAccepted = true;
+    bool audioConfigurationAccepted = true;
     if (state_.audioService_ != nullptr) {
-        audioPausedStateAccepted = state_.audioService_->applyPausedState(
+        audioConfigurationAccepted = state_.audioService_->configureTimeline(
             state_.timeline_.latestTimelineNoteMarkers_,
-            noteMarkersChanged,
-            state_.pauseSecond_,
             state_.previewPlaybackRate_,
             state_.previewTimingSettings_).accepted;
     }
@@ -844,7 +842,7 @@ void miacode::runtime::PlaybackCoordinator::applyLatestTimelinePreviewStateToPau
         state_.scene_->setNoteMarkers(state_.timeline_.latestTimelineNoteMarkers_);
     }
     validation_.applyAlignedMuriAnalysisReportToViews();
-    if (audioPausedStateAccepted) {
+    if (audioConfigurationAccepted) {
         state_.lastPreviewNoteMarkerSignature_ = state_.timeline_.latestTimelineNoteMarkerSignature_;
     }
 }

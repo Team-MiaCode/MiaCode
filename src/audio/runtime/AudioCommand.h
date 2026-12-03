@@ -27,7 +27,6 @@ enum class CommandKind {
     ApplyLevels,
     ConfigureTimeline,
     ClearTimeline,
-    ApplyPausedState,
     Prepare,
     Commit,
     Cancel,
@@ -94,13 +93,6 @@ struct TimelineRequest {
     double playbackRate = 1.0;
     PreviewTimingSettings timing;
 };
-struct PausedStateRequest {
-    QVector<TimelineNoteMarker> notes;
-    bool notesChanged = false;
-    double chartSeconds = 0.0;
-    double playbackRate = 1.0;
-    PreviewTimingSettings timing;
-};
 struct PrepareRequest {
     double chartSeconds = 0.0;
     bool resumeFromPause = false;
@@ -114,7 +106,7 @@ struct AuditionRequest { QString sound; double gain = 1.0; };
 struct AudioCommand {
     using Payload = std::variant<std::monostate, OutputDeviceRequest, ReloadAssetsRequest,
         BackgroundOffsetRequest, PlaybackRateRequest, MixLevelsRequest, TimelineRequest,
-        PausedStateRequest, PrepareRequest, SeekRequest, PauseRequest, PositionRequest, AuditionRequest>;
+        PrepareRequest, SeekRequest, PauseRequest, PositionRequest, AuditionRequest>;
     CommandKind kind = CommandKind::StopAll;
     CommandIdentity identity;
     Payload payload;
@@ -140,8 +132,7 @@ struct AudioCompletion {
     PausePreviewResult pauseResult;
     QString detail;
     int nativeErrorCode = 0;
-    // No output engine served this command: the backend is missing, degraded,
-    // or its device failed to initialize. The GUI may continue without audio.
+    // The service executed without physical output. The GUI may continue silently.
     bool audioEngineUnavailable = false;
     quint64 workerThreadId = 0;
     qint64 queueDelayNs = 0;
@@ -210,8 +201,6 @@ constexpr CommandPolicy commandPolicy(CommandKind kind) noexcept
         return {true, true, false, false, false, false, false};
     case CommandKind::ClearTimeline:
         return {true, true, false, false, false, false, false};
-    case CommandKind::ApplyPausedState:
-        return {true, true, true, false, false, false, false};
     case CommandKind::Prepare:
         return {true, true, true, true, true, false, false};
     case CommandKind::Commit:

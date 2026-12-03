@@ -11,7 +11,7 @@
 #include "common/ThreadScheduling.h"
 #include "common/DebugOptions.h"
 #include "audio/waveform/WaveformCache.h"
-#include "audio/bass/PreviewBassDefaultDevice.h"
+#include "audio/bass/BassRuntime.h"
 #include "core/chart/parser/SimaiParser.h"
 
 #include <QCoreApplication>
@@ -175,7 +175,7 @@ int main(int argc, char* argv[])
     {
         int bassErrorCode = 0;
         const bool bassDefaultDeviceDisabled =
-            miacode::audio::disableBassDefaultDeviceEntry(&bassErrorCode);
+            miacode::audio::BassRuntime::initialize(&bassErrorCode);
         char buf[96];
         std::snprintf(buf, sizeof(buf),
             "phase=bass_default_device_entry disabled=%d err=%d",
@@ -188,9 +188,6 @@ int main(int argc, char* argv[])
 #endif
 
     MC_OP("main");
-
-    // Every role of this executable plays preview audio through BASS; install
-    // it before anything can construct a preview audio worker.
 
     // Negative HS (`<HS*-N>`) is ON by default. The opt-out escape hatch
     // MIACODE_PREVIEW_REJECT_NEGATIVE_HS restores the strict reject-hs<=0

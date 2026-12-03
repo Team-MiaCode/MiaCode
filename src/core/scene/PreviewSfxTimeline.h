@@ -224,8 +224,8 @@ inline double scheduledPlaybackMixSecond(const ScheduledPlayback& playback, doub
 // `second`, the one that began most recently (greatest startSecond) wins.
 // Returns -1 when no span is active. This is what lets a newer touch-hold take
 // over the voice from an older one (seamless join, overlap, or nesting) instead
-// of the older note clobbering the newer one — see runtime reconcile callers in
-// BassPreviewAudioBackend.
+// of the older note clobbering the newer one. AudioProgram compiles the resulting
+// ownership segments for playback.
 inline int touchholdOwnerSpanIndexAt(const QVector<TouchholdSpan>& spans, double second)
 {
     int owner = -1;

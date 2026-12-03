@@ -93,7 +93,7 @@ public:
     explicit WaveformCacheService(QObject* parent = nullptr);
 
     void setThreadPool(QThreadPool* threadPool);
-    // Decoder for cache misses, supplied by the host's audio backend.
+    // Decoder for cache misses, supplied by the host.
     void setDecoder(std::shared_ptr<const miacode::audio_decode::AudioFileDecoder> decoder);
     void requestWaveform(
         const QString& trackPath,

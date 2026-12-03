@@ -9,6 +9,7 @@
 #include <QHash>
 #include <array>
 #include <memory>
+#include <optional>
 
 namespace miacode::audio {
 
@@ -43,10 +44,7 @@ public:
     void commitPlayback();
     void cancelPreparedPlayback();
     double preparedPosition() const { return positionSeconds_; }
-    void applyPausedState(const QVector<TimelineNoteMarker>& notes, bool changed, double second,
-                                double rate, const PreviewTimingSettings& timing);
     double startPlayback(double second, bool resume, double rate);
-    PausePreviewResult capturePause();
     PausePreviewResult pausePlayback();
     double resumePlayback();
     double seekPlayback(double second, bool continuePlaying);
@@ -55,22 +53,12 @@ public:
     RetainedPlaybackMode retainedMode() const;
     RetainedBgmState retainedMusicState() const;
     double chartPosition() const;
-    void stopSfxVoices();
-    void invalidateOutputDevice();
+    void invalidateOutputDevice(std::optional<double> cutoffSeconds = std::nullopt);
     void setOutputDeviceId(const QString& id);
     QString activeOutputDeviceId() const { return mixer_.deviceId(); }
     qint64 lastCommitMonotonicNs() const { return commitMonotonicNs_; }
-    double syncPreviewPlaybackClockTransaction(double) { return chartPosition(); }
-    void resetCursor(double second, bool);
-    void drainEvents(double);
-    void pauseTouchholdVoices();
-    void restoreTouchholdVoices(double second);
-    void syncBackgroundTrack(double) {}
     bool hasMusic() const { return musicAsset_ != nullptr; }
     bool isMusicRunning() const { return music_ && music_->running(); }
-    void startBackgroundTrack(double second);
-    void seekBackgroundTrack(double second);
-    void pauseBackgroundTrack();
     double musicChartPosition() const;
     bool audition(const QString& kind, double gain);
     void stopAll();
@@ -81,6 +69,7 @@ private:
     struct CachedAsset { QString stamp; std::shared_ptr<const AudioAsset> asset; };
     std::shared_ptr<const AudioAsset> asset(const QString& path, bool normalize);
     void loadAssets();
+    void drainDiagnostics();
     bool ensureOutput();
     void clearVoices();
     void applyGainsLocked();

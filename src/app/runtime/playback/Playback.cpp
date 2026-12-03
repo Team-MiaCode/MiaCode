@@ -331,10 +331,8 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewPlaybackRate(double rate
                 && !state_.previewLateVideoStartPending_
                 && !state_.timeline_.latestTimelineNoteMarkers_.isEmpty()) {
                 miacode::oplog::appendStartupBeaconLine("ui/rate/bass_apply_paused_about_to_call");
-                state_.audioService_->applyPausedState(
+                state_.audioService_->configureTimeline(
                     state_.timeline_.latestTimelineNoteMarkers_,
-                    false,
-                    state_.pauseSecond_,
                     state_.previewPlaybackRate_,
                     state_.previewTimingSettings_);
                 miacode::oplog::appendStartupBeaconLine("ui/rate/bass_apply_paused_returned");
@@ -375,38 +373,8 @@ void miacode::runtime::PlaybackCoordinator::applyPreviewPlaybackRate(double rate
 // rely on.
 double miacode::runtime::PlaybackCoordinator::authoritativeAudioClockSecond() const
 {
-    // G1 Commit 4: wall-clock is now the master timeline. BASS handles
-    // audio output, but chart-second comes from qtPreviewElapsed_ —
-    // a monotonic QElapsedTimer that doesn't suffer from buffer
-    // underrun, tempo-stream stalls, or the 0.5x ramp-up race.
-    // See docs/PREVIEW_AUDIO_CLOCK_ALIGNMENT_HANDOFF_ZH.md §5.1, §6.1.
-    //
-    // BRANCH ORDER IS LOAD-BEARING — the playing branch MUST stay above the
-    // startup-freeze branch. The two startup flags below mean opposite things:
-    //
-    //   previewStartupSyncPending_     pre-commit. Audio has not started; the
-    //                                  UI must not run ahead. Freezing is right.
-    //   previewLateVideoStartPending_  POST-commit. tryCommitPreviewStartupSync
-    //                                  already ran finalizeQtPreviewPlaybackStart,
-    //                                  so playing_ is true and
-    //                                  qtPreviewElapsed_ has been restarted — the
-    //                                  wall clock is authoritative. Only the weak
-    //                                  PV member is still catching up. Freezing
-    //                                  here is WRONG.
-    //
-    // d65de51e hoisted the freeze branch to the top of this function because the
-    // branch that then sat below it (audioService_->chartPosition())
-    // was unconditional, which would have made the freeze unreachable. 90ec7c48
-    // deleted that BASS-cursor branch but left the hoist behind. With retained
-    // resume folded into the async strong group (0d013404) the leftover hoist
-    // became reachable on every mid-chart play of a PV chart: the timeline
-    // playhead froze at the start second for up to kMediaSeekPrepareTimeoutMs
-    // (800 ms) while the preview canvas and transport slider kept advancing on
-    // the wall clock, then jumped when the PV seek acked. Same defect also made
-    // a pause/stop/rate-change inside that window re-anchor to the frozen second.
-    //
-    // "lateVideoPending && !playing" cannot occur: the flag is only raised in
-    // tryCommitPreviewStartupSync, which sets playing_ in the same call.
+    // The host clock advances independently of audio. Startup freezes only until
+    // playback begins; late video readiness cannot hold the running timeline.
     if (state_.playing_) {
         const double elapsedSeconds = static_cast<double>(state_.qtPreviewElapsed_.nsecsElapsed()) / 1000000000.0;
         return state_.qtPreviewStartSecond_ + (elapsedSeconds * state_.previewPlaybackRate_);
@@ -439,7 +407,7 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
         state_.audioService_->setPlaybackTransactionId(playbackTxn);
         // Only an explicit Play request reopens command submission after a physical
         // device cutoff. Reopen before applyLatestTimelinePreviewStateToPausedPreview()
-        // so ApplyPausedState is never dropped as stale on the recovery play.
+        // so timeline configuration is accepted for the recovery play.
         forceFreshAudioPrepare = state_.audioService_->beginManualPlaybackAfterDeviceCutoff();
     }
     if (state_.previewStageMediaHost_ != nullptr) {
@@ -542,9 +510,9 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
             || retainedMode == AudioService::RetainedPlaybackMode::PausedAnchored) {
             retainedStartup = true;
             retainedModeValue = static_cast<int>(retainedMode);
-            if (retainedMode == AudioService::RetainedPlaybackMode::PausedExact
-                && qAbs(state_.audioService_->chartPosition() - requestedSecond)
-                    <= kTimelineZeroSecondTolerance) {
+            if (retainedMode == AudioService::RetainedPlaybackMode::PausedExact) {
+                // Explicit paused seeks already update the session. A visual clock
+                // difference alone must keep the retained native source position.
                 audioSubmission = state_.audioService_->resumePlayback();
             } else {
                 retainedStartupUsedSeek = true;

@@ -13,7 +13,7 @@ struct DecodedMonoAudio {
     bool isEmpty() const { return samples.isEmpty() || sampleRate <= 0; }
 };
 
-// Decodes an audio file to mono float samples. An audio backend supplies the
+// Decodes an audio file to mono float samples. The host supplies the
 // implementation (audio/decode/AudioDecoder.h on desktop); consumers such
 // as the waveform cache receive it by injection.
 class AudioFileDecoder
@@ -21,7 +21,7 @@ class AudioFileDecoder
 public:
     virtual ~AudioFileDecoder() = default;
 
-    // Short backend label written to diagnostics ("bass").
+    // Short decoder label written to diagnostics ("bass").
     virtual QString decoderName() const = 0;
     virtual DecodedMonoAudio decodeFileToMono(const QString& path, int targetSampleRate) const = 0;
 

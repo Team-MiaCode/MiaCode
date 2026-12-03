@@ -17,7 +17,7 @@ namespace miacode::audio {
 namespace {
 
 using SteadyClock = std::chrono::steady_clock;
-thread_local AudioThread* currentPreviewAudioWorker = nullptr;
+thread_local AudioThread* currentAudioThread = nullptr;
 constexpr std::size_t kNonGuiCompletionRetentionCapacity = 128;
 
 qint64 steadyNowNs()
@@ -189,10 +189,6 @@ NonGuiBarrierWaitStatus AudioThread::waitForReadyForNonGui(
     }
 
     std::unique_lock lock(nonGuiBarrierMutex_);
-    if (nonGuiLifecycle_ != WorkerLifecycle::Ready && !nonGuiShuttingDown_
-        && nonGuiWaitEnrollmentObserverForTest_) {
-        nonGuiWaitEnrollmentObserverForTest_();
-    }
     if (!nonGuiBarrierCv_.wait_for(lock, timeout, [this] {
             return nonGuiLifecycle_ == WorkerLifecycle::Ready || nonGuiShuttingDown_;
         })) {
@@ -211,12 +207,6 @@ NonGuiBarrierWaitStatus AudioThread::waitForCompletionForNonGui(
     }
 
     std::unique_lock lock(nonGuiBarrierMutex_);
-    if (!nonGuiCompletions_.contains(sequence)
-        && !retiredNonGuiCompletions_.contains(sequence)
-        && !nonGuiShuttingDown_
-        && nonGuiWaitEnrollmentObserverForTest_) {
-        nonGuiWaitEnrollmentObserverForTest_();
-    }
     if (!nonGuiBarrierCv_.wait_for(lock, timeout, [this, sequence] {
             return nonGuiCompletions_.contains(sequence)
                 || retiredNonGuiCompletions_.contains(sequence)
@@ -239,7 +229,7 @@ NonGuiBarrierWaitStatus AudioThread::waitForCompletionForNonGui(
 
 void AudioThread::shutdownAndJoin()
 {
-    if (currentPreviewAudioWorker == this) {
+    if (currentAudioThread == this) {
         throw std::logic_error(
             "AudioThread::shutdownAndJoin must not be called from its worker thread");
     }
@@ -279,7 +269,7 @@ void AudioThread::shutdownAndJoin()
 void AudioThread::run()
 {
     const miacode::InteractiveThreadSchedulingScope scheduling("preview_audio");
-    currentPreviewAudioWorker = this;
+    currentAudioThread = this;
     workerThreadId_.store(currentThreadId(), std::memory_order_release);
     publishLifecycle(WorkerLifecycle::Constructing);
 
@@ -297,7 +287,7 @@ void AudioThread::run()
         publishLifecycle(
             WorkerLifecycle::Degraded,
             CommandError::EngineUnavailable,
-            QStringLiteral("unknown preview audio session factory failure"));
+            QStringLiteral("audio session construction failed"));
     }
 
     AudioHealthSampleSchedule healthSchedule(SteadyClock::now());
@@ -378,7 +368,7 @@ void AudioThread::run()
         shutdownDetail,
         nullptr,
         shutdownNativeErrorCode);
-    currentPreviewAudioWorker = nullptr;
+    currentAudioThread = nullptr;
 }
 
 void AudioThread::execute(
@@ -476,7 +466,7 @@ void AudioThread::execute(
 
     session->clearNativeErrorCode();
 
-    const auto recordFirstBackendFailure = [&](const QString& detail, int nativeErrorCode) {
+    const auto recordFirstSessionFailure = [&](const QString& detail, int nativeErrorCode) {
         if (completion.error != CommandError::None) {
             return;
         }
@@ -490,10 +480,10 @@ void AudioThread::execute(
             operation();
         } catch (const std::exception& error) {
             const int nativeErrorCode = session->nativeErrorCode();
-            recordFirstBackendFailure(exceptionDetail(error), nativeErrorCode);
+            recordFirstSessionFailure(exceptionDetail(error), nativeErrorCode);
         } catch (...) {
             const int nativeErrorCode = session->nativeErrorCode();
-            recordFirstBackendFailure(
+            recordFirstSessionFailure(
                 QStringLiteral("unknown session command failure"),
                 nativeErrorCode);
         }
@@ -516,10 +506,12 @@ void AudioThread::execute(
                     completion.pauseResult = session->pausePlayback();
                     completion.pauseResult.pauseSecond = request.chartSeconds;
                     completion.value = request.chartSeconds;
-                    session->resetCursor(request.chartSeconds, false);
                 });
             }
-            attemptDevicePauseStep([&] { session->invalidateOutputDevice(); });
+            attemptDevicePauseStep([&] {
+                session->invalidateOutputDevice(request.invalidateOutputOnly
+                    ? std::nullopt : std::optional<double>(request.chartSeconds));
+            });
             break;
         }
         case CommandKind::ManualPause: {
@@ -555,12 +547,6 @@ void AudioThread::execute(
             break;
         }
         case CommandKind::ClearTimeline: session->clearTimeline(); break;
-        case CommandKind::ApplyPausedState: {
-            const auto& request = command.request<PausedStateRequest>();
-            session->applyPausedState(request.notes, request.notesChanged, request.chartSeconds,
-                                            request.playbackRate, request.timing);
-            break;
-        }
         case CommandKind::Prepare: {
             const auto& request = command.request<PrepareRequest>();
             completion.value = session->preparePlayback(request.chartSeconds,
@@ -622,16 +608,22 @@ void AudioThread::execute(
         finishCompletion(completion, &sessionState, std::nullopt, policy.usesAssetGeneration);
     } catch (const std::exception& error) {
         const int nativeErrorCode = session->nativeErrorCode();
-        recordFirstBackendFailure(exceptionDetail(error), nativeErrorCode);
+        recordFirstSessionFailure(exceptionDetail(error), nativeErrorCode);
+        session->invalidateOutputDevice();
+        completion.audioEngineUnavailable = true;
+        const SessionSnapshot failedState = captureSessionSnapshot(*session);
         completion.executionDurationNs = steadyNowNs() - startedAtNs;
-        finishCompletion(completion, nullptr, std::nullopt, policy.usesAssetGeneration);
+        finishCompletion(completion, &failedState, WorkerLifecycle::Ready, policy.usesAssetGeneration);
     } catch (...) {
         const int nativeErrorCode = session->nativeErrorCode();
-        recordFirstBackendFailure(
+        recordFirstSessionFailure(
             QStringLiteral("unknown session command failure"),
             nativeErrorCode);
+        session->invalidateOutputDevice();
+        completion.audioEngineUnavailable = true;
+        const SessionSnapshot failedState = captureSessionSnapshot(*session);
         completion.executionDurationNs = steadyNowNs() - startedAtNs;
-        finishCompletion(completion, nullptr, std::nullopt, policy.usesAssetGeneration);
+        finishCompletion(completion, &failedState, WorkerLifecycle::Ready, policy.usesAssetGeneration);
     }
 }
 
@@ -710,13 +702,16 @@ AudioThread::SessionSnapshot AudioThread::captureSessionSnapshot(
 void AudioThread::sampleHealth(miacode::audio::PlaybackSession& session, RuntimeState& state)
 {
     AudioHealthSample sample;
+    SessionSnapshot sessionState;
     try {
         sample = session.sampleHealth();
+        sessionState = captureSessionSnapshot(session);
     } catch (...) {
-        return;
+        session.invalidateOutputDevice();
+        sessionState = captureSessionSnapshot(session);
+        sample.sampledAtMs = steadyNowNs() / 1000000;
     }
 
-    const SessionSnapshot sessionState = captureSessionSnapshot(session);
     AudioSnapshot publishedSnapshot;
     // A1: captured before this call's sample overwrites it, so the advance-rate probe
     // below compares against the immediately preceding sample rather than an arbitrary
@@ -728,6 +723,18 @@ void AudioThread::sampleHealth(miacode::audio::PlaybackSession& session, Runtime
         sample.sequence = nextSnapshotSequence(snapshot_.healthSample.sequence);
         snapshot_.sequence = nextSnapshotSequence(snapshot_.sequence);
         snapshot_.healthSample = sample;
+        if (snapshot_.outputAvailable && !sessionState.ready) {
+            snapshot_.lastError = CommandError::EngineFailure;
+            snapshot_.lastSuccess = false;
+            snapshot_.nativeErrorCode = session.nativeErrorCode();
+            snapshot_.detail = QStringLiteral("audio output invalidated during health recovery");
+        }
+        snapshot_.outputAvailable = sessionState.ready;
+        snapshot_.activeOutputDeviceId = sessionState.activeOutputDeviceId;
+        snapshot_.musicAvailable = sessionState.musicAvailable;
+        snapshot_.preparedSecond = sessionState.preparedSecond;
+        snapshot_.retainedMode = sessionState.retainedMode;
+        snapshot_.retainedMusicState = sessionState.retainedMusicState;
         snapshot_.authoritativeSecond = sessionState.authoritativeSecond;
         snapshot_.musicChartPosition = sessionState.backgroundSecond;
         snapshot_.backgroundSampledAtNs = sessionState.backgroundSampledAtNs;
@@ -735,7 +742,6 @@ void AudioThread::sampleHealth(miacode::audio::PlaybackSession& session, Runtime
         snapshot_.workerThreadId = workerThreadId_.load(std::memory_order_acquire);
         publishedSnapshot = snapshot_;
     }
-    stateCv_.notify_all();
     deliverSnapshot(publishedSnapshot);
 
     if (!runtimeAudioDebugEnabled()) {
@@ -745,7 +751,7 @@ void AudioThread::sampleHealth(miacode::audio::PlaybackSession& session, Runtime
     const bool underrun = health::isUnderrun(sample.mixerActivity)
         || health::isUnderrun(sample.backgroundActivity);
     // A1: substitute underrun signal for BASS_MIXER_NONSTOP, which makes `underrun` above
-    // architecturally unable to trip (see PreviewAudioHealth.h). Not comparable across a
+    // architecturally unable to trip (see AudioHealth.h). Not comparable across a
     // pause/seek/live-rate-change boundary -- computeAdvanceProbe reports valid=false then
     // and this only logs the raw ratio, without asserting underrunEstimate.
     const health::AdvanceProbe advanceProbe = health::computeAdvanceProbe(
@@ -803,7 +809,6 @@ void AudioThread::publishLifecycle(
         detail,
         identity,
         nativeErrorCode);
-    stateCv_.notify_all();
     publishNonGuiLifecycle(lifecycle);
     deliverSnapshot(publishedSnapshot);
 }
@@ -857,7 +862,6 @@ bool AudioThread::publishAssetLifecycleIfCurrent(
             &identity,
             0);
     }
-    stateCv_.notify_all();
     publishNonGuiLifecycle(lifecycle);
     deliverSnapshot(publishedSnapshot);
     return true;
@@ -894,7 +898,6 @@ void AudioThread::publishSessionLifecycle(
         snapshot_.workerThreadId = workerThreadId_.load(std::memory_order_acquire);
         publishedSnapshot = snapshot_;
     }
-    stateCv_.notify_all();
     publishNonGuiLifecycle(lifecycle);
     deliverSnapshot(publishedSnapshot);
 }
@@ -970,7 +973,6 @@ bool AudioThread::publishCompletion(
         }
         publishedSnapshot = snapshot_;
     }
-    stateCv_.notify_all();
     if (lifecycle) {
         publishNonGuiLifecycle(*lifecycle);
     }
@@ -1010,12 +1012,6 @@ void AudioThread::publishNonGuiLifecycle(WorkerLifecycle lifecycle)
         }
     }
     nonGuiBarrierCv_.notify_all();
-}
-
-void AudioThread::setNonGuiWaitEnrollmentObserverForTest(std::function<void()> observer)
-{
-    std::lock_guard lock(nonGuiBarrierMutex_);
-    nonGuiWaitEnrollmentObserverForTest_ = std::move(observer);
 }
 
 void AudioThread::markCompletionRetiredForNonGui(quint64 sequence)
@@ -1059,11 +1055,20 @@ void AudioThread::retainCompletionForNonGui(const AudioCompletion& completion)
 
 void AudioThread::deliverCompletion(const AudioCompletion& completion)
 {
+    appendAudioDebugLog(QStringLiteral("audio_command kind=%1 sequence=%2 generation=%3 asset=%4 txn=%5 "
+        "success=%6 error=%7 native_error=%8 output_unavailable=%9 queue_ms=%10 execution_ms=%11 value=%12 detail=%13")
+        .arg(static_cast<int>(completion.kind)).arg(completion.identity.sequence)
+        .arg(completion.identity.generation).arg(completion.identity.assetGeneration)
+        .arg(completion.identity.transactionId).arg(completion.success ? 1 : 0)
+        .arg(static_cast<int>(completion.error)).arg(completion.nativeErrorCode)
+        .arg(completion.audioEngineUnavailable ? 1 : 0)
+        .arg(completion.queueDelayNs / 1000000.0, 0, 'f', 3)
+        .arg(completion.executionDurationNs / 1000000.0, 0, 'f', 3)
+        .arg(completion.value, 0, 'f', 6).arg(completion.detail));
     retainCompletionForNonGui(completion);
     {
         std::lock_guard lock(callbackMutex_);
         if (!callbackDeliveryEnabled_ || !completionCallback_) {
-            stateCv_.notify_all();
             return;
         }
         ++callbacksInFlight_;
@@ -1077,7 +1082,6 @@ void AudioThread::deliverCompletion(const AudioCompletion& completion)
         --callbacksInFlight_;
     }
     callbackCv_.notify_all();
-    stateCv_.notify_all();
 }
 
 void AudioThread::deliverSnapshot(const AudioSnapshot& snapshot)
@@ -1116,7 +1120,6 @@ void AudioThread::rejectQueuedCommands(CommandError error)
         completion.queueDelayNs = std::max<qint64>(0, steadyNowNs() - command->enqueuedAtNs);
         deliverCompletion(completion);
     }
-    stateCv_.notify_all();
     nonGuiBarrierCv_.notify_all();
 }
 

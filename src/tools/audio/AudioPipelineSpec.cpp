@@ -1,4 +1,5 @@
 #include "audio/AudioService.h"
+#include "audio/offline/OfflineAudioRenderer.h"
 #include "audio/bass/BassMixer.h"
 #include "audio/bass/BassVoice.h"
 #include "audio/playback/PlaybackSession.h"
@@ -11,10 +12,12 @@
 #include <QTimer>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QtEndian>
 #include <QTextStream>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "bass.h"
@@ -104,6 +107,16 @@ int main(int argc, char** argv)
     expect(immediateOnset >= 0 && delayedOnset - immediateOnset == 960,
            "scheduled sound keeps the exact sample offset through the resampler");
     {
+        BassMixer output;
+        if (output.open()) {
+            expect(BASS_ChannelPause(output.handle()) != FALSE && !output.isRunning(),
+                "a live output can enter the idle paused state without freeing its assets");
+            expect(output.ensureRunning(), "explicit playback revalidates and resumes an idle output");
+        } else {
+            out << "[SKIP] physical output wake-up requires an available device" << Qt::endl;
+        }
+    }
+    {
         PlaybackSession session(PlaybackSession::OutputMode::Decode);
         session.setChartPath(chartPath);
         session.reloadAssets({});
@@ -113,6 +126,17 @@ int main(int argc, char** argv)
         const auto pause = session.pausePlayback();
         expect(std::abs(pause.pauseSecond - 0.1) < 0.0001, "pause captures the common mixer chart position");
         const double musicBefore = session.musicChartPosition();
+        TimelineNoteMarker marker;
+        marker.type = QStringLiteral("tap");
+        marker.second = 0.8;
+        const QVector<TimelineNoteMarker> notes{marker};
+        session.configureTimeline(notes, 1.0, {});
+        PreviewTimingSettings adjustedTiming;
+        adjustedTiming.answerOffsetSeconds = 0.01;
+        session.configureTimeline(notes, 1.0, adjustedTiming);
+        expect(session.chartPosition() == pause.pauseSecond
+            && session.musicChartPosition() == musicBefore,
+            "chart and timing configuration preserve the retained native pause position");
         for (int block = 0; block < 100; ++block) session.renderFrames(pcm.data(), 4800);
         expect(std::abs(session.musicChartPosition() - musicBefore) < 0.0001,
                "an extended paused mixer never consumes the retained music source");
@@ -128,10 +152,32 @@ int main(int argc, char** argv)
         expect(std::abs(session.chartPosition() - 0.55) < 0.0001,
                "seek and live tempo changes share the mixer anchor");
         session.pausePlayback();
+        session.resetPlayback(0.75);
+        session.configureTimeline(notes, 0.5, adjustedTiming);
+        expect(session.resumePlayback() == 0.75,
+            "an explicit paused seek remains authoritative after timeline configuration");
+        session.renderFrames(pcm.data(), 4800);
+        expect(std::abs(session.chartPosition() - 0.8) < 0.0001,
+            "retained resume advances from the explicitly selected audio position");
+        session.pausePlayback();
         session.invalidateOutputDevice();
         session.resumePlayback();
         expect(session.outputAvailable() && session.isMusicRunning(),
                "an explicit resume rebuilds output from retained immutable assets");
+    }
+    for (const double rate : {0.25, 0.5, 1.0, 2.0}) {
+        PlaybackSession session(PlaybackSession::OutputMode::Decode);
+        session.setChartPath(chartPath);
+        session.reloadAssets({});
+        session.startPlayback(0.25, false, rate);
+        const auto baseline = session.sampleHealth();
+        for (int block = 0; block < 5; ++block) {
+            session.renderFrames(pcm.data(), 4800);
+            const auto sample = session.sampleHealth();
+            expect(sample.continuityEpoch == baseline.continuityEpoch
+                && std::abs(session.chartPosition() - (0.25 + (block + 1) * 0.1 * rate)) < 0.0001,
+                "health sampling preserves continuous playback at each supported tempo");
+        }
     }
     {
         PlaybackSession session(PlaybackSession::OutputMode::Silent);
@@ -144,6 +190,67 @@ int main(int argc, char** argv)
         session.resetPlayback(1.0);
         expect(session.resumePlayback() == 1.0,
                "silent playback retains explicit pause and resume coordinates");
+    }
+    {
+        PlaybackSession live(PlaybackSession::OutputMode::Decode);
+        live.setChartPath(chartPath);
+        live.reloadAssets({});
+        live.startPlayback(0.0, false, 1.0);
+        live.renderFrames(pcm.data(), 4800);
+        OfflineAudioRenderer renderer;
+        const auto render = [&](double offset, const QString& name) {
+            OfflineMixPlan plan;
+            plan.durationSeconds = 0.2;
+            plan.clips.push_back({trackPath, offset, 0.0, 0.1, 0.5, 0.0, 0.0, false, QStringLiteral("spec")});
+            const QString path = directory.filePath(name);
+            QString error;
+            expect(renderer.renderToWav(plan, path, &error), "offline renderer completes a scheduled clip");
+            QFile result(path);
+            if (!result.open(QIODevice::ReadOnly)) return QByteArray();
+            return result.readAll();
+        };
+        const QByteArray immediate = render(0.0, QStringLiteral("immediate.wav"));
+        const QByteArray delayed = render(0.05, QStringLiteral("delayed.wav"));
+        expect(delayed.size() == 44 + 9600 * 2 * 2, "offline WAV has the exact frame-aligned output length");
+        const auto onset = [](const QByteArray& data) {
+            for (int offset = 44; offset + 3 < data.size(); offset += 4) {
+                if (std::abs(qFromLittleEndian<qint16>(data.constData() + offset)) > 100) return (offset - 44) / 4;
+            }
+            return -1;
+        };
+        expect(onset(delayed) - onset(immediate) == 2400, "offline scheduling preserves the exact relative sample offset");
+        const int middle = 44 + 4800 * 4;
+        expect(delayed.size() > middle + 1
+            && std::abs(qFromLittleEndian<qint16>(delayed.constData() + middle) - 4000) <= 2,
+            "offline mixing preserves the established clip gain");
+        live.renderFrames(pcm.data(), 4800);
+        expect(std::abs(live.chartPosition() - 0.2) < 0.0001,
+            "offline export neither advances nor releases a live audio session");
+        OfflineMixPlan invalid;
+        invalid.durationSeconds = std::numeric_limits<double>::quiet_NaN();
+        QString error;
+        expect(!renderer.renderToWav(invalid, directory.filePath(QStringLiteral("invalid.wav")), &error)
+            && !error.isEmpty(), "invalid offline requests report an explicit failure");
+        expect(!render(0.0, QStringLiteral("retried.wav")).isEmpty(), "offline rendering remains usable after a failed request");
+    }
+    {
+        QTemporaryDir repaired;
+        const QString repairedChart = repaired.filePath(QStringLiteral("maidata.txt"));
+        const QString repairedTrack = repaired.filePath(QStringLiteral("track.wav"));
+        QFile::copy(chartPath, repairedChart);
+        QFile broken(repairedTrack);
+        if (!broken.open(QIODevice::WriteOnly)) return 1;
+        broken.close();
+        PlaybackSession session(PlaybackSession::OutputMode::Decode);
+        session.setChartPath(repairedChart);
+        session.reloadAssets({});
+        expect(!session.outputAvailable() && session.nativeErrorCode() != 0,
+               "an unreadable music asset produces an explicit unavailable output");
+        QFile::remove(repairedTrack);
+        QFile::copy(trackPath, repairedTrack);
+        session.startPlayback(0.0, false, 1.0);
+        expect(session.outputAvailable() && session.renderFrames(pcm.data(), 4800) == 4800,
+               "explicit playback picks up a repaired same-path music asset");
     }
     {
         AudioService service(AudioOutputMode::Silent);

@@ -256,6 +256,8 @@ miacode_add_module(miacode_audio
         src/audio/devices/OutputDeviceCutoff.h
         src/audio/devices/OutputDeviceMonitor.cpp
         src/audio/devices/OutputDeviceMonitor.h
+        src/audio/diagnostics/OutputMonitor.cpp
+        src/audio/diagnostics/OutputMonitor.h
         src/audio/diagnostics/AudioHealth.h
         src/audio/MixFormat.h
         src/audio/devices/OutputDevice.h
@@ -275,8 +277,6 @@ miacode_add_module(miacode_audio
         src/audio/bass/BassOutputCutoff.h
         src/audio/decode/AudioDecoder.cpp
         src/audio/decode/AudioDecoder.h
-        src/audio/bass/PreviewBassDefaultDevice.cpp
-        src/audio/bass/PreviewBassDefaultDevice.h
         src/audio/bass/BassRuntime.cpp
         src/audio/bass/BassRuntime.h
         src/audio/bass/BassVoice.cpp

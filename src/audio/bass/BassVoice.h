@@ -5,6 +5,7 @@
 #include <QtGlobal>
 
 #include <memory>
+#include <atomic>
 
 namespace miacode::audio {
 
@@ -37,10 +38,14 @@ public:
     double sourceSeconds() const;
     double durationSeconds() const { return durationSeconds_; }
     quint32 source() const { return source_; }
+    int errorCode() const { return lastError_.load(std::memory_order_acquire); }
 
 private:
+    bool checked(bool success);
+    mutable std::atomic_int lastError_{0};
     std::shared_ptr<const AudioAsset> asset_;
     quint32 source_ = 0;
+    quint32 decoder_ = 0;
     quint32 resampler_ = 0;
     bool tempo_ = false;
     double playbackRate_ = 1.0;

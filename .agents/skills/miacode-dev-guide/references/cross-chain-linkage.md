@@ -7,7 +7,7 @@
 | note 类型、修饰符、时间语义 | `src/core/chart/parser/`、`src/core/chart/model/` ↔ `src/timeline/` ↔ `src/core/scene/` ↔ `src/preview/` ↔ `src/audio/` ↔ `src/export/video_export/` ↔ `src/core/analysis/`；变换与规范化还需保证语法 round-trip |
 | BPM、拍号、`&first`、offset | `src/core/chart/document/` 的 SimaiTimingMetadata、parser、miacode::timeline::model::Model、播放时钟、导出媒体时间线、延迟检测；`&first` 空值为零，非数值或非有限值无效，导出重建必须失败；明确 chart time 与媒体时间的换算 |
 | 文档替换、编辑与导航 | ChartWorkspace → revision → AnalysisService / EditorSyncController → runtime 与 QML 投影；完整文档保存点、difficulty 和过期结果丢弃一起验证 |
-| 播放/seek/设备切换 | `src/app/runtime/playback/` ↔ `src/app/runtime/preview/` ↔ `src/app/runtime/timeline/` ↔ `src/audio/`；保持单一音频时钟、代次校验和 worker barrier |
+| 播放/seek/设备切换 | `src/app/runtime/playback/` ↔ `src/app/runtime/preview/` ↔ `src/app/runtime/timeline/` ↔ `src/audio/`；音乐与音效共享混音时钟，画面独立；保持代次校验和 worker barrier |
 | 图层、皮肤、绘制顺序 | `src/core/scene/` ↔ `src/preview/quick_scene/` ↔ `src/timeline/view/` ↔ `src/export/`；导出使用显式帧时间 |
 | SFX 事件与混音 | `src/core/scene/PreviewSfxTimeline.h`、`src/core/scene/PreviewSfxTiming.h` ↔ `src/audio/` ↔ `src/export/video_export/VideoExportAudioRenderPlan.cpp` |
 | 导出选项与素材 | QML session / preferences → runtime export snapshot → `src/export/video_export/VideoExportSnapshot.cpp` 序列化 → worker task；预览、视频及封面检查适用的同一设置 |
@@ -24,9 +24,9 @@
 - 异步分析、播放与导航结果必须匹配各自的文档 revision / session generation / sequence；换谱后拒绝旧结果。
 - 设备切换的即时音频停止与 GUI 状态更新不是同一线程动作；不要用 GUI 回调替代音频屏障。
 - BASS 进程级配置在进程首次 BASS 设备枚举或初始化后即不可改，任何线程、任何设备（含波形解码的 no-sound 设备）都算；
-  Windows 的 `BASS_CONFIG_DEV_DEFAULT` 由 `main()` 经 `src/audio/bass/PreviewBassDefaultDevice.h` 最先设定，新增 BASS 消费者不得抢在它之前。
+  Windows 的 `BASS_CONFIG_DEV_DEFAULT` 由 `main()` 经 `src/audio/bass/BassRuntime.h` 最先设定，新增 BASS 消费者不得抢在它之前。
 - 预览与导出共享纯时间/场景/SFX 语义；headless 帧不能依赖 QML Timer 推动动画。
 - 窗口、engine、音频资源和导出任务按 owner 生命周期释放。
-- 下层库不依赖 `MiaCode`、不读写 `preferences.json`；偏好、预览音频后端与波形解码器由进程入口注入。
+- 下层库不依赖 `MiaCode`、不读写 `preferences.json`；偏好、音频服务由宿主创建，波形解码器经窄接口注入。
 
 具体产品语义查 `docs/INDEX.md`；测试入口查 `cmake/devtools/specs/`。

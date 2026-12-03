@@ -14,7 +14,7 @@
 | 预览 | `src/preview/runtime/`、`src/preview/quick_scene/`、`src/preview/stage_media/` | PreviewRuntime、场景缓存与 QSG 图层（QML 模块 `MiaCode.Preview`）；PV/BG 解码在 stage_media |
 | 解析与变换 | `src/core/chart/` | document、parser、transform 与音符模型 `model/`；避免在 UI 重写 simai 语法 |
 | 场景数学 | `src/core/scene/`、`src/core/video/` | Frame/layer state、draw order、skin selectors、预览配置与 SFX 语义，供实时预览和离线渲染共享 |
-| 音频 | `src/audio/`、`src/audio/bass/` | PreviewAudioBackend、QtPreviewSfxRuntime、WaveformCache；BASS 后端与解码器经注入提供 |
+| 音频 | `src/audio/`、`src/audio/bass/` | AudioService、playback/PlaybackSession、waveform/WaveformCache；唯一 BASS 实现，解码接口由宿主注入 |
 | 视频/封面导出 | `src/app/ui/export/`、`src/app/runtime/export/`、`src/export/` | UI session（经 ExportPagePort 交给运行时）、ExportEngine、snapshot/worker、合成器与导出会话各负其责 |
 | 延迟、无理、媒体工具 | `src/app/runtime/latency/`、`src/core/analysis/`、`src/media_tools/` | 前端经 `ApplicationServices` 的 engine 槽位调用；不要复制分析实现 |
 | 命令行诊断 | `src/devtools/`、`cmake/devtools/CliTools.cmake` | 开发程序入口集中于 devtools；领域算法链接所属库 |

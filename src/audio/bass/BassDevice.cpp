@@ -1,6 +1,6 @@
 #include "audio/bass/BassDevice.h"
 
-#include "audio/bass/PreviewBassDefaultDevice.h"
+#include "audio/bass/BassRuntime.h"
 
 #include <map>
 #include <mutex>
@@ -61,7 +61,7 @@ BassDevice& BassDevice::operator=(BassDevice&& other) noexcept
 BassDevice BassDevice::acquire(int deviceIndex, int sampleRateHz, quint32 flags, int* errorCode)
 {
     int initializationError = 0;
-    if (!miacode::audio::disableBassDefaultDeviceEntry(&initializationError)) {
+    if (!BassRuntime::initialize(&initializationError)) {
         if (errorCode) *errorCode = initializationError;
         return {};
     }
