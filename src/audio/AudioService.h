@@ -102,7 +102,7 @@ public:
     bool beginManualPlaybackAfterDeviceCutoff();
     bool isDeviceCutoffActive() const noexcept;
     std::optional<Completion> takeCompletedDeviceChangeCutoff(quint64 sequence);
-    PlaybackSubmission resumePlayback();
+    PlaybackSubmission resumePlayback(double requestedSecond);
     PlaybackSubmission seekPlayback(double targetSecond, bool continuePlaying);
     void resetPlayback(double targetSecond);
     void clearPlayback();

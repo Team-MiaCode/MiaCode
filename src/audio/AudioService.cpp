@@ -327,13 +327,14 @@ AudioService::takeCompletedDeviceChangeCutoff(quint64 sequence)
     return std::exchange(completedDeviceCutoff_, std::nullopt);
 }
 
-AudioService::PlaybackSubmission AudioService::resumePlayback()
+AudioService::PlaybackSubmission AudioService::resumePlayback(double requestedSecond)
 {
     AudioCommand command = makeCommand(CommandKind::ResumeRetained);
+    command.payload = PositionRequest{requestedSecond};
     command.identity.generation = advancePlaybackGeneration();
     PlaybackSubmission submission;
     submission.identity = command.identity;
-    submission.fallbackSecond = chartPosition();
+    submission.fallbackSecond = requestedSecond;
     submission.post = post(std::move(command));
     submission.identity.sequence = submission.post.sequence;
     return submission;

@@ -503,7 +503,7 @@ void AudioThread::execute(
             if (!request.invalidateOutputOnly) {
                 attemptDevicePauseStep([&] {
                     session->setPlaybackTransactionId(command.identity.transactionId);
-                    completion.pauseResult = session->pausePlayback();
+                    completion.pauseResult = session->pausePlayback(request.chartSeconds);
                     completion.pauseResult.pauseSecond = request.chartSeconds;
                     completion.value = request.chartSeconds;
                 });
@@ -517,7 +517,7 @@ void AudioThread::execute(
         case CommandKind::ManualPause: {
             const auto& request = command.request<PauseRequest>();
             if (!session->outputAvailable()) session->resetPlayback(request.chartSeconds);
-            completion.pauseResult = session->pausePlayback();
+            completion.pauseResult = session->pausePlayback(request.chartSeconds);
             completion.value = completion.pauseResult.pauseSecond;
             break;
         }
@@ -560,7 +560,7 @@ void AudioThread::execute(
             break;
         case CommandKind::Cancel: session->cancelPreparedPlayback(); break;
         case CommandKind::ResumeRetained:
-            completion.value = session->resumePlayback();
+            completion.value = session->resumePlayback(command.request<PositionRequest>().chartSeconds);
             break;
         case CommandKind::SeekRetained: {
             const auto& request = command.request<SeekRequest>();

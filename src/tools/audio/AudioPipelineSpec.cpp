@@ -123,7 +123,7 @@ int main(int argc, char** argv)
         expect(session.outputAvailable() && session.hasMusic(), "session prepares normalized music on BASS_FX");
         session.startPlayback(0.0, false, 1.0);
         expect(session.renderFrames(pcm.data(), 4800) == 4800, "session renders music");
-        const auto pause = session.pausePlayback();
+        const auto pause = session.pausePlayback(0.125);
         expect(std::abs(pause.pauseSecond - 0.1) < 0.0001, "pause captures the common mixer chart position");
         const double musicBefore = session.musicChartPosition();
         TimelineNoteMarker marker;
@@ -140,7 +140,7 @@ int main(int argc, char** argv)
         for (int block = 0; block < 100; ++block) session.renderFrames(pcm.data(), 4800);
         expect(std::abs(session.musicChartPosition() - musicBefore) < 0.0001,
                "an extended paused mixer never consumes the retained music source");
-        session.resumePlayback();
+        session.resumePlayback(0.125);
         session.renderFrames(pcm.data(), 4800);
         expect(std::abs(session.chartPosition() - 0.2) < 0.0001,
                "resume reanchors the unchanged source and schedule together");
@@ -164,6 +164,23 @@ int main(int argc, char** argv)
         session.resumePlayback();
         expect(session.outputAvailable() && session.isMusicRunning(),
                "an explicit resume rebuilds output from retained immutable assets");
+    }
+    {
+        PlaybackSession session(PlaybackSession::OutputMode::Decode);
+        session.setChartPath(chartPath);
+        session.reloadAssets({});
+        session.startPlayback(0.2, false, 1.0);
+        session.renderFrames(pcm.data(), 4800);
+        session.pausePlayback(0.325);
+        session.setPlaybackRate(0.5);
+        expect(std::abs(session.resumePlayback(0.325) - 0.3) < 0.0001,
+            "paused tempo changes retain the relation between host and native pause positions");
+        session.pausePlayback(0.325);
+        expect(session.resumePlayback(1.0) == 1.0,
+            "moving the paused timeline overrides the old native pause position");
+        session.renderFrames(pcm.data(), 4800);
+        expect(std::abs(session.chartPosition() - 1.05) < 0.0001,
+            "music and the sound program advance from the moved playhead");
     }
     for (const double rate : {0.25, 0.5, 1.0, 2.0}) {
         PlaybackSession session(PlaybackSession::OutputMode::Decode);
@@ -252,8 +269,9 @@ int main(int argc, char** argv)
         expect(session.outputAvailable() && session.renderFrames(pcm.data(), 4800) == 4800,
                "explicit playback picks up a repaired same-path music asset");
     }
-    {
-        AudioService service(AudioOutputMode::Silent);
+    for (const auto mode : {AudioOutputMode::Silent, AudioOutputMode::Decode}) {
+        AudioService service(mode);
+        const bool silent = mode == AudioOutputMode::Silent;
         QHash<quint64, AudioService::Completion> completions;
         QEventLoop* waiting = nullptr;
         quint64 awaited = 0;
@@ -280,27 +298,40 @@ int main(int argc, char** argv)
         service.setPlaybackTransactionId(1);
         const auto loaded = service.loadChart(chartPath, {});
         const auto loadResult = wait(loaded.identity.sequence);
-        expect(loadResult.success && loadResult.audioEngineUnavailable,
-               "output failure leaves the asynchronous service ready for silent playback");
+        expect(loadResult.success && loadResult.audioEngineUnavailable == silent,
+               "the asynchronous service reports native and silent output availability");
         const auto prepared = service.preparePlayback(0.75, false, 1.0);
         const auto prepareResult = wait(prepared.identity.sequence);
-        expect(prepareResult.success && prepareResult.audioEngineUnavailable && prepareResult.value == 0.75,
-               "silent preparation publishes its requested position");
+        expect(prepareResult.success && prepareResult.audioEngineUnavailable == silent && prepareResult.value == 0.75,
+               "preparation publishes its requested position in both output modes");
         const auto committed = service.commitPlayback();
-        expect(wait(committed.sequence).success, "silent playback commits through the production control path");
+        expect(wait(committed.sequence).success, "playback commits through the production control path");
         const auto paused = service.requestManualPause(1, 1.25);
-        expect(wait(paused.identity.sequence).pauseResult.pauseSecond == 1.25,
-               "silent pause uses the host's live monotonic position");
-        const auto resumed = service.resumePlayback();
-        expect(wait(resumed.identity.sequence).value == 1.25, "silent resume retains the confirmed pause position");
-        service.armDeviceChangeCutoffClock(1.25, 1.0, 1);
+        const double expectedPause = silent ? 1.25 : 0.75;
+        expect(wait(paused.identity.sequence).pauseResult.pauseSecond == expectedPause,
+               "pause confirms the native position or uses the silent host position");
+        const auto resumed = service.resumePlayback(1.25);
+        expect(wait(resumed.identity.sequence).value == expectedPause,
+            "an unchanged host playhead resumes the confirmed native pause position");
+        const auto pausedAgain = service.requestManualPause(1, 1.25);
+        wait(pausedAgain.identity.sequence);
+        const auto moved = service.resumePlayback(1.5);
+        expect(wait(moved.identity.sequence).value == 1.5,
+            "wheel-style navigation starts from its new target without a preceding audio seek");
+        const auto pauseBeforeSeek = service.requestManualPause(1, 1.5);
+        wait(pauseBeforeSeek.identity.sequence);
+        service.resetPlayback(0.5);
+        const auto latestTarget = service.resumePlayback(1.75);
+        expect(wait(latestTarget.identity.sequence).value == 1.75,
+            "the latest play target wins even when it supersedes an earlier queued seek");
+        service.armDeviceChangeCutoffClock(1.75, 1.0, 1);
         const auto cutoff = service.requestDeviceChangeCutoff();
         expect(cutoff.post.accepted && wait(cutoff.identity.sequence).success,
-               "device cutoff completes even when no physical device exists");
+               "device cutoff completes in native and silent output modes");
         expect(service.beginManualPlaybackAfterDeviceCutoff(), "explicit play reopens the output recovery boundary");
         const auto recovered = service.preparePlayback(1.5, false, 1.0);
         expect(wait(recovered.identity.sequence).value == 1.5,
-               "playback can prepare again after a silent device cutoff");
+               "playback can prepare again after a device cutoff");
         service.prepareForShutdown();
     }
     return failures == 0 ? 0 : 1;
