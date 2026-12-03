@@ -81,8 +81,9 @@ PlaybackSession::~PlaybackSession() {
 }
 
 void PlaybackSession::reloadAssets(const AudioSettings& settings) {
-    const bool wasPlaying = phase_ == Phase::Playing;
+    const Phase previousPhase = phase_;
     const double savedSecond = chartPosition();
+    const double savedPauseAnchor = pauseAnchor_;
 
     stopAll();
     settings_ = settings;
@@ -108,8 +109,15 @@ void PlaybackSession::reloadAssets(const AudioSettings& settings) {
     ensureOutput();
     rebuildProgram();
 
-    if (wasPlaying) {
-        startPlayback(savedSecond, true, playbackRate_);
+    if (previousPhase == Phase::Playing || previousPhase == Phase::Prepared || previousPhase == Phase::Paused) {
+        const BassMixer::Lock lock(mixer_);
+        setPositionLocked(savedSecond, false);
+        pauseAnchor_ = savedPauseAnchor;
+        if (previousPhase == Phase::Playing) {
+            startLocked(false);
+        } else {
+            phase_ = previousPhase;
+        }
     }
     log(QStringLiteral("assets_loaded"));
 }
@@ -182,6 +190,7 @@ void PlaybackSession::setChartPath(const QString& path) {
 
     stopAll();
     invalidateOutputDevice();
+    phase_ = Phase::Stopped;
     chartPath_ = path;
     musicPath_ = trackPath;
     musicStamp_ = stamp;
