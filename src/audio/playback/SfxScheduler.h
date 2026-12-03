@@ -27,18 +27,18 @@ public:
     ~SfxScheduler();
     // The caller holds BassMixer::Lock across the complete transport transition.
     bool installSyncsLocked(
-        BassMixer& mixer, const ClockMapping& clockMapping, const std::vector<ScheduledVoiceAction>& actions);
+        BassMixer& mixer, const ClockMapping& clock, const std::vector<ScheduledVoiceAction>& actions);
     void cancelLocked();
     void cancel() noexcept;
 
     int takeCallbackError()
     {
-        return callbackErrorCode_.exchange(0, std::memory_order_acq_rel);
+        return callbackError_.exchange(0, std::memory_order_acq_rel);
     }
 
     quint64 triggeredActionCount() const
     {
-        return triggeredActionCount_.load(std::memory_order_relaxed);
+        return triggeredCount_.load(std::memory_order_relaxed);
     }
 
 private:
@@ -46,16 +46,15 @@ private:
     {
         ScheduledVoiceAction action;
         SfxScheduler* owner = nullptr;
-        quint32 syncHandle = 0;
+        quint32 sync = 0;
     };
 
-    static void CALLBACK handlePositionSync(
-        quint32 syncHandle, quint32 channel, quint32 data, void* userData);
+    static void CALLBACK handlePositionSync(quint32 sync, quint32 channel, quint32 data, void* userData);
     bool executeAction(const ScheduledVoiceAction& action);
-    BassMixer* masterMixer_ = nullptr;
+    BassMixer* mixer_ = nullptr;
     std::vector<SyncEntry> entries_;
-    std::atomic_int callbackErrorCode_{0};
-    std::atomic<quint64> triggeredActionCount_{0};
+    std::atomic_int callbackError_{0};
+    std::atomic<quint64> triggeredCount_{0};
 };
 
 } // namespace miacode::audio

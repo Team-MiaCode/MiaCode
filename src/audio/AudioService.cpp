@@ -173,15 +173,15 @@ void AudioService::cancelPreparedPlayback()
     post(makeCommand(CommandKind::Cancel));
 }
 
-AudioService::PauseSubmission AudioService::requestManualPause(quint64 transactionId, double hostChartSeconds)
+AudioService::PauseSubmission AudioService::requestManualPause(quint64 transactionId, double wallSecond)
 {
     AudioCommand command = makeCommand(CommandKind::ManualPause);
-    command.payload = PauseRequest{hostChartSeconds, false};
+    command.payload = PauseRequest{wallSecond, false};
     command.identity.generation = advancePlaybackGeneration();
     command.identity.transactionId = transactionId;
     PauseSubmission submission;
     submission.identity = command.identity;
-    submission.visualFallbackSecond = hostChartSeconds;
+    submission.visualFallbackSecond = wallSecond;
     submission.post = post(std::move(command));
     submission.identity.sequence = submission.post.sequence;
     return submission;

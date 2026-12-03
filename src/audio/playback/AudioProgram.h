@@ -47,8 +47,8 @@ struct AudioProgram
 {
     QVector<SoundEvent> events;
     QVector<preview_sfx_timeline::TouchholdOwnershipSegment> touchholdSegments;
-    static AudioProgram compile(const QVector<TimelineNoteMarker>& noteMarkers, double playbackRate,
-        const PreviewTimingSettings& timingSettings, const AudioSettings& audioSettings);
+    static AudioProgram compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
+        const PreviewTimingSettings& timing, const AudioSettings& mix);
 };
 
 } // namespace miacode::audio

@@ -22,36 +22,36 @@ struct DefaultOutputEndpoint
 {
     int bassDeviceIndex = -1;
     QString endpointId;
-    HRESULT comInitializationResult = E_FAIL;
-    HRESULT endpointResolutionResult = E_FAIL;
+    HRESULT comResult = E_FAIL;
+    HRESULT endpointResult = E_FAIL;
 };
 
 DefaultOutputEndpoint resolveDefaultBassEndpoint()
 {
     DefaultOutputEndpoint result;
-    result.comInitializationResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const bool ownsCom = SUCCEEDED(result.comInitializationResult);
-    if (FAILED(result.comInitializationResult) && result.comInitializationResult != RPC_E_CHANGED_MODE) {
+    result.comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const bool ownsCom = SUCCEEDED(result.comResult);
+    if (FAILED(result.comResult) && result.comResult != RPC_E_CHANGED_MODE) {
         return result;
     }
 
     IMMDeviceEnumerator* enumerator = nullptr;
-    result.endpointResolutionResult = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+    result.endpointResult = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
         __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-    if (SUCCEEDED(result.endpointResolutionResult) && enumerator != nullptr) {
+    if (SUCCEEDED(result.endpointResult) && enumerator != nullptr) {
         IMMDevice* endpoint = nullptr;
-        result.endpointResolutionResult = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint);
-        if (SUCCEEDED(result.endpointResolutionResult) && endpoint != nullptr) {
+        result.endpointResult = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &endpoint);
+        if (SUCCEEDED(result.endpointResult) && endpoint != nullptr) {
             LPWSTR endpointId = nullptr;
-            result.endpointResolutionResult = endpoint->GetId(&endpointId);
-            if (SUCCEEDED(result.endpointResolutionResult) && endpointId != nullptr) {
+            result.endpointResult = endpoint->GetId(&endpointId);
+            if (SUCCEEDED(result.endpointResult) && endpointId != nullptr) {
                 result.endpointId = QString::fromWCharArray(endpointId);
                 CoTaskMemFree(endpointId);
-                BASS_DEVICEINFO deviceInfo{};
-                for (DWORD deviceIndex = 1; BASS_GetDeviceInfo(deviceIndex, &deviceInfo); ++deviceIndex) {
-                    const QString driverId =
-                        deviceInfo.driver != nullptr ? QString::fromLatin1(deviceInfo.driver) : QString();
-                    if ((deviceInfo.flags & BASS_DEVICE_ENABLED) != 0 && driverId == result.endpointId) {
+                BASS_DEVICEINFO info{};
+                for (DWORD deviceIndex = 1; BASS_GetDeviceInfo(deviceIndex, &info); ++deviceIndex) {
+                    const QString driver =
+                        info.driver != nullptr ? QString::fromLatin1(info.driver) : QString();
+                    if ((info.flags & BASS_DEVICE_ENABLED) != 0 && driver == result.endpointId) {
                         result.bassDeviceIndex = static_cast<int>(deviceIndex);
                         break;
                     }
@@ -74,22 +74,22 @@ QVector<miacode::audio::OutputDeviceInfo> enumerateBassOutputDevices()
 {
     BassRuntime::initialize();
     QVector<miacode::audio::OutputDeviceInfo> devices;
-    BASS_DEVICEINFO deviceInfo{};
-    for (DWORD deviceIndex = 1; BASS_GetDeviceInfo(deviceIndex, &deviceInfo); ++deviceIndex) {
-        if (!(deviceInfo.flags & BASS_DEVICE_ENABLED) || deviceInfo.driver == nullptr) {
+    BASS_DEVICEINFO info{};
+    for (DWORD deviceIndex = 1; BASS_GetDeviceInfo(deviceIndex, &info); ++deviceIndex) {
+        if (!(info.flags & BASS_DEVICE_ENABLED) || info.driver == nullptr) {
             continue;
         }
-        miacode::audio::OutputDeviceInfo outputDevice;
-        outputDevice.driver = QString::fromUtf8(deviceInfo.driver);
+        miacode::audio::OutputDeviceInfo device;
+        device.driver = QString::fromUtf8(info.driver);
 #ifdef Q_OS_MACOS
-        outputDevice.name = QString::fromUtf8(deviceInfo.name);
+        device.name = QString::fromUtf8(info.name);
 #else
-        outputDevice.name = QString::fromLocal8Bit(deviceInfo.name);
+        device.name = QString::fromLocal8Bit(info.name);
 #endif
-        outputDevice.id = outputDevice.driver.isEmpty() ? outputDevice.name : outputDevice.driver;
-        outputDevice.isDefault = (deviceInfo.flags & BASS_DEVICE_DEFAULT) != 0;
-        outputDevice.isEnabled = true;
-        devices.push_back(std::move(outputDevice));
+        device.id = device.driver.isEmpty() ? device.name : device.driver;
+        device.isDefault = (info.flags & BASS_DEVICE_DEFAULT) != 0;
+        device.isEnabled = true;
+        devices.push_back(std::move(device));
     }
     return devices;
 }
@@ -102,49 +102,48 @@ BassMixer::~BassMixer()
 bool BassMixer::open(const QString& preferredDeviceId)
 {
     close();
-    int selectedDeviceIndex = -1;
-    int defaultDeviceIndex = -1;
-    BASS_DEVICEINFO deviceInfo{};
+    int chosen = -1;
+    int fallback = -1;
+    BASS_DEVICEINFO info{};
     BassRuntime::initialize();
 #ifdef Q_OS_WIN
     const DefaultOutputEndpoint endpoint = resolveDefaultBassEndpoint();
-    defaultDeviceIndex = endpoint.bassDeviceIndex;
+    fallback = endpoint.bassDeviceIndex;
 #endif
-    for (DWORD deviceIndex = 1; BASS_GetDeviceInfo(deviceIndex, &deviceInfo); ++deviceIndex) {
-        if (!(deviceInfo.flags & BASS_DEVICE_ENABLED) || deviceInfo.driver == nullptr) {
+    for (DWORD deviceIndex = 1; BASS_GetDeviceInfo(deviceIndex, &info); ++deviceIndex) {
+        if (!(info.flags & BASS_DEVICE_ENABLED) || info.driver == nullptr) {
             continue;
         }
-        const QString driverId = QString::fromUtf8(deviceInfo.driver);
+        const QString driver = QString::fromUtf8(info.driver);
         if (!preferredDeviceId.isEmpty()
-            && (driverId == preferredDeviceId || QString::fromUtf8(deviceInfo.name) == preferredDeviceId)) {
-            selectedDeviceIndex = static_cast<int>(deviceIndex);
+            && (driver == preferredDeviceId || QString::fromUtf8(info.name) == preferredDeviceId)) {
+            chosen = static_cast<int>(deviceIndex);
         }
 #ifndef Q_OS_WIN
-        if (deviceInfo.flags & BASS_DEVICE_DEFAULT) {
-            defaultDeviceIndex = static_cast<int>(deviceIndex);
+        if (info.flags & BASS_DEVICE_DEFAULT) {
+            fallback = static_cast<int>(deviceIndex);
         }
 #endif
 #ifdef Q_OS_LINUX
-        if (driverId == QLatin1String("pipewire")) {
-            defaultDeviceIndex = static_cast<int>(deviceIndex);
+        if (driver == QLatin1String("pipewire")) {
+            fallback = static_cast<int>(deviceIndex);
         }
 #endif
     }
-    if (selectedDeviceIndex < 0) {
-        selectedDeviceIndex = defaultDeviceIndex;
+    if (chosen < 0) {
+        chosen = fallback;
     }
-    device_ = BassDevice::acquire(selectedDeviceIndex, miacode::audio::kMixSampleRate, 0, &errorCode_);
+    device_ = BassDevice::acquire(chosen, miacode::audio::kMixSampleRate, 0, &errorCode_);
 #ifdef Q_OS_LINUX
-    if (!device_.isAcquired() && selectedDeviceIndex >= 0) {
+    if (!device_.isAcquired() && chosen >= 0) {
         device_ = BassDevice::acquire(-1, miacode::audio::kMixSampleRate, 0, &errorCode_);
     }
 #endif
     if (!device_.isAcquired()) {
         return false;
     }
-    if (BASS_GetDeviceInfo(static_cast<DWORD>(device_.index()), &deviceInfo)) {
-        outputDeviceId_ =
-            deviceInfo.driver ? QString::fromUtf8(deviceInfo.driver) : QString::fromUtf8(deviceInfo.name);
+    if (BASS_GetDeviceInfo(static_cast<DWORD>(device_.index()), &info)) {
+        deviceId_ = info.driver ? QString::fromUtf8(info.driver) : QString::fromUtf8(info.name);
     }
     return createStream(false);
 }
@@ -156,24 +155,24 @@ bool BassMixer::openDecode()
     return device_.isAcquired() && createStream(true);
 }
 
-bool BassMixer::createStream(bool decodeOnly)
+bool BassMixer::createStream(bool decode)
 {
-    decodeOnly_ = decodeOnly;
+    decode_ = decode;
     const BassDeviceSelection selection(device_);
     if (!selection.isSelected()) {
         return false;
     }
     BassRuntime::loadCodecs();
-    streamHandle_ = BASS_Mixer_StreamCreate(miacode::audio::kMixSampleRate, miacode::audio::kMixChannels,
-        BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_POSEX | (decodeOnly ? BASS_STREAM_DECODE : 0));
-    if (streamHandle_) {
-        bytesPerSecond_ = static_cast<double>(BASS_ChannelSeconds2Bytes(streamHandle_, 1.0));
-        BASS_ChannelSetAttribute(streamHandle_, BASS_ATTRIB_MIXER_THREADS, 4);
-        if (decodeOnly
-            || (BASS_ChannelSetAttribute(streamHandle_, BASS_ATTRIB_BUFFER, 0.0f)
-                && BASS_ChannelPlay(streamHandle_, FALSE))) {
-            if (!decodeOnly) {
-                monitor_.attach(streamHandle_);
+    stream_ = BASS_Mixer_StreamCreate(miacode::audio::kMixSampleRate, miacode::audio::kMixChannels,
+        BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_POSEX | (decode ? BASS_STREAM_DECODE : 0));
+    if (stream_) {
+        bytesPerSecond_ = static_cast<double>(BASS_ChannelSeconds2Bytes(stream_, 1.0));
+        BASS_ChannelSetAttribute(stream_, BASS_ATTRIB_MIXER_THREADS, 4);
+        if (decode
+            || (BASS_ChannelSetAttribute(stream_, BASS_ATTRIB_BUFFER, 0.0f)
+                && BASS_ChannelPlay(stream_, FALSE))) {
+            if (!decode) {
+                monitor_.attach(stream_);
             }
             return true;
         }
@@ -185,7 +184,7 @@ bool BassMixer::createStream(bool decodeOnly)
 
 bool BassMixer::isRunning() const
 {
-    return isOpen() && (decodeOnly_ || BASS_ChannelIsActive(streamHandle_) == BASS_ACTIVE_PLAYING);
+    return isOpen() && (decode_ || BASS_ChannelIsActive(stream_) == BASS_ACTIVE_PLAYING);
 }
 
 bool BassMixer::ensureRunning()
@@ -200,11 +199,11 @@ bool BassMixer::ensureRunning()
     if (!selection.isSelected()) {
         return false;
     }
-    if (BASS_ChannelIsActive(streamHandle_) == BASS_ACTIVE_PAUSED_DEVICE && !BASS_Start()) {
+    if (BASS_ChannelIsActive(stream_) == BASS_ACTIVE_PAUSED_DEVICE && !BASS_Start()) {
         errorCode_ = static_cast<int>(BASS_ErrorGetCode());
         return false;
     }
-    if (BASS_ChannelPlay(streamHandle_, FALSE) && isRunning()) {
+    if (BASS_ChannelPlay(stream_, FALSE) && isRunning()) {
         return true;
     }
     errorCode_ = static_cast<int>(BASS_ErrorGetCode());
@@ -214,36 +213,36 @@ bool BassMixer::ensureRunning()
 void BassMixer::close()
 {
     monitor_.detach();
-    if (streamHandle_) {
-        BASS_StreamFree(streamHandle_);
-        streamHandle_ = 0;
+    if (stream_) {
+        BASS_StreamFree(stream_);
+        stream_ = 0;
     }
     device_.release();
-    outputDeviceId_.clear();
+    deviceId_.clear();
     bytesPerSecond_ = 0.0;
-    decodeOnly_ = false;
+    decode_ = false;
 }
 
 quint64 BassMixer::decodePosition() const
 {
-    if (!streamHandle_) {
+    if (!stream_) {
         return 0;
     }
-    const QWORD decodedBytePosition = BASS_ChannelGetPosition(streamHandle_, BASS_POS_BYTE | BASS_POS_DECODE);
-    return decodedBytePosition != static_cast<QWORD>(-1) ? decodedBytePosition : 0;
+    const QWORD position = BASS_ChannelGetPosition(stream_, BASS_POS_BYTE | BASS_POS_DECODE);
+    return position != static_cast<QWORD>(-1) ? position : 0;
 }
 
-BassMixer::Lock::Lock(const BassMixer& mixer) : streamHandle_(mixer.handle())
+BassMixer::Lock::Lock(const BassMixer& mixer) : stream_(mixer.handle())
 {
-    if (streamHandle_ && !BASS_ChannelLock(streamHandle_, TRUE)) {
+    if (stream_ && !BASS_ChannelLock(stream_, TRUE)) {
         throw std::runtime_error("BASS mixer lock failed");
     }
 }
 
 BassMixer::Lock::~Lock()
 {
-    if (streamHandle_) {
-        BASS_ChannelLock(streamHandle_, FALSE);
+    if (stream_) {
+        BASS_ChannelLock(stream_, FALSE);
     }
 }
 

@@ -79,7 +79,7 @@ public:
     PlaybackSubmission preparePlayback(double startSecond, bool resumeFromPause, double playbackRate);
     miacode::audio::WorkerPostResult commitPlayback();
     void cancelPreparedPlayback();
-    PauseSubmission requestManualPause(quint64 transactionId, double hostChartSeconds);
+    PauseSubmission requestManualPause(quint64 transactionId, double wallSecond);
     DevicePauseRequest requestDeviceChangePause(
         quint64 transactionId, quint64 deviceSequence, quint64 pauseToken, double pauseSecond);
     // Native device notifications use this path without touching QObject state.

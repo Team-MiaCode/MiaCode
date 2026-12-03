@@ -49,12 +49,12 @@ public:
 
     bool isSelected() const noexcept
     {
-        return deviceSelected_;
+        return selected_;
     }
 
 private:
-    quint32 previousDeviceIndex_;
-    bool deviceSelected_;
+    quint32 previousDevice_;
+    bool selected_;
 };
 
 } // namespace miacode::audio

@@ -32,24 +32,23 @@ SoundKind soundKindFromName(const QString& name)
     return SoundKind::Count;
 }
 
-AudioProgram AudioProgram::compile(const QVector<TimelineNoteMarker>& noteMarkers, double playbackRate,
-    const PreviewTimingSettings& timingSettings, const AudioSettings& audioSettings)
+AudioProgram AudioProgram::compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
+    const PreviewTimingSettings& timing, const AudioSettings& mix)
 {
     AudioProgram program;
-    QVector<preview_sfx_timeline::Event> timelineEvents;
-    QVector<preview_sfx_timeline::TouchholdSpan> touchholdSpans;
-    preview_sfx_timeline::buildTimeline(noteMarkers, playbackRate, timingSettings, &timelineEvents,
-        &touchholdSpans, audioSettings.mineSfxEnabled);
-    const auto scheduledSounds =
-        preview_sfx_timeline::buildScheduledPlaybacks(timelineEvents, audioSettings.breakSlideTailCheerMuted);
-    program.events.reserve(scheduledSounds.size() + touchholdSpans.size() * 2);
-    for (const auto& event : scheduledSounds) {
+    QVector<preview_sfx_timeline::Event> events;
+    QVector<preview_sfx_timeline::TouchholdSpan> spans;
+    preview_sfx_timeline::buildTimeline(notes, playbackRate, timing, &events, &spans, mix.mineSfxEnabled);
+    const auto scheduled =
+        preview_sfx_timeline::buildScheduledPlaybacks(events, mix.breakSlideTailCheerMuted);
+    program.events.reserve(scheduled.size() + spans.size() * 2);
+    for (const auto& event : scheduled) {
         const SoundKind kind = soundKindFromName(event.kind);
         if (kind != SoundKind::Count) {
             program.events.push_back({event.second, kind, SoundEvent::Action::Trigger, event.gain, 0.0});
         }
     }
-    program.touchholdSegments = preview_sfx_timeline::buildTouchholdOwnershipSegments(touchholdSpans);
+    program.touchholdSegments = preview_sfx_timeline::buildTouchholdOwnershipSegments(spans);
     for (const auto& segment : program.touchholdSegments) {
         program.events.push_back({segment.startSecond, SoundKind::Touchhold, SoundEvent::Action::Trigger, 1.0,
             segment.sourceOffsetSecond});

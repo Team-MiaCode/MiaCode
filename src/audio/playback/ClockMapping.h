@@ -8,25 +8,22 @@ namespace miacode::audio {
 
 struct ClockMapping
 {
-    double anchorChartSeconds = 0.0;
+    double chartAnchor = 0.0;
     double playbackRate = 1.0;
-    quint64 anchorMixerBytes = 0;
-    double mixerBytesPerSecond = 1.0;
+    quint64 mixerAnchor = 0;
+    double bytesPerSecond = 1.0;
 
-    double chartSecondsAt(quint64 mixerBytePosition) const
+    double chartSecondsAt(quint64 position) const
     {
-        const double elapsedMixerBytes =
-            static_cast<double>(mixerBytePosition) - static_cast<double>(anchorMixerBytes);
-        return anchorChartSeconds + elapsedMixerBytes / mixerBytesPerSecond * playbackRate;
+        const double delta = static_cast<double>(position) - static_cast<double>(mixerAnchor);
+        return chartAnchor + delta / bytesPerSecond * playbackRate;
     }
 
     quint64 mixerBytePositionAt(double chartSeconds) const
     {
         constexpr quint64 kFrameBytes = 2 * sizeof(float);
-        const double elapsedFrames =
-            (chartSeconds - anchorChartSeconds) / playbackRate * mixerBytesPerSecond / kFrameBytes;
-        return anchorMixerBytes
-            + static_cast<quint64>(std::max(0.0, std::round(elapsedFrames))) * kFrameBytes;
+        const double frames = (chartSeconds - chartAnchor) / playbackRate * bytesPerSecond / kFrameBytes;
+        return mixerAnchor + static_cast<quint64>(std::max(0.0, std::round(frames))) * kFrameBytes;
     }
 };
 

@@ -226,25 +226,25 @@ bool OfflineAudioRenderer::renderToWav(
             const QWORD scanLength = BASS_ChannelGetLength(stream, BASS_POS_BYTE);
             double peak = 0.0;
             if (scanLength != static_cast<QWORD>(-1) && scanLength > 0) {
-                QWORD previousSourcePosition = 0;
+                QWORD previousPosition = 0;
                 for (int iteration = 0; iteration < 200000; ++iteration) {
-                    const QWORD sourcePositionBytes = BASS_ChannelGetPosition(stream, BASS_POS_BYTE);
-                    if (sourcePositionBytes == static_cast<QWORD>(-1) || sourcePositionBytes >= scanLength) {
+                    const QWORD position = BASS_ChannelGetPosition(stream, BASS_POS_BYTE);
+                    if (position == static_cast<QWORD>(-1) || position >= scanLength) {
                         break;
                     }
-                    if (iteration > 0 && sourcePositionBytes == previousSourcePosition) {
+                    if (iteration > 0 && position == previousPosition) {
                         break;
                     }
-                    previousSourcePosition = sourcePositionBytes;
+                    previousPosition = position;
                     const DWORD level = BASS_ChannelGetLevel(stream);
                     if (level == static_cast<DWORD>(-1)) {
                         break;
                     }
-                    const double leftChannelPeak = static_cast<double>(LOWORD(level)) / 32768.0;
-                    const double rightChannelPeak = static_cast<double>(HIWORD(level)) / 32768.0;
-                    const double maximumChannelPeak = qMax(leftChannelPeak, rightChannelPeak);
-                    if (maximumChannelPeak > peak) {
-                        peak = maximumChannelPeak;
+                    const double leftPeak = static_cast<double>(LOWORD(level)) / 32768.0;
+                    const double rightPeak = static_cast<double>(HIWORD(level)) / 32768.0;
+                    const double channelPeak = qMax(leftPeak, rightPeak);
+                    if (channelPeak > peak) {
+                        peak = channelPeak;
                     }
                 }
             }
