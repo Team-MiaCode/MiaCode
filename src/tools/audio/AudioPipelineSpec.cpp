@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <limits>
 #include <vector>
 
@@ -280,6 +281,29 @@ void testHealthSamplingAcrossRates(SpecContext& spec, const QString& chartPath) 
     }
 }
 
+void testPlaybackPastMusicEnd(SpecContext& spec, const QString& chartPath) {
+    PlaybackSession session(PlaybackSession::OutputMode::Decode);
+    session.setChartPath(chartPath);
+    session.reloadAssets({});
+
+    for (const double second : {2.0, 2.05}) {
+        try {
+            session.seekPlayback(second, true);
+            std::vector<float> pcm(kBlockFrames * 2);
+            const int rendered = session.renderFrames(pcm.data(), kBlockFrames);
+            spec.expect(session.outputAvailable() && !session.isMusicRunning()
+                            && rendered == kBlockFrames && session.chartPosition() > second,
+                        "the mixer keeps advancing at and past the end of music");
+        } catch (const std::exception& error) {
+            spec.out << error.what() << Qt::endl;
+            spec.expect(false, "seeking beyond music prepares the remaining chart");
+        }
+    }
+
+    session.seekPlayback(0.5, true);
+    spec.expect(session.isMusicRunning(), "seeking back into the track resumes music");
+}
+
 void testSilentPlaybackSession(SpecContext& spec, const QString& chartPath) {
     PlaybackSession session(PlaybackSession::OutputMode::Silent);
     session.setChartPath(chartPath);
@@ -490,6 +514,7 @@ int main(int argc, char** argv) {
     testSessionTransportAndRecovery(spec, chartPath);
     testPausedNavigationOverridesAnchor(spec, chartPath);
     testHealthSamplingAcrossRates(spec, chartPath);
+    testPlaybackPastMusicEnd(spec, chartPath);
     testSilentPlaybackSession(spec, chartPath);
     testOfflineRendererIsolation(spec, directory, chartPath, trackPath);
     if (!testBrokenAssetRepair(spec, chartPath, trackPath)) {

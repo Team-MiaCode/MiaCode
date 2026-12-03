@@ -88,6 +88,10 @@
 
 - 2026-12-03 按用户反馈简化名称：利用类、类型和局部上下文，收短重复职责和单位的命名，例如 `sourceFramesPerTargetFrame` → `step`、`hostPausePositionSeconds_` → `pauseAnchor_`。保留格式整理及必要的坐标区分；纯标识符词法对照、格式检查、Release 构建和四项专项回归均通过，功能逻辑保持不变。
 
+## 整分支审查修复
+
+- 曲尾定位保持混音与谱面音效调度。Release `audio_pipeline_spec` 验证音轨末尾、末尾之后及跳回音轨内。
+
 ## 实体验收待办
 
 代码迁移和本机自动验证已完成。以下检查需要对应设备，尚未宣称通过：

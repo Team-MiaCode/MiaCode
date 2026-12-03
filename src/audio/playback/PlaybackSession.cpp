@@ -672,7 +672,7 @@ void PlaybackSession::setPositionLocked(double second, bool preserveMusic) {
     if (music_) {
         music_->pause();
         const double musicTarget = std::max(0.0, targetSecond + backgroundOffsetSeconds_);
-        if (!preserveMusic && !music_->seek(musicTarget)) {
+        if (!preserveMusic && musicTarget < music_->durationSeconds() && !music_->seek(musicTarget)) {
             lastErrorCode_ = music_->errorCode();
             throw std::runtime_error("BASS music seek failed");
         }
