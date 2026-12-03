@@ -84,7 +84,7 @@ public:
     double preparedPosition() const { return position_; }
     double chartPosition() const;
     double musicChartPosition() const;
-    bool hasMusic() const { return musicAsset_ != nullptr; }
+    bool hasMusic() const { return music_ != nullptr; }
     bool isMusicRunning() const { return music_ && music_->isPlaying(); }
     qint64 lastCommitMonotonicNs() const { return commitMonotonicNs_; }
 
@@ -103,7 +103,8 @@ private:
     void loadAssets();
     void pruneUnusedCachedAssets();
     bool ensureOutput();
-    bool openVoicesLocked(std::array<int, kSoundCount>& voiceErrors);
+    void openVoicesLocked(std::array<int, kSoundCount>& voiceErrors);
+    void ensureMusicLocked();
     void clearVoices();
     void pauseAllSfxVoicesLocked();
     void applyGainsLocked();

@@ -10,6 +10,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QHash>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
@@ -428,25 +429,46 @@ bool testBrokenAssetRepair(SpecContext& spec, const QString& chartPath, const QS
     const QString repairedChart = repairDir.filePath(QStringLiteral("maidata.txt"));
     const QString repairedTrack = repairDir.filePath(QStringLiteral("track.wav"));
 
-    QFile::copy(chartPath, repairedChart);
-    QFile brokenTrack(repairedTrack);
-    if (!brokenTrack.open(QIODevice::WriteOnly)) {
+    if (!QFile::copy(chartPath, repairedChart)
+        || !QFile::copy(trackPath, repairDir.filePath(QStringLiteral("answer.wav")))) {
         return false;
     }
-    brokenTrack.close();
+    const QByteArray previousSfxDir = qgetenv("MIACODE_PREVIEW_SFX_DIR");
+    const auto restoreSfxDir = qScopeGuard([&] {
+        if (previousSfxDir.isNull()) {
+            qunsetenv("MIACODE_PREVIEW_SFX_DIR");
+        } else {
+            qputenv("MIACODE_PREVIEW_SFX_DIR", previousSfxDir);
+        }
+    });
+    qputenv("MIACODE_PREVIEW_SFX_DIR", repairDir.path().toUtf8());
 
     PlaybackSession session(PlaybackSession::OutputMode::Decode);
     session.setChartPath(repairedChart);
-    session.reloadAssets({});
-    spec.expect(!session.outputAvailable() && session.nativeErrorCode() != 0,
-                "an unreadable music asset produces an explicit unavailable output");
-
-    QFile::remove(repairedTrack);
-    QFile::copy(trackPath, repairedTrack);
-
     std::vector<float> pcm(kBlockFrames * 2);
+    QFile brokenTrack(repairedTrack);
+    for (const QByteArray& content : {QByteArray(), QByteArray("invalid WAV")}) {
+        if (!brokenTrack.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            || brokenTrack.write(content) != content.size()) {
+            return false;
+        }
+        brokenTrack.close();
+
+        session.clearNativeErrorCode();
+        session.reloadAssets({});
+        spec.expect(session.outputAvailable() && !session.hasMusic() && session.nativeErrorCode() != 0,
+                    "a broken music asset reports its error and keeps the sound effects mixer");
+        spec.expect(session.audition(QStringLiteral("answer"), 1.0)
+                        && session.renderFrames(pcm.data(), kBlockFrames) == kBlockFrames
+                        && findFirstAudibleFrame(pcm) < kBlockFrames,
+                    "a valid sound effect stays audible without the music source");
+    }
+    if (!QFile::remove(repairedTrack) || !QFile::copy(trackPath, repairedTrack)) {
+        return false;
+    }
     session.startPlayback(0.0, false, 1.0);
-    spec.expect(session.outputAvailable() && session.renderFrames(pcm.data(), kBlockFrames) == kBlockFrames,
+    spec.expect(session.outputAvailable() && session.isMusicRunning()
+                    && session.renderFrames(pcm.data(), kBlockFrames) == kBlockFrames,
                 "explicit playback picks up a repaired same-path music asset");
     return true;
 }

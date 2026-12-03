@@ -58,6 +58,20 @@ void recordFirstFailure(AudioCompletion& completion, const QString& detail, int 
     completion.nativeErrorCode = nativeErrorCode;
 }
 
+void recordOutputStatus(AudioCompletion& completion, const PlaybackSession& session) {
+    completion.audioEngineUnavailable = !session.outputAvailable();
+    if (completion.nativeErrorCode == 0) {
+        completion.nativeErrorCode = session.nativeErrorCode();
+    }
+    if (completion.detail.isEmpty()) {
+        if (completion.audioEngineUnavailable) {
+            completion.detail = QStringLiteral("audio output unavailable, silent playback remains ready");
+        } else if (!session.hasMusic() && completion.nativeErrorCode != 0) {
+            completion.detail = QStringLiteral("background track unavailable, sound effects remain ready");
+        }
+    }
+}
+
 void updateAtomicMax(std::atomic<quint64>& target, quint64 candidate) {
     quint64 observed = target.load(std::memory_order_acquire);
     while (observed < candidate
@@ -453,7 +467,7 @@ void AudioThread::execute(AudioCommand command, std::unique_ptr<PlaybackSession>
             return;
         }
 
-        completion.audioEngineUnavailable = !session->outputAvailable();
+        recordOutputStatus(completion, *session);
         const SessionSnapshot sessionSnapshot = captureSessionSnapshot(*session);
         completion.executionDurationNs = steadyNowNs() - startedAtNs;
         finishCompletion(completion, &sessionSnapshot, std::nullopt, policy.usesAssetGeneration);
@@ -523,11 +537,7 @@ void AudioThread::executeReload(const AudioCommand& command, std::unique_ptr<Pla
         }
         session->reloadAssets(request.settings);
 
-        if (!session->outputAvailable()) {
-            completion.audioEngineUnavailable = true;
-            completion.detail = QStringLiteral("audio output unavailable; silent playback remains ready");
-            completion.nativeErrorCode = session->nativeErrorCode();
-        }
+        recordOutputStatus(completion, *session);
         if (!isCurrentAssetGeneration(command.identity.assetGeneration)) {
             completion.success = false;
             completion.error = CommandError::Stale;
