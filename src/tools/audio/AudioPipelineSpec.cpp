@@ -481,18 +481,25 @@ void testAsyncAudioService(SpecContext& spec, QCoreApplication& app, const QStri
                         && prepareResult.value == 0.75,
                     "preparation publishes its requested position in both output modes");
 
+        const auto reloaded = service.reloadAssets({});
         const auto committed = service.commitPlayback();
-        spec.expect(awaitCompletion(committed.sequence).success,
-                    "playback commits through the production control path");
+        spec.expect(awaitCompletion(reloaded.identity.sequence).success, "same-chart asset reload completes");
+        const auto commitResult = awaitCompletion(committed.sequence);
+        spec.expect(commitResult.success && commitResult.commitMonotonicNs > 0
+                        && service.isMusicRunning() == !silent,
+                    "playback commits after a same-chart asset reload between prepare and commit");
 
         const auto paused = service.requestManualPause(1, 1.25);
         const double expectedPause = silent ? 1.25 : 0.75;
         spec.expect(awaitCompletion(paused.identity.sequence).pauseResult.pauseSecond == expectedPause,
                     "pause confirms the native position or uses the silent host position");
 
+        awaitCompletion(service.reloadAssets({}).identity.sequence);
         const auto resumed = service.resumePlayback(1.25);
         spec.expect(awaitCompletion(resumed.identity.sequence).value == expectedPause,
-                    "an unchanged host playhead resumes the confirmed native pause position");
+                    "an unchanged host playhead resumes the confirmed pause position after asset reload");
+        spec.expect(silent || std::abs(service.musicChartPosition() - expectedPause) < 0.0001,
+                    "the reloaded music source resumes at the saved native position");
 
         awaitCompletion(service.requestManualPause(1, 1.25).identity.sequence);
         const auto moved = service.resumePlayback(1.5);
