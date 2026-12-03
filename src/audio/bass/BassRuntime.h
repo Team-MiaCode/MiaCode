@@ -14,4 +14,4 @@ public:
     static QString libraryPath(const QString& libraryName);
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

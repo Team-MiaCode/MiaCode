@@ -15,15 +15,26 @@ public:
     BassDevice(BassDevice&& other) noexcept;
     BassDevice& operator=(BassDevice&& other) noexcept;
 
-    static BassDevice acquire(int deviceIndex, int sampleRateHz, quint32 flags = 0,
-                              int* errorCode = nullptr);
-    bool acquired() const noexcept { return deviceIndex_ >= 0; }
-    int index() const noexcept { return deviceIndex_; }
+    static BassDevice acquire(int deviceIndex, int sampleRateHz, quint32 flags = 0, int* errorCode = nullptr);
+
+    bool acquired() const noexcept
+    {
+        return deviceIndex_ >= 0;
+    }
+
+    int index() const noexcept
+    {
+        return deviceIndex_;
+    }
+
     bool select() const noexcept;
     void release() noexcept;
 
 private:
-    explicit BassDevice(int deviceIndex) : deviceIndex_(deviceIndex) {}
+    explicit BassDevice(int deviceIndex) : deviceIndex_(deviceIndex)
+    {
+    }
+
     int deviceIndex_ = -1;
 };
 
@@ -35,11 +46,15 @@ public:
     ~BassDeviceSelection();
     BassDeviceSelection(const BassDeviceSelection&) = delete;
     BassDeviceSelection& operator=(const BassDeviceSelection&) = delete;
-    bool selected() const noexcept { return selected_; }
+
+    bool selected() const noexcept
+    {
+        return selected_;
+    }
 
 private:
     quint32 previousDevice_;
     bool selected_;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

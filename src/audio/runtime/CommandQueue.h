@@ -9,7 +9,8 @@
 
 namespace miacode::audio {
 
-struct EnqueueResult {
+struct EnqueueResult
+{
     bool accepted = false;
     bool replaced = false;
     bool coalesced = false;
@@ -29,8 +30,7 @@ public:
     // The device pause must establish its generation watermark and reserve its command
     // under one queue lock, so no old playback work can slip in between those actions.
     EnqueueResult enqueueDeviceChangePauseBarrier(AudioCommand command);
-    EnqueueResult beginShutdown(
-        AudioCommand shutdown = makeHigh(CommandKind::Shutdown));
+    EnqueueResult beginShutdown(AudioCommand shutdown = makeHigh(CommandKind::Shutdown));
     std::optional<AudioCommand> takeNext();
 
     void invalidateBefore(quint64 generation);
@@ -40,7 +40,8 @@ public:
     bool isShuttingDown() const;
 
 private:
-    struct Entry {
+    struct Entry
+    {
         AudioCommand command;
         quint64 order = 0;
     };
@@ -60,4 +61,4 @@ private:
     bool shuttingDown_ = false;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

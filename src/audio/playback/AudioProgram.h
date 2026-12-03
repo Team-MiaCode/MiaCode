@@ -8,15 +8,33 @@
 namespace miacode::audio {
 
 enum class SoundKind {
-    Answer, Tap, BreakTap, Slide, Break, BreakSlideStart, BreakSlideFinish,
-    BreakSlideTailBreak, BreakSlideJudge, Ex, Touch, Touchhold, Firework, Clock, Intro, Count
+    Answer,
+    Tap,
+    BreakTap,
+    Slide,
+    Break,
+    BreakSlideStart,
+    BreakSlideFinish,
+    BreakSlideTailBreak,
+    BreakSlideJudge,
+    Ex,
+    Touch,
+    Touchhold,
+    Firework,
+    Clock,
+    Intro,
+    Count
 };
 inline constexpr std::size_t kSoundCount = static_cast<std::size_t>(SoundKind::Count);
 QString soundName(SoundKind kind);
 SoundKind soundKind(const QString& name);
 
-struct SoundEvent {
-    enum class Action { Pause, Trigger };
+struct SoundEvent
+{
+    enum class Action {
+        Pause,
+        Trigger
+    };
     double chartSeconds = 0.0;
     SoundKind sound = SoundKind::Answer;
     Action action = Action::Trigger;
@@ -25,11 +43,12 @@ struct SoundEvent {
 };
 
 // Immutable after publication. All string and chart semantics are resolved here.
-struct AudioProgram {
+struct AudioProgram
+{
     QVector<SoundEvent> events;
     QVector<preview_sfx_timeline::TouchholdOwnershipSegment> touchholdSegments;
     static AudioProgram compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
-                                const PreviewTimingSettings& timing, const AudioSettings& mix);
+        const PreviewTimingSettings& timing, const AudioSettings& mix);
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

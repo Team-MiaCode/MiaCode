@@ -26,34 +26,36 @@ public:
     using RetainedBgmState = miacode::audio::RetainedBgmState;
     using Completion = miacode::audio::AudioCompletion;
 
-    struct DevicePauseRequest {
+    struct DevicePauseRequest
+    {
         miacode::audio::CommandIdentity identity;
         miacode::audio::WorkerPostResult post;
     };
 
-    struct PauseSubmission {
+    struct PauseSubmission
+    {
         miacode::audio::CommandIdentity identity;
         miacode::audio::WorkerPostResult post;
         double visualFallbackSecond = 0.0;
     };
 
-    struct AssetSubmission {
+    struct AssetSubmission
+    {
         miacode::audio::CommandIdentity identity;
         miacode::audio::WorkerPostResult post;
     };
 
     // The fallback is a snapshot only. The caller must wait for the completion
     // carrying this identity before treating the worker second as authoritative.
-    struct PlaybackSubmission {
+    struct PlaybackSubmission
+    {
         miacode::audio::CommandIdentity identity;
         miacode::audio::WorkerPostResult post;
         double fallbackSecond = 0.0;
     };
 
     explicit AudioService(QObject* parent = nullptr);
-    explicit AudioService(
-        miacode::audio::AudioOutputMode mode,
-        QObject* parent = nullptr);
+    explicit AudioService(miacode::audio::AudioOutputMode mode, QObject* parent = nullptr);
     ~AudioService() override;
 
     AssetSubmission reloadAssets(const AudioSettings& settings);
@@ -67,32 +69,21 @@ public:
     void setPlaybackRate(double rate);
     void changePlaybackRate(double rate, double chartSecond);
     void applyLevels(const AudioSettings& settings);
-    miacode::audio::WorkerPostResult configureTimeline(
-        const QVector<TimelineNoteMarker>& noteMarkers,
-        double playbackRate,
-        const PreviewTimingSettings& timingSettings);
+    miacode::audio::WorkerPostResult configureTimeline(const QVector<TimelineNoteMarker>& noteMarkers,
+        double playbackRate, const PreviewTimingSettings& timingSettings);
     void clearTimeline();
     void setPlaybackTransactionId(quint64 transactionId);
 
     // These return the most recent worker snapshot until their asynchronous command
     // completion arrives. They never wait for, or directly enter, the audio session.
-    PlaybackSubmission preparePlayback(
-        double startSecond,
-        bool resumeFromPause,
-        double playbackRate);
+    PlaybackSubmission preparePlayback(double startSecond, bool resumeFromPause, double playbackRate);
     miacode::audio::WorkerPostResult commitPlayback();
     void cancelPreparedPlayback();
     PauseSubmission requestManualPause(quint64 transactionId, double wallSecond);
     DevicePauseRequest requestDeviceChangePause(
-        quint64 transactionId,
-        quint64 deviceSequence,
-        quint64 pauseToken,
-        double pauseSecond);
-    // These three functions form the native device-change path. They are safe to
-    // call from Core Audio's MTA callback: no QObject state is touched and the only
-    // side effect is a thread-safe worker barrier post.  A call made while playback
-    // is already paused posts a route-invalidation-only barrier so the next explicit
-    // Play cannot retain the old endpoint.
+        quint64 transactionId, quint64 deviceSequence, quint64 pauseToken, double pauseSecond);
+    // Native device notifications use this path without touching QObject state.
+    // A notification while paused invalidates the route for the next explicit play.
     void armDeviceChangeCutoffClock(double startSecond, double playbackRate, quint64 transactionId);
     void disarmDeviceChangeCutoffClock();
     miacode::audio::OutputDeviceCutoff requestDeviceChangeCutoff();
@@ -124,11 +115,9 @@ public:
 
     // These wrappers are intentionally available only for non-GUI command-line
     // tools. The worker rejects the facade-owning thread before it can wait.
-    miacode::audio::NonGuiBarrierWaitStatus waitForReadyForNonGui(
-        std::chrono::milliseconds timeout);
+    miacode::audio::NonGuiBarrierWaitStatus waitForReadyForNonGui(std::chrono::milliseconds timeout);
     miacode::audio::NonGuiBarrierWaitStatus waitForCompletionForNonGui(
-        quint64 sequence,
-        std::chrono::milliseconds timeout);
+        quint64 sequence, std::chrono::milliseconds timeout);
 
 signals:
     void outputAvailableChanged(bool ready);
@@ -140,11 +129,13 @@ signals:
     void auditionCompleted(const AudioService::Completion& completion);
 
 private:
-    struct CallbackState {
+    struct CallbackState
+    {
         std::atomic_bool deliveryEnabled{true};
     };
 
-    struct DeviceChangeCutoffClock {
+    struct DeviceChangeCutoffClock
+    {
         bool armed = false;
         std::chrono::steady_clock::time_point anchoredAt;
         double startSecond = 0.0;
@@ -153,10 +144,8 @@ private:
     };
 
     miacode::audio::WorkerPostResult post(miacode::audio::AudioCommand command);
-    miacode::audio::WorkerPostResult postDeviceChangePauseBarrier(
-        miacode::audio::AudioCommand command);
-    miacode::audio::AudioCommand makeCommand(
-        miacode::audio::CommandKind kind) const;
+    miacode::audio::WorkerPostResult postDeviceChangePauseBarrier(miacode::audio::AudioCommand command);
+    miacode::audio::AudioCommand makeCommand(miacode::audio::CommandKind kind) const;
     quint64 advancePlaybackGeneration();
     void handleCompletion(const Completion& completion);
     void handleSnapshot(const miacode::audio::AudioSnapshot& snapshot);
@@ -164,7 +153,8 @@ private:
     PausePreviewResult lastPauseResult() const;
     void shutdownWorker();
 
-    struct AudibleOffsetState {
+    struct AudibleOffsetState
+    {
         bool initialized = false;
         quint64 generation = 0;
         quint64 assetGeneration = 0;

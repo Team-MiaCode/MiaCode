@@ -5,7 +5,8 @@
 
 namespace miacode::audio {
 
-struct AudioClip {
+struct AudioClip
+{
     QString path;
     double mixStartSeconds = 0.0;
     double sourceStartSeconds = 0.0;
@@ -16,7 +17,9 @@ struct AudioClip {
     bool normalize = false;
     QString label;
 };
-struct OfflineMixPlan {
+
+struct OfflineMixPlan
+{
     double durationSeconds = 0.0;
     QVector<AudioClip> clips;
 };
@@ -28,4 +31,4 @@ public:
     bool renderToWav(const OfflineMixPlan& plan, const QString& path, QString* error = nullptr) const;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

@@ -4,7 +4,7 @@
 #include "common/DebugLog.h"
 #include "common/OperationLog.h"
 #include "app/runtime/latency/LatencySandboxController.h"
-#include "export/video_export/VideoExportController.h"  // IntroBannerSpec (export-page intro lead-in)
+#include "export/video_export/VideoExportController.h" // IntroBannerSpec (export-page intro lead-in)
 
 #include <QtCore>
 
@@ -17,21 +17,12 @@ void appendPreviewInteractionLog(const QString& action, const QString& payload =
         text += QStringLiteral(" ") + payload.trimmed();
     }
     miacode::debug_log::appendLine(
-        miacode::debug_log::Channel::Runtime,
-        QStringLiteral("preview/interaction"),
-        text
-    );
+        miacode::debug_log::Channel::Runtime, QStringLiteral("preview/interaction"), text);
 }
 
-}  // namespace
+} // namespace
 
-
-// The readiness gate for latency-sandbox and export-page auditions (see
-// state_.auditionSceneReady_ in SessionMembers.inc for what it guards). A
-// stale scene rebuilds here instead of refusing forever.
-// Session::clearAuditionSceneReady()'s 3-line body is inlined here since it's
-// a Session member the coordinator can't call; it only ever touches these
-// same three state_ fields.
+// Audition scenes own their readiness and can rebuild a stale scene here.
 bool miacode::runtime::PlaybackCoordinator::ensureAuditionSceneReady()
 {
     const bool current = state_.auditionSceneReady_
@@ -42,12 +33,8 @@ bool miacode::runtime::PlaybackCoordinator::ensureAuditionSceneReady()
     if (!state_.auditionSceneReinstall_) {
         return false;
     }
-    // Rebuilding is the recovery, and it is the only one available here: the
-    // ordinary path's two fallbacks — the slow refresh it requests, and the
-    // deferred replay its caller records — are both gated on
-    // hasActiveDifficulty(), which is false on the export page by design.
-    // Take the callback out first so a reinstall that fails cannot be retried
-    // forever from inside itself.
+    // Auditions have no active difficulty for ordinary refresh/replay recovery.
+    // Remove the rebuild callback before calling it to bound retries.
     const std::function<void()> reinstall = state_.auditionSceneReinstall_;
     state_.auditionSceneReady_ = false;
     state_.auditionSceneStillCurrent_ = {};
@@ -58,15 +45,8 @@ bool miacode::runtime::PlaybackCoordinator::ensureAuditionSceneReady()
 
 bool miacode::runtime::PlaybackCoordinator::preparePreviewStartState()
 {
-    // Latency sandbox + export-page audition: the controller/section populated
-    // the preview state synchronously (installSandboxScene /
-    // installExportPreviewAuditionScene), so skip the editor-dirty / difficulty
-    // checks and the slow-refresh round trip. This lets the audition reuse the
-    // exact same playback transport as a difficulty even though
-    // activeDifficultyId_ == 0 on the export page (D4).
-    //
-    // Readiness is the scene's own, not the edited difficulty's snapshot: see
-    // auditionSceneReady_ for why borrowing that pair wedged this page.
+    // Audition controllers install their scene synchronously and share the normal
+    // transport without an active editor difficulty.
     if (state_.latencySandboxAuditionActive_ || state_.exportPreviewAuditionActive_) {
         return ensureAuditionSceneReady();
     }
@@ -75,7 +55,8 @@ bool miacode::runtime::PlaybackCoordinator::preparePreviewStartState()
         return false;
     }
 
-    if (state_.timeline_.latestTimelinePreviewSnapshotReady_ && state_.timeline_.latestTimelinePreviewRevision_ == state_.timeline_.timelineRevision_) {
+    if (state_.timeline_.latestTimelinePreviewSnapshotReady_
+        && state_.timeline_.latestTimelinePreviewRevision_ == state_.timeline_.timelineRevision_) {
         return true;
     }
 
@@ -98,16 +79,16 @@ void miacode::runtime::PlaybackCoordinator::onStopPreview()
     // chart is the preview source), so no special-casing is needed here.
     const quint64 opId = ++state_.previewInteractionSequence_;
     // A second stop resets the playhead; the first retains the audition entry point.
-    double returnSecond = resetToStart ? 0.0
-        : qBound(0.0, state_.qtPreviewPlaybackReturnSecond_, previewDurationSeconds());
+    double returnSecond =
+        resetToStart ? 0.0 : qBound(0.0, state_.qtPreviewPlaybackReturnSecond_, previewDurationSeconds());
     if (rangePlaybackEndSeconds_ > 0.0
         && (returnSecond + 1e-6 < rangePlaybackStartSeconds_
             || returnSecond + 1e-6 >= rangePlaybackEndSeconds_)) {
         returnSecond = rangePlaybackStartSeconds_;
     }
-    const bool wasActive = state_.playing_ || state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_;
-    appendPreviewInteractionLog(
-        QStringLiteral("stop_request"),
+    const bool wasActive =
+        state_.playing_ || state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_;
+    appendPreviewInteractionLog(QStringLiteral("stop_request"),
         QString("op=%1 source=stop_action was_active=%2 return_second=%3 current_second=%4")
             .arg(opId)
             .arg(wasActive ? 1 : 0)
@@ -123,11 +104,8 @@ void miacode::runtime::PlaybackCoordinator::onStopPreview()
     seekPreviewDiscreteToSecond(returnSecond, true);
     playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Stopped;
     publishPreviewPlayhead();
-    appendPreviewInteractionLog(
-        QStringLiteral("stop_complete"),
-        QString("op=%1 source=stop_action final_second=%2")
-            .arg(opId)
-            .arg(state_.pauseSecond_, 0, 'f', 6));
+    appendPreviewInteractionLog(QStringLiteral("stop_complete"),
+        QString("op=%1 source=stop_action final_second=%2").arg(opId).arg(state_.pauseSecond_, 0, 'f', 6));
 }
 
 void miacode::runtime::PlaybackCoordinator::onTogglePreviewPause()
@@ -160,8 +138,7 @@ void miacode::runtime::PlaybackCoordinator::onTogglePreviewPause()
         exitExportIntroRegion();
     }
     const quint64 opId = ++state_.previewInteractionSequence_;
-    appendPreviewInteractionLog(
-        QStringLiteral("toggle_entry"),
+    appendPreviewInteractionLog(QStringLiteral("toggle_entry"),
         QString("op=%1 playing=%2 startup_pending=%3 device_change_seq=%4 pause_second=%5 "
                 "authoritative_second=%6 pending_play_op=%7")
             .arg(opId)
@@ -172,14 +149,12 @@ void miacode::runtime::PlaybackCoordinator::onTogglePreviewPause()
             .arg(authoritativeAudioClockSecond(), 0, 'f', 6)
             .arg(state_.previewPendingPlayInteractionId_));
     if (state_.playing_) {
-        appendPreviewInteractionLog(
-            QStringLiteral("pause_request"),
+        appendPreviewInteractionLog(QStringLiteral("pause_request"),
             QString("op=%1 source=toggle_action current_second=%2")
                 .arg(opId)
                 .arg(authoritativeAudioClockSecond(), 0, 'f', 6));
         pauseQtPreviewPlaybackExact();
-        appendPreviewInteractionLog(
-            QStringLiteral("pause_complete"),
+        appendPreviewInteractionLog(QStringLiteral("pause_complete"),
             QString("op=%1 source=toggle_action paused_second=%2")
                 .arg(opId)
                 .arg(state_.pauseSecond_, 0, 'f', 6));
@@ -204,15 +179,13 @@ void miacode::runtime::PlaybackCoordinator::onTogglePreviewPause()
     }
     state_.previewPendingPlayInteractionId_ = opId;
     state_.previewPendingPlayInteractionSource_ = QStringLiteral("toggle_action");
-    appendPreviewInteractionLog(
-        QStringLiteral("play_request"),
+    appendPreviewInteractionLog(QStringLiteral("play_request"),
         QString("op=%1 source=toggle_action requested_second=%2 device_change_seq=%3")
             .arg(opId)
             .arg(state_.pauseSecond_, 0, 'f', 6)
             .arg(state_.previewAudioDeviceChangeSequence_));
     if (!startQtPreviewPlayback(state_.pauseSecond_, true)) {
-        appendPreviewInteractionLog(
-            QStringLiteral("play_deferred"),
+        appendPreviewInteractionLog(QStringLiteral("play_deferred"),
             QString("op=%1 source=toggle_action requested_second=%2")
                 .arg(opId)
                 .arg(state_.pauseSecond_, 0, 'f', 6));

@@ -77,7 +77,7 @@ double maxLegacyValue(double a, double b)
     return qMax(a, b);
 }
 
-}  // namespace
+} // namespace
 
 double AudioSettings::clamp(double value)
 {
@@ -325,14 +325,8 @@ bool AudioSettings::introMuted() const
 
 bool AudioSettings::allNonTrackMuted() const
 {
-    return answerMuted()
-        && tapMuted()
-        && exMuted()
-        && breakMuted()
-        && breakSlideMuted()
-        && slideMuted()
-        && touchMuted()
-        && fireworkMuted();
+    return answerMuted() && tapMuted() && exMuted() && breakMuted() && breakSlideMuted() && slideMuted()
+        && touchMuted() && fireworkMuted();
 }
 
 void AudioSettings::toggleGlobalMuted()
@@ -505,125 +499,77 @@ QJsonObject AudioSettings::toJson() const
 AudioSettings AudioSettings::fromJson(const QJsonObject& object)
 {
     AudioSettings settings;
-    const bool hasNewBucketSchema = object.contains("global_volume")
-        || object.contains("track_volume")
-        || object.contains("tap_volume");
+    const bool hasNewBucketSchema =
+        object.contains("global_volume") || object.contains("track_volume") || object.contains("tap_volume");
 
     settings.globalVolume = valueOrDefault(
-        object,
-        "global_volume",
-        valueOrDefault(object, "master_volume", settings.globalVolume));
-    settings.globalRestoreVolume = valueOrDefault(
-        object,
-        "global_restore_volume",
-        valueOrDefault(
-            object,
-            "master_restore_volume",
+        object, "global_volume", valueOrDefault(object, "master_volume", settings.globalVolume));
+    settings.globalRestoreVolume = valueOrDefault(object, "global_restore_volume",
+        valueOrDefault(object, "master_restore_volume",
             settings.globalVolume > kMuteThreshold ? settings.globalVolume : kDefaultGlobalVolume));
 
-    settings.trackVolume = valueOrDefault(
-        object,
-        "track_volume",
-        valueOrDefault(object, "bgm_volume", settings.trackVolume));
-    settings.trackRestoreVolume = valueOrDefault(
-        object,
-        "track_restore_volume",
-        valueOrDefault(
-            object,
-            "bgm_restore_volume",
+    settings.trackVolume =
+        valueOrDefault(object, "track_volume", valueOrDefault(object, "bgm_volume", settings.trackVolume));
+    settings.trackRestoreVolume = valueOrDefault(object, "track_restore_volume",
+        valueOrDefault(object, "bgm_restore_volume",
             settings.trackVolume > kMuteThreshold ? settings.trackVolume : kDefaultTrackVolume));
 
     const double legacySfx = valueOrDefault(object, "sfx_volume", kDefaultTapVolume);
 
     settings.answerVolume = valueOrDefault(object, "answer_volume", legacySfx);
-    settings.answerRestoreVolume = valueOrDefault(
-        object,
-        "answer_restore_volume",
+    settings.answerRestoreVolume = valueOrDefault(object, "answer_restore_volume",
         settings.answerVolume > kMuteThreshold ? settings.answerVolume : kDefaultAnswerVolume);
 
-    settings.tapVolume = valueOrDefault(
-        object,
-        "tap_volume",
-        valueOrDefault(object, "judge_volume", legacySfx));
-    settings.tapRestoreVolume = valueOrDefault(
-        object,
-        "tap_restore_volume",
-        valueOrDefault(
-            object,
-            "judge_restore_volume",
+    settings.tapVolume =
+        valueOrDefault(object, "tap_volume", valueOrDefault(object, "judge_volume", legacySfx));
+    settings.tapRestoreVolume = valueOrDefault(object, "tap_restore_volume",
+        valueOrDefault(object, "judge_restore_volume",
             settings.tapVolume > kMuteThreshold ? settings.tapVolume : kDefaultTapVolume));
 
     settings.exVolume = valueOrDefault(object, "ex_volume", legacySfx);
-    settings.exRestoreVolume = valueOrDefault(
-        object,
-        "ex_restore_volume",
+    settings.exRestoreVolume = valueOrDefault(object, "ex_restore_volume",
         settings.exVolume > kMuteThreshold ? settings.exVolume : kDefaultExVolume);
 
-    settings.breakVolume = valueOrDefault(
-        object,
-        "break_volume",
-        legacySfx);
-    settings.breakRestoreVolume = valueOrDefault(
-        object,
-        "break_restore_volume",
+    settings.breakVolume = valueOrDefault(object, "break_volume", legacySfx);
+    settings.breakRestoreVolume = valueOrDefault(object, "break_restore_volume",
         settings.breakVolume > kMuteThreshold ? settings.breakVolume : kDefaultBreakVolume);
 
-    settings.breakSlideVolume = valueOrDefault(
-        object,
-        "break_slide_volume",
-        settings.breakVolume);
-    settings.breakSlideRestoreVolume = valueOrDefault(
-        object,
-        "break_slide_restore_volume",
+    settings.breakSlideVolume = valueOrDefault(object, "break_slide_volume", settings.breakVolume);
+    settings.breakSlideRestoreVolume = valueOrDefault(object, "break_slide_restore_volume",
         settings.breakSlideVolume > kMuteThreshold ? settings.breakSlideVolume : kDefaultBreakSlideVolume);
 
     const double legacySlide = valueOrDefault(object, "slide_volume", legacySfx);
-    settings.slideVolume = hasNewBucketSchema
-        ? valueOrDefault(object, "slide_volume", legacySlide)
-        : legacySlide;
-    settings.slideRestoreVolume = valueOrDefault(
-        object,
-        "slide_restore_volume",
+    settings.slideVolume =
+        hasNewBucketSchema ? valueOrDefault(object, "slide_volume", legacySlide) : legacySlide;
+    settings.slideRestoreVolume = valueOrDefault(object, "slide_restore_volume",
         hasNewBucketSchema
             ? (settings.slideVolume > kMuteThreshold ? settings.slideVolume : kDefaultSlideVolume)
-            : settings.slideVolume > kMuteThreshold ? settings.slideVolume : kDefaultSlideVolume);
+            : settings.slideVolume > kMuteThreshold ? settings.slideVolume
+                                                    : kDefaultSlideVolume);
 
-    settings.breakSlideTailCheerMuted = object.value(QLatin1String("break_slide_tail_cheer_muted")).toBool(false);
+    settings.breakSlideTailCheerMuted =
+        object.value(QLatin1String("break_slide_tail_cheer_muted")).toBool(false);
     settings.mineSfxEnabled = object.value(QLatin1String("mine_sfx_enabled")).toBool(true);
 
-    const double legacyTouch = maxLegacyValue(
-        valueOrDefault(object, "touch_volume", legacySfx),
+    const double legacyTouch = maxLegacyValue(valueOrDefault(object, "touch_volume", legacySfx),
         valueOrDefault(object, "touchhold_volume", legacySfx));
-    settings.touchVolume = hasNewBucketSchema
-        ? valueOrDefault(object, "touch_volume", legacyTouch)
-        : legacyTouch;
-    settings.touchRestoreVolume = valueOrDefault(
-        object,
-        "touch_restore_volume",
+    settings.touchVolume =
+        hasNewBucketSchema ? valueOrDefault(object, "touch_volume", legacyTouch) : legacyTouch;
+    settings.touchRestoreVolume = valueOrDefault(object, "touch_restore_volume",
         hasNewBucketSchema
             ? (settings.touchVolume > kMuteThreshold ? settings.touchVolume : kDefaultTouchVolume)
-            : valueOrDefault(
-                object,
-                "touchhold_restore_volume",
-                settings.touchVolume > kMuteThreshold ? settings.touchVolume : kDefaultTouchVolume));
+            : valueOrDefault(object, "touchhold_restore_volume",
+                  settings.touchVolume > kMuteThreshold ? settings.touchVolume : kDefaultTouchVolume));
 
-    const double legacyFirework = valueOrDefault(
-        object,
-        "firework_volume",
-        valueOrDefault(object, "hanabi_volume", legacySfx));
+    const double legacyFirework =
+        valueOrDefault(object, "firework_volume", valueOrDefault(object, "hanabi_volume", legacySfx));
     settings.fireworkVolume = valueOrDefault(object, "firework_volume", legacyFirework);
-    settings.fireworkRestoreVolume = valueOrDefault(
-        object,
-        "firework_restore_volume",
-        valueOrDefault(
-            object,
-            "hanabi_restore_volume",
+    settings.fireworkRestoreVolume = valueOrDefault(object, "firework_restore_volume",
+        valueOrDefault(object, "hanabi_restore_volume",
             settings.fireworkVolume > kMuteThreshold ? settings.fireworkVolume : kDefaultFireworkVolume));
 
     settings.introVolume = valueOrDefault(object, "intro_volume", kDefaultIntroVolume);
-    settings.introRestoreVolume = valueOrDefault(
-        object,
-        "intro_restore_volume",
+    settings.introRestoreVolume = valueOrDefault(object, "intro_restore_volume",
         settings.introVolume > kMuteThreshold ? settings.introVolume : kDefaultIntroVolume);
 
     settings.normalize();
@@ -670,9 +616,9 @@ AudioSettings makePreviewIntroSegmentLevels(const AudioSettings& mix, double tra
 {
     AudioSettings levels = mix;
     levels.trackVolume = AudioSettings::clamp(mix.trackVolume * qBound(0.0, trackGain, 1.0));
-    for (double* volume : {&levels.answerVolume, &levels.tapVolume, &levels.exVolume,
-                           &levels.breakVolume, &levels.breakSlideVolume, &levels.slideVolume,
-                           &levels.touchVolume, &levels.fireworkVolume, &levels.introVolume}) {
+    for (double* volume : {&levels.answerVolume, &levels.tapVolume, &levels.exVolume, &levels.breakVolume,
+             &levels.breakSlideVolume, &levels.slideVolume, &levels.touchVolume, &levels.fireworkVolume,
+             &levels.introVolume}) {
         *volume = 0.0;
     }
     levels.mineSfxEnabled = false;
@@ -690,9 +636,7 @@ bool resolveBreakSlideTailCheerMutedPreference(const QJsonObject& preview)
     return audio.value(QStringLiteral("break_slide_tail_cheer_muted")).toBool(false);
 }
 
-AudioSettings previewAudioSettingsWithBreakSlideTailCheerPreference(
-    AudioSettings settings,
-    bool muted)
+AudioSettings previewAudioSettingsWithBreakSlideTailCheerPreference(AudioSettings settings, bool muted)
 {
     settings.breakSlideTailCheerMuted = muted;
     settings.normalize();

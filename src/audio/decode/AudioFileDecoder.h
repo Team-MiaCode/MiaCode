@@ -5,12 +5,16 @@
 
 namespace miacode::audio_decode {
 
-struct DecodedMonoAudio {
+struct DecodedMonoAudio
+{
     QVector<float> samples;
     int sampleRate = 0;
     double durationSeconds = 0.0;
 
-    bool isEmpty() const { return samples.isEmpty() || sampleRate <= 0; }
+    bool isEmpty() const
+    {
+        return samples.isEmpty() || sampleRate <= 0;
+    }
 };
 
 // Decodes an audio file to mono float samples. The host supplies the
@@ -31,4 +35,4 @@ protected:
     AudioFileDecoder& operator=(const AudioFileDecoder&) = default;
 };
 
-}  // namespace miacode::audio_decode
+} // namespace miacode::audio_decode

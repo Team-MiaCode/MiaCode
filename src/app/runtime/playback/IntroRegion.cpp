@@ -30,7 +30,7 @@
 
 #include <cmath>
 
-#include <cstdio>  // G2 Diag: std::snprintf for sync rate-change beacon lines
+#include <cstdio>
 #include "app/runtime/playback/Playback.Internal.h"
 
 using namespace miacode::runtime::shared;
@@ -43,7 +43,7 @@ namespace {
 QVariantMap introLeadInBannerTemplateMap()
 {
     QVariantMap templateMap;
-    QFile templateFile(QString::fromLatin1(miacode::intro::kBannerTemplateUrl).mid(3));  // "qrc:" -> ":"
+    QFile templateFile(QString::fromLatin1(miacode::intro::kBannerTemplateUrl).mid(3)); // "qrc:" -> ":"
     if (templateFile.open(QIODevice::ReadOnly)) {
         const QJsonDocument doc = QJsonDocument::fromJson(templateFile.readAll());
         if (doc.isObject()) {
@@ -69,14 +69,15 @@ double smoothstep01(double t)
 // wipe fully covers the screen.
 double pvSegmentTrackGain(double elapsedSeconds)
 {
-    const double endSeconds = miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds;
+    const double endSeconds =
+        miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds;
     const double fadeIn = smoothstep01(elapsedSeconds / miacode::intro::kPvPreviewAudioFadeInSeconds);
-    const double fadeOut = 1.0 - smoothstep01(
-        (elapsedSeconds - (endSeconds - miacode::intro::kPvPreviewAudioFadeOutSeconds))
-        / miacode::intro::kPvPreviewAudioFadeOutSeconds);
+    const double fadeOut = 1.0
+        - smoothstep01((elapsedSeconds - (endSeconds - miacode::intro::kPvPreviewAudioFadeOutSeconds))
+            / miacode::intro::kPvPreviewAudioFadeOutSeconds);
     return qBound(0.0, qMin(fadeIn, fadeOut), 1.0);
 }
-}  // namespace
+} // namespace
 
 // qmlExportSession_ is a RuntimeContext::Ui field (see SessionMembers.inc), so
 // this only touches ui_.
@@ -84,8 +85,7 @@ bool miacode::runtime::PlaybackCoordinator::currentExportIntroLeadInSpec(IntroBa
 {
     // The export session owns the shared 片头 settings. The audition reads them
     // at play time so both single and batch preview stay WYSIWYG.
-    if (ui_.qmlExportSession_ != nullptr
-        && ui_.qmlExportSession_->pageSessionActive()
+    if (ui_.qmlExportSession_ != nullptr && ui_.qmlExportSession_->pageSessionActive()
         && ui_.qmlExportSession_->previewIntroSpec().enabled) {
         if (outSpec != nullptr) {
             *outSpec = ui_.qmlExportSession_->previewIntroSpec();
@@ -125,12 +125,7 @@ void miacode::runtime::PlaybackCoordinator::setupExportIntroOverlayData()
     if (!currentExportIntroLeadInSpec(&spec)) {
         return;
     }
-    // backgroundImage is ALWAYS the 曲绘 jacket (it feeds the card's jacket slot
-    // AND the backdrop fallback) — mirror the export mount, which passes jacketUrl
-    // here and routes the 片头 tab's 背景虚化/自定义背景/卡片阴影 through the style
-    // map (introBannerStyleMap → backdropImage/backdropBlurEnabled/cardShadowEnabled).
-    // Passing the custom backdrop as backgroundImage (the old behavior) wrongly
-    // replaced the card jacket and ignored the blur toggle.
+    // Keep the jacket in the card image slot; the style map owns the custom backdrop.
     const QUrl jacketUrl = miacode::chart_assets::displayBackgroundImageUrl(spec.jacketPath);
     // Overlay the dialog's difficulty-card custom fonts onto the lead-in template
     // copy so the main-timeline audition matches the export (same FontLibrary
@@ -143,12 +138,8 @@ void miacode::runtime::PlaybackCoordinator::setupExportIntroOverlayData()
     // Preview only: dragging the PV segment window fades the card so the PV
     // under it stays readable.
     style.insert(QStringLiteral("cardDimmed"), ui_.qmlExportSession_->introPvSegmentDragging());
-    state_.scene_->setIntroOverlayData(
-        introBannerTrackMap(spec),
-        templateMap,
-        jacketUrl,
-        QUrl(QString::fromLatin1(miacode::intro::kLogoFallbackUrl)),
-        style);
+    state_.scene_->setIntroOverlayData(introBannerTrackMap(spec), templateMap, jacketUrl,
+        QUrl(QString::fromLatin1(miacode::intro::kLogoFallbackUrl)), style);
 }
 
 void miacode::runtime::PlaybackCoordinator::renderExportIntroFrame(double positionSeconds)
@@ -160,8 +151,7 @@ void miacode::runtime::PlaybackCoordinator::renderExportIntroFrame(double positi
     const bool pvPreview = currentExportIntroLeadInSpec(&spec) && spec.pvPreview;
     // position in [-duration, 0] maps to authoring frame 0..durationFrames.
     const double into = positionSeconds + miacode::intro::introDurationSeconds(pvPreview);
-    const int frame = qBound(
-        0, qRound(into * static_cast<double>(miacode::intro::kAuthoringFps)),
+    const int frame = qBound(0, qRound(into * static_cast<double>(miacode::intro::kAuthoringFps)),
         miacode::intro::introDurationFrames(pvPreview));
     state_.scene_->setIntroStillFrame(
         !state_.exportIntroPvSegmentActive_ && !state_.exportIntroLeadInActive_);
@@ -179,7 +169,7 @@ void miacode::runtime::PlaybackCoordinator::enterExportIntroRegion(double positi
         stopExportIntroPvSegment();
     }
     if (state_.playing_) {
-        stopQtPreviewPlayback(true);  // freeze the chart behind the overlay
+        stopQtPreviewPlayback(true); // freeze the chart behind the overlay
     }
     const bool firstEntry = !state_.exportIntroRegionActive_;
     if (firstEntry) {
@@ -273,19 +263,16 @@ void miacode::runtime::PlaybackCoordinator::startExportIntroAdvance(double fromP
     // PV preview: the song + PV segment runs on the real transport until its
     // music has faded out under the wipe; the timer below covers the rest.
     if (spec.pvPreview
-        && elapsedSeconds < miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds) {
+        && elapsedSeconds
+            < miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds) {
         startExportIntroPvSegment(spec.pvPreviewStartSeconds, elapsedSeconds);
         if (state_.exportIntroPvSegmentActive_) {
             return;
         }
     }
 
-    // Opening jingle — only when advancing from at/near the intro head. Played
-    // through the SAME BASS audition path as the note SFX / clock count-in: the
-    // QSoundEffect path was inaudible on this Windows/Qt build (GUI 2026-06-16),
-    // while audition() is proven (clock_count works). The SFX runtime is already
-    // prepared by installExportPreviewAuditionScene; ensure it anyway (idempotent).
-    // The PV preview has no opening jingle.
+    // Play the opening jingle through the shared audio audition path near the intro head.
+    // PV previews have no opening jingle.
     if (!spec.pvPreview && elapsedSeconds <= 0.1) {
         ensureAudioServicePrepared(state_);
         if (state_.audioService_ != nullptr) {
@@ -295,10 +282,9 @@ void miacode::runtime::PlaybackCoordinator::startExportIntroAdvance(double fromP
 
     if (state_.exportIntroLeadInTimer_ == nullptr) {
         state_.exportIntroLeadInTimer_ = new QTimer(&owner_);
-        state_.exportIntroLeadInTimer_->setInterval(16);  // ~60 fps overlay frame stepping
-        QObject::connect(state_.exportIntroLeadInTimer_, &QTimer::timeout, &owner_, [this]() {
-            tickExportIntroLeadIn();
-        });
+        state_.exportIntroLeadInTimer_->setInterval(16); // ~60 fps overlay frame stepping
+        QObject::connect(
+            state_.exportIntroLeadInTimer_, &QTimer::timeout, &owner_, [this]() { tickExportIntroLeadIn(); });
     }
     state_.exportIntroLeadInActive_ = true;
     renderExportIntroFrame(state_.exportIntroPlayheadSeconds_);
@@ -332,7 +318,8 @@ void miacode::runtime::PlaybackCoordinator::tickExportIntroLeadIn()
     publishPreviewPlayhead();
 }
 
-void miacode::runtime::PlaybackCoordinator::startExportIntroPvSegment(double startSeconds, double elapsedSeconds)
+void miacode::runtime::PlaybackCoordinator::startExportIntroPvSegment(
+    double startSeconds, double elapsedSeconds)
 {
     state_.exportIntroPvSegmentActive_ = true;
     state_.exportIntroPvSegmentStartSeconds_ = qMax(0.0, startSeconds);
@@ -341,8 +328,8 @@ void miacode::runtime::PlaybackCoordinator::startExportIntroPvSegment(double sta
     // startQtPreviewPlayback re-applies the levels, now in the intro-segment
     // mode (note SFX silent, song on the fade envelope). A start exactly at
     // chart 0 would take the visual lead-in, so nudge it past the tolerance.
-    const double chartSecond = qMax(kPvSegmentMinimumStartSecond,
-                                    state_.exportIntroPvSegmentStartSeconds_ + elapsedSeconds);
+    const double chartSecond =
+        qMax(kPvSegmentMinimumStartSecond, state_.exportIntroPvSegmentStartSeconds_ + elapsedSeconds);
     if (!startQtPreviewPlayback(chartSecond, false)) {
         // The chart is not ready to play yet. Drop the deferred start it queued
         // (it would later play the song outside the intro) and let the caller
@@ -368,13 +355,15 @@ void miacode::runtime::PlaybackCoordinator::tickExportIntroPvSegment(double char
     state_.exportIntroPlayheadSeconds_ = qBound(-durationSeconds, elapsedSeconds - durationSeconds, 0.0);
     renderExportIntroFrame(state_.exportIntroPlayheadSeconds_);
     // Quantised so the level dispatch only runs when the envelope moves audibly.
-    const double gain = std::round(pvSegmentTrackGain(elapsedSeconds) * kPvSegmentGainSteps) / kPvSegmentGainSteps;
+    const double gain =
+        std::round(pvSegmentTrackGain(elapsedSeconds) * kPvSegmentGainSteps) / kPvSegmentGainSteps;
     if (gain != state_.exportIntroPvSegmentTrackGain_) {
         state_.exportIntroPvSegmentTrackGain_ = gain;
         preview_.applyPreviewAudioSettingsToRuntime();
     }
     publishPreviewPlayhead();
-    if (elapsedSeconds >= miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds) {
+    if (elapsedSeconds
+        >= miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds) {
         if (finishExportIntroAuditionIfDue(elapsedSeconds)) {
             return;
         }
@@ -433,9 +422,8 @@ void miacode::runtime::PlaybackCoordinator::setExportIntroAuditionPlaying(bool p
     // from the segment head after it moved. Ending parks back on the frame
     // that was showing (paused frames are stills, so never a black frame).
     const double durationSeconds = introDurationSeconds(spec);
-    const double elapsedSeconds = state_.exportIntroRegionActive_
-        ? state_.exportIntroPlayheadSeconds_ + durationSeconds
-        : -1.0;
+    const double elapsedSeconds =
+        state_.exportIntroRegionActive_ ? state_.exportIntroPlayheadSeconds_ + durationSeconds : -1.0;
     const bool pausedInSegment =
         elapsedSeconds >= 0.0 && elapsedSeconds < miacode::intro::kPvPreviewHoldSeconds;
     const bool fromHead = ui_.qmlExportSession_->introAuditionFromHead();
@@ -451,7 +439,8 @@ void miacode::runtime::PlaybackCoordinator::setExportIntroAuditionPlaying(bool p
 bool miacode::runtime::PlaybackCoordinator::finishExportIntroAuditionIfDue(double elapsedSeconds)
 {
     if (!state_.exportIntroAuditionActive_
-        || elapsedSeconds < miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds) {
+        || elapsedSeconds
+            < miacode::intro::kPvPreviewHoldSeconds + miacode::intro::kPvPreviewAudioTailSeconds) {
         return false;
     }
     const bool loop = ui_.qmlExportSession_ != nullptr && ui_.qmlExportSession_->introAuditionLoop();
@@ -545,8 +534,7 @@ void miacode::runtime::PlaybackCoordinator::resetExportAuditionClockCursor(doubl
     int index = 0;
     if (state_.exportAuditionClockBeatSeconds_ > 0.0) {
         while (index < state_.exportAuditionClockCount_
-               && index * state_.exportAuditionClockBeatSeconds_
-                      + kTimelineZeroSecondTolerance < startSecond) {
+            && index * state_.exportAuditionClockBeatSeconds_ + kTimelineZeroSecondTolerance < startSecond) {
             ++index;
         }
     }
@@ -555,17 +543,15 @@ void miacode::runtime::PlaybackCoordinator::resetExportAuditionClockCursor(doubl
 
 void miacode::runtime::PlaybackCoordinator::maybeFireExportAuditionClockTicks(double second)
 {
-    if (!state_.exportPreviewAuditionActive_
-        || state_.exportAuditionClockCount_ <= 0
-        || state_.exportAuditionClockBeatSeconds_ <= 0.0
-        || state_.audioService_ == nullptr) {
+    if (!state_.exportPreviewAuditionActive_ || state_.exportAuditionClockCount_ <= 0
+        || state_.exportAuditionClockBeatSeconds_ <= 0.0 || state_.audioService_ == nullptr) {
         return;
     }
     while (state_.exportAuditionClockNextIndex_ < state_.exportAuditionClockCount_) {
         const double tickSecond =
             state_.exportAuditionClockNextIndex_ * state_.exportAuditionClockBeatSeconds_;
         if (tickSecond > second + kTimelineZeroSecondTolerance) {
-            break;  // not yet due
+            break; // not yet due
         }
         // Don't machine-gun a backlog: skip (without playing) any tick we blew past
         // by more than one beat (a forward seek during playback). The downbeat at 0

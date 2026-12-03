@@ -12,25 +12,32 @@ namespace miacode::audio {
 namespace {
 
 constexpr DWORD kNoDevice = static_cast<DWORD>(-1);
-struct DeviceEntry {
+
+struct DeviceEntry
+{
     int references = 0;
     bool owned = false;
 };
-struct DeviceRegistry {
+
+struct DeviceRegistry
+{
     std::mutex mutex;
     std::map<int, DeviceEntry> devices;
 };
+
 DeviceRegistry& registry()
 {
     static DeviceRegistry instance;
     return instance;
 }
+
 void restoreDevice(DWORD previousDevice)
 {
     if (previousDevice != kNoDevice && BASS_GetDevice() != previousDevice) {
         BASS_SetDevice(previousDevice);
     }
 }
+
 int resolveDefaultDevice()
 {
     BASS_DEVICEINFO info{};
@@ -44,11 +51,17 @@ int resolveDefaultDevice()
     return -1;
 }
 
-}  // namespace
+} // namespace
 
-BassDevice::~BassDevice() { release(); }
-BassDevice::BassDevice(BassDevice&& other) noexcept
-    : deviceIndex_(std::exchange(other.deviceIndex_, -1)) {}
+BassDevice::~BassDevice()
+{
+    release();
+}
+
+BassDevice::BassDevice(BassDevice&& other) noexcept : deviceIndex_(std::exchange(other.deviceIndex_, -1))
+{
+}
+
 BassDevice& BassDevice::operator=(BassDevice&& other) noexcept
 {
     if (this != &other) {
@@ -62,7 +75,9 @@ BassDevice BassDevice::acquire(int deviceIndex, int sampleRateHz, quint32 flags,
 {
     int initializationError = 0;
     if (!BassRuntime::initialize(&initializationError)) {
-        if (errorCode) *errorCode = initializationError;
+        if (errorCode) {
+            *errorCode = initializationError;
+        }
         return {};
     }
     auto& state = registry();
@@ -74,22 +89,27 @@ BassDevice BassDevice::acquire(int deviceIndex, int sampleRateHz, quint32 flags,
     auto found = state.devices.find(deviceIndex);
     if (found != state.devices.end()) {
         ++found->second.references;
-        if (errorCode) *errorCode = BASS_OK;
+        if (errorCode) {
+            *errorCode = BASS_OK;
+        }
         return BassDevice(deviceIndex);
     }
-    const bool alreadyInitialized = deviceIndex >= 0
-        && BASS_SetDevice(static_cast<DWORD>(deviceIndex)) != FALSE;
-    if (!alreadyInitialized
-        && !BASS_Init(deviceIndex, sampleRateHz, flags, nullptr, nullptr)) {
+    const bool alreadyInitialized =
+        deviceIndex >= 0 && BASS_SetDevice(static_cast<DWORD>(deviceIndex)) != FALSE;
+    if (!alreadyInitialized && !BASS_Init(deviceIndex, sampleRateHz, flags, nullptr, nullptr)) {
         initializationError = static_cast<int>(BASS_ErrorGetCode());
         restoreDevice(previousDevice);
-        if (errorCode) *errorCode = initializationError;
+        if (errorCode) {
+            *errorCode = initializationError;
+        }
         return {};
     }
     const int concreteDevice = static_cast<int>(BASS_GetDevice());
     state.devices.emplace(concreteDevice, DeviceEntry{1, !alreadyInitialized});
     restoreDevice(previousDevice);
-    if (errorCode) *errorCode = BASS_OK;
+    if (errorCode) {
+        *errorCode = BASS_OK;
+    }
     return BassDevice(concreteDevice);
 }
 
@@ -101,11 +121,15 @@ bool BassDevice::select() const noexcept
 void BassDevice::release() noexcept
 {
     const int deviceIndex = std::exchange(deviceIndex_, -1);
-    if (deviceIndex < 0) return;
+    if (deviceIndex < 0) {
+        return;
+    }
     auto& state = registry();
     const std::lock_guard lock(state.mutex);
     const auto found = state.devices.find(deviceIndex);
-    if (found == state.devices.end() || --found->second.references != 0) return;
+    if (found == state.devices.end() || --found->second.references != 0) {
+        return;
+    }
     if (found->second.owned) {
         const DWORD previousDevice = BASS_GetDevice();
         if (BASS_SetDevice(static_cast<DWORD>(deviceIndex))) {
@@ -119,7 +143,13 @@ void BassDevice::release() noexcept
 }
 
 BassDeviceSelection::BassDeviceSelection(const BassDevice& device) noexcept
-    : previousDevice_(BASS_GetDevice()), selected_(device.select()) {}
-BassDeviceSelection::~BassDeviceSelection() { restoreDevice(previousDevice_); }
+    : previousDevice_(BASS_GetDevice()), selected_(device.select())
+{
+}
 
-}  // namespace miacode::audio
+BassDeviceSelection::~BassDeviceSelection()
+{
+    restoreDevice(previousDevice_);
+}
+
+} // namespace miacode::audio

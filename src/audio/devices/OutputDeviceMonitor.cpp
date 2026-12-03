@@ -34,8 +34,7 @@ OutputSnapshot currentOutputSnapshot(const char* source)
     const bool trace = miacode::debug_options::audioDebugOutputEnabled();
     if (trace) {
         elapsed.start();
-        miacode::debug_log::appendLine(
-            miacode::debug_log::Channel::Audio,
+        miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
             QStringLiteral("preview/audio_device"),
             QStringLiteral("action=qt_snapshot_begin source=%1").arg(QLatin1String(source)));
     }
@@ -45,11 +44,10 @@ OutputSnapshot currentOutputSnapshot(const char* source)
     for (const QAudioDevice& output : outputs) {
         outputIds.append(QString::fromUtf8(output.id()));
     }
-    OutputSnapshot snapshot = makeOutputSnapshot(
-        std::move(outputIds), QString::fromUtf8(QMediaDevices::defaultAudioOutput().id()));
+    OutputSnapshot snapshot =
+        makeOutputSnapshot(std::move(outputIds), QString::fromUtf8(QMediaDevices::defaultAudioOutput().id()));
     if (trace) {
-        miacode::debug_log::appendLine(
-            miacode::debug_log::Channel::Audio,
+        miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
             QStringLiteral("preview/audio_device"),
             QStringLiteral("action=qt_snapshot_end source=%1 elapsed_ms=%2 outputs=%3 default_output=%4")
                 .arg(QLatin1String(source))
@@ -63,20 +61,19 @@ OutputSnapshot currentOutputSnapshot(const char* source)
 
 qint64 monotonicNowNs()
 {
-    return static_cast<qint64>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count());
+    return static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch())
+            .count());
 }
 
-}  // namespace
+} // namespace
 
 #ifdef Q_OS_WIN
 
 class PreviewAudioNativeEndpointNotificationClient final : public IMMNotificationClient
 {
 public:
-    explicit PreviewAudioNativeEndpointNotificationClient(OutputDeviceMonitor* owner)
-        : owner_(owner)
+    explicit PreviewAudioNativeEndpointNotificationClient(OutputDeviceMonitor* owner) : owner_(owner)
     {
     }
 
@@ -94,11 +91,7 @@ public:
         return E_NOINTERFACE;
     }
 
-    // Atomic because this object exists specifically to be called from another thread: the
-    // Windows audio service invokes IMMNotificationClient on its own MTA thread, and it
-    // AddRef/Releases across that boundary. A plain ULONG here is a torn refcount away from
-    // either a leak or a double free, and the failure would land on the device-switch path
-    // that is already the hardest one to reproduce.
+    // The Windows audio service retains this client from its notification thread.
     ULONG STDMETHODCALLTYPE AddRef() override
     {
         return references_.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -115,19 +108,8 @@ public:
         return references;
     }
 
-    // Severs the back-pointer before the owner finishes destructing.
-    //
-    // UnregisterEndpointNotificationCallback stops FUTURE callbacks but does not promise
-    // that an OnDefaultDeviceChanged already executing has returned. That callback holds a
-    // raw pointer to the OutputDeviceMonitor and calls a method on it, so without
-    // this the teardown path has a real -- if narrow -- use-after-free, of the kind that
-    // only ever shows up as an unreproducible exit crash.
-    //
-    // Taking the same mutex the callback holds makes this a barrier, not just a store: it
-    // blocks until an in-flight callback has finished with owner_, and every later one
-    // sees nullptr. Safe against deadlock because the callback does no blocking work under
-    // the mutex -- handleNativeDefaultOutputChanged only posts a queued invocation, which
-    // returns immediately rather than waiting on the owner's thread.
+    // Unregistering stops future notifications; this mutex also waits for callbacks
+    // already using the owner. Callbacks only queue owner work while holding it.
     void detachOwner()
     {
         const std::lock_guard<std::mutex> lock(ownerMutex_);
@@ -136,8 +118,7 @@ public:
 
     HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR deviceId, DWORD newState) override
     {
-        notifyOwner(
-            OutputDeviceMonitor::Change::OutputListChanged,
+        notifyOwner(OutputDeviceMonitor::Change::OutputListChanged,
             deviceId != nullptr ? QString::fromWCharArray(deviceId) : QString(),
             newState != DEVICE_STATE_ACTIVE);
         return S_OK;
@@ -145,43 +126,37 @@ public:
 
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR deviceId) override
     {
-        notifyOwner(
-            OutputDeviceMonitor::Change::OutputListChanged,
-            deviceId != nullptr ? QString::fromWCharArray(deviceId) : QString(),
-            false);
+        notifyOwner(OutputDeviceMonitor::Change::OutputListChanged,
+            deviceId != nullptr ? QString::fromWCharArray(deviceId) : QString(), false);
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR deviceId) override
     {
-        notifyOwner(
-            OutputDeviceMonitor::Change::OutputListChanged,
-            deviceId != nullptr ? QString::fromWCharArray(deviceId) : QString(),
-            true);
+        notifyOwner(OutputDeviceMonitor::Change::OutputListChanged,
+            deviceId != nullptr ? QString::fromWCharArray(deviceId) : QString(), true);
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override
+    {
+        return S_OK;
+    }
 
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(
-        EDataFlow flow,
-        ERole role,
-        LPCWSTR defaultDeviceId) override
+        EDataFlow flow, ERole role, LPCWSTR defaultDeviceId) override
     {
         if (flow != eRender || (role != eConsole && role != eMultimedia)) {
             return S_OK;
         }
-        notifyOwner(
-            OutputDeviceMonitor::Change::DefaultOutputChanged,
-            defaultDeviceId != nullptr ? QString::fromWCharArray(defaultDeviceId) : QString(),
-            false);
+        notifyOwner(OutputDeviceMonitor::Change::DefaultOutputChanged,
+            defaultDeviceId != nullptr ? QString::fromWCharArray(defaultDeviceId) : QString(), false);
         return S_OK;
     }
 
 private:
     void notifyOwner(
-        OutputDeviceMonitor::Change change,
-        const QString& deviceId,
-        bool deviceBecameUnavailable)
+        OutputDeviceMonitor::Change change, const QString& deviceId, bool deviceBecameUnavailable)
     {
         // Held across the call, not just across the read: the owner may start destructing
         // between a bare null check and the dereference. See detachOwner().
@@ -200,47 +175,22 @@ private:
 
 #endif
 
-OutputDeviceMonitor::OutputDeviceMonitor(QObject* parent)
-    : QObject(parent)
+OutputDeviceMonitor::OutputDeviceMonitor(QObject* parent) : QObject(parent)
 {
 #ifdef Q_OS_WIN
-    // Sentinel for "this step was never reached", so the log can tell "CoCreateInstance
-    // never ran" from "CoCreateInstance failed". Facility 0x7ff is unassigned, so no real
-    // API returns it.
+    // Distinguish an unattempted COM step from a failed call in diagnostics.
     constexpr HRESULT kStepNotAttempted = static_cast<HRESULT>(0xFFFFFFFFu);
     HRESULT enumeratorResult = kStepNotAttempted;
     HRESULT registerResult = kStepNotAttempted;
 
-    // APARTMENTTHREADED, not MULTITHREADED: this constructor runs on the GUI thread, and
-    // the GUI thread's apartment is not ours to choose. Qt initialises it as an STA on
-    // Windows because OLE drag-and-drop requires one.
-    //
-    // Asking for MULTITHREADED here was relying on an unasserted ordering. In practice Qt
-    // has already run, so the call returns RPC_E_CHANGED_MODE and is harmlessly ignored --
-    // a field capture confirms exactly that (`com_hr=0x80010106`). But the day some
-    // construction-order change lets this run first, it would put the GUI thread into an
-    // MTA, silently breaking drag-and-drop and shell dialogs with no log to explain it.
-    //
-    // Requesting the apartment the thread should already have removes that failure mode:
-    // it returns S_FALSE when Qt got there first (success, refcount incremented, so the
-    // CoUninitialize below stays balanced) and yields the correct STA if it did not.
-    // IMMDeviceEnumerator and IMMNotificationClient are both agile, so the notification
-    // still arrives on the audio service's own MTA thread either way -- which is precisely
-    // why the client's refcount and back-pointer have to be thread-safe.
+    // Match the GUI thread's STA apartment used by Qt drag-and-drop and shell dialogs.
     const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    // Only undo a COM initialization performed by this object.  On
-    // RPC_E_CHANGED_MODE the thread already has an incompatible apartment;
-    // COM can still be usable, but calling CoUninitialize here would undo
-    // somebody else's initialization.
+    // Balance only a successful initialization owned by this monitor.
     nativeComInitialized_ = SUCCEEDED(comResult);
     if (SUCCEEDED(comResult) || comResult == RPC_E_CHANGED_MODE) {
         IMMDeviceEnumerator* enumerator = nullptr;
-        enumeratorResult = CoCreateInstance(
-            __uuidof(MMDeviceEnumerator),
-            nullptr,
-            CLSCTX_ALL,
-            __uuidof(IMMDeviceEnumerator),
-            reinterpret_cast<void**>(&enumerator));
+        enumeratorResult = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+            __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
         if (SUCCEEDED(enumeratorResult) && enumerator != nullptr) {
             auto* client = new PreviewAudioNativeEndpointNotificationClient(this);
             registerResult = enumerator->RegisterEndpointNotificationCallback(client);
@@ -261,12 +211,9 @@ OutputDeviceMonitor::OutputDeviceMonitor(QObject* parent)
         enableQtFallback();
     }
 
-    // Without this line a capture that contains no `action=native_default_output_changed`
-    // is ambiguous: the user may simply never have switched devices, or this listener may
-    // never have armed. Recording the registration outcome itself removes that ambiguity.
+    // Record listener registration even when no device event follows.
     if (miacode::debug_options::audioDebugOutputEnabled()) {
-        miacode::debug_log::appendLine(
-            miacode::debug_log::Channel::Audio,
+        miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
             QStringLiteral("preview/audio_device"),
             QStringLiteral("action=native_registration com_hr=0x%1 com_owned=%2 "
                            "enumerator_hr=0x%3 register_hr=0x%4 registered=%5 source=%6 "
@@ -276,9 +223,8 @@ OutputDeviceMonitor::OutputDeviceMonitor(QObject* parent)
                 .arg(static_cast<quint32>(enumeratorResult), 8, 16, QLatin1Char('0'))
                 .arg(static_cast<quint32>(registerResult), 8, 16, QLatin1Char('0'))
                 .arg(nativeEndpointNotificationClient_ != nullptr ? 1 : 0)
-                .arg(nativeEndpointNotificationClient_ != nullptr
-                         ? QStringLiteral("core_audio")
-                         : QStringLiteral("qt_fallback"))
+                .arg(nativeEndpointNotificationClient_ != nullptr ? QStringLiteral("core_audio")
+                                                                  : QStringLiteral("qt_fallback"))
                 .arg(snapshot_.outputIds.size())
                 .arg(snapshot_.defaultOutputId.isEmpty() ? QStringLiteral("(none)")
                                                          : snapshot_.defaultOutputId));
@@ -289,10 +235,8 @@ OutputDeviceMonitor::OutputDeviceMonitor(QObject* parent)
     // source of device-change notifications here. Emitted so a non-Windows capture reads
     // as "not supported on this platform" rather than "armed and never fired".
     if (miacode::debug_options::audioDebugOutputEnabled()) {
-        miacode::debug_log::appendLine(
-            miacode::debug_log::Channel::Audio,
-            QStringLiteral("preview/audio_device"),
-            QStringLiteral("action=native_registration supported=0"));
+        miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
+            QStringLiteral("preview/audio_device"), QStringLiteral("action=native_registration supported=0"));
     }
 #endif
 }
@@ -309,34 +253,25 @@ void OutputDeviceMonitor::enableQtFallback()
     // the snapshot comparison immediately instead of waiting behind other queued GUI
     // work. If Qt raises it from another thread, Qt still queues it to this object's
     // thread, keeping the consumer's BASS/timeline pause path off the notifier stack.
-    connect(mediaDevices_, &QMediaDevices::audioOutputsChanged,
-            this, &OutputDeviceMonitor::handleAudioOutputsChanged,
-            Qt::AutoConnection);
+    connect(mediaDevices_, &QMediaDevices::audioOutputsChanged, this,
+        &OutputDeviceMonitor::handleAudioOutputsChanged, Qt::AutoConnection);
 }
 
 OutputDeviceMonitor::~OutputDeviceMonitor()
 {
 #ifdef Q_OS_WIN
-    auto* client = static_cast<PreviewAudioNativeEndpointNotificationClient*>(
-        nativeEndpointNotificationClient_);
+    auto* client =
+        static_cast<PreviewAudioNativeEndpointNotificationClient*>(nativeEndpointNotificationClient_);
     if (client != nullptr) {
         IMMDeviceEnumerator* enumerator = nullptr;
-        const HRESULT result = CoCreateInstance(
-            __uuidof(MMDeviceEnumerator),
-            nullptr,
-            CLSCTX_ALL,
-            __uuidof(IMMDeviceEnumerator),
-            reinterpret_cast<void**>(&enumerator));
+        const HRESULT result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+            __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
         if (SUCCEEDED(result) && enumerator != nullptr) {
             enumerator->UnregisterEndpointNotificationCallback(client);
             enumerator->Release();
         }
-        // Order matters, and all three steps are required:
-        //   1. Unregister  -- stops new callbacks being dispatched,
-        //   2. detachOwner -- waits out any callback already running and blinds later ones,
-        //   3. Release     -- drops our reference; the audio service may still hold one.
-        // Step 2 is unconditional: if CoCreateInstance failed above we could not
-        // unregister, which makes severing the back-pointer more important, not less.
+        // Unregister, wait for callbacks to detach from the owner, then release the client.
+        // Detach even if creating the enumerator failed.
         client->detachOwner();
         client->Release();
         nativeEndpointNotificationClient_ = nullptr;
@@ -357,8 +292,7 @@ void OutputDeviceMonitor::setDirectCutoffHandler(DirectCutoffHandler handler)
 }
 
 void OutputDeviceMonitor::setOutputRoutingPolicy(
-    const QString& preferredDeviceId,
-    const QString& activeDeviceId)
+    const QString& preferredDeviceId, const QString& activeDeviceId)
 {
     const std::lock_guard<std::mutex> lock(routingPolicyMutex_);
     preferredOutputDeviceId_ = preferredDeviceId.trimmed();
@@ -382,9 +316,7 @@ OutputDeviceMonitor::DeviceCutoff OutputDeviceMonitor::requestDirectCutoff(Chang
 }
 
 void OutputDeviceMonitor::handleNativeOutputChanged(
-    Change change,
-    const QString& deviceId,
-    bool deviceBecameUnavailable)
+    Change change, const QString& deviceId, bool deviceBecameUnavailable)
 {
 #ifdef Q_OS_WIN
     QString preferredDeviceId;
@@ -399,10 +331,8 @@ void OutputDeviceMonitor::handleNativeOutputChanged(
     if (change == Change::DefaultOutputChanged) {
         if (!preferredDeviceId.isEmpty() && activeDeviceId == preferredDeviceId) {
             shouldCut = false;
-        } else if (preferredDeviceId.isEmpty()
-                   && !deviceId.isEmpty()
-                   && !activeDeviceId.isEmpty()
-                   && deviceId == activeDeviceId) {
+        } else if (preferredDeviceId.isEmpty() && !deviceId.isEmpty() && !activeDeviceId.isEmpty()
+            && deviceId == activeDeviceId) {
             shouldCut = false;
         }
     }
@@ -410,18 +340,20 @@ void OutputDeviceMonitor::handleNativeOutputChanged(
     Q_UNUSED(deviceBecameUnavailable);
 
     if (!shouldCut) {
-        QMetaObject::invokeMethod(this, [this] { emit outputDevicesChanged(); },
-                                  Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this] { emit outputDevicesChanged(); }, Qt::QueuedConnection);
         return;
     }
 
     // Core Audio calls on its MTA. Queue the worker cutoff before posting GUI work:
     // the operating system is allowed to move a default-following stream meanwhile.
     const DeviceCutoff cutoff = requestDirectCutoff(change);
-    QMetaObject::invokeMethod(this, [this, cutoff] {
-        emit outputDevicesChanged();
-        deliverNativeOutputChange(cutoff);
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+        this,
+        [this, cutoff] {
+            emit outputDevicesChanged();
+            deliverNativeOutputChange(cutoff);
+        },
+        Qt::QueuedConnection);
 #else
     Q_UNUSED(change);
     Q_UNUSED(deviceId);
@@ -434,8 +366,7 @@ void OutputDeviceMonitor::deliverNativeOutputChange(const DeviceCutoff& cutoff)
     DeviceCutoff delivered = cutoff;
     delivered.guiDeliveryMonotonicNs = monotonicNowNs();
     if (miacode::debug_options::audioDebugOutputEnabled()) {
-        miacode::debug_log::appendLine(
-            miacode::debug_log::Channel::Audio,
+        miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
             QStringLiteral("preview/audio_device"),
             QStringLiteral("action=native_output_event change=%1 cutoff_armed=%2 cutoff_posted=%3 "
                            "cutoff_second=%4 event_ns=%5 gui_delivery_ns=%6 gui_delay_ms=%7 "
@@ -449,11 +380,10 @@ void OutputDeviceMonitor::deliverNativeOutputChange(const DeviceCutoff& cutoff)
                 .arg(delivered.eventMonotonicNs)
                 .arg(delivered.guiDeliveryMonotonicNs)
                 .arg(delivered.eventMonotonicNs > 0
-                         ? static_cast<double>(delivered.guiDeliveryMonotonicNs - delivered.eventMonotonicNs) / 1'000'000.0
-                         : -1.0,
-                     0,
-                     'f',
-                     3)
+                        ? static_cast<double>(delivered.guiDeliveryMonotonicNs - delivered.eventMonotonicNs)
+                            / 1'000'000.0
+                        : -1.0,
+                    0, 'f', 3)
                 .arg(delivered.outputRouteInvalidationOnly ? 1 : 0)
                 .arg(delivered.emergencyPauseAttempted ? 1 : 0)
                 .arg(delivered.emergencyPauseSucceeded ? 1 : 0)
@@ -494,8 +424,7 @@ void OutputDeviceMonitor::handleAudioOutputsChanged()
     if (!miacode::audio::device_change::shouldInvalidateOutputRoute(
             previous, snapshot_, preferredDeviceId, activeDeviceId)) {
         if (miacode::debug_options::audioDebugOutputEnabled()) {
-            miacode::debug_log::appendLine(
-                miacode::debug_log::Channel::Audio,
+            miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
                 QStringLiteral("preview/audio_device"),
                 QStringLiteral("action=outputs_changed_ignored_unrelated change=%1 "
                                "default_before=%2 default_after=%3 preferred=%4 active=%5")
@@ -504,10 +433,8 @@ void OutputDeviceMonitor::handleAudioOutputsChanged()
                                                             : previous.defaultOutputId)
                     .arg(snapshot_.defaultOutputId.isEmpty() ? QStringLiteral("(none)")
                                                              : snapshot_.defaultOutputId)
-                    .arg(preferredDeviceId.isEmpty() ? QStringLiteral("(default)")
-                                                     : preferredDeviceId)
-                    .arg(activeDeviceId.isEmpty() ? QStringLiteral("(none)")
-                                                  : activeDeviceId));
+                    .arg(preferredDeviceId.isEmpty() ? QStringLiteral("(default)") : preferredDeviceId)
+                    .arg(activeDeviceId.isEmpty() ? QStringLiteral("(none)") : activeDeviceId));
         }
         return;
     }
@@ -517,8 +444,7 @@ void OutputDeviceMonitor::handleAudioOutputsChanged()
     DeviceCutoff cutoff = requestDirectCutoff(change);
     cutoff.guiDeliveryMonotonicNs = monotonicNowNs();
     if (miacode::debug_options::audioDebugOutputEnabled()) {
-        miacode::debug_log::appendLine(
-            miacode::debug_log::Channel::Audio,
+        miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio,
             QStringLiteral("preview/audio_device"),
             QStringLiteral("action=outputs_changed change=%1 outputs_before=%2 outputs_after=%3 "
                            "default_before=%4 default_after=%5 cutoff_armed=%6 cutoff_posted=%7 "
@@ -527,8 +453,7 @@ void OutputDeviceMonitor::handleAudioOutputsChanged()
                 .arg(QLatin1String(changeName(change)))
                 .arg(previous.outputIds.size())
                 .arg(snapshot_.outputIds.size())
-                .arg(previous.defaultOutputId.isEmpty() ? QStringLiteral("(none)")
-                                                        : previous.defaultOutputId)
+                .arg(previous.defaultOutputId.isEmpty() ? QStringLiteral("(none)") : previous.defaultOutputId)
                 .arg(snapshot_.defaultOutputId.isEmpty() ? QStringLiteral("(none)")
                                                          : snapshot_.defaultOutputId)
                 .arg(cutoff.armedPlaybackWasCut ? 1 : 0)
@@ -537,11 +462,10 @@ void OutputDeviceMonitor::handleAudioOutputsChanged()
                 .arg(cutoff.eventMonotonicNs)
                 .arg(cutoff.guiDeliveryMonotonicNs)
                 .arg(cutoff.eventMonotonicNs > 0
-                         ? static_cast<double>(cutoff.guiDeliveryMonotonicNs - cutoff.eventMonotonicNs) / 1'000'000.0
-                         : -1.0,
-                     0,
-                     'f',
-                     3)
+                        ? static_cast<double>(cutoff.guiDeliveryMonotonicNs - cutoff.eventMonotonicNs)
+                            / 1'000'000.0
+                        : -1.0,
+                    0, 'f', 3)
                 .arg(cutoff.outputRouteInvalidationOnly ? 1 : 0)
                 .arg(cutoff.identity.generation)
                 .arg(cutoff.identity.sequence));

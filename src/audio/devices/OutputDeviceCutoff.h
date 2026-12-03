@@ -10,7 +10,8 @@ namespace miacode::audio {
 // Captures one physical output-route change at the point Core Audio/Qt reports it.
 // `cutoffSecond` is derived from the preview's monotonic wall-clock anchor on the
 // notifying thread, before any queued GUI work can advance the displayed clock.
-struct OutputDeviceCutoff {
+struct OutputDeviceCutoff
+{
     device_change::Change change = device_change::Change::None;
     CommandIdentity identity;
     WorkerPostResult post;
@@ -33,6 +34,6 @@ struct OutputDeviceCutoff {
     bool outputRouteInvalidationOnly = false;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio
 
 Q_DECLARE_METATYPE(miacode::audio::OutputDeviceCutoff)

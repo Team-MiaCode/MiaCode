@@ -23,10 +23,12 @@
 namespace {
 using miacode::audio::kMixChannels;
 using miacode::audio::kMixSampleRate;
+
 void appendAudioLog(const QString& stage, const QString& detail)
 {
     miacode::debug_log::appendLine(miacode::debug_log::Channel::Audio, stage, detail);
 }
+
 class Pcm16WavWriter
 {
 public:
@@ -98,7 +100,8 @@ private:
     QDataStream stream_;
 };
 
-struct ScheduledSource {
+struct ScheduledSource
+{
     DWORD stream = 0;
     QByteArray backingData;
 
@@ -110,39 +113,46 @@ struct ScheduledSource {
     }
 };
 
-}  // namespace
+} // namespace
 
 namespace miacode::audio {
 
-bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString& outputPath,
-                                       QString* errorMessage) const
+bool OfflineAudioRenderer::renderToWav(
+    const OfflineMixPlan& plan, const QString& outputPath, QString* errorMessage) const
 {
-    constexpr double kMaximumWavSeconds = (4294967295.0 - 36.0) / (kMixSampleRate * kMixChannels * sizeof(qint16));
+    constexpr double kMaximumWavSeconds =
+        (4294967295.0 - 36.0) / (kMixSampleRate * kMixChannels * sizeof(qint16));
     if (!std::isfinite(plan.durationSeconds) || plan.durationSeconds <= 0.0
         || plan.durationSeconds > kMaximumWavSeconds) {
-        if (errorMessage) *errorMessage = QStringLiteral("invalid PCM WAV duration");
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("invalid PCM WAV duration");
+        }
         return false;
     }
     int nativeError = 0;
     auto device = BassDevice::acquire(0, kMixSampleRate, BASS_DEVICE_NOSPEAKER, &nativeError);
     const BassDeviceSelection selection(device);
     if (!selection.selected()) {
-        if (errorMessage) *errorMessage = QStringLiteral("BASS decode device unavailable err=%1").arg(nativeError);
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("BASS decode device unavailable err=%1").arg(nativeError);
+        }
         return false;
     }
     const qint64 totalFrames = qMax<qint64>(1, qCeil(plan.durationSeconds * kMixSampleRate));
     if (totalFrames > (4294967295LL - 36) / (kMixChannels * sizeof(qint16))) {
-        if (errorMessage) *errorMessage = QStringLiteral("PCM WAV exceeds the RIFF size limit");
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("PCM WAV exceeds the RIFF size limit");
+        }
         return false;
     }
     BassRuntime::loadCodecs();
-    const DWORD mixerFlags = BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_NOSPEAKER;
+    const DWORD mixerFlags =
+        BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_NOSPEAKER;
     const HSTREAM masterMixer = BASS_Mixer_StreamCreate(kMixSampleRate, kMixChannels, mixerFlags);
     if (masterMixer == 0) {
         const int mixerError = static_cast<int>(BASS_ErrorGetCode());
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("BASS_Mixer_StreamCreate failed err=%1")
-                .arg(mixerError);
+            *errorMessage = QStringLiteral("BASS_Mixer_StreamCreate failed err=%1").arg(mixerError);
         }
         return false;
     }
@@ -150,18 +160,11 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
     QHash<QString, QByteArray> sourceDataByPath;
     QHash<QString, double> bgmNormalizationGainByPath;
     std::vector<std::unique_ptr<ScheduledSource>> sources;
-    auto cleanupSources = [&]() {
-        sources.clear();
-    };
+    auto cleanupSources = [&]() { sources.clear(); };
 
-    auto addScheduledFile = [&](const QString& path,
-                                double mixStartSecond,
-                                double sourceStartSecond,
-                                double durationSeconds,
-                                double gain,
-                                const QString& tag,
-                                double fadeInSeconds = 0.0,
-                                double fadeOutSeconds = 0.0,
+    auto addScheduledFile = [&](const QString& path, double mixStartSecond, double sourceStartSecond,
+                                double durationSeconds, double gain, const QString& tag,
+                                double fadeInSeconds = 0.0, double fadeOutSeconds = 0.0,
                                 bool normalizedMusic = false) -> bool {
         if (path.isEmpty() || !QFileInfo::exists(path) || gain <= 0.0 || durationSeconds <= 0.0) {
             return true;
@@ -176,9 +179,9 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
             if (!file.open(QIODevice::ReadOnly)) {
                 if (errorMessage != nullptr) {
                     *errorMessage = QStringLiteral("failed to read audio source tag=%1 path=%2 error=%3")
-                        .arg(tag)
-                        .arg(path)
-                        .arg(file.errorString());
+                                        .arg(tag)
+                                        .arg(path)
+                                        .arg(file.errorString());
                 }
                 return false;
             }
@@ -186,25 +189,20 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
             if (file.error() != QFileDevice::NoError) {
                 if (errorMessage != nullptr) {
                     *errorMessage = QStringLiteral("failed to read audio source tag=%1 path=%2 error=%3")
-                        .arg(tag)
-                        .arg(path)
-                        .arg(file.errorString());
+                                        .arg(tag)
+                                        .arg(path)
+                                        .arg(file.errorString());
                 }
                 return false;
             }
             cached = sourceDataByPath.insert(path, std::move(data));
         }
         source->backingData = cached.value();
-        stream = BASS_StreamCreateFile(
-            BASS_FILE_MEM,
-            source->backingData.constData(),
-            0,
-            static_cast<QWORD>(source->backingData.size()),
-            sourceFlags);
+        stream = BASS_StreamCreateFile(BASS_FILE_MEM, source->backingData.constData(), 0,
+            static_cast<QWORD>(source->backingData.size()), sourceFlags);
         if (stream == 0) {
             const int bassError = static_cast<int>(BASS_ErrorGetCode());
-            appendAudioLog(
-                QStringLiteral("offline_source_failed"),
+            appendAudioLog(QStringLiteral("offline_source_failed"),
                 QStringLiteral("backend=%1 tag=%2 path=%3 err=%4")
                     .arg(QStringLiteral("bass"))
                     .arg(tag)
@@ -212,9 +210,9 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
                     .arg(bassError));
             if (errorMessage != nullptr) {
                 *errorMessage = QStringLiteral("BASS_StreamCreateFile failed tag=%1 path=%2 err=%3")
-                    .arg(tag)
-                    .arg(path)
-                    .arg(bassError);
+                                    .arg(tag)
+                                    .arg(path)
+                                    .arg(bassError);
             }
             return false;
         }
@@ -256,8 +254,7 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
                 qMin(kBgmNormalizeMaxBoost, 1.0 / qMax(peak, kBgmNormalizePeakFloor));
             bgmNormalizationGainByPath.insert(path, normalizationGain);
             effectiveGain = gain * normalizationGain;
-            appendAudioLog(
-                QStringLiteral("bgm_normalize_peak"),
+            appendAudioLog(QStringLiteral("bgm_normalize_peak"),
                 QStringLiteral("peak=%1 norm_gain=%2 plan_gain=%3 effective=%4 path=%5")
                     .arg(peak, 0, 'f', 6)
                     .arg(normalizationGain, 0, 'f', 4)
@@ -269,15 +266,13 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
         if (sourceStartSecond > 0.0) {
             const QWORD sourcePosition = BASS_ChannelSeconds2Bytes(stream, sourceStartSecond);
             const QWORD sourceLengthBytes = BASS_ChannelGetLength(stream, BASS_POS_BYTE);
-            if (!normalizedMusic
-                && sourceLengthBytes != static_cast<QWORD>(-1)
+            if (!normalizedMusic && sourceLengthBytes != static_cast<QWORD>(-1)
                 && sourcePosition >= sourceLengthBytes) {
                 // A one-shot sample asked to start past its own end has nothing to
                 // contribute — this is how a touch-hold that outlives the riser
                 // behaves in preview too: the voice ends once the offset passes the
                 // sample length. Skip it instead of failing the export.
-                appendAudioLog(
-                    QStringLiteral("offline_source_skip"),
+                appendAudioLog(QStringLiteral("offline_source_skip"),
                     QStringLiteral("backend=%1 tag=%2 path=%3 reason=source_start_past_end source_start=%4")
                         .arg(QStringLiteral("bass"))
                         .arg(tag)
@@ -288,8 +283,8 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
             if (!BASS_ChannelSetPosition(stream, sourcePosition, BASS_POS_BYTE)) {
                 if (errorMessage != nullptr) {
                     *errorMessage = QStringLiteral("BASS_ChannelSetPosition failed tag=%1 err=%2")
-                        .arg(tag)
-                        .arg(static_cast<int>(BASS_ErrorGetCode()));
+                                        .arg(tag)
+                                        .arg(static_cast<int>(BASS_ErrorGetCode()));
                 }
                 return false;
             }
@@ -297,20 +292,17 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
             BASS_ChannelSetPosition(stream, 0, BASS_POS_BYTE);
         }
 
-        BASS_ChannelSetAttribute(stream, BASS_ATTRIB_VOL, static_cast<float>(qBound(0.0, effectiveGain, 2.0)));
+        BASS_ChannelSetAttribute(
+            stream, BASS_ATTRIB_VOL, static_cast<float>(qBound(0.0, effectiveGain, 2.0)));
         const QWORD mixStartBytes = BASS_ChannelSeconds2Bytes(masterMixer, mixStartSecond);
         const QWORD mixLengthBytes = BASS_ChannelSeconds2Bytes(masterMixer, durationSeconds);
         if (!BASS_Mixer_StreamAddChannelEx(
-                masterMixer,
-                stream,
-                BASS_MIXER_CHAN_ABSOLUTE,
-                mixStartBytes,
-                mixLengthBytes)) {
+                masterMixer, stream, BASS_MIXER_CHAN_ABSOLUTE, mixStartBytes, mixLengthBytes)) {
             const int bassError = static_cast<int>(BASS_ErrorGetCode());
             if (errorMessage != nullptr) {
                 *errorMessage = QStringLiteral("BASS_Mixer_StreamAddChannelEx failed tag=%1 err=%2")
-                    .arg(tag)
-                    .arg(bassError);
+                                    .arg(tag)
+                                    .arg(bassError);
             }
             return false;
         }
@@ -329,18 +321,17 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
             for (int step = 0; step <= kRampSteps; ++step) {
                 const double t = static_cast<double>(step) / kRampSteps;
                 nodes.push_back({BASS_ChannelSeconds2Bytes(masterMixer, fadeIn * t),
-                                 static_cast<float>(fadeIn > 0.0 ? smoothstep(t) : 1.0)});
+                    static_cast<float>(fadeIn > 0.0 ? smoothstep(t) : 1.0)});
             }
             const double fadeOutStart = durationSeconds - fadeOut;
             for (int step = 0; step <= kRampSteps; ++step) {
                 const double t = static_cast<double>(step) / kRampSteps;
                 nodes.push_back({BASS_ChannelSeconds2Bytes(masterMixer, fadeOutStart + fadeOut * t),
-                                 static_cast<float>(fadeOut > 0.0 ? 1.0 - smoothstep(t) : 1.0)});
+                    static_cast<float>(fadeOut > 0.0 ? 1.0 - smoothstep(t) : 1.0)});
             }
-            if (!BASS_Mixer_ChannelSetEnvelope(stream, BASS_MIXER_ENV_VOL, nodes.data(),
-                                               static_cast<DWORD>(nodes.size()))) {
-                appendAudioLog(
-                    QStringLiteral("offline_envelope_failed"),
+            if (!BASS_Mixer_ChannelSetEnvelope(
+                    stream, BASS_MIXER_ENV_VOL, nodes.data(), static_cast<DWORD>(nodes.size()))) {
+                appendAudioLog(QStringLiteral("offline_envelope_failed"),
                     QStringLiteral("backend=%1 tag=%2 err=%3")
                         .arg(QStringLiteral("bass"))
                         .arg(tag)
@@ -353,9 +344,8 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
     };
 
     for (const AudioClip& clip : plan.clips) {
-        if (!addScheduledFile(clip.path, clip.mixStartSeconds, clip.sourceStartSeconds,
-                clip.durationSeconds, clip.gain, clip.label, clip.fadeInSeconds,
-                clip.fadeOutSeconds, clip.normalize)) {
+        if (!addScheduledFile(clip.path, clip.mixStartSeconds, clip.sourceStartSeconds, clip.durationSeconds,
+                clip.gain, clip.label, clip.fadeInSeconds, clip.fadeOutSeconds, clip.normalize)) {
             BASS_StreamFree(masterMixer);
             cleanupSources();
             return false;
@@ -379,14 +369,14 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
     while (framesRendered < totalFrames) {
         const qint64 framesToRead = qMin(kRenderChunkFrames, totalFrames - framesRendered);
         const DWORD bytesToRead = static_cast<DWORD>(framesToRead * kMixChannels * sizeof(float));
-        const DWORD bytesRead = BASS_ChannelGetData(masterMixer, buffer.data(), bytesToRead | BASS_DATA_FLOAT);
+        const DWORD bytesRead =
+            BASS_ChannelGetData(masterMixer, buffer.data(), bytesToRead | BASS_DATA_FLOAT);
         if (bytesRead == static_cast<DWORD>(-1)) {
             const int nativeError = static_cast<int>(BASS_ErrorGetCode());
             BASS_StreamFree(masterMixer);
             cleanupSources();
             if (errorMessage != nullptr) {
-                *errorMessage = QStringLiteral("BASS_ChannelGetData failed err=%1")
-                    .arg(nativeError);
+                *errorMessage = QStringLiteral("BASS_ChannelGetData failed err=%1").arg(nativeError);
             }
             return false;
         }
@@ -411,9 +401,11 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
     cleanupSources();
     appendAudioLog(QStringLiteral("offline_render_complete"),
         QStringLiteral("output=%1 clips=%2 frames=%3 seconds=%4")
-            .arg(outputPath).arg(plan.clips.size()).arg(totalFrames)
+            .arg(outputPath)
+            .arg(plan.clips.size())
+            .arg(totalFrames)
             .arg(plan.durationSeconds, 0, 'f', 6));
     return true;
 }
 
-}  // namespace miacode::audio
+} // namespace miacode::audio

@@ -12,14 +12,16 @@ enum class CompletionKind {
     RetainedSeek,
 };
 
-struct Request {
+struct Request
+{
     quint64 generation = 0;
     quint64 transactionId = 0;
     quint64 sequence = 0;
     double requestedVisualSecond = 0.0;
 };
 
-struct Completion {
+struct Completion
+{
     CompletionKind kind = CompletionKind::Prepare;
     quint64 generation = 0;
     quint64 transactionId = 0;
@@ -31,7 +33,8 @@ struct Completion {
     bool audioUnavailable = false;
 };
 
-struct State {
+struct State
+{
     quint64 currentGeneration = 0;
     quint64 activeTransactionId = 0;
     quint64 pendingPrepareSequence = 0;
@@ -46,7 +49,8 @@ struct State {
     bool pendingPlayingSeekCenterView = false;
 };
 
-struct Decision {
+struct Decision
+{
     State state;
     bool matchesPending = false;
     bool commitsWorkerSecond = false;
@@ -55,7 +59,8 @@ struct Decision {
     bool proceedsWithoutAudio = false;
 };
 
-struct TickDecision {
+struct TickDecision
+{
     double visualSecond = 0.0;
     bool holdsPendingPlayingSeek = false;
     bool suppressesRunningClockSideEffects = false;
@@ -68,7 +73,8 @@ enum class PauseKind {
 
 // Pause work has an immediate visual transition but an asynchronous backend result.
 // The GUI accepts that result only when all immutable request identity fields still match.
-struct PauseRequest {
+struct PauseRequest
+{
     PauseKind kind = PauseKind::Manual;
     quint64 generation = 0;
     quint64 transactionId = 0;
@@ -78,7 +84,8 @@ struct PauseRequest {
     double wallSecond = 0.0;
 };
 
-struct PauseCompletion {
+struct PauseCompletion
+{
     PauseKind kind = PauseKind::Manual;
     quint64 generation = 0;
     quint64 transactionId = 0;
@@ -92,7 +99,8 @@ struct PauseCompletion {
     bool degraded = false;
 };
 
-struct PauseState {
+struct PauseState
+{
     quint64 currentGeneration = 0;
     quint64 deviceSequence = 0;
 
@@ -144,7 +152,8 @@ inline const char* pauseCompletionRejectionLabel(PauseCompletionRejection reject
     return "unknown";
 }
 
-struct PauseDecision {
+struct PauseDecision
+{
     PauseState state;
     bool matchesPending = false;
     bool commitsRetainedState = false;
@@ -288,14 +297,10 @@ inline State beginRetainedPlayback(State state, const Request& request, Completi
 }
 
 inline State beginStartupPlayback(
-    State state,
-    const Request& request,
-    CompletionKind kind,
-    double workerConfirmedSecond)
+    State state, const Request& request, CompletionKind kind, double workerConfirmedSecond)
 {
-    state = kind == CompletionKind::Prepare
-        ? beginColdPrepare(state, request)
-        : beginRetainedPlayback(state, request, kind);
+    state = kind == CompletionKind::Prepare ? beginColdPrepare(state, request)
+                                            : beginRetainedPlayback(state, request, kind);
     state.effectiveWorkerSecond = workerConfirmedSecond;
     state.transportAnchorSecond = workerConfirmedSecond;
     return state;
@@ -314,10 +319,7 @@ inline State beginPlayingRetainedSeek(State state, const Request& request)
     return state;
 }
 
-inline State beginPlayingRetainedSeek(
-    State state,
-    const Request& request,
-    double workerConfirmedSecond)
+inline State beginPlayingRetainedSeek(State state, const Request& request, double workerConfirmedSecond)
 {
     state = beginPlayingRetainedSeek(state, request);
     state.effectiveWorkerSecond = workerConfirmedSecond;
@@ -326,10 +328,7 @@ inline State beginPlayingRetainedSeek(
 }
 
 inline State beginPlayingRetainedSeek(
-    State state,
-    const Request& request,
-    double workerConfirmedSecond,
-    bool centerView)
+    State state, const Request& request, double workerConfirmedSecond, bool centerView)
 {
     state = beginPlayingRetainedSeek(state, request, workerConfirmedSecond);
     state.pendingPlayingSeekCenterView = centerView;
@@ -361,16 +360,13 @@ inline Decision decideCompletion(State state, const Completion& completion)
     quint64 expectedSequence = 0;
     if (completion.kind == CompletionKind::Prepare) {
         expectedSequence = state.pendingPrepareSequence;
-    } else if (completion.kind == CompletionKind::RetainedSeek
-               && state.pendingPlayingSeekSequence != 0) {
+    } else if (completion.kind == CompletionKind::RetainedSeek && state.pendingPlayingSeekSequence != 0) {
         expectedSequence = state.pendingPlayingSeekSequence;
     } else {
         expectedSequence = state.pendingRetainedSequence;
     }
-    decision.matchesPending = expectedSequence != 0
-        && completion.generation == state.currentGeneration
-        && completion.transactionId == state.activeTransactionId
-        && completion.sequence == expectedSequence;
+    decision.matchesPending = expectedSequence != 0 && completion.generation == state.currentGeneration
+        && completion.transactionId == state.activeTransactionId && completion.sequence == expectedSequence;
     // Without an output engine there is no worker second to wait for: the
     // wall clock already drives the visual timeline, so it becomes the anchor.
     decision.proceedsWithoutAudio = decision.matchesPending && completion.audioUnavailable;
@@ -379,14 +375,12 @@ inline Decision decideCompletion(State state, const Completion& completion)
     if (!decision.commitsWorkerSecond) {
         return decision;
     }
-    const double effectiveSecond = decision.proceedsWithoutAudio
-        ? state.requestedVisualSecond
-        : completion.effectiveSecond;
+    const double effectiveSecond =
+        decision.proceedsWithoutAudio ? state.requestedVisualSecond : completion.effectiveSecond;
 
     if (completion.kind == CompletionKind::Prepare) {
         decision.state.pendingPrepareSequence = 0;
-    } else if (completion.kind == CompletionKind::RetainedSeek
-               && state.pendingPlayingSeekSequence != 0) {
+    } else if (completion.kind == CompletionKind::RetainedSeek && state.pendingPlayingSeekSequence != 0) {
         decision.state.pendingPlayingSeekSequence = 0;
     } else {
         decision.state.pendingRetainedSequence = 0;
@@ -401,4 +395,4 @@ inline Decision decideCompletion(State state, const Completion& completion)
     return decision;
 }
 
-}  // namespace miacode::audio::playback_flow
+} // namespace miacode::audio::playback_flow

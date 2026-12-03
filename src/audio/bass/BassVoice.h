@@ -9,7 +9,8 @@
 
 namespace miacode::audio {
 
-struct AudioAsset {
+struct AudioAsset
+{
     QString path;
     QByteArray bytes;
     double normalizationGain = 1.0;
@@ -27,7 +28,12 @@ public:
 
     bool open(std::shared_ptr<const AudioAsset> asset, quint32 mixer, bool tempo);
     void close();
-    bool valid() const { return source_ != 0; }
+
+    bool valid() const
+    {
+        return source_ != 0;
+    }
+
     bool pause();
     bool play();
     bool seek(double sourceSeconds);
@@ -36,9 +42,21 @@ public:
     void setGain(double gain);
     bool running() const;
     double sourceSeconds() const;
-    double durationSeconds() const { return durationSeconds_; }
-    quint32 source() const { return source_; }
-    int errorCode() const { return lastError_.load(std::memory_order_acquire); }
+
+    double durationSeconds() const
+    {
+        return durationSeconds_;
+    }
+
+    quint32 source() const
+    {
+        return source_;
+    }
+
+    int errorCode() const
+    {
+        return lastError_.load(std::memory_order_acquire);
+    }
 
 private:
     bool checked(bool success);
@@ -54,4 +72,4 @@ private:
     double eventGain_ = 1.0;
 };
 
-}  // namespace miacode::audio
+} // namespace miacode::audio
