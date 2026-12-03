@@ -185,19 +185,8 @@ bool BassExportAudioBackend::initializeBass(QString* errorMessage)
     if (bassDeviceLease_.acquired()) {
         return true;
     }
-    bassDeviceLease_ = miacode::preview_audio::PreviewBassDeviceLease::acquire({
-        [] {
-            return BASS_SetDevice(0)
-                ? static_cast<miacode::preview_audio::BassDeviceLeaseApi::DeviceId>(0)
-                : miacode::preview_audio::BassDeviceLeaseApi::kNoDevice;
-        },
-        [] { return BASS_Init(0, kMixSampleRate, BASS_DEVICE_NOSPEAKER, nullptr, nullptr) != FALSE; },
-        [] {
-            BASS_SetDevice(0);
-            BASS_Free();
-        },
-        miacode::preview_audio::BassDeviceLeaseDomain::NoSound,
-    });
+    bassDeviceLease_ = miacode::audio::BassDevice::acquire(
+        0, kMixSampleRate, BASS_DEVICE_NOSPEAKER);
     if (!bassDeviceLease_.acquired()) {
         if (errorMessage != nullptr) {
             *errorMessage = QStringLiteral("BASS_Init failed err=%1").arg(static_cast<int>(BASS_ErrorGetCode()));
@@ -226,6 +215,12 @@ bool BassExportAudioBackend::renderMixedTrackToWav(
         return false;
     }
     if (!initializeBass(errorMessage)) {
+        return false;
+    }
+
+    const miacode::audio::BassDeviceSelection deviceSelection(bassDeviceLease_);
+    if (!deviceSelection.selected()) {
+        if (errorMessage) *errorMessage = QStringLiteral("BASS decode device is unavailable");
         return false;
     }
 

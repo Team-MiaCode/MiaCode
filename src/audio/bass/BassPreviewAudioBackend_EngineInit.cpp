@@ -122,26 +122,6 @@ int selectLinuxOutputDevice()
     return -1;
 }
 
-bool initLinuxOutputDevice(quint32 sampleRate, int* selectedDeviceOut)
-{
-    int device = selectLinuxOutputDevice();
-    if (selectedDeviceOut != nullptr) {
-        *selectedDeviceOut = device;
-    }
-    if (BASS_Init(device, static_cast<int>(sampleRate), 0, nullptr, nullptr)) {
-        return true;
-    }
-    if (device == -1) {
-        return false;
-    }
-    appendAudioDebugLog(
-        QStringLiteral("bass_init_pipewire_failed err=%1 falling_back_to_default")
-            .arg(static_cast<int>(BASS_ErrorGetCode())));
-    if (selectedDeviceOut != nullptr) {
-        *selectedDeviceOut = -1;
-    }
-    return BASS_Init(-1, static_cast<int>(sampleRate), 0, nullptr, nullptr) != FALSE;
-}
 
 }  // namespace
 #endif
@@ -586,23 +566,6 @@ bool BassPreviewAudioBackend::initializeAudioEngine()
         resolveMacDefaultBassEndpoint(&bassOutputDeviceIndex_, &bassOutputEndpointId_);
 #endif
     }
-#ifdef Q_OS_WIN
-    if (bassOutputDeviceIndex_ > 0) {
-        const auto currentDevice = static_cast<miacode::preview_audio::BassDeviceLeaseApi::DeviceId>(
-            BASS_GetDevice());
-        if (currentDevice != miacode::preview_audio::BassDeviceLeaseApi::kNoDevice
-            && currentDevice != 0
-            && currentDevice != static_cast<miacode::preview_audio::BassDeviceLeaseApi::DeviceId>(
-                bassOutputDeviceIndex_)) {
-            appendAudioDebugLog(
-                QString("bass_endpoint_bind_failed reason=process_device_conflict current_index=%1 target_index=%2 target_endpoint=%3")
-                    .arg(currentDevice)
-                    .arg(bassOutputDeviceIndex_)
-                    .arg(bassOutputEndpointId_));
-            return false;
-        }
-    }
-#endif
     if (!ensureBassFxLoaded()) {
         _mc_op_.fail(QStringLiteral("bass_fx load failed"));
         appendBassDebugLog(
@@ -612,73 +575,19 @@ bool BassPreviewAudioBackend::initializeAudioEngine()
         return false;
     }
     if (!bassDeviceLease_.acquired()) {
-        bassDeviceLease_ = miacode::preview_audio::PreviewBassDeviceLease::acquire({
-            [this] {
-                if (bassOutputDeviceIndex_ > 0) {
-                    return BASS_SetDevice(static_cast<DWORD>(bassOutputDeviceIndex_))
-                        ? static_cast<miacode::preview_audio::BassDeviceLeaseApi::DeviceId>(
-                              bassOutputDeviceIndex_)
-                        : miacode::preview_audio::BassDeviceLeaseApi::kNoDevice;
-                }
-                const auto device = static_cast<miacode::preview_audio::BassDeviceLeaseApi::DeviceId>(
-                    BASS_GetDevice());
-                return device > 0
-                    ? device
-                    : miacode::preview_audio::BassDeviceLeaseApi::kNoDevice;
-            },
-            [this] {
-                if (bassOutputDeviceIndex_ > 0) {
-                    if (BASS_Init(
-                            bassOutputDeviceIndex_,
-                            static_cast<int>(deviceSampleRate_),
-                            0,
-                            nullptr,
-                            nullptr) != FALSE) {
-                        return true;
-                    }
 #ifdef Q_OS_LINUX
-                    if (!preferredOutputDeviceId_.isEmpty()) {
-                        appendAudioDebugLog(
-                            QStringLiteral("bass_preferred_device_init_failed err=%1 falling_back_to_default=1")
-                                .arg(static_cast<int>(BASS_ErrorGetCode())));
-                        int selectedDevice = -1;
-                        if (!initLinuxOutputDevice(deviceSampleRate_, &selectedDevice)) {
-                            return false;
-                        }
-                        bassOutputDeviceIndex_ = selectedDevice >= 0
-                            ? selectedDevice
-                            : static_cast<int>(BASS_GetDevice());
-                        // Resolve the endpoint from the device that actually initialized.
-                        bassOutputEndpointId_.clear();
-                        return true;
-                    }
+        if (bassOutputDeviceIndex_ < 0) {
+            bassOutputDeviceIndex_ = selectLinuxOutputDevice();
+        }
 #endif
-                    return false;
-                }
+        bassDeviceLease_ = miacode::audio::BassDevice::acquire(
+            bassOutputDeviceIndex_, static_cast<int>(deviceSampleRate_), 0, &lastNativeErrorCode_);
 #ifdef Q_OS_LINUX
-                int selectedDevice = -1;
-                if (!initLinuxOutputDevice(deviceSampleRate_, &selectedDevice)) {
-                    return false;
-                }
-                bassOutputDeviceIndex_ = selectedDevice >= 0
-                    ? selectedDevice
-                    : static_cast<int>(BASS_GetDevice());
-                return true;
-#else
-                if (!BASS_Init(-1, static_cast<int>(deviceSampleRate_), 0, nullptr, nullptr)) {
-                    return false;
-                }
-                bassOutputDeviceIndex_ = static_cast<int>(BASS_GetDevice());
-                return true;
+        if (!bassDeviceLease_.acquired() && bassOutputDeviceIndex_ > 0) {
+            bassDeviceLease_ = miacode::audio::BassDevice::acquire(
+                -1, static_cast<int>(deviceSampleRate_), 0, &lastNativeErrorCode_);
+        }
 #endif
-            },
-            [this] {
-                if (bassOutputDeviceIndex_ >= 0) {
-                    BASS_SetDevice(static_cast<DWORD>(bassOutputDeviceIndex_));
-                }
-                BASS_Free();
-            },
-        });
         if (!bassDeviceLease_.acquired()) {
             const int errorCode = static_cast<int>(BASS_ErrorGetCode());
             lastNativeErrorCode_ = errorCode;
@@ -703,6 +612,11 @@ bool BassPreviewAudioBackend::initializeAudioEngine()
                 true);
             return false;
         }
+    }
+    bassOutputDeviceIndex_ = bassDeviceLease_.index();
+    if (!bassDeviceLease_.select()) {
+        lastNativeErrorCode_ = static_cast<int>(BASS_ErrorGetCode());
+        return false;
     }
     if (bassOutputEndpointId_.isEmpty()) {
         BASS_DEVICEINFO selectedInfo {};

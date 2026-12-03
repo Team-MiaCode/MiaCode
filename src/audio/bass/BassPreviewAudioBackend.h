@@ -13,7 +13,7 @@
 #include "audio/bass/BassPreviewSfxCallbackRing.h"
 #include "audio/bass/BassPreviewOutputGlitchProbeState.h"
 #include "audio/bass/BassPreviewSfxSchedulerPolicy.h"
-#include "audio/bass/PreviewBassDeviceLease.h"
+#include "audio/bass/BassDevice.h"
 #include "audio/PreviewAudioBackend.h"
 #include "audio/PreviewAudioHealth.h"
 #include "audio/PreviewAudioWorkerFactory.h"
@@ -378,7 +378,7 @@ private:
     miacode::audio::bass_detail::OutputGlitchProbeState outputGlitchProbeState_;
     quint32 pluginAac_ = 0;
     quint32 pluginOpus_ = 0;
-    miacode::preview_audio::PreviewBassDeviceLease bassDeviceLease_;
+    miacode::audio::BassDevice bassDeviceLease_;
     int bassOutputDeviceIndex_ = -1;
     QString bassOutputEndpointId_;
     QString preferredOutputDeviceId_;

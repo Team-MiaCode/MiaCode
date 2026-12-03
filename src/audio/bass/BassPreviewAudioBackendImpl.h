@@ -6,7 +6,7 @@
 // into the named namespace miacode::audio::bass_detail and the addition of
 // `inline` / `inline constexpr` linkage so the helpers can be shared across TUs
 // without ODR violations. Process-wide BASS device lifetime is owned by
-// PreviewBassDeviceLease, outside these implementation translation units.
+// BassDevice, outside these implementation translation units.
 //
 // NOTE: this header is included by each TU *after* that TU's #include block
 // (Qt headers + common headers + the platform BASS headers), exactly mirroring the original file's ordering where the

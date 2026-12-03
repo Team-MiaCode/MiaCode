@@ -8,7 +8,7 @@
 #include <QFileInfo>
 #include <QtMath>
 
-#include "audio/bass/PreviewBassDeviceLease.h"
+#include "audio/bass/BassDevice.h"
 #include "audio/bass/BassFlacPlugin.h"
 
 #include "bass.h"
@@ -21,38 +21,15 @@ class ScopedBassDecodeDevice
 {
 public:
     ScopedBassDecodeDevice()
-        : previousDevice_(BASS_GetDevice())
-        , lease_(miacode::preview_audio::PreviewBassDeviceLease::acquire({
-              [] {
-                  return BASS_SetDevice(0)
-                      ? static_cast<miacode::preview_audio::BassDeviceLeaseApi::DeviceId>(0)
-                      : miacode::preview_audio::BassDeviceLeaseApi::kNoDevice;
-              },
-              [] {
-                  return BASS_Init(0, 48000, BASS_DEVICE_NOSPEAKER, nullptr, nullptr) != FALSE;
-              },
-              [] {
-                  BASS_SetDevice(0);
-                  BASS_Free();
-              },
-              miacode::preview_audio::BassDeviceLeaseDomain::NoSound,
-          }))
+        : device_(miacode::audio::BassDevice::acquire(0, 48000, BASS_DEVICE_NOSPEAKER))
+        , selection_(device_)
     {
     }
-
-    ~ScopedBassDecodeDevice()
-    {
-        lease_.release();
-        if (previousDevice_ != static_cast<DWORD>(-1)) {
-            BASS_SetDevice(previousDevice_);
-        }
-    }
-
-    bool available() const { return lease_.acquired(); }
+    bool available() const { return device_.acquired() && selection_.selected(); }
 
 private:
-    DWORD previousDevice_ = static_cast<DWORD>(-1);
-    miacode::preview_audio::PreviewBassDeviceLease lease_;
+    miacode::audio::BassDevice device_;
+    miacode::audio::BassDeviceSelection selection_;
 };
 
 QVector<float> resampleLinear(
