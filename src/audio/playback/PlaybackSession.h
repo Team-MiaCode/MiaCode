@@ -45,8 +45,8 @@ public:
     void cancelPreparedPlayback();
     double preparedPosition() const { return positionSeconds_; }
     double startPlayback(double second, bool resume, double rate);
-    PausePreviewResult pausePlayback();
-    double resumePlayback();
+    PausePreviewResult pausePlayback(std::optional<double> requestedSecond = std::nullopt);
+    double resumePlayback(std::optional<double> requestedSecond = std::nullopt);
     double seekPlayback(double second, bool continuePlaying);
     void resetPlayback(double second);
     void clearPlayback() { stopAll(); }
@@ -101,6 +101,8 @@ private:
     Phase phase_ = Phase::Stopped;
     ClockMapping clock_;
     double positionSeconds_ = 0.0;
+    // Host coordinate corresponding to the retained audio pause, before later navigation.
+    double pauseRequestSeconds_ = 0.0;
     double playbackRate_ = 1.0;
     double backgroundOffsetSeconds_ = 0.0;
     OutputMode outputMode_ = OutputMode::Realtime;

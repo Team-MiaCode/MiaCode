@@ -511,9 +511,9 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
             retainedStartup = true;
             retainedModeValue = static_cast<int>(retainedMode);
             if (retainedMode == AudioService::RetainedPlaybackMode::PausedExact) {
-                // Explicit paused seeks already update the session. A visual clock
-                // difference alone must keep the retained native source position.
-                audioSubmission = state_.audioService_->resumePlayback();
+                // The worker distinguishes a moved playhead from the original pause
+                // request, including seeks superseded before they could execute.
+                audioSubmission = state_.audioService_->resumePlayback(requestedSecond);
             } else {
                 retainedStartupUsedSeek = true;
                 audioSubmission = state_.audioService_->seekPlayback(

@@ -212,8 +212,10 @@ void PlaybackSession::setBackgroundOffset(double seconds)
     if (backgroundOffsetSeconds_ == offset) return;
     const bool running = phase_ == Phase::Playing;
     const double second = chartPosition();
+    const double pauseRequest = pauseRequestSeconds_;
     backgroundOffsetSeconds_ = offset;
     seekPlayback(second, running);
+    if (!running) pauseRequestSeconds_ = pauseRequest;
 }
 void PlaybackSession::setPlaybackRate(double rate)
 {
@@ -225,6 +227,7 @@ void PlaybackSession::changePlaybackRate(double rate, double chartSecond)
     if (playbackRate_ == normalized) return;
     const bool running = phase_ == Phase::Playing;
     const double second = mixer_.valid() ? chartPosition() : chartSecond;
+    const double pauseRequest = pauseRequestSeconds_;
     pausePlayback();
     playbackRate_ = normalized;
     rebuildProgram();
@@ -234,6 +237,7 @@ void PlaybackSession::changePlaybackRate(double rate, double chartSecond)
         repositionLocked(second, false);
         if (running) startLocked(false);
     }
+    if (!running) pauseRequestSeconds_ = pauseRequest;
     log(QStringLiteral("rate_changed"));
 }
 void PlaybackSession::applyLevels(const AudioSettings& settings)
@@ -336,6 +340,7 @@ double PlaybackSession::preparePlayback(double second, bool resume, double rate)
         repositionLocked(second, preserve);
     }
     includeCurrentOnCommit_ = !resume;
+    pauseRequestSeconds_ = positionSeconds_;
     phase_ = Phase::Prepared;
     log(QStringLiteral("prepared"));
     return positionSeconds_;
@@ -408,11 +413,13 @@ double PlaybackSession::startPlayback(double second, bool resume, double rate)
     commitPlayback();
     return positionSeconds_;
 }
-PlaybackSession::PausePreviewResult PlaybackSession::pausePlayback()
+PlaybackSession::PausePreviewResult PlaybackSession::pausePlayback(std::optional<double> requestedSecond)
 {
     {
         const BassMixer::Lock lock(mixer_);
         positionSeconds_ = currentSecondLocked();
+        pauseRequestSeconds_ = requestedSecond && std::isfinite(*requestedSecond)
+            ? *requestedSecond : positionSeconds_;
         scheduler_.cancelLocked();
         if (music_) music_->pause();
         if (auto* hold = voice(SoundKind::Touchhold)) hold->pause();
@@ -423,10 +430,18 @@ PlaybackSession::PausePreviewResult PlaybackSession::pausePlayback()
     return {music_ != nullptr, positionSeconds_, retainedMode(), retainedMusicState()};
 }
 
-double PlaybackSession::resumePlayback()
+double PlaybackSession::resumePlayback(std::optional<double> requestedSecond)
 {
+    // Compare host coordinates with each other, not with the independent native clock.
+    // The resume request carries its target even if an earlier queued seek became stale.
+    if (requestedSecond && std::isfinite(*requestedSecond)
+        && std::abs(*requestedSecond - pauseRequestSeconds_) > 1.0e-6) {
+        return seekPlayback(*requestedSecond, true);
+    }
+    const double pauseRequest = pauseRequestSeconds_;
     preparePlayback(positionSeconds_, true, playbackRate_);
     commitPlayback();
+    pauseRequestSeconds_ = pauseRequest;
     return positionSeconds_;
 }
 double PlaybackSession::seekPlayback(double second, bool continuePlaying)
@@ -439,6 +454,7 @@ void PlaybackSession::resetPlayback(double second)
 {
     const BassMixer::Lock lock(mixer_);
     repositionLocked(second, false);
+    pauseRequestSeconds_ = positionSeconds_;
 }
 PlaybackSession::RetainedPlaybackMode PlaybackSession::retainedMode() const
 {
@@ -464,6 +480,7 @@ void PlaybackSession::invalidateOutputDevice(std::optional<double> cutoffSeconds
         if (cutoffSeconds) positionSeconds_ = *cutoffSeconds;
     }
     phase_ = Phase::Paused;
+    if (cutoffSeconds) pauseRequestSeconds_ = positionSeconds_;
     mixer_.close();
     log(QStringLiteral("output_invalidated"));
 }
