@@ -35,16 +35,24 @@ public:
     quint64 triggeredActionCount() const { return triggeredCount_.load(std::memory_order_relaxed); }
 
 private:
-    struct SyncEntry {
+    struct PositionedAction {
+        quint64 position;
         ScheduledVoiceAction action;
-        SfxScheduler* owner = nullptr;
+    };
+
+    struct SyncEntry {
+        SfxScheduler* owner;
+        std::size_t begin;
+        std::size_t end;
         quint32 syncHandle = 0;
     };
 
     static void CALLBACK handlePositionSync(quint32 sync, quint32 channel, quint32 data, void* userData);
+    bool executeActions(const SyncEntry& entry);
     bool executeAction(const ScheduledVoiceAction& action);
 
     BassMixer* mixer_ = nullptr;
+    std::vector<PositionedAction> actions_;
     std::vector<SyncEntry> entries_;
     std::atomic_int callbackError_{0};
     std::atomic<quint64> triggeredCount_{0};
