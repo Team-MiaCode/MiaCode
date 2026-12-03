@@ -57,6 +57,8 @@ public:
     void clearTimeline();
     void setPlaybackTransactionId(quint64 transactionId) { transactionId_ = transactionId; }
 
+    void setPlaybackGeneration(quint64 generation) { playbackGeneration_ = generation; }
+
     // --- Transport ---
 
     double preparePlayback(double second, bool resumeFromPause, double rate);
@@ -156,6 +158,7 @@ private:
     double playbackRate_ = 1.0;
     double backgroundOffsetSeconds_ = 0.0;
     OutputMode outputMode_ = OutputMode::Realtime;
+    quint64 playbackGeneration_ = 0;
     bool assetsLoaded_ = false;
     bool includeCurrentOnCommit_ = true;
 

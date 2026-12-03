@@ -2,6 +2,7 @@
 
 #include "audio/AudioTypes.h"
 
+#include <atomic>
 #include <mutex>
 
 namespace miacode::audio {
@@ -10,11 +11,25 @@ namespace miacode::audio {
 // Native route notifications can silence the mixer without owning stream handles.
 class BassOutputCutoff final {
 public:
+    class ResumeGuard final {
+    public:
+        ResumeGuard(BassOutputCutoff& cutoff, quint64 generation);
+
+        bool isAllowed() const { return allowed_; }
+
+    private:
+        std::unique_lock<std::mutex> lock_;
+        bool allowed_;
+    };
+
     void arm(quint32 mixerHandle, int deviceIndex);
     void disarm();
     OutputCutoffResult pause();
+    void setPlaybackBoundary(quint64 generation);
+    bool allowsPlayback(quint64 generation) const;
 
 private:
+    std::atomic<quint64> playbackBoundary_{0};
     std::mutex mutex_;
     quint32 mixerHandle_ = 0;
     int deviceIndex_ = -1;
