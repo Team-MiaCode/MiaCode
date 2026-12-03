@@ -423,13 +423,18 @@ miacode::audio::OfflineMixPlan offlineMixPlan(const VideoExportAudioRenderPlan& 
 {
     miacode::audio::OfflineMixPlan mix;
     mix.durationSeconds = plan.alignedTotalSeconds;
-    const auto addTrack = [&](const BackgroundTrackRenderPlan& track, const QString& label) {
-        if (!track.enabled) return;
+    using miacode::audio::PastEndPolicy;
+    const auto addTrack = [&](const BackgroundTrackRenderPlan& track, const QString& label,
+                              PastEndPolicy pastEndPolicy) {
+        if (!track.enabled) {
+            return;
+        }
         mix.clips.push_back({track.path, track.mixStartSecond, track.sourceStartSecond,
-            track.durationSeconds, track.gain, track.fadeInSeconds, track.fadeOutSeconds, true, label});
+            track.durationSeconds, track.gain, track.fadeInSeconds, track.fadeOutSeconds, true, label,
+            pastEndPolicy});
     };
-    addTrack(plan.backgroundTrack, QStringLiteral("bgm"));
-    addTrack(plan.introPreviewTrack, QStringLiteral("bgm_intro"));
+    addTrack(plan.backgroundTrack, QStringLiteral("bgm"), PastEndPolicy::Fail);
+    addTrack(plan.introPreviewTrack, QStringLiteral("bgm_intro"), PastEndPolicy::Skip);
     for (const auto& playback : plan.scheduledSfxPlaybacks) {
         mix.clips.push_back({miacode::preview_sfx::assetFilePathForKind(plan.sfxDirectory, playback.assetKind),
             playback.mixSecond, 0.0,

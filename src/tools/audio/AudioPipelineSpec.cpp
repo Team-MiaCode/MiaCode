@@ -403,6 +403,24 @@ void testOfflineRendererIsolation(SpecContext& spec, const QTemporaryDir& direct
                 "invalid offline requests report an explicit failure");
     spec.expect(!renderClip(0.0, QStringLiteral("retried.wav")).isEmpty(),
                 "offline rendering remains usable after a failed request");
+
+    OfflineMixPlan introPlan;
+    introPlan.durationSeconds = 0.2;
+    introPlan.clips.push_back({trackPath, 0.05, 0.0, 0.1, 0.5, 0.0, 0.0, false, QStringLiteral("main")});
+    introPlan.clips.push_back({trackPath, 0.0, 2.5, 0.2, 1.0, 0.0, 0.0, true, QStringLiteral("intro"),
+                              PastEndPolicy::Skip});
+    const QString introOutput = directory.filePath(QStringLiteral("intro-past-end.wav"));
+    spec.expect(renderer.renderToWav(introPlan, introOutput, &error),
+                "a normalized intro may start past the source end");
+    QFile introWav(introOutput);
+    spec.expect(introWav.open(QIODevice::ReadOnly) && introWav.readAll() == delayed,
+                "the skipped intro leaves the remaining audio intact");
+    introWav.close();
+
+    introPlan.clips.last().pastEndPolicy = PastEndPolicy::Fail;
+    error.clear();
+    spec.expect(!renderer.renderToWav(introPlan, introOutput, &error) && !error.isEmpty(),
+                "a required clip past the source end reports a mixing error");
 }
 
 bool testBrokenAssetRepair(SpecContext& spec, const QString& chartPath, const QString& trackPath) {

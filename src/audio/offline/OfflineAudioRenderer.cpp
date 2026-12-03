@@ -317,9 +317,12 @@ bool scheduleClipOnMixer(HSTREAM masterMixer, const AudioClip& clip, OfflineClip
         const QWORD sourcePosition = BASS_ChannelSeconds2Bytes(stream, clip.sourceStartSeconds);
         const QWORD sourceLengthBytes = BASS_ChannelGetLength(stream, BASS_POS_BYTE);
 
-        if (!clip.normalize && sourceLengthBytes != static_cast<QWORD>(-1)
-            && sourcePosition >= sourceLengthBytes) {
-            // Skip one-shot samples whose offset exceeds their length (matches preview behavior).
+        if (sourceLengthBytes != static_cast<QWORD>(-1) && sourcePosition >= sourceLengthBytes) {
+            if (clip.pastEndPolicy == PastEndPolicy::Fail) {
+                setError(errorMessage, QStringLiteral("audio source starts at or beyond its end tag=%1 path=%2")
+                                           .arg(clip.label, clip.path));
+                return false;
+            }
             appendAudioLog(
                 QStringLiteral("offline_source_skip"),
                 QStringLiteral("backend=%1 tag=%2 path=%3 reason=source_start_past_end source_start=%4")

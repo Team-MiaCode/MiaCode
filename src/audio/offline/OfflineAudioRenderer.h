@@ -5,6 +5,11 @@
 
 namespace miacode::audio {
 
+enum class PastEndPolicy {
+    Skip,
+    Fail,
+};
+
 struct AudioClip {
     QString path;
     double mixStartSeconds = 0.0;
@@ -15,6 +20,7 @@ struct AudioClip {
     double fadeOutSeconds = 0.0;
     bool normalize = false;
     QString label;
+    PastEndPolicy pastEndPolicy = PastEndPolicy::Skip;
 };
 
 struct OfflineMixPlan {
