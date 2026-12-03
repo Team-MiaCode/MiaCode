@@ -106,7 +106,10 @@ void PlaybackSession::reloadAssets(const AudioSettings& settings) {
         mixer_.close();
     }
 
-    ensureOutput();
+    if (ensureOutput()) {
+        const BassMixer::Lock lock(mixer_);
+        ensureMusicLocked();
+    }
     rebuildProgram();
 
     if (previousPhase == Phase::Playing || previousPhase == Phase::Prepared || previousPhase == Phase::Paused) {
@@ -314,7 +317,7 @@ double PlaybackSession::preparePlayback(double second, bool resumeFromPause, dou
     }
 
     const double clampedRate = clampPlaybackRate(rate);
-    const bool preserveMusic = resumeFromPause && phase_ == Phase::Paused && mixer_.isRunning()
+    const bool preserveMusic = resumeFromPause && phase_ == Phase::Paused && music_ && mixer_.isRunning()
         && std::abs(position_ - second) <= kResumePreserveToleranceSeconds && playbackRate_ == clampedRate;
 
     if (!assetsLoaded_ || (!musicPath_.isEmpty() && !musicAsset_)) {
@@ -330,6 +333,7 @@ double PlaybackSession::preparePlayback(double second, bool resumeFromPause, dou
 
     {
         const BassMixer::Lock lock(mixer_);
+        ensureMusicLocked();
         if (music_ && !music_->setPlaybackRate(playbackRate_)) {
             lastErrorCode_ = music_->errorCode();
             throw std::runtime_error("BASS tempo prepare failed");
@@ -466,7 +470,7 @@ PlaybackSession::RetainedPlaybackMode PlaybackSession::retainedMode() const {
 }
 
 PlaybackSession::RetainedBgmState PlaybackSession::retainedMusicState() const {
-    if (!musicAsset_) {
+    if (!music_) {
         return RetainedBgmState::NoneLoaded;
     }
     return QFileInfo::exists(musicAsset_->path) ? RetainedBgmState::LoadedUsable
@@ -553,12 +557,6 @@ void PlaybackSession::pruneUnusedCachedAssets() {
 }
 
 bool PlaybackSession::ensureOutput() {
-    if (!musicPath_.isEmpty() && !musicAsset_) {
-        lastErrorCode_ = BASS_ERROR_FILEOPEN;
-        log(QStringLiteral("music_asset_unavailable"), musicPath_);
-        return false;
-    }
-
     if (mixer_.isOpen()) {
         if (mixer_.ensureRunning()) {
             return true;
@@ -577,10 +575,9 @@ bool PlaybackSession::ensureOutput() {
     }
 
     std::array<int, kSoundCount> voiceErrors{};
-    bool musicReady = false;
     {
         const BassMixer::Lock lock(mixer_);
-        musicReady = openVoicesLocked(voiceErrors);
+        openVoicesLocked(voiceErrors);
     }
 
     for (std::size_t index = 0; index < voiceErrors.size(); ++index) {
@@ -592,14 +589,6 @@ bool PlaybackSession::ensureOutput() {
         }
     }
 
-    if (!musicReady) {
-        lastErrorCode_ = music_ ? music_->errorCode() : static_cast<int>(BASS_ErrorGetCode());
-        clearVoices();
-        mixer_.close();
-        log(QStringLiteral("music_unavailable"));
-        return false;
-    }
-
     if (cutoff_ && outputMode_ == OutputMode::Realtime) {
         cutoff_->arm(mixer_.handle(), mixer_.deviceIndex());
     }
@@ -607,7 +596,7 @@ bool PlaybackSession::ensureOutput() {
     return true;
 }
 
-bool PlaybackSession::openVoicesLocked(std::array<int, kSoundCount>& voiceErrors) {
+void PlaybackSession::openVoicesLocked(std::array<int, kSoundCount>& voiceErrors) {
     for (std::size_t index = 0; index < kSoundCount; ++index) {
         if (!soundAssets_[index]) {
             continue;
@@ -620,14 +609,25 @@ bool PlaybackSession::openVoicesLocked(std::array<int, kSoundCount>& voiceErrors
         }
     }
 
-    bool musicReady = true;
-    if (musicAsset_) {
-        music_ = std::make_unique<BassVoice>();
-        musicReady = music_->open(musicAsset_, mixer_.handle(), true) && music_->setPlaybackRate(playbackRate_);
+    applyGainsLocked();
+}
+
+void PlaybackSession::ensureMusicLocked() {
+    if (music_ || !mixer_.isOpen() || musicPath_.isEmpty()) {
+        return;
+    }
+    if (!musicAsset_) {
+        lastErrorCode_ = BASS_ERROR_FILEOPEN;
+        return;
+    }
+    auto voice = std::make_unique<BassVoice>();
+    if (!voice->open(musicAsset_, mixer_.handle(), true) || !voice->setPlaybackRate(playbackRate_)) {
+        lastErrorCode_ = voice->errorCode();
+        return;
     }
 
-    applyGainsLocked();
-    return musicReady;
+    voice->setGain(previewTrackVolume(settings_));
+    music_ = std::move(voice);
 }
 
 void PlaybackSession::clearVoices() {
