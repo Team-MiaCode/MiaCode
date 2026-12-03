@@ -144,7 +144,11 @@ void BassDevice::release() noexcept {
 // --- BassDeviceSelection ---
 
 BassDeviceSelection::BassDeviceSelection(const BassDevice& device) noexcept
-    : previousDevice_(BASS_GetDevice()), selected_(device.select()) {}
+    : BassDeviceSelection(device.index()) {}
+
+BassDeviceSelection::BassDeviceSelection(int deviceIndex) noexcept
+    : previousDevice_(BASS_GetDevice()),
+      selected_(deviceIndex >= 0 && BASS_SetDevice(static_cast<DWORD>(deviceIndex)) != FALSE) {}
 
 BassDeviceSelection::~BassDeviceSelection() {
     restoreDeviceSelection(previousDevice_);

@@ -10,6 +10,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QHash>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include "bass.h"
+#include "bassmix.h"
 
 namespace {
 
@@ -81,6 +83,69 @@ int findFirstAudibleFrame(const std::vector<float>& stereoPcm) {
     const auto it = std::find_if(stereoPcm.begin(), stereoPcm.end(),
                                  [](float sample) { return std::abs(sample) > 0.01f; });
     return static_cast<int>(std::distance(stereoPcm.begin(), it) / 2);
+}
+
+int runVoiceDeviceIsolation(const QString& trackPath, QTextStream& out) {
+    SpecContext spec{out};
+    // Keep this native device setup separate from the production runtime configuration.
+    if (!BASS_Init(-1, kSampleRate, 0, nullptr, nullptr)) {
+        return 77;
+    }
+    const DWORD outputDevice = BASS_GetDevice();
+    const auto releaseOutput = qScopeGuard([&] {
+        BASS_SetDevice(outputDevice);
+        BASS_Free();
+    });
+
+    const HSTREAM master = BASS_Mixer_StreamCreate(
+        kSampleRate, 2, BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP);
+    if (master == 0 || !BASS_Init(0, kSampleRate, BASS_DEVICE_NOSPEAKER, nullptr, nullptr)) {
+        return 1;
+    }
+    const auto releaseDecode = qScopeGuard([] {
+        if (BASS_SetDevice(0)) {
+            BASS_Free();
+        }
+    });
+
+    BassVoice music;
+    BassVoice sound;
+    const auto asset = AudioAsset::load(trackPath, false);
+    spec.expect(music.open(asset, master, true) && sound.open(asset, master, false),
+                "music and sound voices open while the decode device is selected");
+    spec.expect(BASS_GetDevice() == 0, "voice creation restores the caller's decode device selection");
+    spec.expect(BASS_ChannelGetDevice(music.sourceHandle()) == outputDevice
+                    && BASS_ChannelGetDevice(sound.sourceHandle()) == outputDevice,
+                "music and sound voices belong to their master output device");
+
+    BASS_SetDevice(0);
+    BASS_Free();
+    spec.expect(music.trigger(1.0) && sound.trigger(1.0),
+                "releasing the waveform decode device preserves both playback voices");
+    std::vector<float> pcm(kBlockFrames * 2);
+    const DWORD rendered = BASS_ChannelGetData(master, pcm.data(), static_cast<DWORD>(pcm.size() * sizeof(float)));
+    spec.expect(rendered == pcm.size() * sizeof(float) && findFirstAudibleFrame(pcm) < kBlockFrames,
+                "the playback mixer remains audible after waveform device teardown");
+    return spec.failures == 0 ? 0 : 1;
+}
+
+void testVoiceDeviceIsolation(SpecContext& spec, const QString& trackPath) {
+    QProcess process;
+    process.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--voice-device-isolation"), trackPath});
+    if (!process.waitForFinished(5000)) {
+        process.kill();
+        process.waitForFinished();
+        spec.expect(false, "voice device isolation finishes within its deadline");
+        return;
+    }
+    if (process.exitStatus() == QProcess::NormalExit && process.exitCode() == 77) {
+        spec.out << "[SKIP] a second native device is unavailable for voice isolation" << Qt::endl;
+        return;
+    }
+    spec.out << process.readAllStandardOutput();
+    spec.out << process.readAllStandardError();
+    spec.expect(process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0,
+                "waveform device teardown remains isolated from music and sound playback");
 }
 
 int measureScheduledOnsetFrame(const QString& trackPath, double triggerSecond) {
@@ -572,6 +637,9 @@ void testAsyncAudioService(SpecContext& spec, QCoreApplication& app, const QStri
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTextStream out(stdout);
+    if (app.arguments().size() == 3 && app.arguments().at(1) == QLatin1String("--voice-device-isolation")) {
+        return runVoiceDeviceIsolation(app.arguments().at(2), out);
+    }
     SpecContext spec{out};
 
     QTemporaryDir directory;
@@ -581,6 +649,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    testVoiceDeviceIsolation(spec, trackPath);
     testDenseSfxScheduling(spec, trackPath);
     testSameFrameVoiceHandoff(spec, trackPath);
     testResamplerSampleOffset(spec, trackPath);
