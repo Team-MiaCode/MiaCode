@@ -71,6 +71,8 @@ codec 与 BASS_FX 模块具有进程生命周期，单次导出或窗口关闭�
 `BassDevice` 按具体设备 ID 计数，不捕获某个会话对象的释放函数。最后一个拥有者释放该设备；
 借用外部已初始化设备不释放它。`BassDeviceSelection` 在操作结束恢复调用线程之前的有效设备选择。
 波形、时长探测、归一化和离线导出只使用 no-sound 设备及独立流，不接管播放设备。
+播放源、BASS_FX 和 resampler 在创建时显式选择 master 所属设备，结束后恢复线程原有选择；
+播放流的设备归属不依赖并发波形解码留下的线程选择。
 
 导出模块将片头、区间、SFX、touchhold 转换为 `OfflineMixPlan` 中的通用 `AudioClip`。
 离线 renderer 保留混音、归一化、裁剪、淡入淡出与 PCM WAV 写出，明确拒绝无效或超出 RIFF 上限的时长。

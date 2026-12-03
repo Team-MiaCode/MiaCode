@@ -108,6 +108,16 @@ bool BassVoice::open(std::shared_ptr<const AudioAsset> asset, quint32 mixerHandl
         return false;
     }
 
+    const DWORD deviceIndex = BASS_ChannelGetDevice(mixerHandle);
+    if (deviceIndex == static_cast<DWORD>(-1)) {
+        return recordResult(false);
+    }
+    // Decode streams are freed with their device, so keep the whole voice on its master's device.
+    const BassDeviceSelection selection(static_cast<int>(deviceIndex));
+    if (!selection.isSelected()) {
+        return recordResult(false);
+    }
+
     const auto failOpen = [this]() {
         recordResult(false);
         close();

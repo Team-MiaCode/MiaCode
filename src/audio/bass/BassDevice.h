@@ -34,6 +34,7 @@ private:
 class BassDeviceSelection final {
 public:
     explicit BassDeviceSelection(const BassDevice& device) noexcept;
+    explicit BassDeviceSelection(int deviceIndex) noexcept;
     ~BassDeviceSelection();
 
     BassDeviceSelection(const BassDeviceSelection&) = delete;
