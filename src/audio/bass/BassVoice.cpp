@@ -33,7 +33,7 @@ std::shared_ptr<const AudioAsset> AudioAsset::load(const QString& path, bool nor
     }
     auto device = BassDevice::acquire(0, miacode::audio::kMixSampleRate, BASS_DEVICE_NOSPEAKER);
     const BassDeviceSelection selection(device);
-    if (!selection.selected()) {
+    if (!selection.isSelected()) {
         return asset;
     }
     BassRuntime::loadCodecs();
@@ -42,31 +42,32 @@ std::shared_ptr<const AudioAsset> AudioAsset::load(const QString& path, bool nor
     if (!decoder) {
         return asset;
     }
-    double peak = 0.0;
-    const QWORD length = BASS_ChannelGetLength(decoder, BASS_POS_BYTE);
-    QWORD previous = static_cast<QWORD>(-1);
+    double peakAmplitude = 0.0;
+    const QWORD totalSourceBytes = BASS_ChannelGetLength(decoder, BASS_POS_BYTE);
+    QWORD previousSourceBytePosition = static_cast<QWORD>(-1);
     for (;;) {
-        const QWORD position = BASS_ChannelGetPosition(decoder, BASS_POS_BYTE);
-        if (position == static_cast<QWORD>(-1) || position == previous || position >= length) {
+        const QWORD sourceBytePosition = BASS_ChannelGetPosition(decoder, BASS_POS_BYTE);
+        if (sourceBytePosition == static_cast<QWORD>(-1) || sourceBytePosition == previousSourceBytePosition
+            || sourceBytePosition >= totalSourceBytes) {
             break;
         }
-        previous = position;
-        const DWORD level = BASS_ChannelGetLevel(decoder);
-        if (level == static_cast<DWORD>(-1)) {
+        previousSourceBytePosition = sourceBytePosition;
+        const DWORD packedLevel = BASS_ChannelGetLevel(decoder);
+        if (packedLevel == static_cast<DWORD>(-1)) {
             break;
         }
-        peak = std::max(peak, std::max(LOWORD(level), HIWORD(level)) / 32768.0);
+        peakAmplitude = std::max(peakAmplitude, std::max(LOWORD(packedLevel), HIWORD(packedLevel)) / 32768.0);
     }
     BASS_StreamFree(decoder);
-    asset->normalizationGain = std::min(4.0, 1.0 / std::max(peak, 1.0e-4));
+    asset->normalizationGain = std::min(4.0, 1.0 / std::max(peakAmplitude, 1.0e-4));
     return asset;
 }
 
-bool BassVoice::checked(bool success)
+bool BassVoice::recordOperationResult(bool success)
 {
     if (!success) {
         const int error = static_cast<int>(BASS_ErrorGetCode());
-        lastError_.store(error != 0 ? error : BASS_ERROR_UNKNOWN, std::memory_order_release);
+        lastErrorCode_.store(error != 0 ? error : BASS_ERROR_UNKNOWN, std::memory_order_release);
     }
     return success;
 }
@@ -76,42 +77,44 @@ BassVoice::~BassVoice()
     close();
 }
 
-bool BassVoice::open(std::shared_ptr<const AudioAsset> asset, quint32 mixer, bool tempo)
+bool BassVoice::open(std::shared_ptr<const AudioAsset> asset, quint32 masterMixerHandle, bool enableTempo)
 {
     close();
-    lastError_.store(0, std::memory_order_release);
+    lastErrorCode_.store(0, std::memory_order_release);
     asset_ = std::move(asset);
-    if (!asset_ || mixer == 0) {
+    if (!asset_ || masterMixerHandle == 0) {
         return false;
     }
-    source_ = BASS_StreamCreateFile(TRUE, asset_->bytes.constData(), 0,
+    sourceStream_ = BASS_StreamCreateFile(TRUE, asset_->bytes.constData(), 0,
         static_cast<QWORD>(asset_->bytes.size()), BASS_STREAM_DECODE | BASS_STREAM_PRESCAN);
-    if (!source_) {
-        return checked(false);
+    if (!sourceStream_) {
+        return recordOperationResult(false);
     }
-    durationSeconds_ = BASS_ChannelBytes2Seconds(source_, BASS_ChannelGetLength(source_, BASS_POS_BYTE));
-    tempo_ = tempo;
-    if (tempo_) {
-        const DWORD stretched = BassRuntime::createTempoStream(source_);
-        if (!stretched) {
-            checked(false);
+    durationSeconds_ =
+        BASS_ChannelBytes2Seconds(sourceStream_, BASS_ChannelGetLength(sourceStream_, BASS_POS_BYTE));
+    tempoEnabled_ = enableTempo;
+    if (tempoEnabled_) {
+        const DWORD tempoStream = BassRuntime::createTempoStream(sourceStream_);
+        if (!tempoStream) {
+            recordOperationResult(false);
             close();
             return false;
         }
-        decoder_ = source_;
-        source_ = stretched;
+        decoderStream_ = sourceStream_;
+        sourceStream_ = tempoStream;
     }
-    BASS_CHANNELINFO info{};
-    if (!BASS_ChannelGetInfo(source_, &info)) {
-        checked(false);
+    BASS_CHANNELINFO sourceInfo{};
+    if (!BASS_ChannelGetInfo(sourceStream_, &sourceInfo)) {
+        recordOperationResult(false);
         close();
         return false;
     }
-    resampler_ = BASS_Mixer_StreamCreate(info.freq, miacode::audio::kMixChannels,
+    resamplerMixer_ = BASS_Mixer_StreamCreate(sourceInfo.freq, miacode::audio::kMixChannels,
         BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_POSEX);
-    if (!resampler_ || !BASS_Mixer_StreamAddChannel(resampler_, source_, BASS_MIXER_CHAN_PAUSE)
-        || !BASS_Mixer_StreamAddChannel(mixer, resampler_, 0)) {
-        checked(false);
+    if (!resamplerMixer_
+        || !BASS_Mixer_StreamAddChannel(resamplerMixer_, sourceStream_, BASS_MIXER_CHAN_PAUSE)
+        || !BASS_Mixer_StreamAddChannel(masterMixerHandle, resamplerMixer_, 0)) {
+        recordOperationResult(false);
         close();
         return false;
     }
@@ -121,21 +124,21 @@ bool BassVoice::open(std::shared_ptr<const AudioAsset> asset, quint32 mixer, boo
 
 void BassVoice::close()
 {
-    if (resampler_) {
-        BASS_Mixer_ChannelRemove(resampler_);
-        BASS_StreamFree(resampler_);
-        resampler_ = 0;
+    if (resamplerMixer_) {
+        BASS_Mixer_ChannelRemove(resamplerMixer_);
+        BASS_StreamFree(resamplerMixer_);
+        resamplerMixer_ = 0;
     }
-    if (source_) {
-        BASS_StreamFree(source_);
-        source_ = 0;
+    if (sourceStream_) {
+        BASS_StreamFree(sourceStream_);
+        sourceStream_ = 0;
     }
-    if (decoder_) {
-        BASS_StreamFree(decoder_);
-        decoder_ = 0;
+    if (decoderStream_) {
+        BASS_StreamFree(decoderStream_);
+        decoderStream_ = 0;
     }
     asset_.reset();
-    tempo_ = false;
+    tempoEnabled_ = false;
     playbackRate_ = 1.0;
     durationSeconds_ = 0.0;
     eventGain_ = 1.0;
@@ -143,32 +146,35 @@ void BassVoice::close()
 
 bool BassVoice::pause()
 {
-    return !source_
-        || checked(BASS_Mixer_ChannelFlags(source_, BASS_MIXER_CHAN_PAUSE, BASS_MIXER_CHAN_PAUSE)
+    return !sourceStream_
+        || recordOperationResult(
+            BASS_Mixer_ChannelFlags(sourceStream_, BASS_MIXER_CHAN_PAUSE, BASS_MIXER_CHAN_PAUSE)
             != static_cast<DWORD>(-1));
 }
 
 bool BassVoice::play()
 {
-    return source_
-        && checked(BASS_Mixer_ChannelFlags(source_, 0, BASS_MIXER_CHAN_PAUSE) != static_cast<DWORD>(-1));
+    return sourceStream_
+        && recordOperationResult(
+            BASS_Mixer_ChannelFlags(sourceStream_, 0, BASS_MIXER_CHAN_PAUSE) != static_cast<DWORD>(-1));
 }
 
 bool BassVoice::seek(double sourceSeconds)
 {
-    if (!source_) {
+    if (!sourceStream_) {
         return false;
     }
-    const double clamped =
+    const double clampedSourceSeconds =
         std::clamp(std::isfinite(sourceSeconds) ? sourceSeconds : 0.0, 0.0, durationSeconds_);
-    return checked(
-        BASS_Mixer_ChannelSetPosition(source_, BASS_ChannelSeconds2Bytes(source_, clamped), BASS_POS_BYTE)
+    return recordOperationResult(
+        BASS_Mixer_ChannelSetPosition(
+            sourceStream_, BASS_ChannelSeconds2Bytes(sourceStream_, clampedSourceSeconds), BASS_POS_BYTE)
         != FALSE);
 }
 
 bool BassVoice::trigger(double gain, double sourceSeconds)
 {
-    if (!source_) {
+    if (!sourceStream_) {
         return false;
     }
     eventGain_ = std::max(0.0, gain);
@@ -176,49 +182,51 @@ bool BassVoice::trigger(double gain, double sourceSeconds)
     return seek(sourceSeconds) && play();
 }
 
-bool BassVoice::setPlaybackRate(double rate)
+bool BassVoice::setPlaybackRate(double playbackRate)
 {
-    if (!source_ || !tempo_ || playbackRate_ == rate) {
+    if (!sourceStream_ || !tempoEnabled_ || playbackRate_ == playbackRate) {
         return true;
     }
     // SoundTouch attributes are changed only while the mixer source is paused.
-    const DWORD flags = BASS_Mixer_ChannelFlags(source_, 0, 0);
-    if (flags == static_cast<DWORD>(-1) || !(flags & BASS_MIXER_CHAN_PAUSE)) {
-        return checked(false);
+    const DWORD sourceFlags = BASS_Mixer_ChannelFlags(sourceStream_, 0, 0);
+    if (sourceFlags == static_cast<DWORD>(-1) || !(sourceFlags & BASS_MIXER_CHAN_PAUSE)) {
+        return recordOperationResult(false);
     }
-    if (!checked(
-            BASS_ChannelSetAttribute(source_, 0x10000, static_cast<float>((rate - 1.0) * 100.0)) != FALSE)) {
+    // BASS_ATTRIB_TEMPO uses a percentage relative to normal speed.
+    if (!recordOperationResult(
+            BASS_ChannelSetAttribute(sourceStream_, 0x10000, static_cast<float>((playbackRate - 1.0) * 100.0))
+            != FALSE)) {
         return false;
     }
-    playbackRate_ = rate;
+    playbackRate_ = playbackRate;
     return true;
 }
 
 void BassVoice::setGain(double gain)
 {
     baseGain_ = std::max(0.0, gain);
-    if (source_ && asset_) {
-        BASS_ChannelSetAttribute(source_, BASS_ATTRIB_VOL,
+    if (sourceStream_ && asset_) {
+        BASS_ChannelSetAttribute(sourceStream_, BASS_ATTRIB_VOL,
             static_cast<float>(std::clamp(baseGain_ * eventGain_ * asset_->normalizationGain, 0.0, 2.0)));
     }
 }
 
-bool BassVoice::running() const
+bool BassVoice::isPlaying() const
 {
-    return source_ && BASS_Mixer_ChannelIsActive(source_) == BASS_ACTIVE_PLAYING;
+    return sourceStream_ && BASS_Mixer_ChannelIsActive(sourceStream_) == BASS_ACTIVE_PLAYING;
 }
 
 double BassVoice::sourceSeconds() const
 {
-    if (!source_) {
+    if (!sourceStream_) {
         return 0.0;
     }
-    const QWORD position = BASS_Mixer_ChannelGetPosition(source_, BASS_POS_BYTE);
-    if (position == static_cast<QWORD>(-1)) {
-        lastError_.store(static_cast<int>(BASS_ErrorGetCode()), std::memory_order_release);
+    const QWORD sourceBytePosition = BASS_Mixer_ChannelGetPosition(sourceStream_, BASS_POS_BYTE);
+    if (sourceBytePosition == static_cast<QWORD>(-1)) {
+        lastErrorCode_.store(static_cast<int>(BASS_ErrorGetCode()), std::memory_order_release);
         return std::numeric_limits<double>::quiet_NaN();
     }
-    return BASS_ChannelBytes2Seconds(source_, position);
+    return BASS_ChannelBytes2Seconds(sourceStream_, sourceBytePosition);
 }
 
 } // namespace miacode::audio

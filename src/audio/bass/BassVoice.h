@@ -26,21 +26,21 @@ public:
     BassVoice(const BassVoice&) = delete;
     BassVoice& operator=(const BassVoice&) = delete;
 
-    bool open(std::shared_ptr<const AudioAsset> asset, quint32 mixer, bool tempo);
+    bool open(std::shared_ptr<const AudioAsset> asset, quint32 masterMixerHandle, bool enableTempo);
     void close();
 
-    bool valid() const
+    bool isOpen() const
     {
-        return source_ != 0;
+        return sourceStream_ != 0;
     }
 
     bool pause();
     bool play();
     bool seek(double sourceSeconds);
     bool trigger(double gain, double sourceSeconds = 0.0);
-    bool setPlaybackRate(double rate);
+    bool setPlaybackRate(double playbackRate);
     void setGain(double gain);
-    bool running() const;
+    bool isPlaying() const;
     double sourceSeconds() const;
 
     double durationSeconds() const
@@ -48,24 +48,24 @@ public:
         return durationSeconds_;
     }
 
-    quint32 source() const
+    quint32 sourceHandle() const
     {
-        return source_;
+        return sourceStream_;
     }
 
     int errorCode() const
     {
-        return lastError_.load(std::memory_order_acquire);
+        return lastErrorCode_.load(std::memory_order_acquire);
     }
 
 private:
-    bool checked(bool success);
-    mutable std::atomic_int lastError_{0};
+    bool recordOperationResult(bool success);
+    mutable std::atomic_int lastErrorCode_{0};
     std::shared_ptr<const AudioAsset> asset_;
-    quint32 source_ = 0;
-    quint32 decoder_ = 0;
-    quint32 resampler_ = 0;
-    bool tempo_ = false;
+    quint32 sourceStream_ = 0;
+    quint32 decoderStream_ = 0;
+    quint32 resamplerMixer_ = 0;
+    bool tempoEnabled_ = false;
     double playbackRate_ = 1.0;
     double durationSeconds_ = 0.0;
     double baseGain_ = 1.0;

@@ -15,30 +15,30 @@ constexpr DWORD kNoDevice = static_cast<DWORD>(-1);
 
 struct DeviceEntry
 {
-    int references = 0;
-    bool owned = false;
+    int leaseCount = 0;
+    bool ownsInitialization = false;
 };
 
 struct DeviceRegistry
 {
     std::mutex mutex;
-    std::map<int, DeviceEntry> devices;
+    std::map<int, DeviceEntry> deviceLeases;
 };
 
-DeviceRegistry& registry()
+DeviceRegistry& deviceRegistry()
 {
-    static DeviceRegistry instance;
-    return instance;
+    static DeviceRegistry registryInstance;
+    return registryInstance;
 }
 
-void restoreDevice(DWORD previousDevice)
+void restoreDeviceSelection(DWORD previousDeviceIndex)
 {
-    if (previousDevice != kNoDevice && BASS_GetDevice() != previousDevice) {
-        BASS_SetDevice(previousDevice);
+    if (previousDeviceIndex != kNoDevice && BASS_GetDevice() != previousDeviceIndex) {
+        BASS_SetDevice(previousDeviceIndex);
     }
 }
 
-int resolveDefaultDevice()
+int defaultOutputDeviceIndex()
 {
     BASS_DEVICEINFO info{};
     for (DWORD index = 1; BASS_GetDeviceInfo(index, &info); ++index) {
@@ -80,15 +80,15 @@ BassDevice BassDevice::acquire(int deviceIndex, int sampleRateHz, quint32 flags,
         }
         return {};
     }
-    auto& state = registry();
-    const std::lock_guard lock(state.mutex);
-    const DWORD previousDevice = BASS_GetDevice();
+    auto& registryState = deviceRegistry();
+    const std::lock_guard lock(registryState.mutex);
+    const DWORD previousDeviceIndex = BASS_GetDevice();
     if (deviceIndex < 0) {
-        deviceIndex = resolveDefaultDevice();
+        deviceIndex = defaultOutputDeviceIndex();
     }
-    auto found = state.devices.find(deviceIndex);
-    if (found != state.devices.end()) {
-        ++found->second.references;
+    auto leaseEntry = registryState.deviceLeases.find(deviceIndex);
+    if (leaseEntry != registryState.deviceLeases.end()) {
+        ++leaseEntry->second.leaseCount;
         if (errorCode) {
             *errorCode = BASS_OK;
         }
@@ -98,24 +98,24 @@ BassDevice BassDevice::acquire(int deviceIndex, int sampleRateHz, quint32 flags,
         deviceIndex >= 0 && BASS_SetDevice(static_cast<DWORD>(deviceIndex)) != FALSE;
     if (!alreadyInitialized && !BASS_Init(deviceIndex, sampleRateHz, flags, nullptr, nullptr)) {
         initializationError = static_cast<int>(BASS_ErrorGetCode());
-        restoreDevice(previousDevice);
+        restoreDeviceSelection(previousDeviceIndex);
         if (errorCode) {
             *errorCode = initializationError;
         }
         return {};
     }
-    const int concreteDevice = static_cast<int>(BASS_GetDevice());
-    state.devices.emplace(concreteDevice, DeviceEntry{1, !alreadyInitialized});
-    restoreDevice(previousDevice);
+    const int resolvedDeviceIndex = static_cast<int>(BASS_GetDevice());
+    registryState.deviceLeases.emplace(resolvedDeviceIndex, DeviceEntry{1, !alreadyInitialized});
+    restoreDeviceSelection(previousDeviceIndex);
     if (errorCode) {
         *errorCode = BASS_OK;
     }
-    return BassDevice(concreteDevice);
+    return BassDevice(resolvedDeviceIndex);
 }
 
 bool BassDevice::select() const noexcept
 {
-    return acquired() && BASS_SetDevice(static_cast<DWORD>(deviceIndex_)) != FALSE;
+    return isAcquired() && BASS_SetDevice(static_cast<DWORD>(deviceIndex_)) != FALSE;
 }
 
 void BassDevice::release() noexcept
@@ -124,32 +124,32 @@ void BassDevice::release() noexcept
     if (deviceIndex < 0) {
         return;
     }
-    auto& state = registry();
-    const std::lock_guard lock(state.mutex);
-    const auto found = state.devices.find(deviceIndex);
-    if (found == state.devices.end() || --found->second.references != 0) {
+    auto& registryState = deviceRegistry();
+    const std::lock_guard lock(registryState.mutex);
+    const auto leaseEntry = registryState.deviceLeases.find(deviceIndex);
+    if (leaseEntry == registryState.deviceLeases.end() || --leaseEntry->second.leaseCount != 0) {
         return;
     }
-    if (found->second.owned) {
-        const DWORD previousDevice = BASS_GetDevice();
+    if (leaseEntry->second.ownsInitialization) {
+        const DWORD previousDeviceIndex = BASS_GetDevice();
         if (BASS_SetDevice(static_cast<DWORD>(deviceIndex))) {
             BASS_Free();
         }
-        if (previousDevice != static_cast<DWORD>(deviceIndex)) {
-            restoreDevice(previousDevice);
+        if (previousDeviceIndex != static_cast<DWORD>(deviceIndex)) {
+            restoreDeviceSelection(previousDeviceIndex);
         }
     }
-    state.devices.erase(found);
+    registryState.deviceLeases.erase(leaseEntry);
 }
 
 BassDeviceSelection::BassDeviceSelection(const BassDevice& device) noexcept
-    : previousDevice_(BASS_GetDevice()), selected_(device.select())
+    : previousDeviceIndex_(BASS_GetDevice()), deviceSelected_(device.select())
 {
 }
 
 BassDeviceSelection::~BassDeviceSelection()
 {
-    restoreDevice(previousDevice_);
+    restoreDeviceSelection(previousDeviceIndex_);
 }
 
 } // namespace miacode::audio

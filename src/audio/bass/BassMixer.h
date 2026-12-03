@@ -9,7 +9,7 @@
 
 namespace miacode::audio {
 
-QVector<miacode::audio::OutputDeviceInfo> bassOutputDevices();
+QVector<miacode::audio::OutputDeviceInfo> enumerateBassOutputDevices();
 
 class BassMixer final
 {
@@ -21,14 +21,14 @@ public:
     bool ensureRunning();
     void close();
 
-    bool valid() const
+    bool isOpen() const
     {
-        return handle_ != 0;
+        return streamHandle_ != 0;
     }
 
     quint32 handle() const
     {
-        return handle_;
+        return streamHandle_;
     }
 
     int deviceIndex() const
@@ -38,7 +38,7 @@ public:
 
     QString deviceId() const
     {
-        return deviceId_;
+        return outputDeviceId_;
     }
 
     int errorCode() const
@@ -67,18 +67,18 @@ public:
         Lock& operator=(const Lock&) = delete;
 
     private:
-        quint32 handle_;
+        quint32 streamHandle_;
     };
 
 private:
-    bool create(bool decode);
+    bool createStream(bool decodeOnly);
     BassDevice device_;
     OutputMonitor monitor_;
-    quint32 handle_ = 0;
+    quint32 streamHandle_ = 0;
     double bytesPerSecond_ = 0.0;
-    QString deviceId_;
+    QString outputDeviceId_;
     int errorCode_ = 0;
-    bool decode_ = false;
+    bool decodeOnly_ = false;
 };
 
 } // namespace miacode::audio

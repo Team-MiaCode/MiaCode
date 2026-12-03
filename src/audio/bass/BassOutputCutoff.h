@@ -10,13 +10,13 @@ namespace miacode::audio {
 class BassOutputCutoff final
 {
 public:
-    void arm(quint32 mixer, int deviceIndex);
+    void arm(quint32 mixerHandle, int deviceIndex);
     void disarm();
     miacode::audio::OutputCutoffResult pause();
 
 private:
     std::mutex mutex_;
-    quint32 mixer_ = 0;
+    quint32 mixerHandle_ = 0;
     int deviceIndex_ = -1;
 };
 

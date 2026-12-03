@@ -70,10 +70,10 @@ qint64 monotonicNowNs()
 
 #ifdef Q_OS_WIN
 
-class PreviewAudioNativeEndpointNotificationClient final : public IMMNotificationClient
+class NativeEndpointNotificationClient final : public IMMNotificationClient
 {
 public:
-    explicit PreviewAudioNativeEndpointNotificationClient(OutputDeviceMonitor* owner) : owner_(owner)
+    explicit NativeEndpointNotificationClient(OutputDeviceMonitor* owner) : owner_(owner)
     {
     }
 
@@ -166,7 +166,7 @@ private:
         }
     }
 
-    ~PreviewAudioNativeEndpointNotificationClient() = default;
+    ~NativeEndpointNotificationClient() = default;
 
     std::mutex ownerMutex_;
     OutputDeviceMonitor* owner_ = nullptr;
@@ -192,7 +192,7 @@ OutputDeviceMonitor::OutputDeviceMonitor(QObject* parent) : QObject(parent)
         enumeratorResult = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
             __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
         if (SUCCEEDED(enumeratorResult) && enumerator != nullptr) {
-            auto* client = new PreviewAudioNativeEndpointNotificationClient(this);
+            auto* client = new NativeEndpointNotificationClient(this);
             registerResult = enumerator->RegisterEndpointNotificationCallback(client);
             if (SUCCEEDED(registerResult)) {
                 nativeEndpointNotificationClient_ = client;
@@ -260,8 +260,7 @@ void OutputDeviceMonitor::enableQtFallback()
 OutputDeviceMonitor::~OutputDeviceMonitor()
 {
 #ifdef Q_OS_WIN
-    auto* client =
-        static_cast<PreviewAudioNativeEndpointNotificationClient*>(nativeEndpointNotificationClient_);
+    auto* client = static_cast<NativeEndpointNotificationClient*>(nativeEndpointNotificationClient_);
     if (client != nullptr) {
         IMMDeviceEnumerator* enumerator = nullptr;
         const HRESULT result = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,

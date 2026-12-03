@@ -14,13 +14,13 @@ AudioService::AudioService(QObject* parent) : AudioService(AudioOutputMode::Real
 {
 }
 
-AudioService::AudioService(AudioOutputMode mode, QObject* parent)
+AudioService::AudioService(AudioOutputMode outputMode, QObject* parent)
     : QObject(parent), callbackState_(std::make_shared<CallbackState>()),
       cutoff_(std::make_shared<miacode::audio::BassOutputCutoff>())
 {
     const std::shared_ptr<CallbackState> callbackState = callbackState_;
     worker_ = std::make_unique<AudioThread>(
-        mode, cutoff_,
+        outputMode, cutoff_,
         [this, callbackState](const AudioCompletion& completion) {
             if (!callbackState->deliveryEnabled.load(std::memory_order_acquire)) {
                 return;
@@ -173,15 +173,15 @@ void AudioService::cancelPreparedPlayback()
     post(makeCommand(CommandKind::Cancel));
 }
 
-AudioService::PauseSubmission AudioService::requestManualPause(quint64 transactionId, double wallSecond)
+AudioService::PauseSubmission AudioService::requestManualPause(quint64 transactionId, double hostChartSeconds)
 {
     AudioCommand command = makeCommand(CommandKind::ManualPause);
-    command.payload = PauseRequest{wallSecond, false};
+    command.payload = PauseRequest{hostChartSeconds, false};
     command.identity.generation = advancePlaybackGeneration();
     command.identity.transactionId = transactionId;
     PauseSubmission submission;
     submission.identity = command.identity;
-    submission.visualFallbackSecond = wallSecond;
+    submission.visualFallbackSecond = hostChartSeconds;
     submission.post = post(std::move(command));
     submission.identity.sequence = submission.post.sequence;
     return submission;

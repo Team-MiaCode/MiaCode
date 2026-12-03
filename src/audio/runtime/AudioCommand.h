@@ -110,9 +110,9 @@ struct MixLevelsRequest
 
 struct TimelineRequest
 {
-    QVector<TimelineNoteMarker> notes;
+    QVector<TimelineNoteMarker> noteMarkers;
     double playbackRate = 1.0;
-    PreviewTimingSettings timing;
+    PreviewTimingSettings timingSettings;
 };
 
 struct PrepareRequest

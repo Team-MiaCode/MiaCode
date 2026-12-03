@@ -68,7 +68,7 @@ CommandQueue::Entry CommandQueue::makeEntry(AudioCommand command)
 {
     Entry entry;
     entry.command = std::move(command);
-    entry.order = nextOrder_++;
+    entry.enqueueOrder = nextEnqueueOrder_++;
     return entry;
 }
 
@@ -200,15 +200,15 @@ std::optional<AudioCommand> CommandQueue::takeHigh()
     }
 
     Source source = Source::None;
-    quint64 firstOrder = std::numeric_limits<quint64>::max();
-    const auto consider = [&source, &firstOrder](Source candidate, const Entry* entry) {
-        if (entry != nullptr && entry->order < firstOrder) {
+    quint64 earliestEnqueueOrder = std::numeric_limits<quint64>::max();
+    const auto consider = [&source, &earliestEnqueueOrder](Source candidate, const Entry* entry) {
+        if (entry != nullptr && entry->enqueueOrder < earliestEnqueueOrder) {
             source = candidate;
-            firstOrder = entry->order;
+            earliestEnqueueOrder = entry->enqueueOrder;
         }
     };
     if (!high_.empty()) {
-        firstOrder = high_.front().order;
+        earliestEnqueueOrder = high_.front().enqueueOrder;
         source = Source::Ordinary;
     }
     consider(Source::ManualPause, manualPause_ ? &*manualPause_ : nullptr);
@@ -222,23 +222,23 @@ std::optional<AudioCommand> CommandQueue::takeHigh()
         return command;
     }
 
-    std::optional<Entry>* selected = nullptr;
+    std::optional<Entry>* selectedEntry = nullptr;
     switch (source) {
     case Source::Shutdown:
-        selected = &shutdown_;
+        selectedEntry = &shutdown_;
         break;
     case Source::DevicePause:
-        selected = &devicePause_;
+        selectedEntry = &devicePause_;
         break;
     case Source::ManualPause:
-        selected = &manualPause_;
+        selectedEntry = &manualPause_;
         break;
     case Source::None:
     case Source::Ordinary:
         break;
     }
-    AudioCommand command = std::move((*selected)->command);
-    selected->reset();
+    AudioCommand command = std::move((*selectedEntry)->command);
+    selectedEntry->reset();
     return command;
 }
 

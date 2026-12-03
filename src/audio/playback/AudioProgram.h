@@ -26,8 +26,8 @@ enum class SoundKind {
     Count
 };
 inline constexpr std::size_t kSoundCount = static_cast<std::size_t>(SoundKind::Count);
-QString soundName(SoundKind kind);
-SoundKind soundKind(const QString& name);
+QString soundKindName(SoundKind kind);
+SoundKind soundKindFromName(const QString& name);
 
 struct SoundEvent
 {
@@ -47,8 +47,8 @@ struct AudioProgram
 {
     QVector<SoundEvent> events;
     QVector<preview_sfx_timeline::TouchholdOwnershipSegment> touchholdSegments;
-    static AudioProgram compile(const QVector<TimelineNoteMarker>& notes, double playbackRate,
-        const PreviewTimingSettings& timing, const AudioSettings& mix);
+    static AudioProgram compile(const QVector<TimelineNoteMarker>& noteMarkers, double playbackRate,
+        const PreviewTimingSettings& timingSettings, const AudioSettings& audioSettings);
 };
 
 } // namespace miacode::audio

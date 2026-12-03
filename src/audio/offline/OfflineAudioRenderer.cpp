@@ -82,10 +82,10 @@ public:
         while (offset < sampleCount) {
             const int chunkSamples = qMin(kPcmChunkSamples, sampleCount - offset);
             const int chunkBytes = chunkSamples * static_cast<int>(sizeof(qint16));
-            qint16* out = reinterpret_cast<qint16*>(pcmBytes.data());
-            for (int i = 0; i < chunkSamples; ++i) {
-                const float clamped = qBound(-1.0f, samples[offset + i], 1.0f);
-                out[i] = static_cast<qint16>(qRound(clamped * 32767.0f));
+            qint16* pcmSamples = reinterpret_cast<qint16*>(pcmBytes.data());
+            for (int sampleIndex = 0; sampleIndex < chunkSamples; ++sampleIndex) {
+                const float clamped = qBound(-1.0f, samples[offset + sampleIndex], 1.0f);
+                pcmSamples[sampleIndex] = static_cast<qint16>(qRound(clamped * 32767.0f));
             }
             if (file_.write(pcmBytes.constData(), chunkBytes) != chunkBytes) {
                 return false;
@@ -132,7 +132,7 @@ bool OfflineAudioRenderer::renderToWav(
     int nativeError = 0;
     auto device = BassDevice::acquire(0, kMixSampleRate, BASS_DEVICE_NOSPEAKER, &nativeError);
     const BassDeviceSelection selection(device);
-    if (!selection.selected()) {
+    if (!selection.isSelected()) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("BASS decode device unavailable err=%1").arg(nativeError);
         }
@@ -226,25 +226,25 @@ bool OfflineAudioRenderer::renderToWav(
             const QWORD scanLength = BASS_ChannelGetLength(stream, BASS_POS_BYTE);
             double peak = 0.0;
             if (scanLength != static_cast<QWORD>(-1) && scanLength > 0) {
-                QWORD lastPos = 0;
-                for (int iter = 0; iter < 200000; ++iter) {
-                    const QWORD pos = BASS_ChannelGetPosition(stream, BASS_POS_BYTE);
-                    if (pos == static_cast<QWORD>(-1) || pos >= scanLength) {
+                QWORD previousSourcePosition = 0;
+                for (int iteration = 0; iteration < 200000; ++iteration) {
+                    const QWORD sourcePositionBytes = BASS_ChannelGetPosition(stream, BASS_POS_BYTE);
+                    if (sourcePositionBytes == static_cast<QWORD>(-1) || sourcePositionBytes >= scanLength) {
                         break;
                     }
-                    if (iter > 0 && pos == lastPos) {
+                    if (iteration > 0 && sourcePositionBytes == previousSourcePosition) {
                         break;
                     }
-                    lastPos = pos;
+                    previousSourcePosition = sourcePositionBytes;
                     const DWORD level = BASS_ChannelGetLevel(stream);
                     if (level == static_cast<DWORD>(-1)) {
                         break;
                     }
-                    const double leftNorm = static_cast<double>(LOWORD(level)) / 32768.0;
-                    const double rightNorm = static_cast<double>(HIWORD(level)) / 32768.0;
-                    const double maxNorm = qMax(leftNorm, rightNorm);
-                    if (maxNorm > peak) {
-                        peak = maxNorm;
+                    const double leftChannelPeak = static_cast<double>(LOWORD(level)) / 32768.0;
+                    const double rightChannelPeak = static_cast<double>(HIWORD(level)) / 32768.0;
+                    const double maximumChannelPeak = qMax(leftChannelPeak, rightChannelPeak);
+                    if (maximumChannelPeak > peak) {
+                        peak = maximumChannelPeak;
                     }
                 }
             }

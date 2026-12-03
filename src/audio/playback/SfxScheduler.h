@@ -15,8 +15,8 @@ struct ScheduledVoiceAction
 {
     double chartSeconds = 0.0;
     BassVoice* voice = nullptr;
-    bool pause = false;
-    bool restart = true;
+    bool pauseVoice = false;
+    bool restartVoice = true;
     double gain = 1.0;
     double sourceSeconds = 0.0;
 };
@@ -26,35 +26,36 @@ class SfxScheduler final
 public:
     ~SfxScheduler();
     // The caller holds BassMixer::Lock across the complete transport transition.
-    bool armLocked(
-        BassMixer& mixer, const ClockMapping& clock, const std::vector<ScheduledVoiceAction>& actions);
+    bool installSyncsLocked(
+        BassMixer& mixer, const ClockMapping& clockMapping, const std::vector<ScheduledVoiceAction>& actions);
     void cancelLocked();
     void cancel() noexcept;
 
-    int takeError()
+    int takeCallbackError()
     {
-        return callbackError_.exchange(0, std::memory_order_acq_rel);
+        return callbackErrorCode_.exchange(0, std::memory_order_acq_rel);
     }
 
-    quint64 triggeredCount() const
+    quint64 triggeredActionCount() const
     {
-        return triggeredCount_.load(std::memory_order_relaxed);
+        return triggeredActionCount_.load(std::memory_order_relaxed);
     }
 
 private:
-    struct Entry
+    struct SyncEntry
     {
         ScheduledVoiceAction action;
         SfxScheduler* owner = nullptr;
-        quint32 sync = 0;
+        quint32 syncHandle = 0;
     };
 
-    static void CALLBACK onSync(quint32 sync, quint32 channel, quint32 data, void* user);
-    bool execute(const ScheduledVoiceAction& action);
-    BassMixer* mixer_ = nullptr;
-    std::vector<Entry> entries_;
-    std::atomic_int callbackError_{0};
-    std::atomic<quint64> triggeredCount_{0};
+    static void CALLBACK handlePositionSync(
+        quint32 syncHandle, quint32 channel, quint32 data, void* userData);
+    bool executeAction(const ScheduledVoiceAction& action);
+    BassMixer* masterMixer_ = nullptr;
+    std::vector<SyncEntry> entries_;
+    std::atomic_int callbackErrorCode_{0};
+    std::atomic<quint64> triggeredActionCount_{0};
 };
 
 } // namespace miacode::audio

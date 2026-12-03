@@ -17,7 +17,7 @@ public:
 
     static BassDevice acquire(int deviceIndex, int sampleRateHz, quint32 flags = 0, int* errorCode = nullptr);
 
-    bool acquired() const noexcept
+    bool isAcquired() const noexcept
     {
         return deviceIndex_ >= 0;
     }
@@ -47,14 +47,14 @@ public:
     BassDeviceSelection(const BassDeviceSelection&) = delete;
     BassDeviceSelection& operator=(const BassDeviceSelection&) = delete;
 
-    bool selected() const noexcept
+    bool isSelected() const noexcept
     {
-        return selected_;
+        return deviceSelected_;
     }
 
 private:
-    quint32 previousDevice_;
-    bool selected_;
+    quint32 previousDeviceIndex_;
+    bool deviceSelected_;
 };
 
 } // namespace miacode::audio
