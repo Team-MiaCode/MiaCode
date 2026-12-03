@@ -85,6 +85,25 @@ function(miacode_scintillaquick_surface_background)
     string(REPLACE "m_core->pdoc->CountUTF16(0, pos)"
         "(m_core->pdoc->IndexLineStart(line, Scintilla::LineCharacterIndexType::Utf16) + m_core->pdoc->CountUTF16(m_core->pdoc->LineStart(line), pos))"
         patched_code "${patched_code}")
+    # IMEs can deliver several characters in one key event on any platform.
+    # InsertCharacter decodes exactly one Unicode scalar for its notification.
+    set(key_input_original [=[            QByteArray utext = m_core->BytesForDocument(text);
+            m_core->InsertCharacter(std::string_view(utext.data(), utext.size()), CharacterSource::DirectInput);]=])
+    set(key_input_replacement [=[            const UndoGroup undo_group(m_core->pdoc,
+                m_core->sel.Count() > 1 || !m_core->sel.Empty() || m_core->inOverstrike);
+            for (qsizetype i = 0; i < text.size();) {
+                const qsizetype length = text.at(i).isHighSurrogate()
+                    && i + 1 < text.size() && text.at(i + 1).isLowSurrogate() ? 2 : 1;
+                const QByteArray utext = m_core->BytesForDocument(text.mid(i, length));
+                m_core->InsertCharacter(
+                    std::string_view(utext.data(), utext.size()), CharacterSource::DirectInput);
+                i += length;
+            }]=])
+    string(FIND "${patched_code}" "${key_input_original}" match)
+    if(match EQUAL -1)
+        message(FATAL_ERROR "Update the MiaCode ScintillaQuick Unicode key-input patch for this dependency revision")
+    endif()
+    string(REPLACE "${key_input_original}" "${key_input_replacement}" patched_code "${patched_code}")
     # Layout is resolved before MiaCode restores its viewport and applies navigation.
     set(layout_original [=[void ScintillaQuick_item::updatePolish()
 {
