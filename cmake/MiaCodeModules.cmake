@@ -306,6 +306,19 @@ miacode_add_module(miacode_audio_bass
         src/audio/bass/OfflineAudioDecoder.h
         src/audio/bass/PreviewBassDefaultDevice.cpp
         src/audio/bass/PreviewBassDefaultDevice.h
+        src/audio/bass/BassRuntime.cpp
+        src/audio/bass/BassRuntime.h
+        src/audio/bass/BassVoice.cpp
+        src/audio/bass/BassVoice.h
+        src/audio/bass/BassMixer.cpp
+        src/audio/bass/BassMixer.h
+        src/audio/playback/AudioProgram.cpp
+        src/audio/playback/AudioProgram.h
+        src/audio/playback/SfxScheduler.cpp
+        src/audio/playback/SfxScheduler.h
+        src/audio/playback/PlaybackSession.cpp
+        src/audio/playback/PlaybackSession.h
+        src/audio/playback/ClockMapping.h
         src/audio/bass/BassDevice.cpp
         src/audio/bass/BassDevice.h
         src/audio/bass/PreviewBassEmergencyPause.cpp
