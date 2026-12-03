@@ -106,10 +106,8 @@ struct AudioThread::RuntimeState {
 AudioThread::AudioThread(AudioOutputMode outputMode, std::shared_ptr<BassOutputCutoff> cutoff,
                          CompletionCallback completionCallback, std::thread::id facadeOwningThreadId,
                          SnapshotCallback snapshotCallback)
-    : outputMode_(outputMode),
-      cutoff_(std::move(cutoff)),
-      completionCallback_(std::move(completionCallback)),
-      snapshotCallback_(std::move(snapshotCallback)),
+    : outputMode_(outputMode), cutoff_(cutoff ? std::move(cutoff) : std::make_shared<BassOutputCutoff>()),
+      completionCallback_(std::move(completionCallback)), snapshotCallback_(std::move(snapshotCallback)),
       facadeOwningThreadId_(facadeOwningThreadId) {
     thread_.reset(QThread::create([this] { run(); }));
     thread_->start();
@@ -165,6 +163,7 @@ WorkerPostResult AudioThread::postDeviceChangePauseBarrier(AudioCommand command)
     const quint64 sequence = nextCommandSequence_.fetch_add(1, std::memory_order_relaxed);
     command.identity.sequence = sequence;
     command.enqueuedAtNs = steadyNowNs();
+    const quint64 generation = command.identity.generation;
 
     if (command.kind != CommandKind::DeviceChangePause) {
         return {false, false, false, CommandError::EngineFailure, sequence};
@@ -181,6 +180,10 @@ WorkerPostResult AudioThread::postDeviceChangePauseBarrier(AudioCommand command)
         }
 
         result = queue_.enqueueDeviceChangePauseBarrier(std::move(command));
+        if (result.accepted) {
+            updateAtomicMax(latestPlaybackGeneration_, generation);
+            cutoff_->setPlaybackBoundary(generation);
+        }
         if (!result.invalidatedCommands.empty()) {
             std::lock_guard invalidatedLock(deferredDevicePauseInvalidationsMutex_);
             for (AudioCommand& invalidated : result.invalidatedCommands) {
@@ -631,6 +634,7 @@ void AudioThread::dispatchSessionCommand(const AudioCommand& command, PlaybackSe
 
     case CommandKind::Prepare: {
         const auto& request = command.request<PrepareRequest>();
+        session.setPlaybackGeneration(command.identity.generation);
         completion.value =
             session.preparePlayback(request.chartSeconds, request.resumeFromPause, request.playbackRate);
         break;
@@ -649,11 +653,13 @@ void AudioThread::dispatchSessionCommand(const AudioCommand& command, PlaybackSe
         break;
 
     case CommandKind::ResumeRetained:
+        session.setPlaybackGeneration(command.identity.generation);
         completion.value = session.resumePlayback(command.request<PositionRequest>().chartSeconds);
         break;
 
     case CommandKind::SeekRetained: {
         const auto& request = command.request<SeekRequest>();
+        session.setPlaybackGeneration(command.identity.generation);
         completion.value = session.seekPlayback(request.chartSeconds, request.continuePlaying);
         break;
     }

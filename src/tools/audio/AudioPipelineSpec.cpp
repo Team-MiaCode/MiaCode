@@ -4,6 +4,7 @@
 #include "audio/offline/OfflineAudioRenderer.h"
 #include "audio/playback/PlaybackSession.h"
 #include "audio/playback/SfxScheduler.h"
+#include "audio/runtime/AudioThread.h"
 
 #include <QCoreApplication>
 #include <QDataStream>
@@ -19,8 +20,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <exception>
 #include <limits>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "bass.h"
@@ -411,6 +415,106 @@ void testSilentPlaybackSession(SpecContext& spec, const QString& chartPath) {
                 "silent playback retains explicit pause and resume coordinates");
 }
 
+void testPreparedPlaybackDeviceCutoff(SpecContext& spec, const QString& chartPath) {
+    auto cutoff = std::make_shared<BassOutputCutoff>();
+    PlaybackSession session(AudioOutputMode::Decode, cutoff);
+    session.setChartPath(chartPath);
+    session.reloadAssets({});
+    session.setPlaybackGeneration(1);
+    session.preparePlayback(0.25, false, 1.0);
+
+    cutoff->setPlaybackBoundary(2);
+    session.commitPlayback();
+    std::vector<float> pcm(kBlockFrames * 2);
+    session.renderFrames(pcm.data(), kBlockFrames);
+    spec.expect(!session.isMusicRunning() && session.lastCommitMonotonicNs() == 0
+                    && findFirstAudibleFrame(pcm) == kBlockFrames,
+                "a cutoff between prepare and commit keeps the old playback silent");
+
+    session.seekPlayback(0.5, true);
+    session.reloadAssets({});
+    session.resumePlayback(0.5);
+    spec.expect(!session.outputAvailable() && !session.isMusicRunning(),
+                "old seeks, reloads and resumes keep the cutoff boundary closed");
+
+    session.setPlaybackGeneration(3);
+    session.startPlayback(0.75, false, 1.0);
+    session.renderFrames(pcm.data(), kBlockFrames);
+    spec.expect(session.outputAvailable() && session.isMusicRunning()
+                    && findFirstAudibleFrame(pcm) < kBlockFrames,
+                "a new explicit playback request recovers audible output after the cutoff");
+}
+
+void testInFlightDeviceCutoff(SpecContext& spec, const QString& chartPath) {
+    auto cutoff = std::make_shared<BassOutputCutoff>();
+    std::mutex mutex;
+    std::condition_variable completedCv;
+    QHash<quint64, AudioCompletion> completions;
+    bool seekMusicRunning = true;
+    AudioThread* workerPointer = nullptr;
+    AudioThread worker(AudioOutputMode::Decode, cutoff, [&](const AudioCompletion& completion) {
+        const std::lock_guard lock(mutex);
+        completions.insert(completion.identity.sequence, completion);
+        if (completion.kind == CommandKind::SeekRetained) {
+            seekMusicRunning = workerPointer->snapshot().musicRunning;
+        }
+        completedCv.notify_all();
+    });
+    workerPointer = &worker;
+
+    const auto awaitCompletion = [&](quint64 sequence) {
+        std::unique_lock lock(mutex);
+        const bool completed = completedCv.wait_for(lock, std::chrono::seconds(3), [&] {
+            return completions.contains(sequence);
+        });
+        spec.expect(completed, "device-cutoff race publishes its command completion");
+        AudioCompletion result = completions.value(sequence);
+        result.success = completed && result.success;
+        return result;
+    };
+
+    AudioCommand load;
+    load.kind = CommandKind::ReloadAssets;
+    load.identity = {0, 1, 1, 1};
+    load.payload = ReloadAssetsRequest{chartPath, true, {}};
+    spec.expect(awaitCompletion(worker.post(load).sequence).success,
+                "the cutoff race starts with a loaded music source");
+
+    WorkerPostResult seekPost;
+    WorkerPostResult cutoffPost;
+    {
+        // Hold the native wakeup boundary while the worker enters its seek.
+        const BassOutputCutoff::ResumeGuard guard(*cutoff, 2);
+        AudioCommand seek;
+        seek.kind = CommandKind::SeekRetained;
+        seek.identity = {0, 2, 1, 1};
+        seek.payload = SeekRequest{0.5, true};
+        seekPost = worker.post(std::move(seek));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+        AudioCommand pause;
+        pause.kind = CommandKind::DeviceChangePause;
+        pause.identity = {0, 3, 1, 1, 1, 1};
+        pause.payload = PauseRequest{0.5, false};
+        cutoffPost = worker.postDeviceChangePauseBarrier(std::move(pause));
+    }
+    spec.expect(seekPost.accepted && cutoffPost.accepted,
+                "the running seek and subsequent device cutoff are both accepted");
+    const auto seekResult = awaitCompletion(seekPost.sequence);
+    spec.expect(!seekResult.success && seekResult.error == CommandError::Stale && !seekMusicRunning,
+                "the cutoff retires the old seek without publishing a successful music start");
+    spec.expect(awaitCompletion(cutoffPost.sequence).success && !worker.snapshot().outputAvailable,
+                "the device barrier releases the old output after retiring the seek");
+
+    AudioCommand resume;
+    resume.kind = CommandKind::ResumeRetained;
+    resume.identity = {0, 4, 1, 2};
+    resume.payload = PositionRequest{0.75};
+    spec.expect(awaitCompletion(worker.post(std::move(resume)).sequence).success
+                    && worker.snapshot().musicRunning,
+                "explicit playback after the barrier creates a working music output");
+}
+
 void testOfflineRendererIsolation(SpecContext& spec, const QTemporaryDir& directory, const QString& chartPath,
                                   const QString& trackPath) {
     std::vector<float> pcm(kBlockFrames * 2);
@@ -659,6 +763,8 @@ int main(int argc, char** argv) {
     testHealthSamplingAcrossRates(spec, chartPath);
     testPlaybackPastMusicEnd(spec, chartPath);
     testSilentPlaybackSession(spec, chartPath);
+    testPreparedPlaybackDeviceCutoff(spec, chartPath);
+    testInFlightDeviceCutoff(spec, chartPath);
     testOfflineRendererIsolation(spec, directory, chartPath, trackPath);
     if (!testBrokenAssetRepair(spec, chartPath, trackPath)) {
         return 1;

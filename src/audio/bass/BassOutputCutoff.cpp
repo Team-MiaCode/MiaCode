@@ -15,6 +15,22 @@ qint64 monotonicNowNs() {
 
 } // namespace
 
+BassOutputCutoff::ResumeGuard::ResumeGuard(BassOutputCutoff& cutoff, quint64 generation)
+    : lock_(cutoff.mutex_), allowed_(cutoff.allowsPlayback(generation)) {}
+
+void BassOutputCutoff::setPlaybackBoundary(quint64 generation) {
+    quint64 observed = playbackBoundary_.load(std::memory_order_acquire);
+    while (observed < generation
+           && !playbackBoundary_.compare_exchange_weak(observed, generation, std::memory_order_acq_rel,
+                                                       std::memory_order_acquire)) {
+    }
+}
+
+bool BassOutputCutoff::allowsPlayback(quint64 generation) const {
+    const quint64 boundary = playbackBoundary_.load(std::memory_order_acquire);
+    return boundary == 0 || generation > boundary;
+}
+
 void BassOutputCutoff::arm(quint32 mixerHandle, int deviceIndex) {
     const std::lock_guard lock(mutex_);
     mixerHandle_ = mixerHandle;

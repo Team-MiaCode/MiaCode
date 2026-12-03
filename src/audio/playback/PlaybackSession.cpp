@@ -63,7 +63,7 @@ health::ChannelActivity toChannelActivity(DWORD bassState) {
 // --- Lifecycle & output ---
 
 PlaybackSession::PlaybackSession(OutputMode mode, std::shared_ptr<BassOutputCutoff> cutoff)
-    : cutoff_(std::move(cutoff)), outputMode_(mode) {
+    : cutoff_(cutoff ? std::move(cutoff) : std::make_shared<BassOutputCutoff>()), outputMode_(mode) {
     BassRuntime::initialize(&lastErrorCode_);
 }
 
@@ -358,7 +358,9 @@ void PlaybackSession::commitPlayback() {
         const BassMixer::Lock lock(mixer_);
         startLocked(includeCurrentOnCommit_);
     }
-    log(QStringLiteral("started"));
+    if (phase_ == Phase::Playing) {
+        log(QStringLiteral("started"));
+    }
 }
 
 void PlaybackSession::cancelPreparedPlayback() {
@@ -447,6 +449,9 @@ bool PlaybackSession::audition(const QString& kind, double gain) {
     }
 
     const BassMixer::Lock lock(mixer_);
+    if (!cutoff_->allowsPlayback(playbackGeneration_)) {
+        return false;
+    }
     auto* targetVoice = voice(soundKindFromName(kind));
     return targetVoice != nullptr && targetVoice->trigger(gain);
 }
@@ -557,8 +562,20 @@ void PlaybackSession::pruneUnusedCachedAssets() {
 }
 
 bool PlaybackSession::ensureOutput() {
+    if (!cutoff_->allowsPlayback(playbackGeneration_)) {
+        return false;
+    }
     if (mixer_.isOpen()) {
-        if (mixer_.ensureRunning()) {
+        bool running = false;
+        {
+            // Take the cutoff guard before any mixer lock, matching native pause's lock order.
+            const BassOutputCutoff::ResumeGuard guard(*cutoff_, playbackGeneration_);
+            if (!guard.isAllowed()) {
+                return false;
+            }
+            running = mixer_.ensureRunning();
+        }
+        if (running) {
             return true;
         }
         lastErrorCode_ = mixer_.errorCode();
@@ -693,6 +710,11 @@ void PlaybackSession::setPositionLocked(double second, bool preserveMusic) {
 }
 
 void PlaybackSession::startLocked(bool includeCurrent) {
+    if (!cutoff_->allowsPlayback(playbackGeneration_)) {
+        commitMonotonicNs_ = 0;
+        phase_ = Phase::Paused;
+        return;
+    }
     clock_ = {
         position_,
         playbackRate_,

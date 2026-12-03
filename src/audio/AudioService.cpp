@@ -275,6 +275,8 @@ OutputDeviceCutoff AudioService::requestDeviceChangeCutoff() {
     // Gate normal playback submissions before queuing the barrier so the next Play
     // always cold-prepares on the rebuilt output route (even if cut while paused).
     deviceCutoffActive_.store(true, std::memory_order_release);
+    const quint64 generation = advancePlaybackGeneration();
+    cutoff_->setPlaybackBoundary(generation);
 
     if (playbackWasArmed) {
         const OutputCutoffResult emergencyPause = cutoff_->pause();
@@ -288,7 +290,7 @@ OutputDeviceCutoff AudioService::requestDeviceChangeCutoff() {
 
     AudioCommand command;
     command.kind = CommandKind::DeviceChangePause;
-    command.identity.generation = advancePlaybackGeneration();
+    command.identity.generation = generation;
     command.identity.assetGeneration = assetGeneration_.load(std::memory_order_acquire);
     command.identity.transactionId = transactionId;
     command.identity.deviceSequence = deviceSequence_.fetch_add(1, std::memory_order_acq_rel) + 1;
