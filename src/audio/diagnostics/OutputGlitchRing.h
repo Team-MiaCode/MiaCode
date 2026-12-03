@@ -11,10 +11,10 @@
 // Lock-free single-producer/single-consumer ring buffer carrying
 // output_glitch::GlitchEvent from the BASS DSP callback (producer, BASS's own
 // mixing thread) to AudioThread (consumer, drained once per health
-// sample -- see BassPreviewAudioBackend::drainOutputGlitchEvents). Fixed-
+// sample -- see OutputMonitor::drain). Fixed-
 // capacity POD storage: no allocation, no locks, no exceptions on either side,
 // so pushing from the audio-callback thread cannot violate the constraints
-// documented at the top of PreviewAudioOutputGlitchProbe.h.
+// documented at the top of OutputGlitchProbe.h.
 namespace miacode::audio::output_glitch {
 
 class GlitchRing
@@ -62,7 +62,7 @@ public:
 
     // Drops any unread events and resets bookkeeping. Only safe to call when the
     // producer thread cannot be pushing concurrently -- i.e. after the DSP has
-    // been detached (see BassPreviewAudioBackend::detachOutputGlitchProbe), not
+    // been detached (see OutputMonitor::detach), not
     // from inside the DSP callback itself. The atomics here make this class
     // non-copyable/non-movable by default (see the deleted operator= this
     // method exists to stand in for), which is intentional: a torn copy while

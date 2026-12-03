@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/bass/BassDevice.h"
+#include "audio/diagnostics/OutputMonitor.h"
 #include "audio/devices/OutputDevice.h"
 
 #include <QString>
@@ -16,6 +17,8 @@ public:
     ~BassMixer();
     bool open(const QString& preferredDeviceId = {});
     bool openDecode();
+    bool isRunning() const;
+    bool ensureRunning();
     void close();
     bool valid() const { return handle_ != 0; }
     quint32 handle() const { return handle_; }
@@ -24,6 +27,7 @@ public:
     int errorCode() const { return errorCode_; }
     quint64 decodePosition() const;
     double bytesPerSecond() const { return bytesPerSecond_; }
+    void drainDiagnostics(quint64 transactionId) { monitor_.drain(transactionId); }
 
     class Lock final {
     public:
@@ -38,10 +42,12 @@ public:
 private:
     bool create(bool decode);
     BassDevice device_;
+    OutputMonitor monitor_;
     quint32 handle_ = 0;
     double bytesPerSecond_ = 0.0;
     QString deviceId_;
     int errorCode_ = 0;
+    bool decode_ = false;
 };
 
 }  // namespace miacode::audio

@@ -603,18 +603,18 @@ VideoExportResult VideoExportController::exportPreparedTask(
     );
 
     const QString mixedAudioWavPath = QDir(tempDir.path()).filePath(QStringLiteral("export_audio.wav"));
-    QString audioBackendError;
+    QString audioRenderError;
     miacode::audio::OfflineAudioRenderer audioRenderer;
     appendVideoExportLog(QStringLiteral("audio_mix_begin"), mixedAudioWavPath);
     QElapsedTimer audioMixTimer;
     audioMixTimer.start();
-    if (!audioRenderer.renderToWav(miacode::video_export::offlineMixPlan(audioRenderPlan), mixedAudioWavPath, &audioBackendError)) {
+    if (!audioRenderer.renderToWav(miacode::video_export::offlineMixPlan(audioRenderPlan), mixedAudioWavPath, &audioRenderError)) {
         result.message = QStringLiteral("Unable to generate mixed export audio track.");
-        result.details = withExportLogPath(audioBackendError);
+        result.details = withExportLogPath(audioRenderError);
         appendVideoExportLog(
             QStringLiteral("fail_audio_mix"),
             QStringLiteral("backend=%1 output=%2 error=%3")
-                .arg(QStringLiteral("bass"), mixedAudioWavPath, audioBackendError));
+                .arg(QStringLiteral("bass"), mixedAudioWavPath, audioRenderError));
         return result;
     }
     appendVideoExportLog(

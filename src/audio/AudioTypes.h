@@ -27,8 +27,7 @@ struct PausePreviewResult {
     RetainedBgmState retainedMusicState = RetainedBgmState::NoneLoaded;
 };
 
-// Collected only by AudioThread on the backend-owning thread. Backends that
-// have no native health source return this empty payload without allocating a sampler.
+// Sampled by AudioThread on the session-owning thread; unavailable fields retain their sentinels.
 struct AudioHealthSample {
     health::ChannelActivity mixerActivity = health::ChannelActivity::Unknown;
     health::ChannelActivity backgroundActivity = health::ChannelActivity::Unknown;
@@ -36,8 +35,7 @@ struct AudioHealthSample {
     double bgmRawSecond = -1.0;
     qint64 sampledAtMs = 0;
     quint64 sequence = 0;
-    // A1 (PREVIEW_AUDIO_MASTER_MIXER_STALL_REVIEW_ZH.md): identifies the continuous BGM
-    // playback segment this sample was taken during. The backend bumps this whenever the
+    // Identifies the continuous BGM playback segment. The session bumps this whenever the
     // BGM cursor is discontinuously repositioned (seek, live rate change) so two samples'
     // bgmRawSecond are only compared for an advance-rate probe when both carry the same
     // epoch -- otherwise a deliberate jump reads as a false underrun (or hides a real one).

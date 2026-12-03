@@ -321,6 +321,9 @@ void miacode::runtime::PlaybackCoordinator::tickExportIntroLeadIn()
     if (position >= 0.0) {
         // Crossed 0 -> hand off to the normal chart audition from the chart head.
         exitExportIntroRegion();
+        if (state_.audioService_ != nullptr) {
+            state_.audioService_->resetPlayback(0.0);
+        }
         startQtPreviewPlayback(0.0, true);
         return;
     }

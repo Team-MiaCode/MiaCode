@@ -3,20 +3,8 @@
 #include <QString>
 #include <QtGlobal>
 
-// Preview audio OUTPUT-buffer discontinuity probe.
-//
-// Why this exists: bass_audio_health (PreviewAudioHealth.h) aggregates over a
-// multi-second window, so a click/pop lasting a few milliseconds cannot show up
-// in its numbers.
-// This probe instead looks at the master mixer's OUTPUT waveform itself, one
-// block at a time, from a BASS DSP callback that runs on BASS's own mixing
-// thread. Everything below is a pure, stateless-per-call transform on caller-
-// supplied state, so it is covered by a spec on machines without a sound
-// device. The DSP glue that actually touches bass.h, walks the interleaved
-// float buffer, and pushes events into the lock-free ring lives in the BASS
-// backend TU (BassPreviewAudioBackend_EngineInit.cpp) because a DSP callback
-// runs on the audio thread and must not log, lock, or allocate -- see that
-// TU's comment for the exact constraints.
+// Pure output discontinuity detectors. OutputMonitor runs these per PCM block
+// and writes fixed-size events; its DSP callback cannot log, lock or allocate.
 //
 // Candidate failure modes measured by this probe:
 //  - kind=step: a sample-to-sample jump too large to be ordinary program
@@ -200,7 +188,7 @@ inline bool isLate(const LateCallbackProbe& probe, qint64 thresholdMs)
 }
 
 // One glitch event: pushed into the lock-free ring by the DSP callback (see
-// PreviewAudioOutputGlitchRing.h) and, on the worker-thread drain side, handed
+// OutputGlitchRing.h) and, on the worker-thread drain side, handed
 // straight to glitchEventPayload below. Kept as one POD shape end to end so
 // there is exactly one place that knows the field meanings.
 //
@@ -218,8 +206,8 @@ struct GlitchEvent {
 };
 
 // Formats one drained event for the audio debug log. Field naming mirrors
-// bass_status/bass_audio_health's key=value style. `sampleRateHz == 0` renders
-// mixer_pos as -1.0000 (unreadable, matches PreviewAudioHealth.h's -1 sentinel
+// bass_audio_health's key=value style. `sampleRateHz == 0` renders
+// mixer_pos as -1.0000 (unreadable, matches AudioHealth.h's -1 sentinel
 // convention) rather than dividing by zero.
 inline QString glitchEventPayload(
     quint64 transactionId,

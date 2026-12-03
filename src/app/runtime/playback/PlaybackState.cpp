@@ -750,12 +750,8 @@ void miacode::runtime::PlaybackCoordinator::pauseQtPreviewPlaybackExact(
         return;
     }
 
-    // G1 Commit 6: capture the canonical pause-second from the wall-clock master
-    // BEFORE handing pause control to the runtime. With a channel-position query no
-    // longer consulted in BassPreviewAudioBackend::authoritativeSecond
-    // (PREVIEW_AUDIO_CLOCK_ALIGNMENT_HANDOFF_ZH.md §5.3 / §6.1 step 6), the runtime's
-    // returned pauseSecond would be stale; the wall-clock value is the truth, so we
-    // overwrite the runtime's PausePreviewResult.pauseSecond with it below.
+    // Freeze the visual clock immediately. The audio session independently confirms
+    // its common mixer pause position and retains it for the next resume.
     const double wallClockPauseSecond = deviceChangePause
         ? state_.previewPendingDevicePauseWallSecond_
         : authoritativeAudioClockSecond();

@@ -22,8 +22,6 @@
 
 namespace miacode::audio {
 
-class PreviewAudioNonGuiBarrierSpecAccess;
-
 class AudioHealthSampleSchedule
 {
 public:
@@ -81,8 +79,6 @@ public:
     void shutdownAndJoin();
 
 private:
-    friend class PreviewAudioNonGuiBarrierSpecAccess;
-
     struct SessionSnapshot;
     struct RuntimeState;
 
@@ -114,20 +110,19 @@ private:
         const CommandIdentity& identity);
     void publishSessionLifecycle(
         WorkerLifecycle lifecycle,
-        const SessionSnapshot& backendSnapshot,
+        const SessionSnapshot& sessionSnapshot,
         const CommandIdentity* identity = nullptr);
     bool publishCompletion(
         const AudioCompletion& completion,
-        const SessionSnapshot* backendSnapshot = nullptr,
+        const SessionSnapshot* sessionSnapshot = nullptr,
         std::optional<WorkerLifecycle> lifecycle = std::nullopt,
         bool requireCurrentAssetGeneration = false);
     void finishCompletion(
         AudioCompletion completion,
-        const SessionSnapshot* backendSnapshot = nullptr,
+        const SessionSnapshot* sessionSnapshot = nullptr,
         std::optional<WorkerLifecycle> lifecycle = std::nullopt,
         bool requireCurrentAssetGeneration = false);
     void publishNonGuiLifecycle(WorkerLifecycle lifecycle);
-    void setNonGuiWaitEnrollmentObserverForTest(std::function<void()> observer);
     void markCompletionRetiredForNonGui(quint64 sequence);
     void rememberRetiredCompletionForNonGuiLocked(quint64 sequence);
     void retainCompletionForNonGui(const AudioCompletion& completion);
@@ -166,7 +161,6 @@ private:
     std::size_t callbacksInFlight_ = 0;
 
     std::mutex shutdownMutex_;
-    std::condition_variable stateCv_;
 
     std::mutex nonGuiBarrierMutex_;
     std::condition_variable nonGuiBarrierCv_;
@@ -176,18 +170,13 @@ private:
     std::deque<quint64> retiredNonGuiCompletionOrder_;
     WorkerLifecycle nonGuiLifecycle_ = WorkerLifecycle::Constructing;
     bool nonGuiShuttingDown_ = false;
-    std::function<void()> nonGuiWaitEnrollmentObserverForTest_;
 
     std::atomic_bool acceptingPosts_{true};
     std::atomic<quint64> nextCommandSequence_{1};
     std::atomic<quint64> latestPlaybackGeneration_{0};
     std::atomic<quint64> workerThreadId_{0};
     const std::thread::id facadeOwningThreadId_;
-    // A QThread rather than std::thread: run() constructs the QObject session
-    // here. Qt adopts a std::thread that does so, and with MinGW its adopted-
-    // thread cleanup faults once winpthreads has torn down the thread's TLS
-    // (see openAppendFile in common/DebugLog.cpp); a QThread is set up and torn
-    // down by Qt itself.
+    // Qt owns thread TLS through the final log and queued completion teardown.
     std::unique_ptr<QThread> thread_;
 };
 

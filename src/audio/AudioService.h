@@ -67,7 +67,7 @@ public:
     void setPlaybackRate(double rate);
     void changePlaybackRate(double rate, double chartSecond);
     void applyLevels(const AudioSettings& settings);
-    void configureTimeline(
+    miacode::audio::WorkerPostResult configureTimeline(
         const QVector<TimelineNoteMarker>& noteMarkers,
         double playbackRate,
         const PreviewTimingSettings& timingSettings);
@@ -82,12 +82,6 @@ public:
         double playbackRate);
     miacode::audio::WorkerPostResult commitPlayback();
     void cancelPreparedPlayback();
-    miacode::audio::WorkerPostResult applyPausedState(
-        const QVector<TimelineNoteMarker>& noteMarkers,
-        bool noteMarkersChanged,
-        double pauseSecond,
-        double playbackRate,
-        const PreviewTimingSettings& timingSettings);
     PauseSubmission requestManualPause(quint64 transactionId, double wallSecond);
     DevicePauseRequest requestDeviceChangePause(
         quint64 transactionId,

@@ -140,6 +140,7 @@ bool BassMixer::openDecode()
 }
 bool BassMixer::create(bool decode)
 {
+    decode_ = decode;
     const BassDeviceSelection selection(device_);
     if (!selection.selected()) return false;
     BassRuntime::loadCodecs();
@@ -149,18 +150,41 @@ bool BassMixer::create(bool decode)
         bytesPerSecond_ = static_cast<double>(BASS_ChannelSeconds2Bytes(handle_, 1.0));
         BASS_ChannelSetAttribute(handle_, BASS_ATTRIB_MIXER_THREADS, 4);
         if (decode || (BASS_ChannelSetAttribute(handle_, BASS_ATTRIB_BUFFER, 0.0f)
-                       && BASS_ChannelPlay(handle_, FALSE))) return true;
+                       && BASS_ChannelPlay(handle_, FALSE))) {
+            if (!decode) monitor_.attach(handle_);
+            return true;
+        }
     }
     errorCode_ = static_cast<int>(BASS_ErrorGetCode());
     close();
     return false;
 }
+bool BassMixer::isRunning() const
+{
+    return valid() && (decode_ || BASS_ChannelIsActive(handle_) == BASS_ACTIVE_PLAYING);
+}
+bool BassMixer::ensureRunning()
+{
+    if (isRunning()) return true;
+    if (!valid()) return false;
+    const BassDeviceSelection selection(device_);
+    if (!selection.selected()) return false;
+    if (BASS_ChannelIsActive(handle_) == BASS_ACTIVE_PAUSED_DEVICE && !BASS_Start()) {
+        errorCode_ = static_cast<int>(BASS_ErrorGetCode());
+        return false;
+    }
+    if (BASS_ChannelPlay(handle_, FALSE) && isRunning()) return true;
+    errorCode_ = static_cast<int>(BASS_ErrorGetCode());
+    return false;
+}
 void BassMixer::close()
 {
+    monitor_.detach();
     if (handle_) { BASS_StreamFree(handle_); handle_ = 0; }
     device_.release();
     deviceId_.clear();
     bytesPerSecond_ = 0.0;
+    decode_ = false;
 }
 quint64 BassMixer::decodePosition() const
 {

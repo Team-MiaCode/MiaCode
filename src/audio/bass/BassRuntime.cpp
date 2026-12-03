@@ -1,7 +1,5 @@
 #include "audio/bass/BassRuntime.h"
 
-#include "audio/bass/PreviewBassDefaultDevice.h"
-
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -39,7 +37,20 @@ QString platformLibraryName(const QString& name)
 
 bool BassRuntime::initialize(int* errorCode)
 {
-    return miacode::audio::disableBassDefaultDeviceEntry(errorCode);
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    static std::once_flag configured;
+    static bool success = false;
+    static int failure = BASS_OK;
+    std::call_once(configured, [] {
+        success = BASS_SetConfig(BASS_CONFIG_DEV_DEFAULT, FALSE) != FALSE;
+        if (!success) failure = static_cast<int>(BASS_ErrorGetCode());
+    });
+    if (errorCode) *errorCode = failure;
+    return success;
+#else
+    if (errorCode) *errorCode = BASS_OK;
+    return true;
+#endif
 }
 QString BassRuntime::libraryPath(const QString& libraryName)
 {
@@ -91,8 +102,19 @@ quint32 BassRuntime::createTempoStream(quint32 source, QString* error)
         if (error) *error = state.tempo.errorString();
         return 0;
     }
-    // The tempo stream owns its decoder. Its module remains loaded for the process.
-    return create(source, 0x10000 | BASS_STREAM_DECODE);
+    // The caller retains its decoder; the tempo module has process lifetime.
+    const DWORD stream = create(source, BASS_STREAM_DECODE);
+    if (!stream) return 0;
+    // Preserve the established compact40 SoundTouch window across the rebuild.
+    if (!BASS_ChannelSetAttribute(stream, 0x10013, 40.0f)
+        || !BASS_ChannelSetAttribute(stream, 0x10014, 15.0f)
+        || !BASS_ChannelSetAttribute(stream, 0x10015, 8.0f)) {
+        if (error) *error = QStringLiteral("BASS tempo window configuration failed err=%1")
+            .arg(static_cast<int>(BASS_ErrorGetCode()));
+        BASS_StreamFree(stream);
+        return 0;
+    }
+    return stream;
 }
 
 }  // namespace miacode::audio

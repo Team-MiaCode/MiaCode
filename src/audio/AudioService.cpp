@@ -134,14 +134,14 @@ void AudioService::applyLevels(const AudioSettings& settings)
     post(std::move(command));
 }
 
-void AudioService::configureTimeline(
+WorkerPostResult AudioService::configureTimeline(
     const QVector<TimelineNoteMarker>& noteMarkers,
     double playbackRate,
     const PreviewTimingSettings& timingSettings)
 {
     AudioCommand command = makeCommand(CommandKind::ConfigureTimeline);
     command.payload = TimelineRequest{noteMarkers, playbackRate, timingSettings};
-    post(std::move(command));
+    return post(std::move(command));
 }
 
 void AudioService::clearTimeline()
@@ -179,18 +179,6 @@ WorkerPostResult AudioService::commitPlayback()
 void AudioService::cancelPreparedPlayback()
 {
     post(makeCommand(CommandKind::Cancel));
-}
-
-WorkerPostResult AudioService::applyPausedState(
-    const QVector<TimelineNoteMarker>& noteMarkers,
-    bool noteMarkersChanged,
-    double pauseSecond,
-    double playbackRate,
-    const PreviewTimingSettings& timingSettings)
-{
-    AudioCommand command = makeCommand(CommandKind::ApplyPausedState);
-    command.payload = PausedStateRequest{noteMarkers, noteMarkersChanged, pauseSecond, playbackRate, timingSettings};
-    return post(std::move(command));
 }
 
 AudioService::PauseSubmission AudioService::requestManualPause(

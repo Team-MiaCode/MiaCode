@@ -130,6 +130,11 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
         if (errorMessage) *errorMessage = QStringLiteral("BASS decode device unavailable err=%1").arg(nativeError);
         return false;
     }
+    const qint64 totalFrames = qMax<qint64>(1, qCeil(plan.durationSeconds * kMixSampleRate));
+    if (totalFrames > (4294967295LL - 36) / (kMixChannels * sizeof(qint16))) {
+        if (errorMessage) *errorMessage = QStringLiteral("PCM WAV exceeds the RIFF size limit");
+        return false;
+    }
     BassRuntime::loadCodecs();
     const DWORD mixerFlags = BASS_STREAM_DECODE | BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_NOSPEAKER;
     const HSTREAM masterMixer = BASS_Mixer_StreamCreate(kMixSampleRate, kMixChannels, mixerFlags);
@@ -199,7 +204,7 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
         if (stream == 0) {
             const int bassError = static_cast<int>(BASS_ErrorGetCode());
             appendAudioLog(
-                QStringLiteral("audio_backend_source_failed"),
+                QStringLiteral("offline_source_failed"),
                 QStringLiteral("backend=%1 tag=%2 path=%3 err=%4")
                     .arg(QStringLiteral("bass"))
                     .arg(tag)
@@ -272,7 +277,7 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
                 // behaves in preview too: the voice ends once the offset passes the
                 // sample length. Skip it instead of failing the export.
                 appendAudioLog(
-                    QStringLiteral("audio_backend_source_skip"),
+                    QStringLiteral("offline_source_skip"),
                     QStringLiteral("backend=%1 tag=%2 path=%3 reason=source_start_past_end source_start=%4")
                         .arg(QStringLiteral("bass"))
                         .arg(tag)
@@ -335,7 +340,7 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
             if (!BASS_Mixer_ChannelSetEnvelope(stream, BASS_MIXER_ENV_VOL, nodes.data(),
                                                static_cast<DWORD>(nodes.size()))) {
                 appendAudioLog(
-                    QStringLiteral("audio_backend_envelope_failed"),
+                    QStringLiteral("offline_envelope_failed"),
                     QStringLiteral("backend=%1 tag=%2 err=%3")
                         .arg(QStringLiteral("bass"))
                         .arg(tag)
@@ -357,7 +362,6 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
         }
     }
 
-    const qint64 totalFrames = qMax<qint64>(1, qCeil(plan.durationSeconds * kMixSampleRate));
     Pcm16WavWriter writer;
     if (!writer.open(outputPath, kMixSampleRate, kMixChannels, totalFrames)) {
         BASS_StreamFree(masterMixer);
@@ -377,11 +381,12 @@ bool OfflineAudioRenderer::renderToWav(const OfflineMixPlan& plan, const QString
         const DWORD bytesToRead = static_cast<DWORD>(framesToRead * kMixChannels * sizeof(float));
         const DWORD bytesRead = BASS_ChannelGetData(masterMixer, buffer.data(), bytesToRead | BASS_DATA_FLOAT);
         if (bytesRead == static_cast<DWORD>(-1)) {
+            const int nativeError = static_cast<int>(BASS_ErrorGetCode());
             BASS_StreamFree(masterMixer);
             cleanupSources();
             if (errorMessage != nullptr) {
                 *errorMessage = QStringLiteral("BASS_ChannelGetData failed err=%1")
-                    .arg(static_cast<int>(BASS_ErrorGetCode()));
+                    .arg(nativeError);
             }
             return false;
         }

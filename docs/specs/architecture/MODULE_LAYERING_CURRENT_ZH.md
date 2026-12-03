@@ -15,8 +15,7 @@
 | `miacode_analysis` | `src/core/analysis` | Muri 产品代码与报告类型 `MuriTypes`、`MuriConfig`、`MuriRenderOptions`；分析流水线 `TimelineSlowRefresh` | chart |
 | `miacode_editor_core` | `src/editor` | 文本策略、补全、书签语法 | chart |
 | `miacode_scene` | `src/core/scene`、`src/core/video` | 场景数学、Preview*Config、SFX 时间线语义、`AssetPaths`；字体资源 | analysis |
-| `miacode_audio` | `src/audio` | 音频后端接口与提供者、worker、协议、设置、`QtPreviewSfxRuntime`、`WaveformCache` 与解码器接口 `AudioFileDecoder` | scene |
-| `miacode_audio_bass` | `src/audio/bass` | BASS 后端、设备租约、紧急暂停、离线解码 | audio |
+| `miacode_audio` | `src/audio` 全目录 | 唯一 BASS 音频服务、工作线程、播放会话/音效计划、设备与 codec 生命周期、波形、解码和离线混音；BASS 头文件/链接私有 | scene |
 | `miacode_timeline` | `src/timeline/model`、`src/timeline/scene` | 时间轴模型与场景数据 | analysis、audio |
 | `miacode_timeline_render` | `src/timeline/render` | QSG 图层与纹理资源 | timeline |
 | `miacode_timeline_view` | `src/timeline/view` | 视图、输入与帧呈现；QML 模块 `MiaCode.Timeline 1.0` | timeline_render、quick_presentation |
@@ -35,11 +34,11 @@
 | 端口 | 定义 | 安装方 |
 | --- | --- | --- |
 | 偏好 | `common/PreferenceProvider.h`：库读写自己的 `app.<section>`，并取得偏好目录与界面语言 | `app/runtime/settings/PreferenceDocumentProvider`；`main()` 的 GUI 路径、`runCliVideoExport`、`runCliVideoExportWorker` 各自安装 |
-| 预览音频后端 | `audio/PreviewAudioWorkerFactory.h` 的 `PreviewAudioBackendProvider`（后端工厂与紧急暂停） | `main()` 安装 `bassPreviewAudioBackendProvider()` |
-| 波形解码 | `audio/AudioFileDecoder.h`，`WaveformCacheService::setDecoder` | 播放协调器创建波形缓存时注入 `bassAudioFileDecoder()` |
+| 实时音频 | `audio/AudioService.h`：具体 BASS 服务与所属输出切断 | Session / 试听宿主创建服务；`main()` 提前初始化 `BassRuntime` |
+| 波形解码 | `audio/decode/AudioFileDecoder.h`，`WaveformCacheService::setDecoder` | 播放协调器创建波形缓存时注入 `bassAudioFileDecoder()` |
 | 导出页 | `app/services/ExportPagePort.h` | `Bootstrap` 经 `ApplicationServices::setExportPageFactory` 提供 `ExportSession` |
 
-未安装偏好提供者时读取为空、写入失败；未安装音频后端时 worker 报告工厂返回空；未注入解码器时波形没有采样。
+未安装偏好提供者时读取为空、写入失败；无输出设备时音频服务保持可执行，报告无声状态；未注入解码器时波形没有采样。
 
 ## 资源与 QML 模块
 
@@ -81,5 +80,5 @@ Qt WASM 单线程构建以同步方式加载皮肤、写入诊断日志，不启
 资源根目录在创建预览宿主前注入，已加载纹理沿用加载时的目录。
 
 独立源码配置 `MIACODE_BUILD_DEV_TOOLS=ON` 可构建和运行 `web_module_boundary_spec`，验证解析、
-分析、HUD、资源与 QML 模块。它验证最小 Web 链接闭包，音频边界由音频及 Android 规格覆盖。
+分析、HUD、资源与 QML 模块。它验证最小 Web 链接闭包，音频边界由音频及 Android 规格覆盖，具体契约见 [音频管线](../audio/CURRENT_AUDIO_PIPELINE_ZH.md)。
 实际 WASM、WebAudio、HTMLVideo 和浏览器协议由 MiaView_Web 的浏览器检查覆盖。

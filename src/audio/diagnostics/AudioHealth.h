@@ -3,28 +3,18 @@
 #include <QString>
 #include <QtGlobal>
 
-// Preview audio underrun / buffer-health policy.
-//
-// Why this exists: src/audio/ had ZERO underrun, stall, starvation or buffer-level
-// diagnostics. If the "stutter" users report under OBS/browser contention is AUDIBLE
-// rather than visual, nothing in the existing logs can see it — every other probe in the
-// repo measures the render path. The direct signal from BASS is
-// BASS_ChannelIsActive(...) == BASS_ACTIVE_STALLED, which means the channel ran out of
-// data and the mixer is idling: a textbook underrun.
-//
-// Everything BASS-specific stays in the backend TU (which owns bass.h); this header holds
-// only the pure policy — activity vocabulary, stall edge detection, sampling throttle, and
-// the payload format — so it is covered by a spec on machines without a sound device.
+// Pure audio health policy: channel activity, stall edges, sampling and log payloads.
+// Native channel queries belong to PlaybackSession; this header needs no sound device.
 namespace miacode::audio::health {
 
 // How often the periodic buffer-health line is emitted, in authoritative playback
-// seconds. Deliberately much coarser than the ~1 Hz bass_status line: buffer health is a
-// slow signal and this must never become a per-frame log. Stall EDGES bypass this and log
+// seconds. Buffer health is a slow signal and never needs a per-frame log.
+// Stall edges bypass this throttle and log
 // immediately, because an underrun that lasts less than one sampling period is exactly
 // the event we are hunting.
 inline constexpr double kHealthSampleIntervalSeconds = 5.0;
 
-// Mirrors BASS_ACTIVE_*. The mapping from BASS's DWORD lives in the backend TU so this
+// Mirrors BASS_ACTIVE_*. The mapping from BASS's DWORD lives in the BASS implementation so this
 // header never needs bass.h.
 enum class ChannelActivity {
     Unknown,
