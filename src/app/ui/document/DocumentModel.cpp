@@ -239,6 +239,7 @@ DocumentModel::DocumentModel(
     refreshUnifiedDesignerState();
     publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
     refreshDocumentState();
+    connect(workspace_, &miacode::ChartWorkspace::playbackReadOnlyChanged, this, &DocumentModel::playbackReadOnlyChanged);
     connect(workspace_, &miacode::ChartWorkspace::changed, this, [this](quint64) {
         if (suppressWorkspaceChanged_) return;
         publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
@@ -510,7 +511,7 @@ void DocumentModel::setMetadataClockCount(const QString& value)
 }
 void DocumentModel::setMetadataExtraText(const QString& value)
 {
-    if (workspace_ == nullptr || !hasDocument()) return;
+    if (workspace_ == nullptr || playbackReadOnly() || !hasDocument()) return;
     miacode::ChartWorkspaceResult result;
     if (!runWorkspaceMutation([&] {
             result = workspace_->replaceExtraFields(value, metadataClockCount());
@@ -1804,7 +1805,7 @@ int DocumentModel::chartPosition(int line, int column) const
 bool DocumentModel::applyDesignerSlots(
     const QVariantList& slotValues, bool unified, const QString& canonicalName)
 {
-    if (workspace_ == nullptr) return false;
+    if (workspace_ == nullptr || playbackReadOnly()) return false;
     QVector<QPair<int, QString>> designerValues;
     for (const QVariant& value : slotValues) {
         const QVariantMap entry = value.toMap();

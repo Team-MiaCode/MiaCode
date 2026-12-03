@@ -17,6 +17,9 @@ Item {
     property real trackPadding: 2
     property bool animateThumb: false
     property bool animationsReady: false
+    property color activeBackground: nativeMaterialActive ? Theme.chromeStateColors.selected
+        : Theme.overlayColor(Theme.darkTheme ? Theme.colors.buttonState.selected : Theme.colors.background.elevated)
+    property color activeForeground: Theme.colors.text.active
     signal tabSelected(string tabId)
 
     function suppressThumbAnimation() {
@@ -88,11 +91,7 @@ Item {
             width: root.segmentWidth
             height: Math.max(0, parent.height - 2 * root.trackPadding)
             radius: Math.max(2, root.radius - root.trackPadding)
-            color: root.nativeMaterialActive
-                ? Theme.chromeStateColors.selected
-                : Theme.overlayColor(Theme.darkTheme
-                    ? Theme.colors.buttonState.selected
-                    : Theme.colors.background.elevated)
+            color: root.activeBackground
             border.width: 1 / root.Screen.devicePixelRatio
             border.color: Theme.darkTheme ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.09)
             border.pixelAligned: false
@@ -154,7 +153,7 @@ Item {
                         font.family: Theme.uiFont
                         font.pixelSize: Theme.uiFontSize
                         font.weight: segment.selected ? Font.DemiBold : Font.Normal
-                        color: segment.selected ? Theme.colors.text.active
+                        color: segment.selected ? root.activeForeground
                              : segment.hovered ? Theme.colors.text.primary
                              : Theme.colors.text.secondary
                         horizontalAlignment: Text.AlignHCenter

@@ -1,4 +1,5 @@
 #include "core/chart/parser/SimaiParser.h"
+#include "core/chart/parser/ChartEditMapBuilder.h"
 
 #include "common/TaskCancellation.h"
 
@@ -40,6 +41,7 @@ constexpr double kTouchOnSlideThresholdSeconds = 24.0 / kJudgeTps;
 constexpr double kTimelineEpsilon = 1e-6;
 
 struct ParseState {
+    miacode::simai::ChartEditMapBuilder* editMap = nullptr;
     double bpm = kDefaultBpm;
     int beats = kDefaultBeats;
     double second = 0.0;
@@ -1778,3 +1780,12 @@ int inferSlideEndLane(const QString& token, int fallbackLane)
 #include "core/chart/parser/SimaiParser.Slide.cpp"
 #include "core/chart/parser/SimaiParser.TouchTap.cpp"
 #include "core/chart/parser/SimaiParser.Driver.cpp"
+
+QVector<QVector<QPointF>> SimaiParser::standardSlidePaths(int start, const QString& shape, int end)
+{
+    if (!miacode::slide_reference::isStandardShape(start, shape, end)) return {};
+    const auto key = QString::number(start) + shape + QString::number(end);
+    const auto geometry = lookupSlideGeometry(key, shape == "w" ? "wifi" : "slide");
+    if (!geometry) return {};
+    return shape == "w" ? geometry->wifiLanePoints : geometry->slideSegmentPoints;
+}

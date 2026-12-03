@@ -74,6 +74,9 @@ miacode_add_module(miacode_chart
         src/core/chart/document/SimaiDocument.h
         src/core/chart/document/SimaiTimingMetadata.cpp
         src/core/chart/document/SimaiTimingMetadata.h
+        src/core/chart/model/ChartEditMap.h
+        src/core/chart/parser/ChartEditMapBuilder.cpp
+        src/core/chart/parser/ChartEditMapBuilder.h
         src/core/chart/model/TimelineData.h
         src/core/chart/model/TimelineMarkerOffset.h
         src/core/chart/parser/SimaiCommentScan.cpp
@@ -158,6 +161,9 @@ miacode_add_module(miacode_editor_core
         src/editor/SimaiTextEditPolicy.h
         src/editor/TouchPadAuthoringEdit.cpp
         src/editor/TouchPadAuthoringEdit.h
+        src/editor/VisualChartEdit.cpp
+        src/editor/VisualChartSelection.cpp
+        src/editor/VisualChartEdit.h
     PUBLIC miacode_chart
 )
 endif()

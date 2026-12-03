@@ -72,6 +72,8 @@ class ChartWorkspace final : public QObject
 
 public:
     explicit ChartWorkspace(QObject* parent = nullptr);
+    bool playbackReadOnly() const { return playbackReadOnly_; }
+    void setPlaybackReadOnly(bool value);
     static constexpr int MetadataSection = -1;
 
     static ChartWorkspacePreflightResult preflightSource(
@@ -145,6 +147,7 @@ signals:
     // Every accepted state transaction emits exactly once with its resulting
     // monotonic identity. Consumers use that identity to reject stale work.
     void changed(quint64 revision);
+    void playbackReadOnlyChanged(bool readOnly);
 
 private:
     ChartWorkspaceResult reject(const QVector<ChartWorkspaceIssue>& issues = {}) const;
@@ -165,6 +168,7 @@ private:
     quint64 revision_ = 0;
     bool hasDocument_ = false;
     bool dirty_ = false;
+    bool playbackReadOnly_ = false;
     bool unifiedDesignerEnabled_ = false;
     quint64 documentOpenGeneration_ = 0;
     ChartDocumentOrigin origin_ = ChartDocumentOrigin::Local;

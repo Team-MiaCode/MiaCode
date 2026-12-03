@@ -20,6 +20,7 @@ ApplicationContext::ApplicationContext(miacode::ApplicationServices& services,
     , pages_(services.shellNotifications(), document_, services.editorPageRouterSlot(),
              services.exportPageSessionSlot(), this)
     , editor_(this)
+    , visualChartEditor_(services.workspace(), services.analysis(), this)
     , shortcuts_(this)
     , platform_(this)
     , mediaTools_(services.uiRequests(), services.jobProgress(),
@@ -34,6 +35,13 @@ ApplicationContext::ApplicationContext(miacode::ApplicationServices& services,
     , netUpload_(services.netService(), services.uiRequests(), this)
     , lifecycle_(services.editorPageRouterSlot(), this)
 {
+    const auto followPlayhead = [this] { visualChartEditor_.setPlayhead(preview_.positionSeconds()); };
+    connect(&preview_, &PreviewModel::positionChanged, this, followPlayhead);
+    connect(&visualChartEditor_, &VisualChartEditorController::seekRequested, this, [this](double second) {
+        // The authoring cursor can run past the current media while extending a chart.
+        if (second >= 0 && second <= preview_.durationSeconds()) preview_.setPositionSeconds(second);
+    });
+    followPlayhead();
     net_.setHost(&document_, &services.uiRequests());
     if (auto* netService = services.netService()) {
         netService->setDocumentSnapshotHandler([this] { return document_.documentIdentity(); });

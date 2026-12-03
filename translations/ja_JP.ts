@@ -3865,6 +3865,238 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Open playback-speed presets</source>
         <translation>再生速度プリセットを開く</translation>
     </message>
+    <message id="visual.code.show">
+        <source>Show simai code</source>
+        <translation>simai コードを表示</translation>
+    </message>
+    <message id="visual.code.hide">
+        <source>Hide simai code</source>
+        <translation>simai コードを閉じる</translation>
+    </message>
+    <message id="visual.exit">
+        <source>Classic editor</source>
+        <translation>クラシック編集に戻る</translation>
+    </message>
+    <message id="visual.playback_readonly">
+        <source>Pause preview to edit</source>
+        <translation>プレビューを一時停止して編集</translation>
+    </message>
+    <message id="visual.tracks">
+        <source>Key tracks</source>
+        <translation>レーンタイムライン</translation>
+    </message>
+    <message id="visual.rhythm">
+        <source>Rhythm and BPM</source>
+        <translation>リズムと BPM</translation>
+    </message>
+    <message id="visual.start_bpm">
+        <source>Starting BPM</source>
+        <translation>開始 BPM</translation>
+    </message>
+    <message id="visual.first">
+        <source>Offset (s)</source>
+        <translation>オフセット（秒）</translation>
+    </message>
+    <message id="visual.point_bpm">
+        <source>BPM at cursor</source>
+        <translation>現在位置の BPM</translation>
+    </message>
+    <message id="visual.set_short">
+        <source>Set</source>
+        <translation>設定</translation>
+    </message>
+    <message id="visual.set_bpm">
+        <source>Set BPM here</source>
+        <translation>ここに BPM を設定</translation>
+    </message>
+    <message id="visual.remove_bpm">
+        <source>Remove BPM here</source>
+        <translation>ここの BPM を削除</translation>
+    </message>
+    <message id="visual.subdivision">
+        <source>Subdivision</source>
+        <translation>分音</translation>
+    </message>
+    <message id="visual.view">
+        <source>Timeline</source>
+        <translation>タイムライン</translation>
+    </message>
+    <message id="visual.position">
+        <source>Bar %1 · Beat %2 · %3 BPM</source>
+        <translation>%1 小節 · %2 拍 · %3 BPM</translation>
+    </message>
+    <message id="visual.previous">
+        <source>Previous slot</source>
+        <translation>前の拍</translation>
+    </message>
+    <message id="visual.next">
+        <source>Next slot</source>
+        <translation>次の拍</translation>
+    </message>
+    <message id="visual.zoom">
+        <source>Zoom</source>
+        <translation>ズーム</translation>
+    </message>
+    <message id="visual.tools">
+        <source>Note tools</source>
+        <translation>ノーツツール</translation>
+    </message>
+    <message id="visual.pending">
+        <source>In development</source>
+        <translation>開発中</translation>
+    </message>
+    <message id="visual.selected">
+        <source>Selected note</source>
+        <translation>選択したノーツの属性</translation>
+    </message>
+    <message id="visual.defaults">
+        <source>New note defaults</source>
+        <translation>新規ノーツの既定値</translation>
+    </message>
+    <message id="visual.duration">
+        <source>Duration</source>
+        <translation>長さ</translation>
+    </message>
+    <message id="visual.place_mode">
+        <source>Place</source>
+        <translation>配置</translation>
+    </message>
+    <message id="visual.box_tool">
+        <source>Box select</source>
+        <translation>範囲選択</translation>
+    </message>
+    <message id="visual.box_copy">
+        <source>Copy</source>
+        <translation>コピー</translation>
+    </message>
+    <message id="visual.box_cut">
+        <source>Cut</source>
+        <translation>切取</translation>
+    </message>
+    <message id="visual.box_paste">
+        <source>Paste</source>
+        <translation>貼付</translation>
+    </message>
+    <message id="visual.remove_branch">
+        <source>Delete branch</source>
+        <translation>分岐を削除</translation>
+    </message>
+    <message id="visual.branch">
+        <source>Branch %1</source>
+        <translation>分岐 %1</translation>
+    </message>
+    <message id="visual.slide_properties">
+        <source>Slide properties</source>
+        <translation>スライド属性</translation>
+    </message>
+    <message id="visual.delete_slide">
+        <source>Delete entire slide</source>
+        <translation>スライド全体を削除</translation>
+    </message>
+    <message id="visual.drag_branch">
+        <source>Add branch</source>
+        <translation>分岐追加</translation>
+    </message>
+    <message id="visual.drag_extend">
+        <source>Extend chain</source>
+        <translation>区間追加</translation>
+    </message>
+    <message id="visual.segment">
+        <source>Segment %1</source>
+        <translation>区間 %1</translation>
+    </message>
+    <message id="visual.add_branch">
+        <source>+ Branch</source>
+        <translation>＋分岐</translation>
+    </message>
+    <message id="visual.extend">
+        <source>Add segment</source>
+        <translation>区間を追加</translation>
+    </message>
+    <message id="visual.shorten">
+        <source>Remove last</source>
+        <translation>末尾を削除</translation>
+    </message>
+    <message id="visual.slide_draw">
+        <source>Drag between outer keys to draw</source>
+        <translation>外周の始点から終点へドラッグ</translation>
+    </message>
+    <message id="visual.slide_shape">
+        <source>Slide shape</source>
+        <translation>スライドの形状</translation>
+    </message>
+    <message id="visual.slide_duration">
+        <source>Slide duration</source>
+        <translation>スライド時間</translation>
+    </message>
+    <message id="visual.slide_start">
+        <source>Start key</source>
+        <translation>始点レーン</translation>
+    </message>
+    <message id="visual.slide_end">
+        <source>End key</source>
+        <translation>終点レーン</translation>
+    </message>
+    <message id="visual.duration_den">
+        <source>Duration denominator</source>
+        <translation>長さの分母</translation>
+    </message>
+    <message id="visual.duration_num">
+        <source>Duration numerator</source>
+        <translation>長さの分子</translation>
+    </message>
+    <message id="visual.slide_break">
+        <source>Slide Break</source>
+        <translation>スライド軌道 BREAK</translation>
+    </message>
+    <message id="visual.slide_head_break">
+        <source>Head Break (B)</source>
+        <translation>始点 BREAK (B)</translation>
+    </message>
+    <message id="visual.slide_head_ex">
+        <source>Head Ex (X)</source>
+        <translation>始点 EX (X)</translation>
+    </message>
+    <message id="visual.firework">
+        <source>Fireworks (F)</source>
+        <translation>花火（F）</translation>
+    </message>
+    <message id="visual.break">
+        <source>Break (B)</source>
+        <translation>ブレイク（B）</translation>
+    </message>
+    <message id="visual.ex">
+        <source>Ex (X)</source>
+        <translation>Ex（X）</translation>
+    </message>
+    <message id="visual.delete">
+        <source>Delete selected note</source>
+        <translation>選択したノーツを削除</translation>
+    </message>
+    <message id="visual.deselect">
+        <source>Deselect</source>
+        <translation>選択を解除</translation>
+    </message>
+    <message id="visual.mirror_lr">
+        <source>Flip horizontally</source>
+        <translation>左右反転</translation>
+    </message>
+    <message id="visual.mirror_ud">
+        <source>Flip vertically</source>
+        <translation>上下反転</translation>
+    </message>
+    <message id="visual.transform">
+        <source>Transform selected notes</source>
+        <translation>選択したノーツを変換</translation>
+    </message>
+    <message id="editor.visual_chart.mode">
+        <source>Visual editor</source>
+        <translation>ビジュアル編集</translation>
+    </message>
+    <message id="editor.visual_chart.readonly">
+        <source>Read only</source>
+        <translation>読み取り専用</translation>
+    </message>
     <message id="qml.preview_rendering_mode">
         <source>Preview rendering mode</source>
         <translation>プレビューレンダリングモード</translation>
