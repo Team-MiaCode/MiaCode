@@ -270,6 +270,7 @@ void PreviewStageMediaHost::setChartPath(const QString& chartPath,
     const QString mediaStamp = miacode::fs::fileContentStamp(resolvedPath);
     if (normalizedChartPath == chartPath_
         && chartVideoOverridePath == chartVideoOverridePath_
+        && resolvedPath == mediaPath_
         && mediaStamp == mediaStamp_) {
         return;
     }

@@ -14,7 +14,6 @@ DecodedMonoAudio decodeFileToMono(
     int targetSampleRate);
 double probeFileDurationSeconds(const QString& path);
 
-// decodeFileToMono() behind the AudioFileDecoder interface ("bass").
 std::shared_ptr<const AudioFileDecoder> bassAudioFileDecoder();
 
 }  // namespace miacode::audio_decode
