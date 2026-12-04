@@ -72,7 +72,7 @@ already present on the machine:
 bash scripts/build/build-macos-local.sh
 ```
 
-CI packaging uses Qt 6.11.1 and the FFmpeg 8.1.2 preview SDK
+CI packaging uses Qt 6.12.0 and the FFmpeg 8.1.2 preview SDK
 before assembling the package:
 
 ```bash
@@ -81,7 +81,7 @@ bash scripts/build/build-macos-ci.sh
 
 Both entries hand the Release build and package assembly to `package-mac.sh`;
 call it directly for manual control, for example
-`QT_ROOT="$HOME/Qt/6.11.1/macos" bash scripts/build/package-mac.sh`. The CI
+`QT_ROOT="$HOME/Qt/6.12.0/macos" bash scripts/build/package-mac.sh`. The CI
 entry reads `QT_VERSION`, `QT_MODULES`, and `MIACODE_PYTHON_VENV_DIR`; the local
 entry reads `QT_ROOT` (probing `.qt/` then `$HOME/Qt/` for `QT_VERSION`),
 `BUILD_DIR`, and `MIACODE_FFMPEG_DEV_DIR`. Setting `MIACODE_PACKAGE_CHANNEL`

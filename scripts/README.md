@@ -67,14 +67,14 @@ macOS:
 bash scripts/build/build-macos-local.sh
 ```
 
-CI 出包，使用 Qt 6.11.1 与 FFmpeg 8.1.2 预览 SDK：
+CI 出包，使用 Qt 6.12.0 与 FFmpeg 8.1.2 预览 SDK：
 
 ```bash
 bash scripts/build/build-macos-ci.sh
 ```
 
 两个入口都把 Release 构建与包装配交给 `package-mac.sh`；需要手工控制时可直接
-调用它，例如 `QT_ROOT="$HOME/Qt/6.11.1/macos" bash scripts/build/package-mac.sh`。
+调用它，例如 `QT_ROOT="$HOME/Qt/6.12.0/macos" bash scripts/build/package-mac.sh`。
 CI 入口读 `QT_VERSION`、`QT_MODULES`、`MIACODE_PYTHON_VENV_DIR`；本地入口读
 `QT_ROOT`（按 `QT_VERSION` 依次探测 `.qt/` 与 `$HOME/Qt/`）、`BUILD_DIR` 与
 `MIACODE_FFMPEG_DEV_DIR`。本地构建默认使用 Nightly 渠道，设置
@@ -123,14 +123,14 @@ Spec 按领域登记于 `cmake/devtools/specs/`。
 ## ScintillaQuick 编辑器依赖
 
 `third_party/ScintillaQuick` 使用 Git submodule，固定提交
-`bfa6ae93315942b591878b0e709e1363bc07bfd6`，来源为
+`1a868e460eeb48de43ddae591876a83b316b17c5`，来源为
 [imakris/ScintillaQuick](https://github.com/imakris/ScintillaQuick)。检出仓库时执行：
 
 ```sh
 git submodule update --init --recursive
 ```
 
-子模块采用 `checkout` 策略，按主仓库记录的提交检出。此版本为编辑器接入版本；
+子模块采用 `checkout` 策略，按主仓库记录的提交检出。此版本内置 Scintilla 5.6.9，要求 Qt 6.12 或以上；
 版本升级需同步修改子模块提交和 `MIACODE_SCINTILLAQUICK_REVISION`。
 Git 工作区的 CMake 配置会校验固定提交，提交号偏离时终止配置。
 

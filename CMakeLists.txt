@@ -129,7 +129,7 @@ configure_file(
     @ONLY
 )
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Concurrent Gui GuiPrivate LinguistTools Multimedia Quick Qml QuickControls2 ShaderTools)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Concurrent Gui GuiPrivate LinguistTools Multimedia Quick Qml QuickControls2 ShaderTools)
 
 qt_policy(SET QTP0001 NEW)
 
@@ -137,10 +137,10 @@ qt_policy(SET QTP0001 NEW)
 # (qhwvideobuffer_p.h / qvideotexturehelper_p.h) that QtAVPlayer's
 # QAVVideoFrame -> QVideoFrame bridge needs. The Windows, macOS, and Linux
 # QtAVPlayer preview backends use it (see the QtAVPlayer block below).
-find_package(Qt6 6.10 REQUIRED COMPONENTS MultimediaQuickPrivate)
+find_package(Qt6 6.12 REQUIRED COMPONENTS MultimediaQuickPrivate)
 
 # Pinned ScintillaQuick sources are maintained as a Git submodule.
-set(MIACODE_SCINTILLAQUICK_REVISION "bfa6ae93315942b591878b0e709e1363bc07bfd6")
+set(MIACODE_SCINTILLAQUICK_REVISION "1a868e460eeb48de43ddae591876a83b316b17c5")
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ScintillaQuick/.git")
     if (NOT GIT_FOUND)
         message(FATAL_ERROR "Git is required to verify the pinned ScintillaQuick revision")
