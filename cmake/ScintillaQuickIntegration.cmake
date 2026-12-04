@@ -2,28 +2,6 @@
 # to the dependency's directory so CMake attaches them to its build graph.
 cmake_language(DEFER CALL qt_extract_metatypes ScintillaQuick)
 
-function(miacode_scintillaquick_local_coordinates)
-    # Scintilla paints in item-local coordinates. Window::GetPosition remains
-    # parent-relative for popup placement; GetClientPosition must start at zero
-    # when the QML editor moves below the find bar or inside another layout.
-    set(platform_source "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/scintillaquick_platqt.cpp")
-    file(READ "${platform_source}" platform_code)
-    set(original "PRectangle Window::GetClientPosition() const\n{\n    // The client position is the window position\n    return GetPosition();\n}")
-    set(replacement "PRectangle Window::GetClientPosition() const\n{\n    QQuickItem* item = resolve_window_item_for_owner(*this);\n    return item ? PRectangle(0, 0, item->width(), item->height())\n                : PRectangle(0, 0, 1000, 1000);\n}")
-    string(FIND "${platform_code}" "${original}" match)
-    if(match EQUAL -1)
-        message(FATAL_ERROR "Update the MiaCode ScintillaQuick client-coordinate patch for this dependency revision")
-    endif()
-    string(REPLACE "${original}" "${replacement}" patched_code "${platform_code}")
-    set(patched_source "${CMAKE_CURRENT_BINARY_DIR}/miacode_scintillaquick_platqt.cpp")
-    file(CONFIGURE OUTPUT "${patched_source}" CONTENT "${patched_code}" @ONLY)
-    get_target_property(sources ScintillaQuick SOURCES)
-    list(REMOVE_ITEM sources src/platform/scintillaquick_platqt.cpp)
-    set_property(TARGET ScintillaQuick PROPERTY SOURCES "${sources}")
-    target_sources(ScintillaQuick PRIVATE "${patched_source}")
-endfunction()
-cmake_language(DEFER CALL miacode_scintillaquick_local_coordinates)
-
 function(miacode_scintillaquick_surface_background)
     # Scintilla's style messages only carry RGB. Preserve the public item's
     # optional scene background colour in the captured Scene Graph primitives;
@@ -82,9 +60,30 @@ function(miacode_scintillaquick_surface_background)
         string(REPLACE "m_core->pdoc->ParaDown(${position})"
             "m_core->pdoc->LineEnd(m_core->pdoc->SciLineFromPosition(${position}))" patched_code "${patched_code}")
     endforeach()
-    string(REPLACE "m_core->pdoc->CountUTF16(0, pos)"
-        "(m_core->pdoc->IndexLineStart(line, Scintilla::LineCharacterIndexType::Utf16) + m_core->pdoc->CountUTF16(m_core->pdoc->LineStart(line), pos))"
-        patched_code "${patched_code}")
+    # Frozen preedit queries use the same logical-line boundaries as live queries.
+    string(REPLACE "core.pdoc->ParaUp(caret)"
+        "core.pdoc->LineStart(core.pdoc->SciLineFromPosition(caret))" patched_code "${patched_code}")
+    string(REPLACE "core.pdoc->ParaDown(caret)"
+        "core.pdoc->LineEnd(core.pdoc->SciLineFromPosition(caret))" patched_code "${patched_code}")
+    set(absolute_position_original [=[        case Qt::ImAbsolutePosition: {
+            return QVariant(bounded_ime_length(m_core->pdoc->CountUTF16(0, pos)));
+        }]=])
+    set(absolute_position_replacement [=[        case Qt::ImAbsolutePosition: {
+            const auto* document = m_core->pdoc;
+            Sci::Position absolute_position;
+            if (FlagSet(document->LineCharacterIndex(), Scintilla::LineCharacterIndexType::Utf16)) {
+                absolute_position = document->IndexLineStart(line, Scintilla::LineCharacterIndexType::Utf16)
+                    + document->CountUTF16(document->LineStart(line), pos);
+            } else {
+                absolute_position = document->CountUTF16(0, pos);
+            }
+            return QVariant(bounded_ime_length(absolute_position));
+        }]=])
+    string(FIND "${patched_code}" "${absolute_position_original}" match)
+    if(match EQUAL -1)
+        message(FATAL_ERROR "Update the MiaCode ScintillaQuick IME position patch for this dependency revision")
+    endif()
+    string(REPLACE "${absolute_position_original}" "${absolute_position_replacement}" patched_code "${patched_code}")
     # IMEs can deliver several characters in one key event on any platform.
     # InsertCharacter decodes exactly one Unicode scalar for its notification.
     set(key_input_original [=[            QByteArray utext = m_core->BytesForDocument(text);
@@ -126,6 +125,10 @@ void ScintillaQuick_item::updatePolish()
 
 void ScintillaQuick_item::captureFrame()
 {]=])
+    string(FIND "${patched_code}" "${layout_original}" match)
+    if(match EQUAL -1)
+        message(FATAL_ERROR "Update the MiaCode ScintillaQuick layout preparation patch for this dependency revision")
+    endif()
     string(REPLACE "${layout_original}" "${layout_replacement}" patched_code "${patched_code}")
     string(REPLACE "    m_core->process_idle_work();\n\n    if (!m_render_data->static_content_dirty"
         "    if (!m_render_data->static_content_dirty" patched_code "${patched_code}")
@@ -143,15 +146,11 @@ void ScintillaQuick_item::captureFrame()
     file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/scintillaquick_core.h" CONTENT "${core_header}" @ONLY)
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/core/scintillaquick_core.cpp" core_code)
     set(display_layout_original [=[    return modified;
-}
-
-void ScintillaQuick_core::CopyToModeClipboard]=])
+}]=])
     set(display_layout_replacement [=[    // Display-row heights may change while the total scroll range stays equal.
     emit displayLayoutChanged();
     return modified;
-}
-
-void ScintillaQuick_core::CopyToModeClipboard]=])
+}]=])
     string(FIND "${core_code}" "${display_layout_original}" match)
     if(match EQUAL -1)
         message(FATAL_ERROR "Update the MiaCode ScintillaQuick display-layout patch for this dependency revision")

@@ -38,21 +38,21 @@ jobs:
             runner: windows-2022
             toolchain: msvc
             build: build-msvc
-            qt: .qt/6.11.1/msvc2022_64
+            qt: .qt/6.12.0/msvc2022_64
             media: third_party/ffmpeg/windows/win64
             version: ffmpeg7.1
           - platform: windows-arm64
             runner: windows-11-arm
             toolchain: msvc-arm64
             build: build-msvc-arm64
-            qt: .qt/6.11.1/msvc2022_arm64
+            qt: .qt/6.12.0/msvc2022_arm64
             media: third_party/ffmpeg/windows/winarm64
             version: ffmpeg8.1.2
           - platform: macos-arm64
             runner: macos-15
             toolchain: apple-clang
             build: build-macos
-            qt: .qt/6.11.1
+            qt: .qt/6.12.0
             media: third_party/ffmpeg/macos
             version: ffmpeg8.1.2
     defaults:
@@ -127,7 +127,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ matrix.qt }}
-          key: platform-v1-qt-${{ matrix.platform }}-6.11.1-${{ steps.keys.outputs.recipe }}
+          key: platform-v1-qt-${{ matrix.platform }}-6.12.0-${{ steps.keys.outputs.recipe }}
           restore-keys: platform-v1-qt-${{ matrix.platform }}-
 
       - name: Restore FFmpeg
@@ -180,7 +180,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ matrix.qt }}
-          key: platform-v1-qt-${{ matrix.platform }}-6.11.1-${{ steps.keys.outputs.recipe }}
+          key: platform-v1-qt-${{ matrix.platform }}-6.12.0-${{ steps.keys.outputs.recipe }}
 
       - name: Save FFmpeg
         if: steps.deps.outcome == 'success' && steps.media-cache.outputs.cache-hit != 'true'
