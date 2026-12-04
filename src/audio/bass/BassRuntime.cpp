@@ -51,7 +51,7 @@ HPLUGIN loadCodecPlugin(const QString& pluginName, bool allowSystemFallback) {
 
     if (QFileInfo::exists(path)) {
 #ifdef Q_OS_WIN
-        plugin = BASS_PluginLoad(path.utf16(), BASS_UNICODE);
+        plugin = BASS_PluginLoad(path.toStdWString().c_str(), BASS_UNICODE);
 #else
         const QByteArray encodedPath = QFile::encodeName(path);
         plugin = BASS_PluginLoad(encodedPath.constData(), 0);
