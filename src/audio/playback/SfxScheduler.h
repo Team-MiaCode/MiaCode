@@ -47,7 +47,7 @@ private:
         quint32 syncHandle = 0;
     };
 
-    static void CALLBACK handlePositionSync(quint32 sync, quint32 channel, quint32 data, void* userData);
+    static void CALLBACK handlePositionSync(HSYNC sync, DWORD channel, DWORD data, void* userData);
     bool executeActions(const SyncEntry& entry);
     bool executeAction(const ScheduledVoiceAction& action);
 

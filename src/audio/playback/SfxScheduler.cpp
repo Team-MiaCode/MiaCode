@@ -121,7 +121,7 @@ bool SfxScheduler::executeAction(const ScheduledVoiceAction& action) {
     return succeeded;
 }
 
-void CALLBACK SfxScheduler::handlePositionSync(quint32, quint32, quint32, void* userData) {
+void CALLBACK SfxScheduler::handlePositionSync(HSYNC, DWORD, DWORD, void* userData) {
     auto* entry = static_cast<SyncEntry*>(userData);
     entry->owner->executeActions(*entry);
 }
