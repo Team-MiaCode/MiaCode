@@ -134,6 +134,8 @@ git submodule update --init --recursive
 版本升级需同步修改子模块提交和 `MIACODE_SCINTILLAQUICK_REVISION`。
 Git 工作区的 CMake 配置会校验固定提交，提交号偏离时终止配置。
 
+自 2.2.0 起子模块与 Qt 6.12 同步升级。已有环境拉取更新后，执行 `git submodule update --init --recursive`、升级 Qt 6.12 并更新本地 `QT_ROOT`/`Qt6_DIR`/`CMAKE_PREFIX_PATH`，删除旧构建目录后重新配置编译。
+
 顶层 CMake 通过 `add_subdirectory` 和 `ScintillaQuick::ScintillaQuick` 集成。
 依赖的示例、基准和测试构建开关关闭；应用使用 `MiaCode.UI` 中的
 `ScintillaEditor` 类型。BSD-2-Clause 许可及 Scintilla 许可随依赖保留。
