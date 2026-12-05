@@ -157,11 +157,16 @@ Supports online preview, PV downloads, and batch upload of local charts after si
 
 ### Requirements
 
-- CMake 3.21+
-- C++20 compiler
+- Git, CMake 3.21+, C++20 compiler
 - Qt 6.12+ with Qt Quick, Quick Controls 2, Multimedia, Shader Tools, Linguist Tools, and Gui and Multimedia private development headers
 
-See [scripts/README_EN.md](scripts/README_EN.md) for packaging details.
+Sync Git submodules after cloning or pulling:
+
+```bash
+git submodule update --init --recursive
+```
+
+Starting with 2.2.0, `third_party/ScintillaQuick` is upgraded and Qt 6.12+ is required. Existing checkouts should sync submodules, upgrade Qt and local path settings, and delete old build directories before reconfiguring. See [scripts/README_EN.md](scripts/README_EN.md) for details.
 
 ### Windows
 

@@ -115,3 +115,13 @@ discover or copy Homebrew.
 - `assets/match_outline_canvas_ratio.py`: expands transparent outline PNG canvases by the fixed 980:1080 ratio without scaling the visible pixels.
 - `gen_skin_mine_sprites.py`: generates `_mine.png` sprites from normal skin sprites using the MajMine luminance grayscale transform.
 - `assets/build_skin_tool_exes.ps1`: packages the outline and mine sprite helpers as standalone Windows executables under `dist/skin-tools-win64`.
+
+## ScintillaQuick Editor Dependency
+
+`third_party/ScintillaQuick` is a Git submodule pinned to `1a868e460eeb48de43ddae591876a83b316b17c5` ([imakris/ScintillaQuick](https://github.com/imakris/ScintillaQuick), Scintilla 5.6.9, requires Qt 6.12+). Sync after checkout or pull:
+
+```sh
+git submodule update --init --recursive
+```
+
+CMake verifies `MIACODE_SCINTILLAQUICK_REVISION` in Git worktrees and aborts if it diverges. When upgrading an existing checkout to 2.2.0+, sync submodules, upgrade Qt to 6.12 and update local `QT_ROOT`/`Qt6_DIR`/`CMAKE_PREFIX_PATH`, then remove old build directories before reconfiguring.

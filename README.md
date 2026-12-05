@@ -157,11 +157,16 @@ Linux 用户可[从源码构建](#构建)。
 
 ### 依赖
 
-- CMake 3.21+
-- C++20 编译器
+- Git、CMake 3.21+、C++20 编译器
 - Qt 6.12+，包含 Qt Quick、Quick Controls 2、Multimedia、Shader Tools、Linguist Tools，以及 Gui 与 Multimedia 私有开发头文件
 
-更详细的打包说明见 [scripts/README.md](scripts/README.md)。
+拉取仓库或切换版本后同步子模块：
+
+```bash
+git submodule update --init --recursive
+```
+
+自 2.2.0 起，`third_party/ScintillaQuick` 升级且最低 Qt 要求提升至 6.12。已有环境拉取更新后，同步子模块、升级 Qt 并更新本地路径配置，删除原有构建目录后重新配置编译。详细说明见 [scripts/README.md](scripts/README.md)。
 
 ### Windows
 
