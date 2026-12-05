@@ -4093,6 +4093,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Transform selected notes</source>
         <translation>選択したノーツを変換</translation>
     </message>
+    <message id="visual.inspector">
+        <source>Inspector</source>
+        <translation>インスペクター</translation>
+    </message>
+    <message id="visual.return_playhead">
+        <source>Back to playhead</source>
+        <translation>判定線へ戻る</translation>
+    </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>ビジュアル編集</translation>

@@ -19,6 +19,44 @@ Item {
         return controller?.targetCenter(field, key, pad) ?? Qt.point(0, 0)
     }
 
+    // Crisp vector 5-pointed star icon (zero font glyph dependency)
+    component StarIcon: Canvas {
+        id: starCanvas
+        property color fillColor: root.accent
+        property color strokeColor: "#142a30"
+        property real strokeWidth: 1.5
+        onFillColorChanged: requestPaint()
+        onStrokeColorChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            const cx = width / 2, cy = height / 2
+            const outerR = Math.min(width, height) * 0.44
+            const innerR = outerR * 0.42
+            if (outerR <= 1) return
+            ctx.beginPath()
+            for (let i = 0; i < 10; ++i) {
+                const angle = -Math.PI / 2 + i * Math.PI / 5
+                const r = (i % 2 === 0) ? outerR : innerR
+                const px = cx + r * Math.cos(angle)
+                const py = cy + r * Math.sin(angle)
+                if (i === 0) ctx.moveTo(px, py)
+                else ctx.lineTo(px, py)
+            }
+            ctx.closePath()
+            ctx.fillStyle = starCanvas.fillColor
+            ctx.fill()
+            if (starCanvas.strokeWidth > 0) {
+                ctx.lineJoin = "round"
+                ctx.lineWidth = starCanvas.strokeWidth
+                ctx.strokeStyle = starCanvas.strokeColor
+                ctx.stroke()
+            }
+        }
+    }
+
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
     readonly property string hoverPad: touchTool && pointer.containsMouse
         ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
@@ -28,21 +66,79 @@ Item {
             for (let lane = 1; lane <= 8; ++lane) pads.push(ring + lane)
         return pads
     }
+
+    // Subtle concentric radar guide rings for the 33-sensor touch layout
+    Canvas {
+        id: touchRadarGuides
+        anchors.fill: parent
+        visible: root.touchTool && root.field.width > 0
+        readonly property rect field: root.field
+        onFieldChanged: requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            if (field.width <= 0) return
+            const cx = field.x + field.width / 2
+            const cy = field.y + field.height / 2
+            const b1 = root.center(9, "B1")
+            const e1 = root.center(9, "E1")
+            const a1 = root.center(9, "A1")
+            const rB = Math.hypot(b1.x - cx, b1.y - cy)
+            const rE = Math.hypot(e1.x - cx, e1.y - cy)
+            const rOuter = Math.hypot(a1.x - cx, a1.y - cy) * 1.06
+
+            ctx.save()
+            ctx.strokeStyle = "#2d4c5c"
+            ctx.lineWidth = 1
+            ctx.globalAlpha = 0.42
+            for (const r of [rB, rE]) {
+                if (r > 4) {
+                    ctx.beginPath()
+                    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                    ctx.stroke()
+                }
+            }
+            ctx.globalAlpha = 0.24
+            for (let i = 0; i < 8; ++i) {
+                const angle = i * Math.PI / 4
+                ctx.beginPath()
+                ctx.moveTo(cx + rB * 0.58 * Math.cos(angle), cy + rB * 0.58 * Math.sin(angle))
+                ctx.lineTo(cx + rOuter * Math.cos(angle), cy + rOuter * Math.sin(angle))
+                ctx.stroke()
+            }
+            ctx.restore()
+        }
+    }
+
     Repeater {
         model: root.touchTool ? root.sensors : []
         delegate: Text {
             required property string modelData
             readonly property point at: root.center(9, modelData)
+            readonly property bool hovered: root.hoverPad === modelData
+            readonly property bool occupied: root.slotNotes.some(n => {
+                const id = n.sensorId || n.touchPad || ""
+                return id === modelData || (modelData === "C" && id.startsWith("C"))
+            })
+            readonly property string zone: modelData[0]
             x: at.x - width / 2
             y: at.y - height / 2
+            visible: !occupied || hovered
             text: modelData
-            color: root.ink
-            opacity: root.hoverPad === modelData ? 1 : 0.68
+            color: hovered ? "#ffffff"
+                : zone === "C" ? "#ffe49e"
+                : zone === "A" ? "#dcf4ff"
+                : zone === "B" ? "#a6ece0"
+                : "#b4c2cf"
+            opacity: hovered ? 1 : 0.76
+            font.bold: hovered || zone === "C"
             style: Text.Outline
-            styleColor: "#22373b"
-            font.pixelSize: root.badgeSize * 0.42
+            styleColor: "#16262c"
+            font.pixelSize: root.badgeSize * (hovered ? 0.46 : 0.40)
         }
     }
+
     Canvas {
         id: sensorHighlight
         anchors.fill: parent
@@ -72,7 +168,7 @@ Item {
                 else ctx.moveTo(center.x + lo * dx, center.y + lo * dy)
             }
             ctx.closePath()
-            ctx.fillStyle = "#5471e1cf"
+            ctx.fillStyle = "#4871e1cf"
             ctx.strokeStyle = root.accent
             ctx.lineWidth = 2
             ctx.fill()
@@ -142,7 +238,7 @@ Item {
             ctx.lineJoin = "round"
             ctx.lineCap = "round"
             ctx.strokeStyle = drawing ? "#7be9dd" : "#9adfff"
-            ctx.globalAlpha = drawing ? 0.68 : 0.86
+            ctx.globalAlpha = drawing ? 0.68 : 0.88
             ctx.lineWidth = Math.max(3, root.badgeSize * 0.18)
             const all = []
             for (const collection of [siblings, paths, focusPaths])
@@ -150,8 +246,8 @@ Item {
             for (let index = 0; index < all.length; ++index) {
                 const path = all[index]
                 const focused = index >= siblings.length + paths.length
-                ctx.globalAlpha = index < siblings.length ? 0.30 : focused ? 1 : focusPaths.length ? 0.50 : drawing ? 0.68 : 0.86
-                if (focused) ctx.strokeStyle = "#fff3a8"
+                ctx.globalAlpha = index < siblings.length ? 0.34 : focused ? 1 : focusPaths.length ? 0.52 : drawing ? 0.72 : 0.88
+                ctx.strokeStyle = index < siblings.length ? "#6ea8c4" : focused ? "#fff3a8" : drawing ? "#7be9dd" : "#9adfff"
                 if (!path.length) continue
                 ctx.beginPath()
                 ctx.moveTo(path[0].x, path[0].y)
@@ -174,22 +270,38 @@ Item {
                           : Qt.point(p.x + offset, p.y)
     }
 
+    // Passive 1..8 ring key indicators: hide cleanly when an active slide anchor or note badge sits on that key
     Repeater {
         model: root.controller?.mapReady && !root.touchTool ? 8 : 0
         delegate: Rectangle {
             required property int index
-            readonly property point at: root.center(index + 1, "")
+            readonly property int keyNumber: index + 1
+            readonly property point at: root.center(keyNumber, "")
+            readonly property bool coveredByAnchor: (root.pendingSlide && root.controller?.placementStartKey === keyNumber)
+                || (!!root.selectedSlide && !slidePreview.drawing
+                    && (root.selectedSlide.key === keyNumber
+                        || (root.selectedSlide.endKey === keyNumber && root.selectedSlide.key !== root.selectedSlide.endKey)))
+            readonly property bool coveredByNote: root.slotNotes.some(n => !n.touchPad && n.key === keyNumber
+                && !(root.selectedSlide && !slidePreview.drawing && n.groupFirst === root.selectedSlide.groupFirst))
             x: at.x - width / 2
             y: at.y - height / 2
-            width: root.badgeSize
+            width: root.badgeSize * 0.92
             height: width
             radius: width / 2
-            color: "#8022313a"
-            border.color: "#98dae4ea"
-            Text { anchors.centerIn: parent; text: parent.index + 1; color: root.ink; font.pixelSize: root.badgeSize * 0.47 }
+            opacity: coveredByAnchor || coveredByNote ? 0 : 0.84
+            color: "#661b2832"
+            border.width: 1
+            border.color: "#78c8d6e2"
+            Text {
+                anchors.centerIn: parent
+                text: String(parent.keyNumber)
+                color: root.ink
+                font.pixelSize: root.badgeSize * 0.44
+            }
         }
     }
 
+    // Active slot note halo badges: translucent center lets native preview sprites show through
     Repeater {
         id: markers
         model: root.slotNotes
@@ -199,20 +311,37 @@ Item {
             required property var modelData
             readonly property point at: root.noteCenter(index)
             readonly property bool selected: root.controller?.selectedNote === modelData.noteId
+            readonly property bool representedBySlideAnchor: !!root.selectedSlide && !slidePreview.drawing
+                && modelData.groupFirst === root.selectedSlide.groupFirst
             x: at.x - width / 2
             y: at.y - height / 2
             width: root.badgeSize
             height: width
-            radius: modelData.editable ? width / 2 : width * 0.2
-            color: modelData.editable ? "#184943" : "#363d45"
-            border.width: selected ? 3 : 1
-            border.color: selected ? root.ink : modelData.editable ? root.accent : root.muted
+            opacity: representedBySlideAnchor ? 0 : 1
+            radius: modelData.editable ? width / 2 : width * 0.22
+            color: selected ? "#581f5c54" : modelData.editable ? "#38184943" : "#44363d45"
+            border.width: selected ? 2.5 : 1.5
+            border.color: selected ? "#ffffff" : modelData.editable ? root.accent : root.muted
+
+            Rectangle {
+                visible: badge.selected
+                anchors.fill: parent
+                anchors.margins: -3
+                radius: badge.modelData.editable ? width / 2 : width * 0.24
+                color: "transparent"
+                border.width: 1.5
+                border.color: root.accent
+                opacity: 0.85
+            }
+
             Text {
                 anchors.centerIn: parent
                 text: badge.modelData.sensorId || (badge.modelData.key || "?")
-                color: root.ink
+                color: "#ffffff"
+                style: Text.Outline
+                styleColor: "#102226"
                 font.bold: true
-                font.pixelSize: root.badgeSize * 0.46
+                font.pixelSize: root.badgeSize * 0.44
             }
         }
     }
@@ -225,22 +354,25 @@ Item {
         width: root.badgeSize * 1.2
         height: width
         radius: width / 2
-        color: "#6871e1cf"
+        color: "#4d71e1cf"
         border.width: 2
         border.color: root.accent
     }
 
-    Text {
+    Item {
         objectName: "visualSlideStartAnchor"
         visible: root.pendingSlide
         readonly property point at: root.center(root.controller?.placementStartKey || 1, "")
+        width: root.badgeSize * 1.32
+        height: width
         x: at.x - width / 2
         y: at.y - height / 2
-        text: "★"
-        color: root.accent
-        style: Text.Outline
-        styleColor: "#183942"
-        font.pixelSize: root.badgeSize * 1.35
+        StarIcon {
+            anchors.fill: parent
+            fillColor: root.accent
+            strokeColor: "#14333b"
+            strokeWidth: 2
+        }
     }
 
     component SlideAnchor: Rectangle {
@@ -264,15 +396,27 @@ Item {
         width: root.badgeSize * 1.12
         height: width
         radius: width / 2
-        color: tail ? "#214b60" : "#32554f"
+        color: tail ? "#cc1e4156" : "#cc234a45"
         border.width: hovered ? 3 : 2
         border.color: tail ? "#ffd979" : root.accent
-        Text {
+
+        StarIcon {
+            visible: !anchor.tail
             anchors.centerIn: parent
-            text: anchor.tail ? String(root.selectedSlide?.endKey ?? "") : "★"
-            color: anchor.border.color
+            width: parent.width * 0.72
+            height: width
+            fillColor: root.accent
+            strokeColor: "#102826"
+            strokeWidth: 1.2
+        }
+
+        Text {
+            visible: anchor.tail
+            anchors.centerIn: parent
+            text: String(root.selectedSlide?.endKey ?? "")
+            color: "#ffd979"
             font.bold: true
-            font.pixelSize: root.badgeSize * 0.56
+            font.pixelSize: root.badgeSize * 0.52
         }
         ToolTip.visible: visible && draggable && hovered && pointer.enabled && !pointer.pressed
         ToolTip.delay: 500

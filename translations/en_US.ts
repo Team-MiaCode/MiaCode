@@ -4093,6 +4093,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Transform selected notes</source>
         <translation>Transform selected notes</translation>
     </message>
+    <message id="visual.inspector">
+        <source>Inspector</source>
+        <translation>Inspector</translation>
+    </message>
+    <message id="visual.return_playhead">
+        <source>Back to playhead</source>
+        <translation>Back to playhead</translation>
+    </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>Visual editor</translation>

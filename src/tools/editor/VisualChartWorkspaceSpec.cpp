@@ -18,6 +18,7 @@
 #include <QQuickItemGrabResult>
 #include <QSignalSpy>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <QTest>
@@ -2593,6 +2594,182 @@ private slots:
         const auto padded = bridge.waveformPeaks(-0.25, 1.25, 6);
         QCOMPARE(padded.first().toDouble(), 0.0);
         QCOMPARE(padded.last().toDouble(), 0.0);
+    }
+
+    void workspaceSplittersAndPositionHeader()
+    {
+        timeline::model::Model parser;
+        QVERIFY(parser.rebuildFromText("(136){8}1^4-7[8:1]*-5[8:1],2,3,4,", 0.5));
+        QVERIFY(workspace.openSource("&first=0.5\n&inote_5=(136){8}1^4-7[8:1]*-5[8:1],2,3,4,", {}, 5).accepted);
+        controller.setPlayhead(0.5);
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.mapReady());
+
+        timeline::view::State bridge;
+        bridge.setTimelineData(parser.snapshot());
+
+        QQmlComponent prefComp(&engine);
+        prefComp.setData(
+            "import QtQuick\nimport MiaCode.UI\nQtObject {\n"
+            "    property bool darkTheme: true\n"
+            "    property string activeThemeToken: 'dark'\n"
+            "    property string uiFontFamily: ''\n"
+            "    property int fontSize: 13\n"
+            "    property int uiScalePercent: 100\n"
+            "    property bool blurMaterialsEnabled: true\n"
+            "    property bool animationsEnabled: false\n"
+            "    property int editorBlockSpacing: 0\n"
+            "    property font codeFont: Qt.font({family: 'monospace', pixelSize: 13})\n"
+            "    Component.onCompleted: Theme.preferences = this\n"
+            "}\n", {});
+        std::unique_ptr<QObject> prefs(prefComp.create());
+        QVERIFY2(prefs, qPrintable(prefComp.errorString()));
+        const auto resetPrefs = qScopeGuard([&] {
+            QQmlComponent clearComp(&engine);
+            clearComp.setData("import QtQuick\nimport MiaCode.UI\nQtObject { Component.onCompleted: Theme.preferences = null }", {});
+            std::unique_ptr<QObject>(clearComp.create());
+        });
+
+        auto window = createWindow();
+        QVERIFY(window);
+        window->resize(1200, 800);
+        auto area = surface("VisualChartWorkspace", {
+            {"timeline", QVariant::fromValue(&bridge)},
+            {"width", 1200}, {"height", 800}, {"subdivision", 8}
+        });
+        QVERIFY(area);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+
+        auto* mainSplit = findItem(area.get(), "visualMainSplit");
+        auto* columnsSplit = findItem(area.get(), "visualColumnsSplit");
+        auto* tracksPane = findItem(area.get(), "visualTracksPane");
+        auto* toolsPane = findItem(area.get(), "visualToolsPane");
+        auto* badge = findItem(area.get(), "visualPositionBadge");
+        QVERIFY(mainSplit && columnsSplit && tracksPane && toolsPane && badge);
+        QVERIFY(badge->isVisible());
+        QVERIFY(area->property("positionText").toString().contains("136"));
+
+        // Stepping grid updates live position text; playbackReadOnly switches badge state.
+        controller.seekGrid(0.5 + 60.0 / 136.0);
+        QVERIFY(area->property("positionText").toString().contains("2"));
+        workspace.setPlaybackReadOnly(true);
+        QVERIFY(badge->isVisible());
+        workspace.setPlaybackReadOnly(false);
+
+        // Drag horizontal splitter between tracksPane and toolsPane to resize columns.
+        const qreal beforeTracksWidth = tracksPane->width();
+        const QPoint dividerPos = tracksPane->mapToScene(QPointF(tracksPane->width(), tracksPane->height() / 2)).toPoint();
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, dividerPos);
+        QTest::mouseMove(window.get(), dividerPos + QPoint(60, 0));
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, dividerPos + QPoint(60, 0));
+        QTRY_VERIFY(tracksPane->width() > beforeTracksWidth + 40);
+
+        // Open code drawer and verify vertical SplitView resizes codeHost.
+        area->setProperty("codeOpen", true);
+        auto* codeHost = findItem(area.get(), "visualCodeHost");
+        QVERIFY(codeHost);
+        QTRY_VERIFY(codeHost->isVisible() && codeHost->height() >= 120);
+        const qreal beforeCodeHeight = codeHost->height();
+        const QPoint vDivider = codeHost->mapToScene(QPointF(codeHost->width() / 2, 0)).toPoint();
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, vDivider);
+        QTest::mouseMove(window.get(), vDivider - QPoint(0, 50));
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, vDivider - QPoint(0, 50));
+        QTRY_VERIFY(codeHost->height() > beforeCodeHeight + 30);
+
+        // Theme switching updates panelColors while keeping stageColors dark for track sprites.
+        const QColor darkStage = area->property("stageColors").toMap().value("background").toMap().value("surface").value<QColor>();
+        prefs->setProperty("activeThemeToken", "light");
+        prefs->setProperty("darkTheme", false);
+        const QColor lightPanel = area->property("panelColors").toMap().value("background").toMap().value("panel").value<QColor>();
+        const QColor lightStage = area->property("stageColors").toMap().value("background").toMap().value("surface").value<QColor>();
+        QVERIFY(lightPanel.lightnessF() > 0.8);
+        QCOMPARE(lightStage, darkStage);
+
+        // Box delete button keeps concise label without losing full accessible description.
+        controller.setBoxSelectionMode(true);
+        auto* boxDelete = findItem(area.get(), "visualBox_delete");
+        QVERIFY(boxDelete && boxDelete->isVisible());
+        QCOMPARE(boxDelete->property("text").toString(), qtTrId("metadata.delete"));
+    }
+
+    void returnToPlayheadPill()
+    {
+        document.setChartText("(120){4}1,2,3,4,5,6,7,8,1,2,3,4,");
+        QTRY_VERIFY(controller.mapReady());
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {
+            {"timeline", QVariant::fromValue(&timeline)},
+            {"pixelsPerSecond", 140}, {"width", 360}, {"height", 360},
+            {"transportEnd", 10.0}, {"ink", "white"}, {"muted", "gray"},
+            {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}
+        });
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(360, 360);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+
+        auto* pill = findItem(tracks.get(), "visualReturnToPlayhead");
+        QVERIFY(pill && !pill->isVisible());
+
+        // Panning far ahead hides playhead below the viewport and shows downward return pill.
+        QVERIFY(QMetaObject::invokeMethod(tracks.get(), "panTo", Q_ARG(QVariant, 5.5)));
+        QTRY_VERIFY(pill->isVisible());
+        QVERIFY(tracks->property("playheadBelow").toBool());
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, pill->mapToScene(pill->boundingRect().center()).toPoint());
+        QTRY_VERIFY(!pill->isVisible());
+        QCOMPARE(tracks->property("anchor").toDouble(), controller.playheadSecond());
+
+        // Seeking ahead and panning back behind the playhead shows upward return pill.
+        controller.seekGrid(5.25);
+        QVERIFY(QMetaObject::invokeMethod(tracks.get(), "panTo", Q_ARG(QVariant, 1.25)));
+        QTRY_VERIFY(pill->isVisible());
+        QVERIFY(!tracks->property("playheadBelow").toBool());
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, pill->mapToScene(pill->boundingRect().center()).toPoint());
+        QTRY_VERIFY(!pill->isVisible());
+        QCOMPARE(tracks->property("anchor").toDouble(), 5.25);
+    }
+
+    void discOverlayDeClutterAndStarAnchors()
+    {
+        document.setChartText("(120){4}1^4-7[8:1]*-5[8:1]/8,C1/B2,");
+        QTRY_COMPARE(controller.notes().size(), 3);
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        QCOMPARE(controller.selectedNote(), 0);
+
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        window->resize(420, 420);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+
+        auto* headAnchor = findItem(disc.get(), "visualDiscHeadAnchor");
+        auto* tailAnchor = findItem(disc.get(), "visualDiscTailAnchor");
+        QVERIFY(headAnchor && headAnchor->isVisible() && tailAnchor && tailAnchor->isVisible());
+
+        // Vector star anchor renders crisp non-empty pixels without relying on system font glyphs.
+        auto starCapture = headAnchor->grabToImage(QSize(64, 64));
+        QVERIFY(starCapture);
+        QTRY_VERIFY(!starCapture->image().isNull());
+        const QRect starBounds = visiblePixels(starCapture->image());
+        QVERIFY(starBounds.width() >= 36 && starBounds.height() >= 36);
+
+        // Touch mode on C1 slot hides the redundant "C" background label so C1 stays legible.
+        controller.setTool("touch");
+        controller.seekSlot(1);
+        QTRY_COMPARE(controller.slotId(), 1);
+        int visibleCenterSensorLabels = 0;
+        for (auto* child : disc->childItems()) {
+            if (child->isVisible() && child->property("text").toString() == QStringLiteral("C"))
+                ++visibleCenterSensorLabels;
+        }
+        QCOMPARE(visibleCenterSensorLabels, 0);
     }
 };
 

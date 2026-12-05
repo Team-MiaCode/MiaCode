@@ -4093,6 +4093,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Transform selected notes</source>
         <translation>变换选中音符</translation>
     </message>
+    <message id="visual.inspector">
+        <source>Inspector</source>
+        <translation>制谱面板</translation>
+    </message>
+    <message id="visual.return_playhead">
+        <source>Back to playhead</source>
+        <translation>回到红线</translation>
+    </message>
     <message id="editor.visual_chart.mode">
         <source>Visual editor</source>
         <translation>可视化制谱</translation>

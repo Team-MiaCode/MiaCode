@@ -125,6 +125,9 @@ QtObject {
         const resolutionScale = Math.max(1, uiScale)
         return Qt.size(Math.ceil(width * resolutionScale), Math.ceil(height * resolutionScale))
     }
+    function iconUrl(name) {
+        return Qt.resolvedUrl("icons/" + name)
+    }
     readonly property int headingFontSize: uiFontSize + 2
     // Section captions inside a settings page: body size, set apart from body
     // text by DemiBold and text.section; the page heading stays two steps up.

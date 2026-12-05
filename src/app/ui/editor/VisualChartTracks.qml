@@ -47,6 +47,11 @@ Item {
     readonly property real lockY: header + (height - header) * 0.82
     property string iconSkinRevision: ""
     property real transportEnd: 0
+    property string fontFamily: ""
+    function canvasFont(px, bold = false) {
+        const fam = root.fontFamily ? '"' + root.fontFamily.replace(/"/g, '') + '", sans-serif' : "sans-serif"
+        return (bold ? "bold " : "") + px + "px " + fam
+    }
     signal zoomSteps(int steps)
     property bool holding: false
     property real heldSecond: 0
@@ -376,19 +381,38 @@ Item {
         ctx.clearRect(0, 0, width, height)
         ctx.fillStyle = panelColor
         ctx.fillRect(0, 0, width, height)
-        ctx.font = "12px sans-serif"
+        // Elevated column header bar
+        ctx.fillStyle = Qt.lighter(panelColor, 1.35)
+        ctx.fillRect(0, 0, width, header)
+        if (hoverLane >= 1 && hoverLane <= 9 && !controller?.playbackReadOnly) {
+            ctx.save()
+            ctx.globalAlpha = 0.18
+            ctx.fillStyle = accent
+            const hx = hoverLane === 9 ? touchLeft : gutter + (hoverLane - 1) * laneWidth
+            const hw = hoverLane === 9 ? touchWidth : laneWidth
+            ctx.fillRect(hx, 0, hw, header - 1)
+            ctx.restore()
+        }
+        ctx.fillStyle = lineColor
+        ctx.fillRect(0, header - 1, width, 1)
+        ctx.fillRect(gutter, 0, 1, header)
+        ctx.fillRect(touchLeft, 0, 1, header)
+        ctx.font = canvasFont(10, true)
         ctx.textAlign = "center"
         ctx.textBaseline = "middle"
+        ctx.fillStyle = muted
+        ctx.fillText("BPM", gutter / 2, header / 2)
+        ctx.font = canvasFont(12, true)
         for (let lane = 0; lane < 8; ++lane) {
             const x = gutter + lane * laneWidth
             ctx.fillStyle = lineColor
             ctx.fillRect(x, header, 1, height - header)
-            ctx.fillStyle = ink
+            ctx.fillStyle = hoverLane === lane + 1 ? accent : ink
             ctx.fillText(String(lane + 1), x + laneWidth / 2, header / 2)
         }
         ctx.fillStyle = lineColor
         ctx.fillRect(touchLeft, header, 1, height - header)
-        ctx.fillStyle = ink
+        ctx.fillStyle = hoverLane === 9 ? accent : ink
         ctx.fillText("T", laneX(9), header / 2)
         if (!controller?.enabled || height <= header) return
         ctx.save()
@@ -413,9 +437,9 @@ Item {
             }
             ctx.fillRect(gutter, y, width - gutter, bar ? 2 : 1)
             if (guide.label) {
-                ctx.font = bar ? "bold 12px sans-serif" : "10px sans-serif"
+                ctx.font = canvasFont(bar ? 12 : 10, bar)
                 ctx.textAlign = "left"
-                ctx.fillText(guide.label, 2, y)
+                ctx.fillText(guide.label, 4, y)
             }
         }
         drawSlideWaits(ctx, markers, muted)
@@ -463,6 +487,8 @@ Item {
     onLineColorChanged: drawing.requestPaint()
     onPanelColorChanged: drawing.requestPaint()
     onMutedChanged: drawing.requestPaint()
+    onFontFamilyChanged: drawing.requestPaint()
+    onHoverLaneChanged: drawing.requestPaint()
     Connections {
         target: root.timeline
         function onMusicalGridChanged() {
@@ -564,9 +590,21 @@ Item {
                     height: Math.max(0, Math.min(root.height, lengthBar.bottomY) - y)
                     radius: width / 2
                     color: lengthBar.tint
-                    opacity: lengthBar.m.note.editable ? 0.78 : 0.4
-                    border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.25)
+                    opacity: lengthBar.m.note.editable ? 0.82 : 0.42
+                    border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.3)
                     border.width: lengthBar.m.note.isEx ? 2 : 1
+                    Rectangle {
+                        visible: parent.height > 8
+                        width: Math.max(2, Math.round(parent.width * 0.34))
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.topMargin: 3
+                        anchors.bottomMargin: 3
+                        radius: width / 2
+                        color: "#ffffff"
+                        opacity: 0.36
+                    }
                 }
             }
         }
@@ -657,13 +695,16 @@ Item {
                     color: root.muted
                 }
                 Rectangle {
-                    anchors.fill: parent
+                    x: -3
+                    y: -3
+                    width: parent.width + 6
+                    height: parent.height + 6
                     visible: (head.modelData.members ?? [head.note]).some(n => n.noteId === root.controller?.selectedNote
                         || root.highlightedIds.has(n.noteId))
-                    color: "transparent"
+                    color: "#2271e1cf"
                     border.color: root.accent
                     border.width: 2
-                    radius: 3
+                    radius: width / 2
                 }
                 Rectangle {
                     visible: !!head.modelData.members
@@ -1486,6 +1527,42 @@ Item {
                     Text { anchors.centerIn: parent; text: "×"; color: root.ink; font.pixelSize: 16 }
                     Accessible.name: qsTrId("visual.delete")
                 }
+            }
+        }
+    }
+    readonly property bool pannedOffscreen: Number.isFinite(root.pannedSecond)
+        && (root.yAt(root.cursor) < root.header + 4 || root.yAt(root.cursor) > root.height - 4)
+    readonly property bool playheadBelow: root.cursor < root.anchor
+    Rectangle {
+        id: returnPill
+        objectName: "visualReturnToPlayhead"
+        visible: root.pannedOffscreen && !root.pastePending && root.height > root.header + 64
+        z: 8
+        width: returnText.implicitWidth + 20
+        height: 24
+        radius: height / 2
+        x: Math.round(root.gutter + Math.max(4, (root.touchLeft - root.gutter - width) / 2))
+        y: root.playheadBelow ? root.height - height - 10 : root.header + 8
+        color: returnArea.containsMouse ? "#f228313e" : "#e61b222c"
+        border.width: 1.5
+        border.color: "#ef5364"
+        Text {
+            id: returnText
+            anchors.centerIn: parent
+            text: (root.playheadBelow ? "↓ " : "↑ ") + qsTrId("visual.return_playhead")
+            color: "#ffffff"
+            font.family: root.fontFamily || "sans-serif"
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+        }
+        MouseArea {
+            id: returnArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                root.pannedSecond = NaN
+                root.forceActiveFocus()
             }
         }
     }
