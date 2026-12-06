@@ -336,10 +336,9 @@ void miacode::runtime::DocumentSessionHost::applyOpenedDocumentState(
     }
     miacode::ChartWorkspace& workspace = session_.applicationServices_.workspace();
     const QString source = document.toText();
-    const miacode::ChartWorkspaceSnapshot snapshot = workspace.snapshot();
-    if (!snapshot.hasDocument
-        || snapshot.filePath != normalizedPath
-        || workspace.document().toText() != source) {
+    if (!workspace.hasDocument()
+        || workspace.filePath() != normalizedPath
+        || workspace.serializedSource() != source) {
         workspace.openSource(source, normalizedPath);
     }
     // Reads the project preference and reconciles it with what was just

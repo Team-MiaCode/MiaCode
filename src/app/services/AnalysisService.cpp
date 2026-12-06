@@ -16,14 +16,13 @@ constexpr int kDiagnosticsIdleDelayMs = 180;
 
 ParsedChartSnapshot parseRequest(const ChartWorkspace& workspace)
 {
-    const ChartWorkspaceSnapshot identity = workspace.snapshot();
     ParsedChartSnapshot request;
-    request.revision = identity.revision;
-    request.documentOpenGeneration = identity.documentOpenGeneration;
-    request.difficultyId = identity.activeDifficultyId;
+    request.revision = workspace.revision();
+    request.documentOpenGeneration = workspace.documentOpenGeneration();
+    request.difficultyId = workspace.activeDifficultyId();
     const SimaiDocument& document = workspace.document();
     const SimaiDifficultyData* difficulty = document.difficulty(request.difficultyId);
-    if (identity.hasDocument && difficulty != nullptr) {
+    if (workspace.hasDocument() && difficulty != nullptr) {
         request.chartText = difficulty->chart;
         request.firstSeconds = miacode::timeline::offset::parsedFirstSeconds(document.first);
         request.timingMetadata = miacode::simai::buildTimingMetadata(document);
@@ -60,7 +59,7 @@ AnalysisService::AnalysisService(
     connect(workspace_, &ChartWorkspace::changed, this, [this](quint64) {
         requestAnalysis();
     });
-    if (workspace_->snapshot().hasDocument) requestAnalysis();
+    if (workspace_->hasDocument()) requestAnalysis();
 }
 
 AnalysisSnapshot AnalysisService::snapshot() const

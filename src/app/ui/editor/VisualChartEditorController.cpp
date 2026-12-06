@@ -61,8 +61,7 @@ bool VisualChartEditorController::playbackReadOnly() const
 
 simai::ChartEditVersion VisualChartEditorController::liveVersion() const
 {
-    const auto identity = workspace_.snapshot();
-    return {identity.revision, identity.documentOpenGeneration, identity.activeDifficultyId};
+    return {workspace_.revision(), workspace_.documentOpenGeneration(), workspace_.activeDifficultyId()};
 }
 
 void VisualChartEditorController::setEnabled(bool value)
