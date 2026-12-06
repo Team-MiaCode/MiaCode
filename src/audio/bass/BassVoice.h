@@ -45,6 +45,7 @@ public:
 
     bool isPlaying() const;
     double sourceSeconds() const;
+    double decodeSourceSeconds() const;
     double durationSeconds() const { return durationSeconds_; }
     quint32 sourceHandle() const { return source_; }
     int errorCode() const { return lastErrorCode_.load(std::memory_order_acquire); }

@@ -271,4 +271,18 @@ double BassVoice::sourceSeconds() const {
     return BASS_ChannelBytes2Seconds(source_, position);
 }
 
+double BassVoice::decodeSourceSeconds() const {
+    if (source_ == 0) {
+        return 0.0;
+    }
+
+    // delay=0 reads the unbuffered mixer decode cursor without subtracting output latency.
+    const QWORD position = BASS_Mixer_ChannelGetPositionEx(source_, BASS_POS_BYTE, 0);
+    if (position == static_cast<QWORD>(-1)) {
+        lastErrorCode_.store(static_cast<int>(BASS_ErrorGetCode()), std::memory_order_release);
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    return BASS_ChannelBytes2Seconds(source_, position);
+}
+
 } // namespace miacode::audio

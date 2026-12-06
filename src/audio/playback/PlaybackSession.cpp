@@ -830,7 +830,8 @@ void PlaybackSession::recoverMusicSyncIfDrifted() {
     {
         const BassMixer::Lock lock(mixer_);
         expectedSource = positionLocked() + backgroundOffsetSeconds_;
-        observedSource = music_->sourceSeconds();
+        // Compare in mixer decode space so output device buffer latency is not mistaken for drift.
+        observedSource = music_->decodeSourceSeconds();
     }
 
     const bool insideMusicBody = expectedSource >= kDriftRecoveryMarginSeconds
