@@ -474,6 +474,24 @@ Rectangle {
                     resetMotion()
             }
 
+            function caretDuration(dx, dy) {
+                const dist = Math.hypot(dx, dy)
+                const ms = Math.round(Math.min(85, Math.max(55, 45 + Math.sqrt(dist) * 2.2)))
+                return Theme.animDuration(ms)
+            }
+
+            function syncAxis(anim, prop, start, target, delta, animMs) {
+                anim.stop()
+                if (delta > 0.5) {
+                    anim.from = start
+                    anim.to = target
+                    anim.duration = animMs
+                    anim.start()
+                } else {
+                    caret[prop] = target
+                }
+            }
+
             function syncTo(targetX, targetY, targetHeight, scrollDeltaX, scrollDeltaY, allowAnimate) {
                 if (targetHeight <= 0) {
                     resetMotion()
@@ -491,22 +509,11 @@ Rectangle {
                 const shiftedY = y - scrollDeltaY
                 const startX = Math.max(-24, Math.min(viewport.width + 24, shiftedX))
                 const startY = Math.max(-24, Math.min(viewport.height + 24, shiftedY))
-                if (Math.abs(startX - targetX) > 0.5) {
-                    xAnim.from = startX
-                    xAnim.to = targetX
-                    xAnim.restart()
-                } else {
-                    xAnim.stop()
-                    x = targetX
-                }
-                if (Math.abs(startY - targetY) > 0.5) {
-                    yAnim.from = startY
-                    yAnim.to = targetY
-                    yAnim.restart()
-                } else {
-                    yAnim.stop()
-                    y = targetY
-                }
+                const dx = Math.abs(startX - targetX)
+                const dy = Math.abs(startY - targetY)
+                const animMs = caretDuration(dx, dy)
+                syncAxis(xAnim, "x", startX, targetX, dx, animMs)
+                syncAxis(yAnim, "y", startY, targetY, dy, animMs)
             }
 
             function resetMotion() {
@@ -519,7 +526,6 @@ Rectangle {
                 id: xAnim
                 target: caret
                 property: "x"
-                duration: Theme.animDuration(110)
                 easing.type: Easing.OutCubic
             }
 
@@ -527,7 +533,6 @@ Rectangle {
                 id: yAnim
                 target: caret
                 property: "y"
-                duration: Theme.animDuration(110)
                 easing.type: Easing.OutCubic
             }
         }
