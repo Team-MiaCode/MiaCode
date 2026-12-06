@@ -20,6 +20,7 @@
 #include <QQuickWindow>
 
 #include <cstring>
+#include <memory>
 
 namespace {
 
@@ -55,6 +56,95 @@ bool isOpenGlAtLeast(const QSurfaceFormat& format, int major, int minor)
 {
     return format.majorVersion() > major
         || (format.majorVersion() == major && format.minorVersion() >= minor);
+}
+
+QList<QSurfaceFormat> buildExportSurfaceFormatCandidates(
+    const QSurfaceFormat& requestedFormat,
+    QOpenGLContext* shareContext)
+{
+    QSurfaceFormat primaryFormat = requestedFormat;
+    if (shareContext != nullptr && shareContext->isValid()) {
+        primaryFormat = shareContext->format();
+    }
+    if (primaryFormat.renderableType() == QSurfaceFormat::DefaultRenderableType) {
+        primaryFormat = QSurfaceFormat::defaultFormat();
+    }
+
+    QList<QSurfaceFormat> candidates;
+    const auto appendUnique = [&candidates](const QSurfaceFormat& format) {
+        if (!candidates.contains(format)) {
+            candidates.append(format);
+        }
+    };
+    appendUnique(primaryFormat);
+
+    // Sharing requires matching the existing context's renderable type and profile.
+    if (shareContext != nullptr && shareContext->isValid()) {
+        return candidates;
+    }
+
+    if (primaryFormat.renderableType() != QSurfaceFormat::OpenGLES) {
+        // Fall back to OpenGL ES 3.0 (GLSL ES 300) when Desktop Core Profile is unavailable.
+        QSurfaceFormat glesFormat = QSurfaceFormat::defaultFormat();
+        glesFormat.setRenderableType(QSurfaceFormat::OpenGLES);
+        glesFormat.setVersion(3, 0);
+        glesFormat.setProfile(QSurfaceFormat::NoProfile);
+        appendUnique(glesFormat);
+    }
+
+    appendUnique(QSurfaceFormat::defaultFormat());
+    return candidates;
+}
+
+struct ExportGlContextResult {
+    QOffscreenSurface* surface = nullptr;
+    QOpenGLContext* context = nullptr;
+    int selectedCandidateIndex = -1;
+    QString errorMessage;
+};
+
+ExportGlContextResult createExportGlContext(
+    const QSurfaceFormat& requestedFormat,
+    QOpenGLContext* shareContext)
+{
+    ExportGlContextResult result;
+    const QList<QSurfaceFormat> candidates =
+        buildExportSurfaceFormatCandidates(requestedFormat, shareContext);
+
+    for (int i = 0; i < candidates.size(); ++i) {
+        auto surface = std::make_unique<QOffscreenSurface>();
+        surface->setFormat(candidates.at(i));
+        surface->create();
+        if (!surface->isValid()) {
+            result.errorMessage = QStringLiteral("failed to create Quick export offscreen surface");
+            continue;
+        }
+
+        auto context = std::make_unique<QOpenGLContext>();
+        context->setFormat(surface->format());
+        if (shareContext != nullptr && shareContext->isValid()) {
+            context->setShareContext(shareContext);
+        }
+        if (!context->create()) {
+            result.errorMessage = QStringLiteral("failed to create Quick export OpenGL context");
+            continue;
+        }
+        if (!context->makeCurrent(surface.get())) {
+            result.errorMessage = QStringLiteral("failed to make Quick export OpenGL context current");
+            continue;
+        }
+
+        result.surface = surface.release();
+        result.context = context.release();
+        result.selectedCandidateIndex = i;
+        result.errorMessage.clear();
+        return result;
+    }
+
+    if (result.errorMessage.isEmpty()) {
+        result.errorMessage = QStringLiteral("failed to create Quick export OpenGL context");
+    }
+    return result;
 }
 
 }  // namespace
@@ -154,43 +244,27 @@ bool PreviewQuickExportSession::initialize(
     appliedLayerFlags_ = miacode::preview::scene::kPreviewAllRenderLayers;
     lastRenderStats_ = PreviewQuickExportRenderStats();
 
-    QSurfaceFormat surfaceFormat = requestedFormat_;
-    if (shareContext_ != nullptr && shareContext_->isValid()) {
-        surfaceFormat = shareContext_->format();
+    const ExportGlContextResult glResult = createExportGlContext(requestedFormat_, shareContext_);
+    if (glResult.surface == nullptr || glResult.context == nullptr) {
+        if (errorMessage != nullptr) {
+            *errorMessage = glResult.errorMessage;
+        }
+        invalidate();
+        return false;
     }
-    if (surfaceFormat.renderableType() == QSurfaceFormat::DefaultRenderableType) {
-        surfaceFormat = QSurfaceFormat::defaultFormat();
-    }
+    offscreenSurface_ = glResult.surface;
+    context_ = glResult.context;
 
-    offscreenSurface_ = new QOffscreenSurface();
-    offscreenSurface_->setFormat(surfaceFormat);
-    offscreenSurface_->create();
-    if (!offscreenSurface_->isValid()) {
-        if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("failed to create Quick export offscreen surface");
-        }
-        invalidate();
-        return false;
-    }
-
-    context_ = new QOpenGLContext();
-    context_->setFormat(offscreenSurface_->format());
-    if (shareContext_ != nullptr && shareContext_->isValid()) {
-        context_->setShareContext(shareContext_);
-    }
-    if (!context_->create()) {
-        if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("failed to create Quick export OpenGL context");
-        }
-        invalidate();
-        return false;
-    }
-    if (!context_->makeCurrent(offscreenSurface_)) {
-        if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("failed to make Quick export OpenGL context current");
-        }
-        invalidate();
-        return false;
+    if (glResult.selectedCandidateIndex > 0) {
+        const QSurfaceFormat actual = context_->format();
+        appendExportSessionLog(
+            QStringLiteral("export_gl_format_fallback"),
+            QStringLiteral("attempt=%1 renderable=%2 version=%3.%4 profile=%5")
+                .arg(glResult.selectedCandidateIndex)
+                .arg(static_cast<int>(actual.renderableType()))
+                .arg(actual.majorVersion())
+                .arg(actual.minorVersion())
+                .arg(static_cast<int>(actual.profile())));
     }
 
     // P1 — record the actual OpenGL renderer for the export session. The CLI
