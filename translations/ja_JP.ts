@@ -4051,7 +4051,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="visual.slide_break">
         <source>Slide Break</source>
-        <translation>スライド軌道 BREAK</translation>
+        <translation>軌道 BREAK</translation>
     </message>
     <message id="visual.slide_head_break">
         <source>Head Break (B)</source>

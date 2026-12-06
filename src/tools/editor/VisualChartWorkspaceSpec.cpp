@@ -7,10 +7,13 @@
 #include "app/ui/drop/ChartDropBridge.h"
 
 #include <QClipboard>
+#include <QDir>
 #include <QDropEvent>
 #include <QFile>
+#include <QFontDatabase>
 #include <QMimeData>
 #include <QTemporaryDir>
+#include <QTranslator>
 #include <QInputMethodEvent>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -2770,6 +2773,276 @@ private slots:
                 ++visibleCenterSensorLabels;
         }
         QCOMPARE(visibleCenterSensorLabels, 0);
+    }
+
+    void keyboardAuthoringShortcuts()
+    {
+        document.setChartText("(120){4}1,2,3,4,");
+        QTRY_VERIFY(controller.mapReady());
+        timeline::model::Model parser;
+        QVERIFY(parser.rebuildFromText(document.chartText(), 1.25));
+        timeline::view::State bridge;
+        bridge.setTimelineData(parser.snapshot());
+
+        auto window = createWindow();
+        QVERIFY(window);
+        window->resize(1080, 760);
+        auto area = surface("VisualChartWorkspace", {
+            {"timeline", QVariant::fromValue(&bridge)},
+            {"width", 1080}, {"height", 760}, {"subdivision", 4}, {"transportEnd", 6.0}
+        });
+        QVERIFY(area);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* divInput = findItem(area.get(), "visualSubdivisionInput");
+        QVERIFY(tracks && divInput);
+        tracks->forceActiveFocus();
+
+        // Tool switching 1..4 (pressing 4 twice cycles touch <-> touch_hold) & V box mode toggle
+        QTest::keyClick(window.get(), Qt::Key_2);
+        QCOMPARE(controller.tool(), QStringLiteral("hold"));
+        QTest::keyClick(window.get(), Qt::Key_3);
+        QCOMPARE(controller.tool(), QStringLiteral("slide"));
+        QTest::keyClick(window.get(), Qt::Key_4);
+        QCOMPARE(controller.tool(), QStringLiteral("touch"));
+        QTest::keyClick(window.get(), Qt::Key_4);
+        QCOMPARE(controller.tool(), QStringLiteral("touch_hold"));
+        QTest::keyClick(window.get(), Qt::Key_V);
+        QVERIFY(controller.boxSelectionMode());
+        QTest::keyClick(window.get(), Qt::Key_1);
+        QVERIFY(!controller.boxSelectionMode());
+        QCOMPARE(controller.tool(), QStringLiteral("tap"));
+
+        // Bracket keys step subdivision along musical ladder; Up/Down step grid beats
+        QTest::keyClick(window.get(), Qt::Key_BracketRight);
+        QCOMPARE(area->property("subdivision").toInt(), 6);
+        QTest::keyClick(window.get(), Qt::Key_BracketRight);
+        QCOMPARE(area->property("subdivision").toInt(), 8);
+        QTest::keyClick(window.get(), Qt::Key_BracketLeft);
+        QCOMPARE(area->property("subdivision").toInt(), 6);
+        QTest::keyClick(window.get(), Qt::Key_BracketLeft);
+        QCOMPARE(area->property("subdivision").toInt(), 4);
+
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QTest::keyClick(window.get(), Qt::Key_Up);
+        QCOMPARE(controller.playheadSecond(), 1.75);
+        QTest::keyClick(window.get(), Qt::Key_Down);
+        QCOMPARE(controller.playheadSecond(), 1.25);
+
+        // Home snaps panned view back to playhead
+        QVERIFY(QMetaObject::invokeMethod(tracks, "panTo", Q_ARG(QVariant, 3.5)));
+        QCOMPARE(tracks->property("anchor").toDouble(), 3.5);
+        QTest::keyClick(window.get(), Qt::Key_Home);
+        QCOMPARE(tracks->property("anchor").toDouble(), 1.25);
+
+        // Focusing a TextInput isolates digits so typing '2' edits text instead of switching tools
+        divInput->forceActiveFocus();
+        QTest::keySequence(window.get(), QKeySequence::SelectAll);
+        QTest::keyClick(window.get(), Qt::Key_2);
+        QCOMPARE(controller.tool(), QStringLiteral("tap"));
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QCOMPARE(area->property("subdivision").toInt(), 2);
+    }
+
+    void multilingualAndScaleMatrixLayout()
+    {
+        static bool fontsLoaded = false;
+        QString cjkFamily;
+        if (!fontsLoaded) {
+            fontsLoaded = true;
+            for (const QString& path : {
+                     QStringLiteral("C:/Windows/Fonts/YuGothM.ttc"),
+                     QStringLiteral("C:/Windows/Fonts/msyh.ttc"),
+                     QStringLiteral(MIACODE_SOURCE_ROOT "/assets/fonts/MapleMonoNormalNL-CN-Regular.ttf")}) {
+                if (QFile::exists(path)) {
+                    const int id = QFontDatabase::addApplicationFont(path);
+                    if (id >= 0 && cjkFamily.isEmpty()) {
+                        const QStringList fams = QFontDatabase::applicationFontFamilies(id);
+                        if (!fams.isEmpty()) cjkFamily = fams.first();
+                    }
+                }
+            }
+        }
+
+        QVERIFY(workspace.openSource(
+            "&title=MatrixCheck\n&first=0.5\n"
+            "&inote_5=(136){8}1b-5-3[8:2]*>7[8:2]/Cf/B2,2h[8:2]/6x,3/7,4b/E6h[8:2],5^8[8:1],6,7/A7f,(180){16}8,1,2,3,4,\nE\n",
+            {}, 5).accepted);
+        timeline::model::Model parser;
+        QVERIFY(parser.rebuildFromText(document.chartText(), 0.5));
+        timeline::view::State bridge;
+        bridge.setTimelineData(parser.snapshot());
+
+        controller.setEnabled(false);
+        controller.setPlayhead(0.5);
+        controller.setEnabled(true);
+        QTRY_VERIFY(controller.mapReady());
+
+        QQmlComponent prefComp(&engine);
+        prefComp.setData(
+            "import QtQuick\nimport MiaCode.UI\nQtObject {\n"
+            "    property bool darkTheme: true\n"
+            "    property string activeThemeToken: 'dark'\n"
+            "    property string uiFontFamily: ''\n"
+            "    property int fontSize: 13\n"
+            "    property int uiScalePercent: 100\n"
+            "    property bool blurMaterialsEnabled: true\n"
+            "    property bool animationsEnabled: false\n"
+            "    property int editorBlockSpacing: 0\n"
+            "    property font codeFont: Qt.font({family: 'monospace', pixelSize: 13})\n"
+            "    Component.onCompleted: Theme.preferences = this\n"
+            "}\n", {});
+        std::unique_ptr<QObject> prefs(prefComp.create());
+        QVERIFY2(prefs, qPrintable(prefComp.errorString()));
+        if (!cjkFamily.isEmpty()) prefs->setProperty("uiFontFamily", cjkFamily);
+        const auto resetPrefs = qScopeGuard([&] {
+            QQmlComponent clearComp(&engine);
+            clearComp.setData("import QtQuick\nimport MiaCode.UI\nQtObject { Component.onCompleted: Theme.preferences = null }", {});
+            std::unique_ptr<QObject>(clearComp.create());
+        });
+
+        auto window = createWindow();
+        QVERIFY(window);
+        const int dpiTag = qRound(window->devicePixelRatio() * 100.0);
+        window->resize(1280, 800);
+
+        QQmlComponent hostComp(&engine);
+        hostComp.setData(
+            "import QtQuick\nimport MiaCode.UI\nUiScaleSurface {\n"
+            "    anchors.fill: parent\n"
+            "}\n", {});
+        std::unique_ptr<QQuickItem> scaleHost(qobject_cast<QQuickItem*>(hostComp.create()));
+        QVERIFY2(scaleHost, qPrintable(hostComp.errorString()));
+        scaleHost->setParentItem(window->contentItem());
+
+        auto area = surface("VisualChartWorkspace", {
+            {"timeline", QVariant::fromValue(&bridge)},
+            {"subdivision", 8}
+        });
+        QVERIFY(area);
+        area->setParentItem(scaleHost.get());
+
+        auto* previewHost = area->property("previewHost").value<QQuickItem*>();
+        QVERIFY(previewHost);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}});
+        QVERIFY(disc);
+        disc->setParentItem(previewHost);
+
+        auto syncSizes = [&] {
+            const double s = prefs->property("uiScalePercent").toInt() / 100.0;
+            area->setWidth(window->width() / s);
+            area->setHeight(window->height() / s);
+            const qreal side = std::max(180.0, std::min(previewHost->width(), previewHost->height()) - 16.0);
+            disc->setWidth(side);
+            disc->setHeight(side);
+            disc->setX((previewHost->width() - side) * 0.5);
+            disc->setY((previewHost->height() - side) * 0.5);
+        };
+        syncSizes();
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+
+        // Select the multi-branch chained slide so the densest inspector state is active,
+        // and seed clipboard so box copy/cut/paste/delete strip is also visible.
+        auto* mime = new QMimeData;
+        mime->setData("application/x-miacode-chart-selection", R"([["0","1","1"]])");
+        QGuiApplication::clipboard()->setMimeData(mime);
+        controller.press(0, 1);
+        controller.release(1);
+        QCOMPARE(controller.selectedNote(), 0);
+
+        const QString captureDir = qEnvironmentVariable("MIACODE_CAPTURE_MATRIX_DIR");
+        const QString buildRoot = QDir(QCoreApplication::applicationDirPath() + QStringLiteral("/..")).absolutePath();
+        const QStringList locales{QStringLiteral("zh_CN"), QStringLiteral("en_US"), QStringLiteral("ja_JP")};
+
+        auto collectTruncatedTexts = [](QQuickItem* rootItem, QStringList& report) {
+            auto walk = [&](auto& self, QQuickItem* item) -> void {
+                if (!item || !item->isVisible() || item->width() <= 0 || item->height() <= 0) return;
+                if (item->inherits("QQuickText")) {
+                    const bool trunc = item->property("truncated").toBool();
+                    const QString txt = item->property("text").toString();
+                    if (trunc && !txt.isEmpty()) {
+                        QString owner = item->objectName();
+                        for (auto* p = item->parentItem(); p && owner.isEmpty(); p = p->parentItem())
+                            owner = p->objectName();
+                        report.append(QStringLiteral("%1('%2' w=%3 imp=%4)")
+                                          .arg(owner.isEmpty() ? QStringLiteral("<anon>") : owner, txt)
+                                          .arg(item->width(), 0, 'f', 1)
+                                          .arg(item->implicitWidth(), 0, 'f', 1));
+                    }
+                }
+                for (auto* ch : item->childItems()) self(self, ch);
+            };
+            walk(walk, rootItem);
+        };
+
+        auto* toolsPane = findItem(area.get(), "visualToolsPane");
+        auto* tracksPane = findItem(area.get(), "visualTracksPane");
+        QVERIFY(toolsPane && tracksPane);
+
+        QStringList allTruncations;
+        for (const QString& locale : locales) {
+            QTranslator translator;
+            const QString qmPath = buildRoot + QLatin1Char('/') + locale + QStringLiteral(".qm");
+            QVERIFY2(translator.load(qmPath), qPrintable(qmPath));
+            QCoreApplication::installTranslator(&translator);
+            const auto removeTr = qScopeGuard([&] { QCoreApplication::removeTranslator(&translator); });
+            engine.retranslate();
+
+            // Check standard 1280x800 logical layout at current OS DPI (100% / 150% / 200%)
+            prefs->setProperty("uiScalePercent", 100);
+            window->resize(1280, 800);
+            syncSizes();
+            QCoreApplication::processEvents();
+            QTest::qWait(30);
+            syncSizes();
+            QCoreApplication::processEvents();
+
+            QStringList truncatedAtStandard;
+            collectTruncatedTexts(toolsPane, truncatedAtStandard);
+            collectTruncatedTexts(tracksPane, truncatedAtStandard);
+            if (!truncatedAtStandard.isEmpty()) {
+                allTruncations.append(QStringLiteral("[%1 @ %2% DPI] %3")
+                                          .arg(locale).arg(dpiTag).arg(truncatedAtStandard.join(", ")));
+            }
+
+            if (!captureDir.isEmpty()) {
+                QDir().mkpath(captureDir);
+                const QImage shot = window->grabWindow();
+                QVERIFY(!shot.isNull());
+                const QString outPath = QStringLiteral("%1/matrix-%2-dpi%3.png")
+                                            .arg(captureDir, locale)
+                                            .arg(dpiTag);
+                QVERIFY2(shot.save(outPath), qPrintable(outPath));
+            }
+
+            // Also verify minimum-width narrow inspector (toolsPane squeezed to minimumWidth)
+            const qreal origSplitWidth = window->width();
+            window->resize(980, 720);
+            syncSizes();
+            QCoreApplication::processEvents();
+            QTest::qWait(20);
+            syncSizes();
+            QCoreApplication::processEvents();
+
+            QStringList truncatedAtNarrow;
+            collectTruncatedTexts(toolsPane, truncatedAtNarrow);
+            if (!truncatedAtNarrow.isEmpty()) {
+                allTruncations.append(QStringLiteral("[%1 @ narrow 980x720] %2")
+                                          .arg(locale, truncatedAtNarrow.join(", ")));
+            }
+
+            if (!captureDir.isEmpty() && dpiTag == 100 && locale != QLatin1String("zh_CN")) {
+                const QImage narrowShot = window->grabWindow();
+                const QString narrowPath = QStringLiteral("%1/matrix-narrow-%2.png").arg(captureDir, locale);
+                QVERIFY2(narrowShot.save(narrowPath), qPrintable(narrowPath));
+            }
+            window->resize(int(origSplitWidth), 800);
+        }
+        QVERIFY2(allTruncations.isEmpty(), qPrintable(allTruncations.join(QLatin1Char('\n'))));
     }
 };
 

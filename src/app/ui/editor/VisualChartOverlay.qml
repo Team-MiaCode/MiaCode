@@ -529,6 +529,11 @@ Item {
         if (event.modifiers !== Qt.NoModifier) return ""
         switch (event.key) {
         case Qt.Key_Delete: case Qt.Key_Backspace: return "delete"
+        case Qt.Key_1: return "tool_1"
+        case Qt.Key_2: return "tool_2"
+        case Qt.Key_3: return "tool_3"
+        case Qt.Key_4: return "tool_4"
+        case Qt.Key_V: return "toggle_box"
         case Qt.Key_B: return "b"
         case Qt.Key_X: return "x"
         case Qt.Key_F: return "f"
@@ -544,6 +549,11 @@ Item {
         if (op === "cancel") controller.cancelPlacement()
         else if (op === "undo" || op === "redo") controller.requestHistory(op === "redo")
         else if (op === "delete") controller.removeSelected()
+        else if (op === "tool_1") { controller.boxSelectionMode = false; controller.tool = "tap" }
+        else if (op === "tool_2") { controller.boxSelectionMode = false; controller.tool = "hold" }
+        else if (op === "tool_3") { controller.boxSelectionMode = false; controller.tool = "slide" }
+        else if (op === "tool_4") { controller.boxSelectionMode = false; controller.tool = controller.tool === "touch" ? "touch_hold" : "touch" }
+        else if (op === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
         else controller.toggleModifier(op)
     }
     onActiveFocusChanged: if (!activeFocus) controller?.cancelGesture()

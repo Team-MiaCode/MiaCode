@@ -37,6 +37,10 @@ FocusScope {
         if (typeof value !== "number" || !Number.isFinite(value)) return ""
         return String(Number(value.toFixed(decimals)))
     }
+    function tr1(id, arg) {
+        const tpl = qsTrId(id)
+        return tpl.includes("%1") ? tpl.arg(arg) : `${tpl} ${arg}`
+    }
     readonly property string positionText: {
         const p = root.position
         if (!p || p.measure === undefined) return ""
@@ -54,8 +58,29 @@ FocusScope {
         controller.pasteBox()
         if (controller.pastePending) tracks.forceActiveFocus()
     }
+    readonly property var subdivisionLadder: [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 384]
+    function stepSubdivision(delta) {
+        const cur = root.subdivision
+        if (delta > 0) {
+            for (const v of subdivisionLadder) {
+                if (v > cur) { root.subdivision = v; return }
+            }
+        } else if (delta < 0) {
+            for (let i = subdivisionLadder.length - 1; i >= 0; --i) {
+                if (subdivisionLadder[i] < cur) { root.subdivision = subdivisionLadder[i]; return }
+            }
+        }
+    }
+    function selectToolShortcut(slot) {
+        controller.boxSelectionMode = false
+        if (slot === 1) controller.tool = "tap"
+        else if (slot === 2) controller.tool = "hold"
+        else if (slot === 3) controller.tool = "slide"
+        else if (slot === 4) controller.tool = controller.tool === "touch" ? "touch_hold" : "touch"
+    }
     function shortcut(event) {
-        if (!canEdit || code.activeFocus || !visible || root.Window.window?.activeFocusItem instanceof TextInput) return ""
+        const focusItem = root.Window.window?.activeFocusItem
+        if (!canEdit || code.activeFocus || !visible || focusItem instanceof TextInput) return ""
         if (event.key === Qt.Key_Escape && (controller.placementStartKey || controller.pastePending)) return "cancel"
         if (hasBox && event.matches(StandardKey.Copy)) return "copy"
         if (hasBox && event.matches(StandardKey.Cut)) return "cut"
@@ -63,8 +88,21 @@ FocusScope {
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
+        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down)
+                && (focusItem instanceof ComboBox || focusItem instanceof Slider))
+            return ""
         switch (event.key) {
         case Qt.Key_Delete: case Qt.Key_Backspace: return "delete"
+        case Qt.Key_1: return "tool_1"
+        case Qt.Key_2: return "tool_2"
+        case Qt.Key_3: return "tool_3"
+        case Qt.Key_4: return "tool_4"
+        case Qt.Key_V: return "toggle_box"
+        case Qt.Key_Up: return "step_up"
+        case Qt.Key_Down: return "step_down"
+        case Qt.Key_BracketLeft: return "div_down"
+        case Qt.Key_BracketRight: return "div_up"
+        case Qt.Key_Home: return Number.isFinite(tracks.pannedSecond) ? "return_playhead" : ""
         case Qt.Key_B: return "b"
         case Qt.Key_X: return "x"
         case Qt.Key_F: return "f"
@@ -76,12 +114,20 @@ FocusScope {
         const action = shortcut(e)
         if (!action) return
         e.accepted = true
-        if (e.isAutoRepeat) return
+        const repeatable = action === "step_up" || action === "step_down"
+        if (e.isAutoRepeat && !repeatable) return
         if (action === "cancel") controller.cancelPlacement()
         else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
         else if (action === "paste") beginPaste()
         else if (action === "delete") controller.removeSelected()
+        else if (action.startsWith("tool_")) selectToolShortcut(Number(action.slice(5)))
+        else if (action === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
+        else if (action === "step_up") tracks.stepGrid(1)
+        else if (action === "step_down") tracks.stepGrid(-1)
+        else if (action === "div_down") stepSubdivision(-1)
+        else if (action === "div_up") stepSubdivision(1)
+        else if (action === "return_playhead") tracks.pannedSecond = NaN
         else controller.toggleModifier(action)
     }
 
@@ -382,8 +428,8 @@ FocusScope {
             Item {
                 id: toolsPane
                 objectName: "visualToolsPane"
-                SplitView.minimumWidth: 204
-                SplitView.preferredWidth: Math.round(Math.max(212, Math.min(276, root.width * 0.245)))
+                SplitView.minimumWidth: 252
+                SplitView.preferredWidth: Math.round(Math.max(264, Math.min(296, root.width * 0.255)))
                 SplitView.maximumWidth: 360
                 clip: true
 
@@ -413,12 +459,16 @@ FocusScope {
 
                         AppSegmentedControl {
                             objectName: "visualInteractionMode"
-                            width: Math.min(126, Math.max(96, inspectorHeader.width - 96))
+                            fontPixelSize: Theme.compactFontSize
+                            horizontalTextPadding: 5
+                            width: Math.min(
+                                Math.max(104, implicitWidth),
+                                Math.max(96, inspectorHeader.width - Math.min(inspectorHeader.titleNaturalWidth, 108) - 24))
                             implicitHeight: 24
                             radius: Theme.compactControlRadius
                             tabs: [
-                                {id: "place", label: qsTrId("visual.place_mode"), objectName: "visualPlaceMode"},
-                                {id: "box", label: qsTrId("visual.box_tool"), objectName: "visualBoxMode"}
+                                {id: "place", label: qsTrId("visual.place_mode"), tooltip: qsTrId("visual.place_mode") + " (V)", objectName: "visualPlaceMode"},
+                                {id: "box", label: qsTrId("visual.box_tool"), tooltip: qsTrId("visual.box_tool") + " (V)", objectName: "visualBoxMode"}
                             ]
                             selectedId: tracks.boxTool ? "box" : "place"
                             activeBackground: Theme.colors.accent.primary
@@ -520,6 +570,7 @@ FocusScope {
                                             leftPadding: 0
                                             rightPadding: 0
                                             text: String(modelData)
+                                            tooltip: qsTrId("visual.subdivision") + " " + text + " ([ / ])"
                                             selected: root.subdivision === modelData
                                             Accessible.checkable: true
                                             Accessible.checked: selected
@@ -573,6 +624,7 @@ FocusScope {
                                             objectName: "visualTool_" + modelData
                                             enabled: root.canEdit
                                             selected: index === 3 ? root.touchTool : modelData.toLowerCase() === root.controller?.tool
+                                            tooltip: modelData + " (" + (index + 1) + ")"
                                             Accessible.name: modelData
                                             onClicked: { root.controller.boxSelectionMode = false; root.controller.tool = modelData.toLowerCase() }
                                             contentItem: RowLayout {
@@ -628,6 +680,8 @@ FocusScope {
                                     }
                                     PathButton {
                                         objectName: "visualAddBranch"
+                                        leftPadding: 6
+                                        rightPadding: 6
                                         visible: root.slideProperties && !!root.selected?.editable
                                         enabled: root.canEdit
                                         text: qsTrId("visual.add_branch")
@@ -635,6 +689,8 @@ FocusScope {
                                     }
                                     PathButton {
                                         objectName: "visualDeleteSlide"
+                                        leftPadding: 6
+                                        rightPadding: 6
                                         visible: root.slideProperties && !!root.selected?.editable
                                         enabled: root.canEdit
                                         text: qsTrId("metadata.delete")
@@ -715,7 +771,7 @@ FocusScope {
                                             delegate: PathButton {
                                                 required property int index
                                                 objectName: "visualBranch_" + index
-                                                text: qsTrId("visual.branch").arg(index + 1)
+                                                text: root.tr1("visual.branch", index + 1)
                                                 selected: branchList.currentIndex === index
                                                 onClicked: root.controller.selectBranch(root.selected.groupFirst + index)
                                             }
@@ -780,7 +836,7 @@ FocusScope {
                                                         id: link
                                                         objectName: "visualSegment_" + leg.index
                                                         text: root.selected?.segments[leg.index]?.shape ?? ""
-                                                        Accessible.name: qsTrId("visual.segment").arg(leg.index + 1) + " " + text
+                                                        Accessible.name: root.tr1("visual.segment", leg.index + 1) + " " + text
                                                         selected: pathBar.selectedSegment === leg.index
                                                         readonly property color ink: selected || hovered || visualFocus
                                                             ? root.panelColors.accent.primary : root.panelColors.text.secondary
@@ -1014,11 +1070,12 @@ FocusScope {
                                             id: modifier
                                             required property string modelData
                                             objectName: "visualModifier_" + modelData
+                                            clip: true
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
-                                            Layout.preferredWidth: modelData === "trackBreak" ? 4 : 6
-                                            leftPadding: 2
-                                            rightPadding: 2
+                                            Layout.preferredWidth: Math.max(44, Math.ceil(modifierLabel.implicitWidth) + 8)
+                                            leftPadding: 3
+                                            rightPadding: 3
                                             selected: modelData === "b" ? (root.selected?.headBreak ?? root.controller.defaultBreak)
                                                 : modelData === "x" ? (root.selected?.isEx ?? root.controller.defaultEx)
                                                 : (root.selected?.slideBreak ?? root.controller.defaultSlideBreak)
@@ -1027,12 +1084,14 @@ FocusScope {
                                             Accessible.role: Accessible.CheckBox
                                             Accessible.checked: selected
                                             contentItem: Text {
+                                                id: modifierLabel
                                                 text: modifier.text
                                                 font.family: Theme.uiFont
                                                 font.pixelSize: Theme.compactFontSize
                                                 font.weight: modifier.selected ? Font.DemiBold : Font.Normal
                                                 fontSizeMode: Text.HorizontalFit
                                                 minimumPixelSize: 9
+                                                elide: Text.ElideRight
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
                                                 color: modifier.selected ? root.panelColors.text.onAccent : root.panelColors.text.primary
