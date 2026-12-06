@@ -854,16 +854,15 @@ FocusScope {
                                                             }
                                                             Rectangle {
                                                                 anchors.centerIn: parent
-                                                                width: link.text === "-" ? 10 : shapeLabel.implicitWidth + 6
-                                                                height: link.text === "-" ? 3 : shapeLabel.implicitHeight + 2
+                                                                width: Math.max(18, shapeLabel.implicitWidth + 8)
+                                                                height: shapeLabel.implicitHeight + 2
                                                                 radius: 3
-                                                                color: link.text === "-" ? link.ink : root.panelColors.background.elevated
-                                                                border.width: link.text === "-" ? 0 : 1 / link.Screen.devicePixelRatio
-                                                                border.color: link.selected ? root.panelColors.accent.primary : "transparent"
+                                                                color: link.hovered ? root.panelColors.buttonState.hover : root.panelColors.background.elevated
+                                                                border.width: link.selected ? 1.5 : 1 / link.Screen.devicePixelRatio
+                                                                border.color: link.selected ? root.panelColors.accent.primary : root.panelColors.border.control
                                                                 Text {
                                                                     id: shapeLabel
                                                                     anchors.centerIn: parent
-                                                                    visible: link.text !== "-"
                                                                     text: link.text
                                                                     color: link.ink
                                                                     font.family: Theme.uiFont
