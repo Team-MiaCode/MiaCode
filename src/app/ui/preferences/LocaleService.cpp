@@ -13,15 +13,124 @@ namespace miacode {
 
 namespace {
 
-QString qmResourcePathForToken(const QString& token)
+QString normalizeLanguageToken(const QString& token)
 {
     if (token.startsWith(QStringLiteral("zh"))) {
-        return QStringLiteral(":/i18n/zh_CN.qm");
+        return QStringLiteral("zh");
     }
     if (token.startsWith(QStringLiteral("ja"))) {
+        return QStringLiteral("ja");
+    }
+    return QStringLiteral("en");
+}
+
+QString qmResourcePathForToken(const QString& normalizedToken)
+{
+    if (normalizedToken == QStringLiteral("zh")) {
+        return QStringLiteral(":/i18n/zh_CN.qm");
+    }
+    if (normalizedToken == QStringLiteral("ja")) {
         return QStringLiteral(":/i18n/ja_JP.qm");
     }
     return QStringLiteral(":/i18n/en_US.qm");
+}
+
+QString firstAvailableFamily(const QStringList& available, const QStringList& candidates)
+{
+    for (const QString& candidate : candidates) {
+        for (const QString& family : available) {
+            if (family.compare(candidate, Qt::CaseInsensitive) == 0) {
+                return family;
+            }
+        }
+    }
+    return {};
+}
+
+QStringList cjkFontCandidatesForToken(const QString& normalizedToken)
+{
+#ifdef Q_OS_LINUX
+    if (normalizedToken == QStringLiteral("zh")) {
+        return {
+            QStringLiteral("Noto Sans CJK SC"),
+            QStringLiteral("Source Han Sans SC"),
+            QStringLiteral("Source Han Sans CN"),
+            QStringLiteral("WenQuanYi Micro Hei"),
+        };
+    }
+    if (normalizedToken == QStringLiteral("ja")) {
+        return {
+            QStringLiteral("Noto Sans CJK JP"),
+            QStringLiteral("Source Han Sans JP"),
+            QStringLiteral("Noto Sans JP"),
+        };
+    }
+#else
+    if (normalizedToken == QStringLiteral("zh")) {
+        return {
+            QStringLiteral("Microsoft YaHei UI"),
+            QStringLiteral("Microsoft YaHei"),
+            QStringLiteral("PingFang SC"),
+            QStringLiteral("Noto Sans CJK SC"),
+        };
+    }
+    if (normalizedToken == QStringLiteral("ja")) {
+        return {
+            QStringLiteral("Yu Gothic UI"),
+            QStringLiteral("Meiryo UI"),
+            QStringLiteral("Meiryo"),
+            QStringLiteral("Noto Sans CJK JP"),
+        };
+    }
+#endif
+    return {};
+}
+
+QFont resolveUiFont(const QFont& defaultFont, const QString& normalizedToken)
+{
+    QFont font = defaultFont;
+    const QStringList available = QFontDatabase::families();
+    const QString cjkFamily = firstAvailableFamily(available, cjkFontCandidatesForToken(normalizedToken));
+
+#ifdef Q_OS_LINUX
+    const QStringList latinCandidates = {
+        QStringLiteral("Inter"),
+        QStringLiteral("Adwaita Sans"),
+        QStringLiteral("Cantarell"),
+        QStringLiteral("Ubuntu Sans"),
+        QStringLiteral("Ubuntu"),
+        QStringLiteral("Noto Sans"),
+    };
+    const QString primaryFamily = firstAvailableFamily(available, latinCandidates);
+
+    QStringList families;
+    if (!primaryFamily.isEmpty()) {
+        families.append(primaryFamily);
+    } else if (!font.family().isEmpty()) {
+        families.append(font.family());
+    }
+    if (!cjkFamily.isEmpty() && !families.contains(cjkFamily, Qt::CaseInsensitive)) {
+        families.append(cjkFamily);
+    }
+
+    if (!families.isEmpty()) {
+        // Keep a clean Latin UI family first and register CJK fallback for single-family QML lookups.
+        font.setFamilies(families);
+        QFont::removeSubstitutions(families.first());
+        if (families.size() > 1) {
+            QFont::insertSubstitutions(families.first(), families.mid(1));
+        }
+        font.setStyleStrategy(QFont::PreferAntialias);
+    }
+#else
+    if (!cjkFamily.isEmpty()) {
+        font.setFamily(cjkFamily);
+        font.setStyleStrategy(QFont::PreferAntialias);
+        font.setHintingPreference(QFont::PreferNoHinting);
+    }
+#endif
+
+    return font;
 }
 
 }  // namespace
@@ -95,9 +204,9 @@ void LocaleService::setLanguageToken(const QString& token)
 
 bool LocaleService::loadTranslatorForToken(const QString& token)
 {
-    const QString path = qmResourcePathForToken(token);
+    const QString normalized = normalizeLanguageToken(token);
     auto* next = new QTranslator(this);
-    if (!next->load(path)) {
+    if (!next->load(qmResourcePathForToken(normalized))) {
         delete next;
         return false;
     }
@@ -110,37 +219,14 @@ bool LocaleService::loadTranslatorForToken(const QString& token)
     }
 
     translator_ = next;
-    activeToken_ = token.startsWith(QStringLiteral("zh"))
-        ? QStringLiteral("zh")
-        : (token.startsWith(QStringLiteral("ja")) ? QStringLiteral("ja")
-                                                  : QStringLiteral("en"));
+    activeToken_ = normalized;
     applyUiFontForToken(activeToken_);
     return true;
 }
 
 void LocaleService::applyUiFontForToken(const QString& token)
 {
-    QStringList candidates;
-    if (token == QStringLiteral("zh")) {
-        candidates = {"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC"};
-    } else if (token == QStringLiteral("ja")) {
-        candidates = {"Yu Gothic UI", "Meiryo UI", "Meiryo", "Noto Sans CJK JP"};
-    }
-
-    // Start from the platform font so switching to English restores its family and metrics.
-    QFont font = defaultUiFont_;
-    if (!candidates.isEmpty()) {
-        const QStringList availableFamilies = QFontDatabase::families();
-        for (const QString& family : candidates) {
-            if (availableFamilies.contains(family, Qt::CaseInsensitive)) {
-                font.setFamily(family);
-                font.setStyleStrategy(QFont::PreferAntialias);
-                font.setHintingPreference(QFont::PreferNoHinting);
-                break;
-            }
-        }
-    }
-    QGuiApplication::setFont(font);
+    QGuiApplication::setFont(resolveUiFont(defaultUiFont_, token));
 }
 
 }  // namespace miacode
