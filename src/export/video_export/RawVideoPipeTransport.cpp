@@ -13,7 +13,9 @@
 #include <windows.h>
 #else
 #include <cerrno>
+#include <csignal>
 #include <fcntl.h>
+#include <mutex>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -34,6 +36,15 @@ constexpr qint64 kRawPipeRequestedBufferScale = 2;
 HANDLE rawVideoPipeHandle(const RawVideoPipe& pipe)
 {
     return reinterpret_cast<HANDLE>(pipe.nativeHandle);
+}
+#else
+void ignoreBrokenPipeSignalOnce()
+{
+    static std::once_flag once;
+    std::call_once(once, []() {
+        // Ensure a broken FIFO write returns EPIPE instead of terminating the worker with SIGPIPE.
+        std::signal(SIGPIPE, SIG_IGN);
+    });
 }
 #endif
 
@@ -129,6 +140,7 @@ bool connectRawVideoPipe(
     SetNamedPipeHandleState(handle, &writeMode, nullptr, nullptr);
     return true;
 #else
+    ignoreBrokenPipeSignalOnce();
     const QByteArray fifoPathBytes = QFile::encodeName(pipe->inputPath);
     while (true) {
         if (abortRequested != nullptr && abortRequested->load()) {
