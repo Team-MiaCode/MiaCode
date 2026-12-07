@@ -35,6 +35,10 @@
         <source>GIF export failed: %1</source>
         <translation>GIF export failed: %1</translation>
     </message>
+    <message id="toast.visual_paste_too_large">
+        <source>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</source>
+        <translation>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</translation>
+    </message>
     <message id="toast.operation_failed">
         <source>%1 failed: %2.</source>
         <translation>%1 failed: %2.</translation>
@@ -3864,6 +3868,238 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="qml.open_playback_speed_presets">
         <source>Open playback-speed presets</source>
         <translation>Open playback-speed presets</translation>
+    </message>
+    <message id="visual.code.show">
+        <source>Show simai code</source>
+        <translation>Show simai code</translation>
+    </message>
+    <message id="visual.code.hide">
+        <source>Hide simai code</source>
+        <translation>Hide simai code</translation>
+    </message>
+    <message id="visual.exit">
+        <source>Classic editor</source>
+        <translation>Classic editor</translation>
+    </message>
+    <message id="visual.playback_readonly">
+        <source>Pause preview to edit</source>
+        <translation>Pause preview to edit</translation>
+    </message>
+    <message id="visual.tracks">
+        <source>Key tracks</source>
+        <translation>Key tracks</translation>
+    </message>
+    <message id="visual.rhythm">
+        <source>Rhythm and BPM</source>
+        <translation>Rhythm and BPM</translation>
+    </message>
+    <message id="visual.start_bpm">
+        <source>Starting BPM</source>
+        <translation>Starting BPM</translation>
+    </message>
+    <message id="visual.first">
+        <source>Offset (s)</source>
+        <translation>Offset (s)</translation>
+    </message>
+    <message id="visual.point_bpm">
+        <source>BPM at cursor</source>
+        <translation>BPM at cursor</translation>
+    </message>
+    <message id="visual.set_short">
+        <source>Set</source>
+        <translation>Set</translation>
+    </message>
+    <message id="visual.set_bpm">
+        <source>Set BPM here</source>
+        <translation>Set BPM here</translation>
+    </message>
+    <message id="visual.remove_bpm">
+        <source>Remove BPM here</source>
+        <translation>Remove BPM here</translation>
+    </message>
+    <message id="visual.subdivision">
+        <source>Subdivision</source>
+        <translation>Subdivision</translation>
+    </message>
+    <message id="visual.view">
+        <source>Timeline</source>
+        <translation>Timeline</translation>
+    </message>
+    <message id="visual.position">
+        <source>Bar %1 · Beat %2 · %3 BPM</source>
+        <translation>Bar %1 · Beat %2 · %3 BPM</translation>
+    </message>
+    <message id="visual.previous">
+        <source>Previous slot</source>
+        <translation>Previous slot</translation>
+    </message>
+    <message id="visual.next">
+        <source>Next slot</source>
+        <translation>Next slot</translation>
+    </message>
+    <message id="visual.zoom">
+        <source>Zoom</source>
+        <translation>Zoom</translation>
+    </message>
+    <message id="visual.tools">
+        <source>Note tools</source>
+        <translation>Note tools</translation>
+    </message>
+    <message id="visual.pending">
+        <source>In development</source>
+        <translation>In development</translation>
+    </message>
+    <message id="visual.selected">
+        <source>Selected note</source>
+        <translation>Selected note</translation>
+    </message>
+    <message id="visual.defaults">
+        <source>New note defaults</source>
+        <translation>New note defaults</translation>
+    </message>
+    <message id="visual.duration">
+        <source>Duration</source>
+        <translation>Duration</translation>
+    </message>
+    <message id="visual.place_mode">
+        <source>Place</source>
+        <translation>Place</translation>
+    </message>
+    <message id="visual.box_tool">
+        <source>Box select</source>
+        <translation>Box select</translation>
+    </message>
+    <message id="visual.box_copy">
+        <source>Copy</source>
+        <translation>Copy</translation>
+    </message>
+    <message id="visual.box_cut">
+        <source>Cut</source>
+        <translation>Cut</translation>
+    </message>
+    <message id="visual.box_paste">
+        <source>Paste</source>
+        <translation>Paste</translation>
+    </message>
+    <message id="visual.remove_branch">
+        <source>Delete branch</source>
+        <translation>Delete branch</translation>
+    </message>
+    <message id="visual.branch">
+        <source>Branch %1</source>
+        <translation>Branch %1</translation>
+    </message>
+    <message id="visual.slide_properties">
+        <source>Slide properties</source>
+        <translation>Slide properties</translation>
+    </message>
+    <message id="visual.delete_slide">
+        <source>Delete entire slide</source>
+        <translation>Delete entire slide</translation>
+    </message>
+    <message id="visual.drag_branch">
+        <source>Add branch</source>
+        <translation>Add branch</translation>
+    </message>
+    <message id="visual.drag_extend">
+        <source>Extend chain</source>
+        <translation>Extend chain</translation>
+    </message>
+    <message id="visual.segment">
+        <source>Segment %1</source>
+        <translation>Segment %1</translation>
+    </message>
+    <message id="visual.add_branch">
+        <source>+ Branch</source>
+        <translation>+ Branch</translation>
+    </message>
+    <message id="visual.extend">
+        <source>Add segment</source>
+        <translation>Add segment</translation>
+    </message>
+    <message id="visual.shorten">
+        <source>Remove last</source>
+        <translation>Remove last</translation>
+    </message>
+    <message id="visual.slide_draw">
+        <source>Drag between outer keys to draw</source>
+        <translation>Drag between outer keys to draw</translation>
+    </message>
+    <message id="visual.slide_shape">
+        <source>Slide shape</source>
+        <translation>Slide shape</translation>
+    </message>
+    <message id="visual.slide_duration">
+        <source>Slide duration</source>
+        <translation>Slide duration</translation>
+    </message>
+    <message id="visual.slide_start">
+        <source>Start key</source>
+        <translation>Start key</translation>
+    </message>
+    <message id="visual.slide_end">
+        <source>End key</source>
+        <translation>End key</translation>
+    </message>
+    <message id="visual.duration_den">
+        <source>Duration denominator</source>
+        <translation>Duration denominator</translation>
+    </message>
+    <message id="visual.duration_num">
+        <source>Duration numerator</source>
+        <translation>Duration numerator</translation>
+    </message>
+    <message id="visual.slide_break">
+        <source>Slide Break</source>
+        <translation>Slide Break</translation>
+    </message>
+    <message id="visual.slide_head_break">
+        <source>Head Break (B)</source>
+        <translation>Head Break (B)</translation>
+    </message>
+    <message id="visual.slide_head_ex">
+        <source>Head Ex (X)</source>
+        <translation>Head Ex (X)</translation>
+    </message>
+    <message id="visual.firework">
+        <source>Fireworks (F)</source>
+        <translation>Fireworks (F)</translation>
+    </message>
+    <message id="visual.break">
+        <source>Break (B)</source>
+        <translation>Break (B)</translation>
+    </message>
+    <message id="visual.ex">
+        <source>Ex (X)</source>
+        <translation>Ex (X)</translation>
+    </message>
+    <message id="visual.delete">
+        <source>Delete selected note</source>
+        <translation>Delete selected note</translation>
+    </message>
+    <message id="visual.deselect">
+        <source>Deselect</source>
+        <translation>Deselect</translation>
+    </message>
+    <message id="visual.mirror_lr">
+        <source>Flip horizontally</source>
+        <translation>Flip horizontally</translation>
+    </message>
+    <message id="visual.mirror_ud">
+        <source>Flip vertically</source>
+        <translation>Flip vertically</translation>
+    </message>
+    <message id="visual.transform">
+        <source>Transform selected notes</source>
+        <translation>Transform selected notes</translation>
+    </message>
+    <message id="editor.visual_chart.mode">
+        <source>Visual editor</source>
+        <translation>Visual editor</translation>
+    </message>
+    <message id="editor.visual_chart.readonly">
+        <source>Read only</source>
+        <translation>Read only</translation>
     </message>
     <message id="qml.preview_rendering_mode">
         <source>Preview rendering mode</source>

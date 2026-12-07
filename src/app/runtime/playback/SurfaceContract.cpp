@@ -72,7 +72,22 @@ void miacode::runtime::PlaybackCoordinator::pausePlayback()
     if (!beginPlaybackCommand()) {
         return;
     }
-    // A parse completion must not restart playback after export has begun.
+    pausePreviewTransport();
+    setTransportState(PlaybackTransportState::Paused);
+    updatePauseButtonAppearance();
+}
+
+void miacode::runtime::PlaybackCoordinator::pauseForNavigation()
+{
+    if (state_.playing_ || exportIntroLeadInPlaying() || state_.previewStartupSyncPending_
+        || state_.previewLateVideoStartPending_ || state_.pendingPreviewPlaybackStart_) {
+        pausePlayback();
+    }
+}
+
+void miacode::runtime::PlaybackCoordinator::pausePreviewTransport()
+{
+    // A deferred start must not resume playback after a manual pause or scrub.
     state_.pendingPreviewPlaybackStart_ = false;
     state_.pendingPreviewPlaybackResumeFromPause_ = false;
     state_.pendingPreviewPlaybackRevision_ = 0;
@@ -84,8 +99,6 @@ void miacode::runtime::PlaybackCoordinator::pausePlayback()
     if (state_.playing_ || state_.previewStartupSyncPending_ || state_.previewLateVideoStartPending_) {
         pauseQtPreviewPlaybackExact();
     }
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
-    updatePauseButtonAppearance();
 }
 
 void miacode::runtime::PlaybackCoordinator::stopOrPlay()
@@ -150,7 +163,7 @@ void miacode::runtime::PlaybackCoordinator::seek(double second)
     }
     seekPreviewToSecond(second, true);
     if (!state_.playing_ && !exportIntroLeadInPlaying()) {
-        playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+        setTransportState(PlaybackTransportState::Paused);
     }
 }
 
@@ -163,13 +176,8 @@ void miacode::runtime::PlaybackCoordinator::beginScrub()
     stopPreviewHeldSeek();
     state_.previewScrubDragging_ = true;
     state_.previewScrubRenderElapsed_.invalidate();
-    if (state_.exportIntroPvSegmentActive_) {
-        pauseExportIntroAdvance();
-    }
-    if (state_.playing_) {
-        pauseQtPreviewPlaybackExact();
-    }
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Scrubbing;
+    pausePreviewTransport();
+    setTransportState(PlaybackTransportState::Scrubbing);
 }
 
 void miacode::runtime::PlaybackCoordinator::updateScrub(double second, bool centerView)
@@ -236,7 +244,7 @@ void miacode::runtime::PlaybackCoordinator::endScrub(double second, bool centerV
         ui_.previewSeekDebounceTimer_->stop();
     }
     seekPreviewToSecond(clampedSecond, centerView);
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+    setTransportState(PlaybackTransportState::Paused);
     const double appliedSecond = state_.pauseSecond_;
     const double misalignDelta = clampedSecond - appliedSecond;
     if (qAbs(misalignDelta) > kScrubMisalignWarnSeconds) {
@@ -511,7 +519,7 @@ void miacode::runtime::PlaybackCoordinator::prepareForShutdown()
     // the forwarded call re-arm a flag we had already zeroed.
     preview_.preparePreviewForShutdown();
 
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
 
     state_.qtPreviewAwaitingFrameSwap_ = false;
     state_.qtPreviewAwaitingFrameSwapSinceMs_ = -1;

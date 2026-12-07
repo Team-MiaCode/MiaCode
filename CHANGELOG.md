@@ -1,5 +1,12 @@
 # 更新日志
 
+## 未发布 · 可视化制谱（草案）
+
+- 新增可与 simai 双向同步的三栏工作区，支持分音吸附、音频波形、起始偏移和中途变速标签。
+- 支持 Tap、Hold、Touch、Touch Hold 与 Slide，可在空拍落音、绘制共头分支和链式滑条，或直接拖尾调整时长。同拍起止的 Hold 写为 `[384:1]`。
+- 新增跨拍框选、悬浮粘贴预览、镜像与旋转。提交后可用一次原生撤销恢复整次编辑；播放期间锁定谱面写入。
+- [中文操作说明](README.md#可视化制谱) · [English guide](README_EN.md#visual-chart-editor) · [回归与审计记录](docs/ops/VISUAL_EDITOR_RELEASE_CHECK_ZH.md)
+
 ## 1.1.0-beta.14
 
 本版本修复导出音效与实时预览不一致的问题。

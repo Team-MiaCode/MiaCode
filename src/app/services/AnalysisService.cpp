@@ -135,8 +135,11 @@ void AnalysisService::requestAnalysis()
     const bool reuseDiagnostics = reuseParse && snapshot_.available;
     cancelPendingAnalysis();
 
-    if (reuseDiagnostics) {
+    if (reuseParse) {
         parsedSnapshot_.revision = request.revision;
+        parsedSnapshot_.editMap.version.revision = request.revision;
+    }
+    if (reuseDiagnostics) {
         snapshot_.revision = request.revision;
         emit snapshotChanged(snapshot_.difficultyId, snapshot_.revision);
         emit parseReady(parsedSnapshot_.difficultyId, parsedSnapshot_.revision);
@@ -155,7 +158,6 @@ void AnalysisService::requestAnalysis()
     if (!snapshot_.pending) return;
 
     if (reuseParse) {
-        parsedSnapshot_.revision = request.revision;
         emit parseReady(parsedSnapshot_.difficultyId, parsedSnapshot_.revision);
         requestDiagnostics();
     } else {
@@ -166,7 +168,9 @@ void AnalysisService::requestAnalysis()
 
 ParsedChartSnapshot AnalysisService::parse(ParsedChartSnapshot request)
 {
-    request.parseResult = SimaiParser::parseForTimeline(request.chartText, request.timingMetadata);
+    request.parseResult = SimaiParser::parseForTimeline(
+        request.chartText, request.timingMetadata, request.editMap, request.firstSeconds);
+    request.editMap.version = {request.revision, request.documentOpenGeneration, request.difficultyId};
     miacode::task::CancellationScope::check();
     request.previewState = buildTimelinePreviewRefreshState(request.parseResult, request.firstSeconds);
     request.available = true;

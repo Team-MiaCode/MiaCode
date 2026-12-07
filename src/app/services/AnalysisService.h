@@ -13,6 +13,7 @@
 #include "core/analysis/MuriPanelEntries.h"
 #include "common/TaskCancellation.h"
 #include "core/chart/parser/SimaiParser.h"
+#include "core/chart/model/ChartEditMap.h"
 #include "core/chart/model/TimelineData.h"
 #include "core/analysis/TimelineSlowRefresh.h"
 
@@ -28,6 +29,7 @@ struct ParsedChartSnapshot {
     double firstSeconds = 0.0;
     miacode::simai::SimaiTimingMetadata timingMetadata;
     SimaiParseResult parseResult;
+    simai::ChartEditMap editMap;
     TimelinePreviewRefreshState previewState;
 };
 

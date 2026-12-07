@@ -7,6 +7,21 @@ import MiaCode.UI
 
 Item {
     id: root
+    property var visualChartEditor: null
+    readonly property bool visualChartAvailable: viewState.difficultyEditorActive && documentSession.hasDocument
+                                                && !pages.overlayActive && !exportVideoActive
+    readonly property Item activeVisualWorkspace: visualWorkspaceActive ? visualArea : null
+    readonly property bool visualWorkspaceActive: visualChartAvailable && !!visualChartEditor?.enabled
+    property int previousDetachedVisibility: Window.Hidden
+    onVisualWorkspaceActiveChanged: {
+        if (visualWorkspaceActive) {
+            previousDetachedVisibility = detachedPreviewWindow.visibility
+            if (preferences.previewDetached) detachedPreviewWindow.hide()
+        } else if (preferences.previewDetached && previousDetachedVisibility !== Window.Hidden) {
+            detachedPreviewWindow.visibility = previousDetachedVisibility
+        }
+    }
+    onVisualChartAvailableChanged: if (!visualChartAvailable) visualChartEditor?.cancelGesture()
 
     required property Item backgroundSource
     required property Item compactLibraryHost
@@ -71,7 +86,7 @@ Item {
     readonly property Item timelineSettingsGuideItem: bottomPanel.timelineSettingsGuideItem
     readonly property Item renderModeItem: preview.renderModeItem
     readonly property bool renderModeMenuAvailable: preview.renderModeMenuAvailable
-    readonly property bool previewDetached: root.preferences.previewDetached
+    readonly property bool previewDetached: !visualWorkspaceActive && root.preferences.previewDetached
     readonly property Item settingsDialogParent: root.previewDetached
         ? detachedPreviewWindow.Overlay.overlay : root.Overlay.overlay
     property bool previewSurfaceMoving: false
@@ -96,7 +111,7 @@ Item {
     readonly property real minimumEditorWidth: Math.max(editorPane.minimumWidth,
         bottomPanel.minimumWidth)
     // 拆分后的工作区按编辑器和底部面板计算，侧栏所需空间单独计算。
-    readonly property real minimumWorkspaceWidth: root.previewDetached
+    readonly property real minimumWorkspaceWidth: visualWorkspaceActive ? Math.max(720, 430 + preview.minimumWidth) : root.previewDetached
         ? minimumEditorWidth
         : Math.max(620, minimumEditorWidth + preview.minimumWidth + Theme.splitDividerThickness)
     readonly property real sidebarChromeWidth: Theme.splitDividerThickness
@@ -353,9 +368,11 @@ Item {
 
     component WorkbenchPreviewPane: PreviewPane {
         anchors.fill: parent
+        visualChartEditor: root.visualChartAvailable ? root.visualChartEditor : null
         documentAvailable: root.documentSession.hasDocument
         surfaceActive: detached === root.previewDetached
-        transportMirrored: root.previewOnLeft
+        visualWorkspace: root.visualWorkspaceActive
+        transportMirrored: !root.visualWorkspaceActive && root.previewOnLeft
         previewSession: root.previewSession
         preferences: root.preferences
         exportSession: root.pages.exportSession
@@ -369,7 +386,7 @@ Item {
     WorkbenchPreviewPane {
         id: workspacePreview
         objectName: "workspacePreviewPane"
-        parent: previewHost
+        parent: root.visualWorkspaceActive ? visualArea.previewHost : previewHost
     }
 
     WorkbenchPreviewPane {
@@ -551,8 +568,21 @@ Item {
         }
     }
 
+    VisualChartWorkspace {
+        id: visualArea
+        onNavigationGesture: root.previewSession.pauseForNavigation()
+        backgroundSource: root.backgroundSource
+        anchors.fill: parent
+        visible: root.visualWorkspaceActive
+        controller: root.visualChartEditor
+        iconSkinRevision: root.previewSession?.iconSkinRevision ?? ""
+        transportEnd: root.previewSession?.durationSeconds ?? 0
+        timeline: visible ? root.timelineSession.stateBridge : null
+    }
+
     Item {
         id: horizontalSplit
+        visible: !root.visualWorkspaceActive
         anchors.fill: parent
         readonly property int orientation: Qt.Horizontal
 
@@ -625,8 +655,10 @@ Item {
 
                     EditorPane {
                         id: editorPane
+                        parent: root.visualWorkspaceActive ? visualArea.codeHost : editorHost
                         anchors.fill: parent
                         visible: !root.pages.overlayActive && !root.exportVideoActive
+                        visualChartEditor: root.visualChartAvailable ? root.visualChartEditor : null
                         editorController: root.editorController
                         editorSync: root.editorSync
                         analysisSession: root.analysisSession

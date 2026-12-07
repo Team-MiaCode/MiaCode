@@ -1,6 +1,7 @@
 #include "timeline/view/State.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QDir>
 
@@ -173,6 +174,8 @@ void State::clear()
 {
     snapshot_ = miacode::timeline::model::Snapshot();
     waveformData_.reset();
+    emit musicalGridChanged();
+    emit waveformDataChanged();
     muriMarkersByLocation_.clear();
     muriMarkerTooltips_.clear();
     horizontalScrollValue_ = 0.0;
@@ -189,6 +192,7 @@ void State::clear()
 void State::setTimelineData(const miacode::timeline::model::Snapshot& snapshot)
 {
     snapshot_ = snapshot;
+    emit musicalGridChanged();
     refreshLayoutMetrics();
     bumpAllRevisions();
     emit renderStateChanged();
@@ -214,10 +218,111 @@ const miacode::timeline::model::Snapshot& State::renderSnapshot() const
     return snapshot_;
 }
 
+QVariantMap State::musicalPosition(double second) const
+{
+    const auto& bars = snapshot_.measureLineSeconds;
+    const auto next = std::upper_bound(bars.cbegin(), bars.cend(), second + 1e-7);
+    if (next == bars.cbegin()) return {};
+    const int index = int(next - bars.cbegin()) - 1;
+    const double step = snapshot_.measureLineBeatStepSeconds.value(index);
+    const int denominator = snapshot_.measureLineMeterDenominators.value(index);
+    if (step <= 0 || denominator <= 0) return {};
+    const double beat = 1.0 + (second - bars.at(index)) / step;
+    return {{"measure", index + 1}, {"beat", beat}, {"bpm", 240.0 / (denominator * step)},
+            {"downbeat", qAbs(second - bars.at(index)) < 1e-7}};
+}
+
+// A tempo or meter change can truncate a bar. Restart at the published bar
+// origin, retaining the local meter's full duration for its subdivision spacing.
+double State::adjacentGridSecond(double second, int division, bool forward) const
+{
+    constexpr double epsilon = 1e-7;
+    const auto& bars = snapshot_.measureLineSeconds;
+    if (bars.isEmpty() || division < 1 || division > 32) return second;
+    const double probe = forward ? second + epsilon : second - epsilon;
+    const auto next = std::upper_bound(bars.cbegin(), bars.cend(), probe);
+    if (next == bars.cbegin()) return forward ? bars.first() : second;
+    const auto i = next - bars.cbegin() - 1;
+    const double origin = bars.at(i);
+    const double step = snapshot_.measureLineBeatStepSeconds.value(i)
+        * snapshot_.measureLineMeterNumerators.value(i) / division;
+    if (step <= epsilon) return second;
+    const double fraction = (probe - origin) / step;
+    if (!forward) return origin + std::floor(fraction) * step;
+    const double tick = origin + (std::floor(fraction) + 1) * step;
+    return next != bars.cend() && tick >= *next - epsilon ? *next : tick;
+}
+
+QVariantList State::subdivisionGuides(double start, double end, int division, double upperLimit) const
+{
+    QVariantList guides;
+    const double limit = upperLimit > 0 ? upperLimit : snapshot_.durationSeconds;
+    double previous = qMax(0.0, start) - 2e-7; // Include a tick exactly at the lower viewport edge.
+    for (;;) {
+        const double tick = adjacentGridSecond(previous, division, true);
+        if (!(tick > previous && tick < end - 1e-7 && tick <= limit)) break;
+        guides.append(tick);
+        previous = tick;
+    }
+    return guides;
+}
+
+double State::steppedGridSecond(double second, int division, int steps, double upperLimit) const
+{
+    const double end = upperLimit > 0 ? upperLimit : snapshot_.durationSeconds;
+    const bool forward = steps > 0;
+    while (steps != 0) {
+        const double tick = adjacentGridSecond(second, division, forward);
+        if (tick < 0 || tick > end || tick == second) break;
+        second = tick;
+        steps += forward ? -1 : 1;
+    }
+    return second;
+}
+
+double State::waveformPeak() const
+{
+    float peak = 0;
+    if (waveformData_ && !waveformData_->levels.isEmpty()) {
+        // The coarsest pyramid level already contains the extrema of the entire track.
+        for (const auto& column : waveformData_->levels.constLast().columns)
+            peak = qMax(peak, qMax(qAbs(column.min), qAbs(column.max)));
+    }
+    return peak;
+}
+
+QVariantList State::waveformPeaks(double start, double end, int samples) const
+{
+    QVariantList result;
+    if (!waveformData_ || end <= start || samples <= 0) return result;
+    const auto* level = miacode::waveform::selectWaveformLevelForVisibleRange(*waveformData_, end - start, samples);
+    if (!level || level->secondsPerColumn <= 0) return result;
+    const double step = (end - start) / samples;
+    for (int i = 0; i < samples; ++i) {
+        const double from = start + i * step;
+        const double to = from + step;
+        float peak = 0;
+        if (to > 0 && from < waveformData_->durationSeconds) {
+            // Each time bin is half-open. The scene renderer's extra column of overscan
+            // would copy the following transient into the preceding pixel row.
+            const double count = double(level->columns.size());
+            const int first = int(std::clamp(std::floor(from / level->secondsPerColumn), 0.0, count));
+            const int end = int(std::clamp(std::ceil(to / level->secondsPerColumn), 0.0, count));
+            for (int j = first; j < end; ++j) {
+                const auto& column = level->columns.at(j);
+                peak = qMax(peak, qMax(qAbs(column.min), qAbs(column.max)));
+            }
+        }
+        result.append(peak);
+    }
+    return result;
+}
+
 void State::setWaveformData(
     const std::shared_ptr<const miacode::waveform::WaveformData>& waveformData)
 {
     waveformData_ = waveformData;
+    emit waveformDataChanged();
     refreshLayoutMetrics();
     bumpAllRevisions();
     emit renderStateChanged();
