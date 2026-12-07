@@ -239,6 +239,7 @@ DocumentModel::DocumentModel(
     refreshUnifiedDesignerState();
     publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
     refreshDocumentState();
+    connect(workspace_, &miacode::ChartWorkspace::playbackReadOnlyChanged, this, &DocumentModel::playbackReadOnlyChanged);
     connect(workspace_, &miacode::ChartWorkspace::changed, this, [this](quint64) {
         if (suppressWorkspaceChanged_) return;
         publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
@@ -337,14 +338,15 @@ QVariantMap DocumentModel::difficultyCardTemplate() const
 QVariantMap DocumentModel::difficultyCardTrack(int difficultyId) const
 {
     if (!hasDocument() || workspace_->document().difficulty(difficultyId) == nullptr) return {};
-    const auto snapshot = workspace_->snapshot();
-    if (difficultyCardId_ != difficultyId || difficultyCardRevision_ != snapshot.revision
-        || difficultyCardGeneration_ != snapshot.documentOpenGeneration) {
+    const quint64 rev = workspace_->revision();
+    const quint64 gen = workspace_->documentOpenGeneration();
+    if (difficultyCardId_ != difficultyId || difficultyCardRevision_ != rev
+        || difficultyCardGeneration_ != gen) {
         difficultyCardTrack_ = introBannerTrackMap(
             miacode::chart_banner::forDifficulty(workspace_->document(), difficultyId));
         difficultyCardId_ = difficultyId;
-        difficultyCardRevision_ = snapshot.revision;
-        difficultyCardGeneration_ = snapshot.documentOpenGeneration;
+        difficultyCardRevision_ = rev;
+        difficultyCardGeneration_ = gen;
     }
     return difficultyCardTrack_;
 }
@@ -510,7 +512,7 @@ void DocumentModel::setMetadataClockCount(const QString& value)
 }
 void DocumentModel::setMetadataExtraText(const QString& value)
 {
-    if (workspace_ == nullptr || !hasDocument()) return;
+    if (workspace_ == nullptr || playbackReadOnly() || !hasDocument()) return;
     miacode::ChartWorkspaceResult result;
     if (!runWorkspaceMutation([&] {
             result = workspace_->replaceExtraFields(value, metadataClockCount());
@@ -816,11 +818,11 @@ QString DocumentModel::documentTitle() const
 }
 bool DocumentModel::hasDocument() const
 {
-    return workspace_ != nullptr && workspace_->snapshot().hasDocument;
+    return workspace_ != nullptr && workspace_->hasDocument();
 }
 QString DocumentModel::currentFilePath() const
 {
-    return workspace_ != nullptr ? workspace_->snapshot().filePath : QString();
+    return workspace_ != nullptr ? workspace_->filePath() : QString();
 }
 QString DocumentModel::currentFileName() const
 {
@@ -977,7 +979,7 @@ int DocumentModel::parsedNoteCount() const
 qulonglong DocumentModel::documentRevision() const { return presentationState_.documentRevision; }
 qulonglong DocumentModel::documentOpenGeneration() const
 {
-    return workspace_ != nullptr ? workspace_->snapshot().documentOpenGeneration : 0;
+    return workspace_ != nullptr ? workspace_->documentOpenGeneration() : 0;
 }
 qulonglong DocumentModel::validationRevision() const { return presentationState_.validationRevision; }
 bool DocumentModel::validationPending() const { return presentationState_.validationPending; }
@@ -1531,7 +1533,7 @@ void DocumentModel::saveSectionOrAskForPath(
         finish(false);
         return;
     }
-    if (!workspace_->snapshot().filePath.isEmpty() && !workspace_->isNetPreview()) {
+    if (!workspace_->filePath().isEmpty() && !workspace_->isNetPreview()) {
         miacode::ChartWorkspaceFileResult saveResult;
         const bool saved = runWorkspaceMutation([&] {
             saveResult = fileService_->save(difficultyId);
@@ -1640,13 +1642,12 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
         if (onDecided) onDecided(mayLeave);
     };
     if (!finishPendingEdits()) { finish(false); return; }
-    const auto snapshot = workspace_->snapshot();
     const bool wholeDocument = difficultyId == 0;
     if (!wholeDocument && workspace_->document().difficulty(difficultyId) == nullptr) {
         finish(false);
         return;
     }
-    const bool dirty = wholeDocument ? snapshot.dirty : snapshot.dirtyDifficultyIds.contains(difficultyId);
+    const bool dirty = wholeDocument ? workspace_->isDirty() : workspace_->dirtyDifficultyIds().contains(difficultyId);
     if (!dirty) {
         finish(true);
         return;
@@ -1656,7 +1657,7 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
         return;
     }
     const qulonglong generation = documentGeneration_;
-    const auto revision = workspace_->snapshot().revision;
+    const auto revision = workspace_->revision();
     uiRequests_->requestChoice(
         miacode::localizedText(wholeDocument ? "dialog.unsaved_changes.title" : "dialog.unsaved_tab_changes.title"),
         wholeDocument ? miacode::localizedText("dialog.unsaved_changes.message")
@@ -1665,7 +1666,7 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
         unsavedSectionChoices(),
         QStringLiteral("cancel"),
         [this, difficultyId, wholeDocument, generation, revision, finish](const QString& choiceId) {
-            if (generation != documentGeneration_ || revision != workspace_->snapshot().revision) {
+            if (generation != documentGeneration_ || revision != workspace_->revision()) {
                 finish(false);
                 return;
             }
@@ -1694,7 +1695,7 @@ int DocumentModel::saveSectionDifficultyId() const
 {
     if (workspace_ == nullptr) return 0;
     if (wholeSourceEditorActive_) return miacode::ChartWorkspace::MetadataSection;
-    const int active = workspace_->snapshot().activeDifficultyId;
+    const int active = workspace_->activeDifficultyId();
     return active > 0 ? active : miacode::ChartWorkspace::MetadataSection;
 }
 
@@ -1804,7 +1805,7 @@ int DocumentModel::chartPosition(int line, int column) const
 bool DocumentModel::applyDesignerSlots(
     const QVariantList& slotValues, bool unified, const QString& canonicalName)
 {
-    if (workspace_ == nullptr) return false;
+    if (workspace_ == nullptr || playbackReadOnly()) return false;
     QVector<QPair<int, QString>> designerValues;
     for (const QVariant& value : slotValues) {
         const QVariantMap entry = value.toMap();
@@ -1998,25 +1999,26 @@ void DocumentModel::emitDocumentStateChanged(WorkspaceCommitKind kind)
 
 void DocumentModel::refreshDocumentState()
 {
-    const miacode::ChartWorkspaceSnapshot workspaceSnapshot =
-        workspace_ != nullptr ? workspace_->snapshot()
-                              : miacode::ChartWorkspaceSnapshot();
-    if (metadataExtraDraftOpenGeneration_ != workspaceSnapshot.documentOpenGeneration) {
+    const quint64 openGen = workspace_ != nullptr ? workspace_->documentOpenGeneration() : 0;
+    const int activeDiff = workspace_ != nullptr ? workspace_->activeDifficultyId() : 0;
+    const quint64 rev = workspace_ != nullptr ? workspace_->revision() : 0;
+    const bool isDirty = workspace_ != nullptr && workspace_->isDirty();
+    const QVector<int> dirtyIds = workspace_ != nullptr ? workspace_->dirtyDifficultyIds() : QVector<int>{};
+    if (metadataExtraDraftOpenGeneration_ != openGen) {
         metadataExtraDraft_ = QString();
         metadataExtraError_.clear();
     }
     validationSnapshot_ = analysisService_ != nullptr
         ? miacode::ui::projectDocumentValidation(
-              analysisService_->snapshot(), workspaceSnapshot.activeDifficultyId,
-              workspaceSnapshot.revision)
+              analysisService_->snapshot(), activeDiff, rev)
         : miacode::ui::DocumentValidationProjection();
-    documentRevision_ = workspaceSnapshot.revision;
+    documentRevision_ = rev;
     miacode::ui::DocumentPresentationInput input;
-    input.activeDifficultyId = workspaceSnapshot.activeDifficultyId;
-    input.dirty = workspaceSnapshot.dirty || !metadataExtraDraft_.isNull();
+    input.activeDifficultyId = activeDiff;
+    input.dirty = isDirty || !metadataExtraDraft_.isNull();
     input.metadataDirty = !metadataExtraDraft_.isNull()
         || (workspace_ != nullptr && workspace_->metadataDirty());
-    input.dirtyDifficultyIds = workspaceSnapshot.dirtyDifficultyIds;
+    input.dirtyDifficultyIds = dirtyIds;
     input.documentRevision = documentRevision_;
     input.validation = validationSnapshot_;
     presentationState_ = miacode::ui::projectDocumentPresentation(input);

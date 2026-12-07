@@ -1,10 +1,11 @@
 #include "app/ui/preview/NoteImageProvider.h"
 
-#include "app/ui/preview/PreviewModel.h"
 #include "timeline/scene/NoteAssets.h"
+#include "core/video/PreviewSkinConfig.h"
 
 #include <QImage>
-#include <QPointer>
+#include <cstring>
+#include <utility>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
 
@@ -20,7 +21,7 @@ QString spriteTypeForKind(const QString& kind)
     return kind;
 }
 
-QImage visibleNoteImage(const QImage& source)
+QImage visibleNoteImage(const QImage& source, bool holdStrip)
 {
     const QImage image = source.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     int left = image.width();
@@ -37,15 +38,30 @@ QImage visibleNoteImage(const QImage& source)
             bottom = qMax(bottom, y);
         }
     }
-    return right >= left ? image.copy(left, top, right - left + 1, bottom - top + 1) : QImage();
+    if (right < left) return {};
+    const QRect bounds(left, top, right - left + 1, bottom - top + 1);
+    if (!holdStrip || bounds.height() < 3) return image.copy(bounds);
+
+    // Use the gameplay skin's cap cuts, excluding the transparent margins. Equal-size
+    // caps around one straight source row let BorderImage recover both cuts from its sourceSize.
+    const int rawCap = qRound(image.height() * double(preview_skin::kHoldCapSliceRatioNumerator)
+                              / preview_skin::kHoldCapSliceRatioDenominator);
+    const int padding = qMin(top, image.height() - 1 - bottom);
+    const int cap = qBound(1, rawCap - padding, (bounds.height() - 1) / 2);
+    QImage strip = image.copy(left, top, bounds.width(), 2 * cap + 1);
+    for (int y = cap; y < strip.height(); ++y) {
+        const int srcY = y == cap ? bounds.center().y() : bottom - (2 * cap - y);
+        std::memcpy(strip.scanLine(y), image.constScanLine(srcY) + left * 4, strip.bytesPerLine());
+    }
+    return strip;
 }
 
 class NoteImageProvider final : public QQuickImageProvider
 {
 public:
-    explicit NoteImageProvider(PreviewModel* model)
+    explicit NoteImageProvider(std::function<QString()> skinDirectory)
         : QQuickImageProvider(QQuickImageProvider::Image)
-        , model_(model)
+        , skinDirectory_(std::move(skinDirectory))
     {
     }
 
@@ -57,17 +73,23 @@ public:
             kind.truncate(queryPosition);
         }
 
-        const QString skinDirectory = model_->currentSkinDirectory();
-        if (skinDirectory != cachedSkinDirectory_ || icons_.isEmpty()) {
+        const QString skinDirectory = skinDirectory_();
+        if (skinDirectory != cachedSkinDirectory_ || assets_.noteIcons.isEmpty()) {
             cachedSkinDirectory_ = skinDirectory;
-            const auto assets = miacode::timeline::loadTimelineNoteAssets(skinDirectory);
-            for (const QString& type : {QStringLiteral("tap"), QStringLiteral("hold"),
-                     QStringLiteral("slide"), QStringLiteral("touch"), QStringLiteral("tap_break")}) {
-                icons_.insert(type, visibleNoteImage(assets.noteIcons.value(type).toImage()));
-            }
+            assets_ = miacode::timeline::loadTimelineNoteAssets(skinDirectory);
+            icons_.clear();
         }
-
-        QImage image = icons_.value(spriteTypeForKind(kind));
+        const QString type = spriteTypeForKind(kind);
+        if (!icons_.contains(type)) {
+            const bool strip = type.startsWith("strip/");
+            const bool upright = type.startsWith("track/");
+            const QString icon = strip || upright ? type.mid(6) : type;
+            auto sprite = visibleNoteImage(assets_.noteIcons.value(icon).toImage(), strip);
+            // Gameplay's native arrow points left. On the vertical editor time runs upward.
+            if (upright) sprite = sprite.transformed(QTransform().rotate(90));
+            icons_.insert(type, sprite);
+        }
+        QImage image = icons_.value(type);
         if (image.isNull()) {
             image = QImage(1, 1, QImage::Format_ARGB32_Premultiplied);
             image.fill(Qt::transparent);
@@ -81,16 +103,17 @@ public:
     }
 
 private:
-    QPointer<PreviewModel> model_;
+    std::function<QString()> skinDirectory_;
+    miacode::timeline::NoteAssets assets_;
     QString cachedSkinDirectory_;
     QHash<QString, QImage> icons_;
 };
 
 } // namespace
 
-void registerNoteImageProvider(QQmlEngine* engine, PreviewModel* model)
+void registerNoteImageProvider(QQmlEngine* engine, std::function<QString()> skinDirectory)
 {
-    engine->addImageProvider(QStringLiteral("noteicon"), new NoteImageProvider(model));
+    engine->addImageProvider(QStringLiteral("noteicon"), new NoteImageProvider(std::move(skinDirectory)));
 }
 
 } // namespace miacode::ui

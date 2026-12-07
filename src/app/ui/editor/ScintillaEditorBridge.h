@@ -2,6 +2,7 @@
 
 #include "app/ui/editor/ScintillaDslStyler.h"
 #include "app/ui/editor/EditorController.h"
+#include "app/ui/editor/VisualChartEditorController.h"
 #include "app/ui/document/DocumentModel.h"
 #include "app/ui/document/AnalysisModel.h"
 #include "app/services/EditorSyncController.h"
@@ -20,6 +21,7 @@ class ScintillaEditorBridge : public ScintillaQuick_item
 {
     Q_OBJECT
     QML_NAMED_ELEMENT(ScintillaEditor)
+    Q_PROPERTY(VisualChartEditorController* visualChartController READ visualChartController WRITE setVisualChartController NOTIFY bindingsChanged)
     Q_PROPERTY(DocumentModel* documentSession READ documentSession WRITE setDocumentSession NOTIFY bindingsChanged)
     Q_PROPERTY(EditorController* controller READ controller WRITE setController NOTIFY bindingsChanged)
     Q_PROPERTY(miacode::EditorSyncController* syncController READ syncController WRITE setSyncController NOTIFY bindingsChanged)
@@ -67,6 +69,8 @@ public:
     AnalysisModel* analysisSession() const { return analysisSession_; }
     void setDocumentSession(DocumentModel* value);
     void setController(EditorController* value);
+    VisualChartEditorController* visualChartController() const { return visualChartController_; }
+    void setVisualChartController(VisualChartEditorController* value);
     void setSyncController(miacode::EditorSyncController* value);
     void setAnalysisSession(AnalysisModel* value);
     bool navigationVisible() const { return navigationVisible_; }
@@ -179,6 +183,7 @@ private:
     void seekPreviewToCaret();
     QRectF positionToRectangle(int position) const;
     void synchronizeDocument();
+    void syncPlaybackReadOnly();
     void textMutated();
     void refreshDecorations();
     void refreshDiagnostics();
@@ -198,6 +203,7 @@ private:
     ScintillaDslStyler styler_;
     QPointer<DocumentModel> documentSession_;
     QPointer<EditorController> controller_;
+    QPointer<VisualChartEditorController> visualChartController_;
     QPointer<miacode::EditorSyncController> syncController_;
     QPointer<AnalysisModel> analysisSession_;
     QVariantMap palette_;
@@ -267,6 +273,8 @@ private:
         int position;
     };
     QHash<int, TouchUndoAnchor> touchUndoAnchors_;
+    struct OffsetUndo { QString scope, before, after; };
+    QHash<int, OffsetUndo> offsetUndo_;
     int nextTouchToken_ = 1;
     int pendingTouchAnchor_ = -1;
 };

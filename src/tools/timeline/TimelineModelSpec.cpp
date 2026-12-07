@@ -1,6 +1,7 @@
 #include "timeline/model/Model.h"
 #include "timeline/model/Internals.h"
 #include "core/chart/document/SimaiTimingMetadata.h"
+#include "core/chart/model/ChartEditMap.h"
 #include "core/chart/parser/SimaiParser.h"
 
 #include <QApplication>
@@ -27,6 +28,7 @@ struct ComparableNote {
     int endLane = 1;
     miacode::timeline::model::NoteKind kind = miacode::timeline::model::NoteKind::Unknown;
     quint32 flags = 0u;
+    double hsMultiplier = 1.0;
 };
 
 struct ComparableBeat {
@@ -137,7 +139,7 @@ QString flagsLabel(quint32 flags)
 QString describeComparableNote(const ComparableNote& note)
 {
     return QStringLiteral(
-               "L%1C%2 %3 lane=%4 end=%5 second=%6 trace=%7 end_second=%8 flags=%9")
+               "L%1C%2 %3 lane=%4 end=%5 second=%6 trace=%7 end_second=%8 hs=%9 flags=%10")
         .arg(note.line)
         .arg(note.col)
         .arg(kindLabel(note.kind))
@@ -146,6 +148,7 @@ QString describeComparableNote(const ComparableNote& note)
         .arg(note.second, 0, 'f', 6)
         .arg(note.slideTraceSecond, 0, 'f', 6)
         .arg(note.endSecond, 0, 'f', 6)
+        .arg(note.hsMultiplier, 0, 'f', 6)
         .arg(flagsLabel(note.flags));
 }
 
@@ -257,6 +260,7 @@ QVector<ComparableNote> flattenSnapshotNotes(const miacode::timeline::model::Sna
             item.endLane = note.endLane;
             item.kind = note.kind;
             item.flags = note.flags;
+            item.hsMultiplier = note.hsMultiplier;
             notes.append(item);
         }
     }
@@ -282,6 +286,7 @@ QVector<ComparableNote> flattenParserNotes(const SimaiParseResult& parsed)
         item.endLane = marker.endLane;
         item.kind = kind;
         item.flags = flagsForMarker(marker);
+        item.hsMultiplier = marker.hsMultiplier;
         notes.append(item);
     }
     return notes;
@@ -474,26 +479,39 @@ QString comparableSecondsDiff(const QVector<double>& expected, const QVector<dou
     return lines.join(QLatin1Char('\n'));
 }
 
-bool snapshotMatchesParser(
+bool snapshotMatchesParserAtOffset(
     const QString& chartText,
+    double firstSeconds,
     QString* diff = nullptr,
-    const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata())
+    const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata(),
+    bool allowRejectedHsErrors = false)
 {
-    const SimaiParseResult parsed = SimaiParser::parseForTimeline(chartText, timingMetadata);
+    miacode::simai::ChartEditMap editMap;
+    const SimaiParseResult parsed = SimaiParser::parseForTimeline(
+        chartText, timingMetadata, editMap, firstSeconds);
     if (!parsed.ok) {
-        if (diff != nullptr) {
-            QStringList messages;
-            messages.append(QStringLiteral("parser failed"));
-            for (const SimaiMessage& error : parsed.errors) {
-                messages.append(QStringLiteral("L%1C%2 %3").arg(error.line).arg(error.col).arg(error.message));
+        bool onlyExpectedHsErrors = allowRejectedHsErrors && !parsed.errors.isEmpty();
+        for (const SimaiMessage& error : parsed.errors) {
+            if (error.message != QLatin1String("Invalid <HS*N> value")) {
+                onlyExpectedHsErrors = false;
+                break;
             }
-            *diff = messages.join(QLatin1Char('\n'));
         }
-        return false;
+        if (!onlyExpectedHsErrors) {
+            if (diff != nullptr) {
+                QStringList messages;
+                messages.append(QStringLiteral("parser failed"));
+                for (const SimaiMessage& error : parsed.errors) {
+                    messages.append(QStringLiteral("L%1C%2 %3").arg(error.line).arg(error.col).arg(error.message));
+                }
+                *diff = messages.join(QLatin1Char('\n'));
+            }
+            return false;
+        }
     }
 
     miacode::timeline::model::Model model;
-    if (!model.rebuildFromText(chartText, 0.0, timingMetadata)) {
+    if (!model.rebuildFromText(chartText, firstSeconds, timingMetadata)) {
         if (diff != nullptr) {
             *diff = QStringLiteral("quick model rebuild failed");
         }
@@ -501,12 +519,28 @@ bool snapshotMatchesParser(
     }
 
     QVector<ComparableNote> parserNotes = flattenParserNotes(parsed);
+    for (ComparableNote& note : parserNotes) {
+        note.second += firstSeconds;
+        if (note.endSecond >= 0.0) {
+            note.endSecond += firstSeconds;
+        }
+        if (note.slideTraceSecond >= 0.0) {
+            note.slideTraceSecond += firstSeconds;
+        }
+    }
     QVector<ComparableNote> quickNotes = flattenSnapshotNotes(model.snapshot());
     sortComparableNotes(&parserNotes);
     sortComparableNotes(&quickNotes);
+
     QVector<ComparableBeat> parserBeats = flattenParserBeats(parsed);
+    for (ComparableBeat& beat : parserBeats) {
+        beat.second += firstSeconds;
+    }
     QVector<ComparableBeat> quickBeats = flattenSnapshotBeats(model.snapshot());
     QVector<double> parserMeasures = flattenParserMeasureLines(parsed);
+    for (double& measureSecond : parserMeasures) {
+        measureSecond += firstSeconds;
+    }
     QVector<double> quickMeasures = flattenSnapshotMeasureLines(model.snapshot());
     sortComparableBeats(&parserBeats);
     sortComparableBeats(&quickBeats);
@@ -537,6 +571,7 @@ bool snapshotMatchesParser(
             || !nearlyEqual(a.second, b.second)
             || !nearlyEqual(a.endSecond, b.endSecond)
             || !nearlyEqual(a.slideTraceSecond, b.slideTraceSecond)
+            || !nearlyEqual(a.hsMultiplier, b.hsMultiplier)
             || a.lane != b.lane
             || a.endLane != b.endLane
             || a.kind != b.kind
@@ -548,9 +583,60 @@ bool snapshotMatchesParser(
         }
     }
 
-    if (parserBeats.size() != quickBeats.size()) {
+    if (editMap.notes.size() != parserNotes.size()) {
         if (diff != nullptr) {
-            *diff = comparableBeatsDiff(parserBeats, quickBeats);
+            *diff = QStringLiteral("editMap note count mismatch: editMap=%1 parser=%2")
+                        .arg(editMap.notes.size())
+                        .arg(parserNotes.size());
+        }
+        return false;
+    }
+    for (const miacode::simai::ChartEditNote& editNote : editMap.notes) {
+        int matchedIndex = -1;
+        for (int m = 0; m < parsed.noteMarkers.size(); ++m) {
+            if (parsed.noteMarkers.at(m).parseOrder == editNote.parseOrder) {
+                matchedIndex = m;
+                break;
+            }
+        }
+        if (matchedIndex < 0) {
+            if (diff != nullptr) {
+                *diff = QStringLiteral("editMap note missing matching parseOrder=%1").arg(editNote.parseOrder);
+            }
+            return false;
+        }
+        const TimelineNoteMarker& marker = parsed.noteMarkers.at(matchedIndex);
+        const bool ranged = editNote.kind == QLatin1String("hold")
+            || editNote.kind == QLatin1String("touch_hold")
+            || editNote.kind == QLatin1String("slide")
+            || editNote.kind == QLatin1String("wifi");
+        const double expectedEnd = ranged ? (marker.endSecond + firstSeconds) : (marker.second + firstSeconds);
+        if (editNote.kind != marker.type
+            || editNote.key != marker.lane
+            || editNote.endKey != marker.endLane
+            || editNote.touchPad != marker.touchPad
+            || !nearlyEqual(editNote.second, marker.second + firstSeconds)
+            || !nearlyEqual(editNote.endSecond, expectedEnd)
+            || ((editNote.kind == QLatin1String("slide") || editNote.kind == QLatin1String("wifi"))
+                && !nearlyEqual(editNote.traceSecond, marker.slideTraceSecond + firstSeconds))) {
+            if (diff != nullptr) {
+                *diff = QStringLiteral("editMap/parser mismatch on parseOrder=%1 kind=%2 second=%3 vs %4")
+                            .arg(editNote.parseOrder)
+                            .arg(editNote.kind)
+                            .arg(editNote.second, 0, 'f', 6)
+                            .arg(marker.second + firstSeconds, 0, 'f', 6);
+            }
+            return false;
+        }
+    }
+
+    if (parserBeats.size() != quickBeats.size() || editMap.beatSlots.size() != parserBeats.size()) {
+        if (diff != nullptr) {
+            *diff = QStringLiteral("beat count mismatch: parser=%1 quick=%2 editSlots=%3\n%4")
+                        .arg(parserBeats.size())
+                        .arg(quickBeats.size())
+                        .arg(editMap.beatSlots.size())
+                        .arg(comparableBeatsDiff(parserBeats, quickBeats));
         }
         return false;
     }
@@ -561,7 +647,8 @@ bool snapshotMatchesParser(
         if (a.line != b.line
             || a.col != b.col
             || !nearlyEqual(a.second, b.second)
-            || a.major != b.major) {
+            || a.major != b.major
+            || !nearlyEqual(editMap.beatSlots.at(i).second, a.second)) {
             if (diff != nullptr) {
                 *diff = comparableBeatsDiff(parserBeats, quickBeats);
             }
@@ -585,6 +672,14 @@ bool snapshotMatchesParser(
         }
     }
     return true;
+}
+
+bool snapshotMatchesParser(
+    const QString& chartText,
+    QString* diff = nullptr,
+    const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata())
+{
+    return snapshotMatchesParserAtOffset(chartText, 0.0, diff, timingMetadata);
 }
 
 QVector<double> buildNoteVisualEndPrefixMax(const QVector<miacode::timeline::model::Line>& lines, bool includeSlideTracks)
@@ -2252,6 +2347,114 @@ int main(int argc, char** argv)
                    QStringLiteral("2"),
                    0.0),
                QStringLiteral("incremental HS edits match a full rebuild, including downstream note state"));
+    }
+
+    {
+        const bool previous = SimaiParser::allowNegativeHsEnabled();
+        const QString chart = QStringLiteral("(120){4}<HS*2>1,<HS*-3>2,<HS*0>3,<HS*0.0000000000001>4,");
+        for (bool allow : {false, true}) {
+            SimaiParser::setAllowNegativeHsEnabled(allow);
+            miacode::timeline::model::Model model;
+            model.rebuildFromText(chart, 0.0);
+            const auto main = SimaiParser::parseForTimeline(chart);
+            const auto notes = model.snapshot().lines.first().notes;
+            const QList<double> expected{2.0, allow ? -3.0 : 2.0, allow ? -3.0 : 2.0, 1e-13};
+            bool matches = notes.size() == expected.size() && main.noteMarkers.size() == expected.size();
+            for (int i = 0; matches && i < expected.size(); ++i)
+                matches = notes[i].hsMultiplier == expected[i] && main.noteMarkers[i].hsMultiplier == expected[i];
+            expect(matches, QStringLiteral("negative HS compatibility, exact zero and tiny positive HS agree: %1").arg(allow));
+        }
+        SimaiParser::setAllowNegativeHsEnabled(previous);
+    }
+
+    {
+        // Shared complex reconciliation corpus across SimaiParser, ChartEditMap, and
+        // timeline::model::Model covering &first offsets (-0.35 / 0.0 / +1.25), multi-BPM,
+        // whole + inline time signatures (|| 3/4, || 6/8, || 5/4, || 7/8, || 4/4),
+        // chained/branch/headless slides, hold/touch/touch_hold, and positive/negative HS
+        // under both compatibility modes.
+        const bool previousAllowNegativeHs = SimaiParser::allowNegativeHsEnabled();
+        struct SharedFixture {
+            QString name;
+            QString headerText;
+            QString chartText;
+            QVector<double> firstOffsets;
+            bool hasZeroHs = false;
+            bool hasNegativeHs = false;
+        };
+        const QVector<SharedFixture> fixtures{
+            {
+                QStringLiteral("multi-BPM + meter shifts + chained/branch slides + HS"),
+                QStringLiteral("&whole_time_signature=4/4"),
+                QStringLiteral(
+                    "(120){4}1,2b/6x,3h[4:3],4m/Cf,\n"
+                    "{8}1-5-3-7[8:3],,2^5p8q3[4:2],,8v3V51-6b[16:5],,1-4[8:1]*>6[8:1]*w5[8:2],,|| 3/4\n"
+                    "(180){12}<HS*1.5>A1,B2f,Ch[4:1],,D4m,E5,<HS*-2.25>5$,6$$bx,7bh[180#8:3],,3?-7[0.25##8:1],4!-8[180#8:1],|| 6/8\n"
+                    "(96){16}<HS*0.75>5@bx-1[8:1],,1pp5qq1[8:3],,2s6z2[8:3],,B6fh[#0.5],,<HS*0>8w4b[8:2],,1xh[#0.75],,|| 4/4\n"
+                    "(240){8}<HS*1.0>1/5,2/6,3`7,4/8,1h[8:1]/5-2[8:1],,2h,Ch[],\n"
+                    "E"),
+                {0.0, 1.25, -0.35},
+                true,
+                true,
+            },
+            {
+                QStringLiteral("whole 3/4 + mid-measure 7/8 & 5/4 + incremental edit parity"),
+                QStringLiteral("&whole_time_signature=3/4"),
+                QStringLiteral(
+                    "(150){4}1,2,|| 7/8\n"
+                    "{8}3-7[8:2],4,5h[8:3],6,7,8,1w5[8:2],|| 5/4\n"
+                    "(200){8}<HS*2.0>1,2,<HS*-1.5>3-6-2[8:3],4,5/A5,6/B6,7/Cf,8,1/5,2/6,|| 4/4\n"
+                    "(128){16}<HS*1.25>1,2,3,4,5-1[16:3]*<7[16:3],,,,A1/A5,,,,Ch[8:1],,,,\n"
+                    "E"),
+                {-0.48, 0.0, 2.10},
+                false,
+                true,
+            },
+        };
+
+        for (bool allowNegativeHs : {false, true}) {
+            SimaiParser::setAllowNegativeHsEnabled(allowNegativeHs);
+            for (const SharedFixture& fixture : fixtures) {
+                const miacode::simai::SimaiTimingMetadata metadata =
+                    miacode::simai::buildTimingMetadataFromRawText(fixture.headerText, true);
+                const bool expectsRejectedHs = fixture.hasZeroHs
+                    || (fixture.hasNegativeHs && !allowNegativeHs);
+                for (double firstSeconds : fixture.firstOffsets) {
+                    QString diff;
+                    const bool ok = snapshotMatchesParserAtOffset(
+                        fixture.chartText, firstSeconds, &diff, metadata, expectsRejectedHs);
+                    if (!ok) {
+                        err << diff << '\n';
+                    }
+                    expect(ok,
+                           QStringLiteral("shared reconciliation [%1] allowNegHs=%2 first=%3")
+                               .arg(fixture.name)
+                               .arg(allowNegativeHs ? 1 : 0)
+                               .arg(firstSeconds, 0, 'f', 2));
+
+                    // Incremental edit parity under non-zero &first and timingMetadata
+                    const int bpmPos = fixture.chartText.indexOf(QLatin1Char('(')) + 1;
+                    const int meterPos = fixture.chartText.indexOf(QStringLiteral("|| "));
+                    if (bpmPos > 0) {
+                        expect(incrementalMatchesRebuild(
+                                   fixture.chartText, bpmPos, 3, QStringLiteral("165"), firstSeconds, metadata),
+                               QStringLiteral("incremental BPM edit parity [%1] allowNegHs=%2 first=%3")
+                                   .arg(fixture.name)
+                                   .arg(allowNegativeHs ? 1 : 0)
+                                   .arg(firstSeconds, 0, 'f', 2));
+                    }
+                    if (meterPos >= 0) {
+                        expect(incrementalMatchesRebuild(
+                                   fixture.chartText, meterPos, 6, QStringLiteral("|| 4/4"), firstSeconds, metadata),
+                               QStringLiteral("incremental meter edit parity [%1] allowNegHs=%2 first=%3")
+                                   .arg(fixture.name)
+                                   .arg(allowNegativeHs ? 1 : 0)
+                                   .arg(firstSeconds, 0, 'f', 2));
+                    }
+                }
+            }
+        }
+        SimaiParser::setAllowNegativeHsEnabled(previousAllowNegativeHs);
     }
 
     if (failed > 0) {

@@ -72,6 +72,8 @@ class ChartWorkspace final : public QObject
 
 public:
     explicit ChartWorkspace(QObject* parent = nullptr);
+    bool playbackReadOnly() const { return playbackReadOnly_; }
+    void setPlaybackReadOnly(bool value);
     static constexpr int MetadataSection = -1;
 
     static ChartWorkspacePreflightResult preflightSource(
@@ -140,23 +142,39 @@ public:
 
     ChartWorkspaceSnapshot snapshot() const;
     const SimaiDocument& document() const;
+    quint64 revision() const { return revision_; }
+    quint64 documentOpenGeneration() const { return documentOpenGeneration_; }
+    int activeDifficultyId() const { return activeDifficultyId_; }
+    bool hasDocument() const { return hasDocument_; }
+    bool isDirty() const { return dirty_; }
+    const QString& filePath() const { return filePath_; }
+    const QVector<int>& dirtyDifficultyIds() const { return dirtyDifficultyIds_; }
+    QString serializedSource() const;
 
 signals:
     // Every accepted state transaction emits exactly once with its resulting
     // monotonic identity. Consumers use that identity to reject stale work.
     void changed(quint64 revision);
+    void playbackReadOnlyChanged(bool readOnly);
 
 private:
     ChartWorkspaceResult reject(const QVector<ChartWorkspaceIssue>& issues = {}) const;
     ChartWorkspaceResult commit();
     ChartWorkspaceResult acceptWithoutChange() const;
     void refreshSourceAndDirty();
+    void updateSingleDifficultyDirtiness(int difficultyId);
+    const QString& ensureSavedSourceText() const;
 
     SimaiDocument document_;
     QVector<int> computeDirtyDifficultyIds() const;
 
-    QString sourceText_;
-    QString savedSourceText_;
+    mutable QString sourceText_;
+    mutable bool sourceTextDirty_ = false;
+    mutable QString savedSourceText_;
+    mutable bool savedSourceTextDirty_ = false;
+    bool savedSourceCanonical_ = true;
+    bool structureOrHeaderDirty_ = false;
+    QVector<int> dirtyDifficultyIds_;
     // The save point as a document, not just as text, so a per-difficulty
     // comparison is a field lookup rather than a re-parse.
     SimaiDocument savedDocument_;
@@ -165,6 +183,7 @@ private:
     quint64 revision_ = 0;
     bool hasDocument_ = false;
     bool dirty_ = false;
+    bool playbackReadOnly_ = false;
     bool unifiedDesignerEnabled_ = false;
     quint64 documentOpenGeneration_ = 0;
     ChartDocumentOrigin origin_ = ChartDocumentOrigin::Local;

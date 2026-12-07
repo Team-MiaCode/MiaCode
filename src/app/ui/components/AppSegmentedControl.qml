@@ -15,8 +15,13 @@ Item {
     property bool nativeMaterialActive: false
     property real radius: Theme.controlRadius
     property real trackPadding: 2
+    property int fontPixelSize: Theme.uiFontSize
+    property int horizontalTextPadding: 6
     property bool animateThumb: false
     property bool animationsReady: false
+    property color activeBackground: nativeMaterialActive ? Theme.chromeStateColors.selected
+        : Theme.overlayColor(Theme.darkTheme ? Theme.colors.buttonState.selected : Theme.colors.background.elevated)
+    property color activeForeground: Theme.colors.text.active
     signal tabSelected(string tabId)
 
     function suppressThumbAnimation() {
@@ -49,7 +54,15 @@ Item {
     readonly property bool rightToLeft: segmentRow.effectiveLayoutDirection === Qt.RightToLeft
 
     implicitHeight: Theme.controlMinHeight
-    implicitWidth: Math.max(120, tabs.length * 76 + 2 * trackPadding)
+    implicitWidth: {
+        let maxLabel = 52
+        for (let i = 0; i < segments.count; ++i) {
+            const item = segments.itemAt(i)
+            if (item && item.contentItem)
+                maxLabel = Math.max(maxLabel, Math.ceil(item.contentItem.implicitWidth))
+        }
+        return Math.max(104, tabs.length * maxLabel + Math.max(0, tabs.length - 1) * segmentRow.spacing + 2 * trackPadding)
+    }
     Accessible.role: Accessible.PageTabList
 
     function selectIndex(index) {
@@ -88,11 +101,7 @@ Item {
             width: root.segmentWidth
             height: Math.max(0, parent.height - 2 * root.trackPadding)
             radius: Math.max(2, root.radius - root.trackPadding)
-            color: root.nativeMaterialActive
-                ? Theme.chromeStateColors.selected
-                : Theme.overlayColor(Theme.darkTheme
-                    ? Theme.colors.buttonState.selected
-                    : Theme.colors.background.elevated)
+            color: root.activeBackground
             border.width: 1 / root.Screen.devicePixelRatio
             border.color: Theme.darkTheme ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.09)
             border.pixelAligned: false
@@ -119,6 +128,7 @@ Item {
                     required property int index
                     required property var modelData
                     readonly property string tabId: typeof modelData === "string" ? modelData : modelData.id
+                    readonly property string tooltipText: typeof modelData !== "string" && modelData.tooltip ? modelData.tooltip : ""
                     readonly property bool selected: index === root.currentIndex
 
                     objectName: typeof modelData !== "string" && modelData.objectName ? modelData.objectName : ""
@@ -152,16 +162,21 @@ Item {
                     contentItem: Text {
                         text: segment.text
                         font.family: Theme.uiFont
-                        font.pixelSize: Theme.uiFontSize
+                        font.pixelSize: root.fontPixelSize
                         font.weight: segment.selected ? Font.DemiBold : Font.Normal
-                        color: segment.selected ? Theme.colors.text.active
+                        color: segment.selected ? root.activeForeground
                              : segment.hovered ? Theme.colors.text.primary
                              : Theme.colors.text.secondary
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
-                        leftPadding: 6
-                        rightPadding: 6
+                        leftPadding: root.horizontalTextPadding
+                        rightPadding: root.horizontalTextPadding
                         elide: Text.ElideRight
+                    }
+
+                    Tooltip {
+                        visible: segment.hovered && segment.tooltipText.length > 0
+                        text: segment.tooltipText
                     }
                 }
             }

@@ -62,6 +62,15 @@ See the [Quick Start](https://miacode.net/en/miacode/quick-start) for usage inst
 
 - Detachable preview windows and interface zoom.
 
+### Visual chart editor
+
+Open a chart, choose a difficulty, and click **Visual editor** in the preview. All three columns and the bottom code drawer can be resized via split handles: the left timeline shows the live measure/beat/BPM badge, lanes 1–8, touch lane `T`, and the audio waveform, with the red line marking the current beat. Pick a tool in the middle inspector or place notes on the right-hand ring. Use **Show simai code** to compare or edit the text, or **Classic editor** to return to the text layout.
+
+1. **Navigate and set tempo.** Enter a subdivision from `1` to `384` (or press `[` / `]` to step along musical subdivisions). Scroll or press `Up` / `Down` to step through grid lines, Ctrl-scroll to zoom, or Shift-scroll / drag the BPM rail to browse without moving the playhead (press `Home` or click **Back to playhead** whenever the red line leaves the viewport). Empty grid lines accept notes. Under **Rhythm and BPM**, set the starting BPM and offset in seconds (`&first`), or set a tempo change at the red line. Click a BPM label to jump to it, double-click to edit, or right-click an intermediate change to remove it. Playback locks editing. Scrolling or dragging to navigate pauses playback.
+2. **Place notes.** Press `1`–`4` to switch **Tap / Hold / Slide / Touch** (press `4` again to toggle **Touch** and **Touch Hold**), or `V` to toggle **Place / Box select**. Choose **Place** and **Tap**, click an empty key to add a note, click an existing note to select it, or right-click / press `Delete` to remove it. For a **Hold**, drag from the head to the tail or click the two beats in turn. Choosing the same beat twice creates a short Hold such as `1h[384:1]`. Drag the tail to resize it and press `B` / `X` or use the panel for Break or Ex. For **Touch / Touch Hold**, click an empty spot in the `T` lane to choose the beat, then click the actual sensor on the ring (press `F` for fireworks). Select existing touches in the `T` lane or expand a group of simultaneous touches.
+3. **Draw Slides.** Drag between keys on the timeline or outer ring, or click the start and end separately. The gap between the star and the arrows is the launch delay. Select a Slide to change its shape, keys, duration, or modifiers. **+ Branch** adds a path sharing the star, and **Add segment** extends the selected branch. Scroll the path horizontally to reach later segments. Unsupported custom wait syntax stays read-only.
+4. **Select and undo.** Choose **Box select** or Shift-drag across notes to copy, cut, delete, mirror, or rotate them across beats. After Ctrl+V, move the ghost preview to the target grid line. Left-click to confirm, or press Esc or right-click to cancel. Each completed drag, group paste, or transform updates the simai text in one transaction. One Ctrl+Z undoes the entire edit.
+
 ### Syntax and Muri Checks
 
 <table align="center" width="100%">

@@ -388,6 +388,7 @@ Item {
 
             MainToolBar {
                 id: mainToolBar
+                visualWorkspace: splitView.activeVisualWorkspace
                 color: chromeHost.sharedNativeMaterial || integratedInTitleBar ? "transparent"
                     : Theme.chromeSurfaceColor(Theme.colors.background.activityBar)
                 y: root.platform.nativeMenuBar
@@ -458,6 +459,7 @@ Item {
                 timelineSession: root.timelineSession
                 preferencesModel: root.preferencesModel
                 pages: root.pages
+                visualChartEditor: root.applicationContext.visualChartEditor ?? null
                 editorController: root.editorController
                 editorSync: root.editorSync
                 latency: root.latency
@@ -476,6 +478,7 @@ Item {
 
             CompactPanelLayer {
                 id: compactPanelLayer
+                visible: !splitView.visualWorkspaceActive
                 anchors.fill: parent
                 viewState: state
                 documentSession: root.documentSession
@@ -505,6 +508,7 @@ Item {
             height: 23
             documentName: root.documentSession.hasDocument
                 ? root.documentSession.currentFilePath : ""
+            visualWorkspaceActive: splitView.visualWorkspaceActive
             cursorLine: state.editorCursorLine
             cursorColumn: state.editorCursorColumn
             selectionBeatText: splitView.selectionBeatStatusText
