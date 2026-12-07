@@ -288,6 +288,9 @@ bool AudioSettingsModel::playAudition(const QString& kind)
                     auditionReloadAssetGeneration_ = 0;
                     auditionReloadSequence_ = 0;
                     const QString kindNow = std::exchange(auditionKindAwaitingAssets_, QString());
+                    if (!completion.success) {
+                        auditionSfxDir_.clear();
+                    }
                     if (!completion.success || kindNow.isEmpty()
                         || surface() == nullptr || surface()->playing()) {
                         return;
@@ -299,16 +302,20 @@ bool AudioSettingsModel::playAudition(const QString& kind)
     }
 
     const QString resolvedSfxDir = QDir::cleanPath(sfxDir);
-    if (auditionSfxDir_ != resolvedSfxDir || !auditionRuntime_->outputAvailable()) {
+    if (auditionSfxDir_ != resolvedSfxDir) {
         // Samples aren't in yet. Post the load and let its completion play the
         // kind we were asked for; this call is the one that goes silent.
         auditionRuntime_->setOutputDeviceId(surface()->preferredAudioOutputDeviceId());
         const AudioService::AssetSubmission reload =
             auditionRuntime_->loadChart(QString(), surface()->audioSettings());
-        auditionSfxDir_ = resolvedSfxDir;
+        auditionSfxDir_ = reload.post.accepted ? resolvedSfxDir : QString();
         auditionKindAwaitingAssets_ = resolvedKind;
         auditionReloadAssetGeneration_ = reload.post.accepted ? reload.identity.assetGeneration : 0;
         auditionReloadSequence_ = reload.post.accepted ? reload.identity.sequence : 0;
+        return false;
+    }
+    if (auditionReloadSequence_ != 0) {
+        auditionKindAwaitingAssets_ = resolvedKind;
         return false;
     }
 

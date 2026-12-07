@@ -31,10 +31,14 @@ bool BassOutputCutoff::allowsPlayback(quint64 generation) const {
     return boundary == 0 || generation > boundary;
 }
 
-void BassOutputCutoff::arm(quint32 mixerHandle, int deviceIndex) {
+bool BassOutputCutoff::arm(quint32 mixerHandle, int deviceIndex, quint64 generation) {
     const std::lock_guard lock(mutex_);
+    if (!allowsPlayback(generation)) {
+        return false;
+    }
     mixerHandle_ = mixerHandle;
     deviceIndex_ = deviceIndex;
+    return true;
 }
 
 void BassOutputCutoff::disarm() {

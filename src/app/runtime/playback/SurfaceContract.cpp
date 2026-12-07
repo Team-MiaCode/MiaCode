@@ -492,7 +492,7 @@ void miacode::runtime::PlaybackCoordinator::refreshMediaAfterFileOperation()
 
 void miacode::runtime::PlaybackCoordinator::applySfxLevels()
 {
-    if (state_.audioService_ != nullptr && state_.audioService_->outputAvailable()) {
+    if (state_.audioService_ != nullptr) {
         state_.audioService_->applyLevels(state_.previewAudioSettings_);
     }
 }

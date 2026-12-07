@@ -99,6 +99,7 @@ void PlaybackSession::reloadAssets(const AudioSettings& settings) {
     musicStamp_ = fs::fileContentStamp(musicPath_);
     loadAssets();
 
+    const bool hadOutput = mixer_.isOpen();
     if (mixer_.isOpen()) {
         if (cutoff_) {
             cutoff_->disarm();
@@ -106,9 +107,9 @@ void PlaybackSession::reloadAssets(const AudioSettings& settings) {
         mixer_.close();
     }
 
-    if (ensureOutput()) {
-        const BassMixer::Lock lock(mixer_);
-        ensureMusicLocked();
+    if (outputMode_ != OutputMode::Realtime || previousPhase == Phase::Playing
+        || previousPhase == Phase::Prepared || (previousPhase == Phase::Paused && hadOutput)) {
+        ensureOutput();
     }
     rebuildProgram();
 
@@ -320,8 +321,12 @@ double PlaybackSession::preparePlayback(double second, bool resumeFromPause, dou
     const bool preserveMusic = resumeFromPause && phase_ == Phase::Paused && music_ && mixer_.isRunning()
         && std::abs(position_ - second) <= kResumePreserveToleranceSeconds && playbackRate_ == clampedRate;
 
+    const bool retryMusic = !music_ && !musicAsset_ && !musicPath_.isEmpty();
     if (!assetsLoaded_ || (!musicPath_.isEmpty() && !musicAsset_)) {
         loadAssets();
+    }
+    if (retryMusic && musicAsset_ && mixer_.isOpen()) {
+        invalidateOutputDevice();
     }
     ensureOutput();
 
@@ -333,7 +338,6 @@ double PlaybackSession::preparePlayback(double second, bool resumeFromPause, dou
 
     {
         const BassMixer::Lock lock(mixer_);
-        ensureMusicLocked();
         if (music_ && !music_->setPlaybackRate(playbackRate_)) {
             lastErrorCode_ = music_->errorCode();
             throw std::runtime_error("BASS tempo prepare failed");
@@ -413,6 +417,11 @@ double PlaybackSession::resumePlayback(std::optional<double> targetSecond) {
 }
 
 double PlaybackSession::seekPlayback(double second, bool continuePlaying) {
+    if (!continuePlaying && outputMode_ == OutputMode::Realtime && !mixer_.isOpen()) {
+        commitMonotonicNs_ = 0;
+        resetPlayback(second);
+        return position_;
+    }
     preparePlayback(second, false, playbackRate_);
     if (continuePlaying) {
         commitPlayback();
@@ -584,7 +593,7 @@ bool PlaybackSession::ensureOutput() {
 
     const bool mixerOpened = outputMode_ == OutputMode::Decode
         ? mixer_.openDecode()
-        : (outputMode_ == OutputMode::Realtime && mixer_.open(outputDeviceId_));
+        : (outputMode_ == OutputMode::Realtime && mixer_.open(outputDeviceId_, false));
     if (!mixerOpened) {
         lastErrorCode_ = mixer_.errorCode();
         log(QStringLiteral("output_unavailable"));
@@ -595,6 +604,7 @@ bool PlaybackSession::ensureOutput() {
     {
         const BassMixer::Lock lock(mixer_);
         openVoicesLocked(voiceErrors);
+        ensureMusicLocked();
     }
 
     for (std::size_t index = 0; index < voiceErrors.size(); ++index) {
@@ -606,8 +616,16 @@ bool PlaybackSession::ensureOutput() {
         }
     }
 
-    if (cutoff_ && outputMode_ == OutputMode::Realtime) {
-        cutoff_->arm(mixer_.handle(), mixer_.deviceIndex());
+    if (outputMode_ == OutputMode::Realtime) {
+        const bool started = [&] {
+            const BassOutputCutoff::ResumeGuard guard(*cutoff_, playbackGeneration_);
+            return guard.isAllowed() && mixer_.ensureRunning();
+        }();
+        if (!started || !cutoff_->arm(mixer_.handle(), mixer_.deviceIndex(), playbackGeneration_)) {
+            lastErrorCode_ = mixer_.errorCode();
+            invalidateOutputDevice(position_);
+            return false;
+        }
     }
     log(QStringLiteral("output_ready"), mixer_.deviceId());
     return true;

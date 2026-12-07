@@ -22,7 +22,7 @@ public:
         bool allowed_;
     };
 
-    void arm(quint32 mixerHandle, int deviceIndex);
+    bool arm(quint32 mixerHandle, int deviceIndex, quint64 generation);
     void disarm();
     OutputCutoffResult pause();
     void setPlaybackBoundary(quint64 generation);

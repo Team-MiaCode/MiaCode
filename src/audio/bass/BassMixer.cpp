@@ -171,7 +171,7 @@ BassMixer::~BassMixer() {
     close();
 }
 
-bool BassMixer::open(const QString& preferredDeviceId) {
+bool BassMixer::open(const QString& preferredDeviceId, bool startImmediately) {
     close();
     BassRuntime::initialize();
 
@@ -187,7 +187,11 @@ bool BassMixer::open(const QString& preferredDeviceId) {
     }
 
     deviceId_ = readDeviceIdentifier(device_.index());
-    return createStream(false);
+    if (!createStream(false) || (startImmediately && !ensureRunning())) {
+        close();
+        return false;
+    }
+    return true;
 }
 
 bool BassMixer::openDecode() {
@@ -218,9 +222,11 @@ bool BassMixer::createStream(bool decodeOnly) {
 
     BassRuntime::loadCodecs();
 
+    BASS_INFO info{};
+    const DWORD sampleRate = !decodeOnly && BASS_GetInfo(&info) && info.freq ? info.freq : kMixSampleRate;
     const DWORD flags = BASS_SAMPLE_FLOAT | BASS_MIXER_NONSTOP | BASS_MIXER_POSEX
         | (decodeOnly ? BASS_STREAM_DECODE : 0);
-    stream_ = BASS_Mixer_StreamCreate(kMixSampleRate, kMixChannels, flags);
+    stream_ = BASS_Mixer_StreamCreate(sampleRate, kMixChannels, flags);
     if (stream_ == 0) {
         errorCode_ = static_cast<int>(BASS_ErrorGetCode());
         close();
@@ -231,9 +237,7 @@ bool BassMixer::createStream(bool decodeOnly) {
     BASS_ChannelSetAttribute(stream_, BASS_ATTRIB_MIXER_THREADS, 4);
 
     if (!decodeOnly) {
-        const bool started =
-            BASS_ChannelSetAttribute(stream_, BASS_ATTRIB_BUFFER, 0.0f) && BASS_ChannelPlay(stream_, FALSE);
-        if (!started) {
+        if (!BASS_ChannelSetAttribute(stream_, BASS_ATTRIB_BUFFER, 0.0f)) {
             errorCode_ = static_cast<int>(BASS_ErrorGetCode());
             close();
             return false;

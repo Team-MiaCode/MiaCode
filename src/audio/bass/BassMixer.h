@@ -29,7 +29,7 @@ public:
 
     // --- Lifecycle ---
 
-    bool open(const QString& preferredDeviceId = {});
+    bool open(const QString& preferredDeviceId = {}, bool startImmediately = true);
     bool openDecode();
     void close();
 

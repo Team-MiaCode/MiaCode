@@ -215,7 +215,7 @@ void AudioService::clearPlayback() {
 
 bool AudioService::audition(const QString& kind, double gain) {
     const AudioSnapshot snapshot = lastSnapshot();
-    if (!snapshot.outputAvailable
+    if (snapshot.lifecycle != WorkerLifecycle::Ready
         || snapshot.identity.assetGeneration != assetGeneration_.load(std::memory_order_acquire)) {
         return false;
     }

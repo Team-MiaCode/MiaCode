@@ -28,11 +28,12 @@ struct OutputMonitor::DspState {
     quint64 frameCounter = 0;
     qint64 previousArrivalNs = -1;
     quint32 previousBlockFrames = 0;
+    quint32 sampleRateHz = kMixSampleRate;
 
     void checkCallbackTiming(DWORD frameCount) {
         const qint64 nowNs = monotonicNowNs();
         const auto timing = output_glitch::computeLateCallback(
-            previousArrivalNs, previousBlockFrames, kMixSampleRate, nowNs);
+            previousArrivalNs, previousBlockFrames, sampleRateHz, nowNs);
 
         if (output_glitch::isLate(timing, output_glitch::kDefaultLateCallbackThresholdMs)) {
             events.tryPush({
@@ -111,6 +112,8 @@ void OutputMonitor::attach(quint32 mixerHandle) {
     }
 
     state_ = std::make_unique<DspState>();
+    BASS_CHANNELINFO info{};
+    state_->sampleRateHz = BASS_ChannelGetInfo(mixerHandle, &info) && info.freq ? info.freq : kMixSampleRate;
     mixerHandle_ = mixerHandle;
     dspHandle_ = BASS_ChannelSetDSPEx(mixerHandle_, &DspState::processBlock, state_.get(), 0, BASS_DSP_READONLY);
     if (dspHandle_ == 0) {
@@ -139,7 +142,7 @@ void OutputMonitor::drain(quint64 transactionId) {
     output_glitch::GlitchEvent event;
     while (state_->events.tryPop(&event)) {
         debug_log::appendLine(debug_log::Channel::Audio, {},
-                              output_glitch::glitchEventPayload(transactionId, kMixSampleRate, event));
+                              output_glitch::glitchEventPayload(transactionId, state_->sampleRateHz, event));
     }
 
     const quint64 dropped = state_->events.takeDroppedCount();

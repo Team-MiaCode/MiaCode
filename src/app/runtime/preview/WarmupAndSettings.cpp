@@ -1045,7 +1045,7 @@ QString Session::resolvePreviewSkinDir() const
 
 void Session::applyPreviewSfxLevels(bool reloadAssets)
 {
-    if (audioService_ == nullptr || !audioService_->outputAvailable()) {
+    if (audioService_ == nullptr) {
         return;
     }
     if (reloadAssets) {

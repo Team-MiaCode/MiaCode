@@ -58,8 +58,9 @@ void recordFirstFailure(AudioCompletion& completion, const QString& detail, int 
     completion.nativeErrorCode = nativeErrorCode;
 }
 
-void recordOutputStatus(AudioCompletion& completion, const PlaybackSession& session) {
-    completion.audioEngineUnavailable = !session.outputAvailable();
+void recordOutputStatus(AudioCompletion& completion, const PlaybackSession& session, bool requiresOutput) {
+    completion.audioEngineUnavailable = !session.outputAvailable()
+        && (requiresOutput || completion.nativeErrorCode != 0 || session.nativeErrorCode() != 0);
     if (completion.nativeErrorCode == 0) {
         completion.nativeErrorCode = session.nativeErrorCode();
     }
@@ -470,7 +471,11 @@ void AudioThread::execute(AudioCommand command, std::unique_ptr<PlaybackSession>
             return;
         }
 
-        recordOutputStatus(completion, *session);
+        const bool requiresOutput = outputMode_ == AudioOutputMode::Silent
+            || command.kind == CommandKind::Prepare || command.kind == CommandKind::Commit
+            || command.kind == CommandKind::ResumeRetained || command.kind == CommandKind::Audition
+            || (command.kind == CommandKind::SeekRetained && command.request<SeekRequest>().continuePlaying);
+        recordOutputStatus(completion, *session, requiresOutput);
         const SessionSnapshot sessionSnapshot = captureSessionSnapshot(*session);
         completion.executionDurationNs = steadyNowNs() - startedAtNs;
         finishCompletion(completion, &sessionSnapshot, std::nullopt, policy.usesAssetGeneration);
@@ -540,7 +545,7 @@ void AudioThread::executeReload(const AudioCommand& command, std::unique_ptr<Pla
         }
         session->reloadAssets(request.settings);
 
-        recordOutputStatus(completion, *session);
+        recordOutputStatus(completion, *session, outputMode_ == AudioOutputMode::Silent);
         if (!isCurrentAssetGeneration(command.identity.assetGeneration)) {
             completion.success = false;
             completion.error = CommandError::Stale;
