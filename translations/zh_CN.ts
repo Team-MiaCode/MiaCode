@@ -1517,6 +1517,10 @@ Failed: %2</source>
         <source>Touch</source>
         <translation>Touch</translation>
     </message>
+    <message id="dialog.render_settings.audio.touch_hold">
+        <source>Touch Hold</source>
+        <translation>Touch Hold</translation>
+    </message>
     <message id="dialog.render_settings.audio.track">
         <source>Track</source>
         <translation>曲目</translation>

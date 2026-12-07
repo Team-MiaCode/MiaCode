@@ -40,9 +40,9 @@ struct ChannelSpec {
     const char* audition;
 };
 
-const std::array<ChannelSpec, 11>& channelSpecs()
+const std::array<ChannelSpec, 12>& channelSpecs()
 {
-    static const std::array<ChannelSpec, 11> specs{{
+    static const std::array<ChannelSpec, 12> specs{{
         {"global", "dialog.render_settings.audio.global",
          &AudioSettings::globalPercent, &AudioSettings::setGlobalPercent,
          &AudioSettings::globalMuted, &AudioSettings::toggleGlobalMuted, "answer"},
@@ -71,6 +71,9 @@ const std::array<ChannelSpec, 11>& channelSpecs()
         {"touch", "dialog.render_settings.audio.touch",
          &AudioSettings::touchPercent, &AudioSettings::setTouchPercent,
          &AudioSettings::touchMuted, &AudioSettings::toggleTouchMuted, "touch"},
+        {"touchHold", "dialog.render_settings.audio.touch_hold",
+         &AudioSettings::touchHoldPercent, &AudioSettings::setTouchHoldPercent,
+         &AudioSettings::touchHoldMuted, &AudioSettings::toggleTouchHoldMuted, "touchhold"},
         {"firework", "dialog.render_settings.audio.firework",
          &AudioSettings::fireworkPercent, &AudioSettings::setFireworkPercent,
          &AudioSettings::fireworkMuted, &AudioSettings::toggleFireworkMuted,

@@ -35,6 +35,7 @@ AudioSettings makeMusicOnlySettings() {
     settings.breakVolume = 0.0;
     settings.exVolume = 0.0;
     settings.touchVolume = 0.0;
+    settings.touchHoldVolume = 0.0;
     settings.normalize();
     return settings;
 }

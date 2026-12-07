@@ -15,6 +15,7 @@ constexpr double kDefaultBreakVolume = 0.30;
 constexpr double kDefaultBreakSlideVolume = 0.30;
 constexpr double kDefaultSlideVolume = 0.30;
 constexpr double kDefaultTouchVolume = 0.30;
+constexpr double kDefaultTouchHoldVolume = 0.30;
 constexpr double kDefaultFireworkVolume = 0.30;
 constexpr double kDefaultIntroVolume = 1.0;
 
@@ -27,7 +28,7 @@ struct ChannelVolumeSlot {
     double defaultVolume;
 };
 
-constexpr std::array<ChannelVolumeSlot, 8> kNoteSfxChannels{{
+constexpr std::array<ChannelVolumeSlot, 9> kNoteSfxChannels{{
     {&AudioSettings::answerVolume, &AudioSettings::answerRestoreVolume, kDefaultAnswerVolume},
     {&AudioSettings::tapVolume, &AudioSettings::tapRestoreVolume, kDefaultTapVolume},
     {&AudioSettings::exVolume, &AudioSettings::exRestoreVolume, kDefaultExVolume},
@@ -35,6 +36,7 @@ constexpr std::array<ChannelVolumeSlot, 8> kNoteSfxChannels{{
     {&AudioSettings::breakSlideVolume, &AudioSettings::breakSlideRestoreVolume, kDefaultBreakSlideVolume},
     {&AudioSettings::slideVolume, &AudioSettings::slideRestoreVolume, kDefaultSlideVolume},
     {&AudioSettings::touchVolume, &AudioSettings::touchRestoreVolume, kDefaultTouchVolume},
+    {&AudioSettings::touchHoldVolume, &AudioSettings::touchHoldRestoreVolume, kDefaultTouchHoldVolume},
     {&AudioSettings::fireworkVolume, &AudioSettings::fireworkRestoreVolume, kDefaultFireworkVolume},
 }};
 
@@ -152,6 +154,7 @@ int AudioSettings::breakPercent() const { return volumeToPercent(breakVolume); }
 int AudioSettings::breakSlidePercent() const { return volumeToPercent(breakSlideVolume); }
 int AudioSettings::slidePercent() const { return volumeToPercent(slideVolume); }
 int AudioSettings::touchPercent() const { return volumeToPercent(touchVolume); }
+int AudioSettings::touchHoldPercent() const { return volumeToPercent(touchHoldVolume); }
 int AudioSettings::fireworkPercent() const { return volumeToPercent(fireworkVolume); }
 int AudioSettings::introPercent() const { return volumeToPercent(introVolume); }
 
@@ -196,6 +199,10 @@ void AudioSettings::setTouchPercent(int value) {
     setChannelPercent(*this, touchVolume, touchRestoreVolume, value, kDefaultTouchVolume);
 }
 
+void AudioSettings::setTouchHoldPercent(int value) {
+    setChannelPercent(*this, touchHoldVolume, touchHoldRestoreVolume, value, kDefaultTouchHoldVolume);
+}
+
 void AudioSettings::setFireworkPercent(int value) {
     setChannelPercent(*this, fireworkVolume, fireworkRestoreVolume, value, kDefaultFireworkVolume);
 }
@@ -215,6 +222,7 @@ bool AudioSettings::breakMuted() const { return isMutedVolume(breakVolume); }
 bool AudioSettings::breakSlideMuted() const { return isMutedVolume(breakSlideVolume); }
 bool AudioSettings::slideMuted() const { return isMutedVolume(slideVolume); }
 bool AudioSettings::touchMuted() const { return isMutedVolume(touchVolume); }
+bool AudioSettings::touchHoldMuted() const { return isMutedVolume(touchHoldVolume); }
 bool AudioSettings::fireworkMuted() const { return isMutedVolume(fireworkVolume); }
 bool AudioSettings::introMuted() const { return isMutedVolume(introVolume); }
 
@@ -275,6 +283,10 @@ void AudioSettings::toggleTouchMuted() {
     toggleChannelMuted(*this, touchVolume, touchRestoreVolume, kDefaultTouchVolume);
 }
 
+void AudioSettings::toggleTouchHoldMuted() {
+    toggleChannelMuted(*this, touchHoldVolume, touchHoldRestoreVolume, kDefaultTouchHoldVolume);
+}
+
 void AudioSettings::toggleFireworkMuted() {
     toggleChannelMuted(*this, fireworkVolume, fireworkRestoreVolume, kDefaultFireworkVolume);
 }
@@ -320,6 +332,8 @@ QJsonObject AudioSettings::toJson() const {
     object.insert("slide_restore_volume", normalized.slideRestoreVolume);
     object.insert("touch_volume", normalized.touchVolume);
     object.insert("touch_restore_volume", normalized.touchRestoreVolume);
+    object.insert("touchhold_volume", normalized.touchHoldVolume);
+    object.insert("touchhold_restore_volume", normalized.touchHoldRestoreVolume);
     object.insert("firework_volume", normalized.fireworkVolume);
     object.insert("firework_restore_volume", normalized.fireworkRestoreVolume);
     object.insert("intro_volume", normalized.introVolume);
@@ -384,6 +398,11 @@ AudioSettings AudioSettings::fromJson(const QJsonObject& object) {
         object, "touch_restore_volume",
         hasCurrentSchema ? touchRestoreFallback
                          : readJsonDouble(object, "touchhold_restore_volume", touchRestoreFallback));
+
+    // Existing combined mixes keep their Touch level until edited independently.
+    settings.touchHoldVolume = readJsonDouble(object, "touchhold_volume", settings.touchVolume);
+    settings.touchHoldRestoreVolume = readJsonDouble(
+        object, "touchhold_restore_volume", settings.touchRestoreVolume);
 
     settings.fireworkVolume =
         readJsonDoubleWithLegacyKey(object, "firework_volume", "hanabi_volume", legacySfx);

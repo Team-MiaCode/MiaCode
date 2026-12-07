@@ -29,6 +29,8 @@ struct AudioSettings {
     double slideRestoreVolume = 0.30;
     double touchVolume = 0.30;
     double touchRestoreVolume = 0.30;
+    double touchHoldVolume = 0.30;
+    double touchHoldRestoreVolume = 0.30;
     double fireworkVolume = 0.30;
     double fireworkRestoreVolume = 0.30;
 
@@ -57,6 +59,7 @@ struct AudioSettings {
     int breakSlidePercent() const;
     int slidePercent() const;
     int touchPercent() const;
+    int touchHoldPercent() const;
     int fireworkPercent() const;
     int introPercent() const;
 
@@ -69,6 +72,7 @@ struct AudioSettings {
     void setBreakSlidePercent(int value);
     void setSlidePercent(int value);
     void setTouchPercent(int value);
+    void setTouchHoldPercent(int value);
     void setFireworkPercent(int value);
     void setIntroPercent(int value);
 
@@ -83,6 +87,7 @@ struct AudioSettings {
     bool breakSlideMuted() const;
     bool slideMuted() const;
     bool touchMuted() const;
+    bool touchHoldMuted() const;
     bool fireworkMuted() const;
     bool introMuted() const;
     bool allNonTrackMuted() const;
@@ -96,6 +101,7 @@ struct AudioSettings {
     void toggleBreakSlideMuted();
     void toggleSlideMuted();
     void toggleTouchMuted();
+    void toggleTouchHoldMuted();
     void toggleFireworkMuted();
     void toggleIntroMuted();
     void toggleAllNonTrackMuted();
@@ -130,8 +136,11 @@ inline double previewSfxVolumeForKind(const AudioSettings& settings, const QStri
     if (normalizedKind == "ex") {
         return settings.exVolume * globalScale;
     }
-    if (normalizedKind == "touch" || normalizedKind == "touchhold") {
+    if (normalizedKind == "touch") {
         return settings.touchVolume * globalScale;
+    }
+    if (normalizedKind == "touchhold") {
+        return settings.touchHoldVolume * globalScale;
     }
     if (normalizedKind == "firework") {
         return settings.fireworkVolume * globalScale;
