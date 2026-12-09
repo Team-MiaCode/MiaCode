@@ -35,7 +35,6 @@ void CommandService::whenDocumentMayBeLeft(std::function<void()> proceed)
 
 void CommandService::openDocument(const QUrl& fileUrl)
 {
-    if (isCurrentChart(fileUrl)) return;
     whenDocumentMayBeLeft([this, fileUrl]() { document_->openChartFile(fileUrl); });
 }
 
@@ -76,7 +75,6 @@ void CommandService::openRecentDocument(const QString& path)
         return;
     }
     const auto fileUrl = QUrl::fromLocalFile(path);
-    if (isCurrentChart(fileUrl)) return;
     whenDocumentMayBeLeft([this, fileUrl]() { document_->openFile(fileUrl); });
 }
 

@@ -529,12 +529,6 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
 {
     const QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
     const bool pathChanged = normalizedPath != state_.currentFilePath_;
-    const QString previousTrackPath = state_.lastTrackPath_;
-    QString nextTrackPath;
-    if (!normalizedPath.isEmpty()) {
-        nextTrackPath = miacode::chart_assets::resolveTrackPath(normalizedPath);
-    }
-    const bool trackPathChanged = previousTrackPath != nextTrackPath;
     if (pathChanged) {
         invalidatePreviewFollowBindingCache();
         validation_.clearValidationCache();
@@ -549,7 +543,8 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
             latency->exitSandboxIfActive();
         }
     }
-    if ((pathChanged || trackPathChanged) && state_.waveformCacheService_ != nullptr) {
+    // A reopened chart may reference replacement files with identical names and timestamps.
+    if (state_.waveformCacheService_ != nullptr) {
         state_.waveformCacheService_->clear();
     }
     state_.currentFilePath_ = normalizedPath;
@@ -582,12 +577,7 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
     if (!state_.currentFilePath_.isEmpty()) {
         if (!netPreview) preferences_.setLastOpenDirectory(state_.currentFilePath_);
 
-        if (!nextTrackPath.isEmpty()) {
-            // Keep preview audio in sync with the currently opened chart directory.
-            state_.lastTrackPath_ = nextTrackPath;
-        } else {
-            state_.lastTrackPath_.clear();
-        }
+        state_.lastTrackPath_ = miacode::chart_assets::resolveTrackPath(normalizedPath);
     } else {
         state_.lastTrackPath_.clear();
     }
@@ -611,7 +601,7 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
     if (state_.scene_ != nullptr) {
         state_.scene_->setPlayheadSeconds(state_.pauseSecond_, false);
     }
-    if (state_.previewSfxRuntime_ != nullptr && pathChanged) {
+    if (state_.previewSfxRuntime_ != nullptr) {
         // The next warm-up result submits one atomic path+asset reload. Mark
         // the old chart's completed (or pending) assets unusable immediately
         // so an early Play cannot start them while that preload is queued.
@@ -624,7 +614,7 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(const QString& pa
         refreshWaveformCache();
         refreshTimelineMetadata();
     }
-    if (pathChanged && state_.previewWarmupGeneration_ > 0) {
+    if (state_.previewWarmupGeneration_ > 0) {
         preview_.schedulePreviewSubsystemWarmup();
     }
 }
