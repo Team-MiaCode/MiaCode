@@ -793,7 +793,10 @@ void ScintillaEditorBridge::redo()
 {
     QGuiApplication::inputMethod()->commit();
     if (controller_) controller_->closeCompletion();
-    send(SCI_REDO);
+    if (!canRedo()) return;
+    document_.redo();
+    refreshSelection(true);
+    publishContext(true);
     publishTouchUndoAnchor();
 }
 void ScintillaEditorBridge::publishTouchAnchor(int position)
@@ -855,6 +858,9 @@ bool ScintillaEditorBridge::applyEditorTransaction(const miacode::editor::SimaiT
             send(SCI_SETTARGETEND, document_.bytePosition(tx.replacementEnd));
             const QByteArray replacement = tx.replacementText.toUtf8();
             sends(SCI_REPLACETARGET, replacement.size(), replacement.constData());
+            if (tx.anchor != tx.position || tx.position != tx.replacementStart + tx.replacementText.size()) {
+                document_.rememberRedoSelection(tx.anchor, tx.position);
+            }
             if (tx.touchTokenStart >= 0) {
                 const int token = nextTouchToken_++;
                 touchUndoAnchors_.insert(token, {document_.scope(), tx.touchTokenStart});
@@ -919,11 +925,13 @@ void ScintillaEditorBridge::exportSelectionGif()
 }
 bool ScintillaEditorBridge::applyNormalization(const QVariantMap& options)
 {
-    return documentSession_ && applyEditorTransaction(documentSession_->normalizeChartSelection(document_.text(), selectionStart(), selectionEnd(), options));
+    return documentSession_ && applyEditorTransaction(documentSession_->normalizeChartSelection(
+        document_.text(), document_.utf16Position(send(SCI_GETANCHOR)), cursorPosition(), options));
 }
 bool ScintillaEditorBridge::applyChartTransform(const QString& operation)
 {
-    return documentSession_ && applyEditorTransaction(documentSession_->transformChartSelection(document_.text(), selectionStart(), selectionEnd(), operation));
+    return documentSession_ && applyEditorTransaction(documentSession_->transformChartSelection(
+        document_.text(), document_.utf16Position(send(SCI_GETANCHOR)), cursorPosition(), operation));
 }
 bool ScintillaEditorBridge::createBookmarkAtLine(int line, const QString& title)
 {

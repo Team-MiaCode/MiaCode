@@ -14,16 +14,17 @@ ScintillaDocumentAdapter::ScintillaDocumentAdapter(ScintillaQuick_item& editor) 
             auto document = documents_.find(scope_);
             if (document == documents_.end()) return;
             const int flags = int(notification.modificationType);
-            if ((flags & SC_MOD_CONTAINER) && (flags & SC_PERFORMED_UNDO)) {
-                const auto selection = document->undoSelections.constFind(notification.token);
-                if (selection != document->undoSelections.cend()) selectionToRestore_ = *selection;
+            if ((flags & SC_MOD_CONTAINER) && (flags & (SC_PERFORMED_UNDO | SC_PERFORMED_REDO))) {
+                const auto entry = document->historySelections.constFind(notification.token);
+                if (entry != document->historySelections.cend() && entry->forRedo == bool(flags & SC_PERFORMED_REDO))
+                    selectionToRestore_ = entry->selection;
             }
             if (!(flags & SC_MOD_BEFOREDELETE) || (flags & (SC_PERFORMED_UNDO | SC_PERFORMED_REDO))
                 || !editor_.send(SCI_GETUNDOCOLLECTION)) return;
             const Selection selection{int(editor_.send(SCI_GETANCHOR)), int(editor_.send(SCI_GETCURRENTPOS))};
             if (selection.anchor == selection.caret) return;
             const int token = nextSelectionToken_--;
-            document->undoSelections.insert(token, selection);
+            document->historySelections.insert(token, {selection, false});
             // Join the native edit group before it collapses the selection.
             editor_.send(SCI_ADDUNDOACTION, token, 0);
         });
@@ -88,19 +89,38 @@ void ScintillaDocumentAdapter::activate(const QString& scope, const QString& tex
         if (text_ != text) {
             editor_.sends(SCI_SETTEXT, 0, text.toUtf8().constData());
             editor_.send(SCI_EMPTYUNDOBUFFER);
-            documents_[scope_].undoSelections.clear();
+            documents_[scope_].historySelections.clear();
         }
         const int length = editor_.send(SCI_GETLENGTH);
         editor_.send(SCI_SETSELECTION, qBound(0, document.caret, length), qBound(0, document.anchor, length));
         viewportPending_ = true;
     } else if (text_ != text) {
         saveViewport();
-        // External DSL transforms and source replacements join native history.
+        // Record the changed span so native undo/redo reveal the edit, not the end of the chart.
+        const QByteArray before = text_.toUtf8();
+        const QByteArray after = text.toUtf8();
+        const auto splitsCharacter = [](const QByteArray& bytes, qsizetype position) {
+            return position > 0 && position < bytes.size()
+                && ((static_cast<unsigned char>(bytes.at(position)) & 0xc0) == 0x80
+                    || (bytes.at(position - 1) == '\r' && bytes.at(position) == '\n'));
+        };
+        qsizetype start = std::mismatch(before.cbegin(), before.cend(), after.cbegin(), after.cend()).first
+            - before.cbegin();
+        while (splitsCharacter(before, start) || splitsCharacter(after, start)) --start;
+        qsizetype beforeEnd = before.size();
+        qsizetype afterEnd = after.size();
+        while (beforeEnd > start && afterEnd > start && before.at(beforeEnd - 1) == after.at(afterEnd - 1)) {
+            --beforeEnd;
+            --afterEnd;
+        }
+        while (splitsCharacter(before, beforeEnd) || splitsCharacter(after, afterEnd)) {
+            ++beforeEnd;
+            ++afterEnd;
+        }
         editor_.send(SCI_BEGINUNDOACTION);
-        editor_.send(SCI_SETTARGETSTART, 0);
-        editor_.send(SCI_SETTARGETEND, editor_.send(SCI_GETLENGTH));
-        const QByteArray replacement = text.toUtf8();
-        editor_.sends(SCI_REPLACETARGET, replacement.size(), replacement.constData());
+        editor_.send(SCI_SETTARGETSTART, start);
+        editor_.send(SCI_SETTARGETEND, beforeEnd);
+        editor_.sends(SCI_REPLACETARGET, afterEnd - start, after.constData() + start);
         editor_.send(SCI_ENDUNDOACTION);
         viewportPending_ = true;
     }
@@ -149,6 +169,27 @@ void ScintillaDocumentAdapter::undo()
 {
     selectionToRestore_.reset();
     editor_.send(SCI_UNDO);
+    restoreHistorySelection();
+}
+
+void ScintillaDocumentAdapter::redo()
+{
+    selectionToRestore_.reset();
+    editor_.send(SCI_REDO);
+    restoreHistorySelection();
+}
+
+void ScintillaDocumentAdapter::rememberRedoSelection(int anchor, int caret)
+{
+    auto document = documents_.find(scope_);
+    if (document == documents_.end() || !editor_.send(SCI_GETUNDOCOLLECTION)) return;
+    const int token = nextSelectionToken_--;
+    document->historySelections.insert(token, {{bytePosition(anchor), bytePosition(caret)}, true});
+    editor_.send(SCI_ADDUNDOACTION, token, 0);
+}
+
+void ScintillaDocumentAdapter::restoreHistorySelection()
+{
     if (selectionToRestore_) {
         editor_.send(SCI_SETSELECTION, selectionToRestore_->caret, selectionToRestore_->anchor);
         editor_.send(SCI_SCROLLCARET);
