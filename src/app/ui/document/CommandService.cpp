@@ -90,7 +90,8 @@ void CommandService::restoreBackupDocument(const QString& path)
     if (path.trimmed().isEmpty()) {
         return;
     }
-    whenDocumentMayBeLeft([this, path]() { document_->restoreBackup(path); });
+    // Recovery takes a snapshot of the live draft before replacing it.
+    document_->restoreBackup(path);
 }
 
 void CommandService::closeDocument()

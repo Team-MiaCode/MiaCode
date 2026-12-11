@@ -119,6 +119,7 @@ ChartWorkspaceResult ChartWorkspace::openSource(
     // inote, unmatched brackets, unknown tokens) stay on the result for the
     // validation panel; they must not refuse the file. v1 loadDocument uses
     // SimaiDocument::fromText the same way.
+    restore_.reset();
     document_ = preflight.candidate;
     const int requestedDifficulty = preferredDifficultyId > 0
         ? preferredDifficultyId : activeDifficultyId_;
@@ -156,6 +157,31 @@ ChartWorkspaceResult ChartWorkspace::replaceSource(const QString& source)
         ? previousDifficulty : resolveOpenDifficultyId(document_, 0);
     refreshSourceAndDirty();
     return commit();
+}
+
+ChartWorkspaceResult ChartWorkspace::restoreBackup(
+    const SimaiDocument& backup, const SimaiDocument& disk, const QByteArray& diskBytes)
+{
+    if (!hasDocument_ || isNetPreview()) return reject();
+    // Keep the original editing session when the user tries several backups.
+    // Each intermediate draft also has its own history entry.
+    if (!restore_) {
+        restore_.emplace(RestoreState{document_, activeDifficultyId_, unifiedDesignerEnabled_, diskBytes});
+    } else {
+        restore_->diskBytes = diskBytes;
+    }
+    savedDocument_ = disk;
+    savedSourceText_ = disk.toText();
+    document_ = backup;
+    activeDifficultyId_ = resolveOpenDifficultyId(document_, activeDifficultyId_);
+    if (!document_.isUnifiedDesignerTriviallySafe()) unifiedDesignerEnabled_ = false;
+    refreshSourceAndDirty();
+    return commit();
+}
+
+bool ChartWorkspace::restoreSourceUnchanged(const QByteArray& bytes) const
+{
+    return !restore_ || restore_->diskBytes == bytes;
 }
 
 ChartWorkspaceResult ChartWorkspace::replaceActiveDifficultyChart(const QString& chartText)
@@ -386,6 +412,7 @@ bool ChartWorkspace::markSaved(const QString& filePath)
     if (!hasDocument_) return false;
     const QString nextFilePath = filePath.isEmpty() ? filePath_ : filePath;
     if (!dirty_ && filePath_ == nextFilePath) return false;
+    restore_.reset();
     savedSourceText_ = sourceText_;
     savedDocument_ = document_;
     dirty_ = false;
@@ -398,6 +425,7 @@ bool ChartWorkspace::markSaved(const QString& filePath)
 ChartWorkspaceResult ChartWorkspace::closeDocument()
 {
     if (!hasDocument_) return acceptWithoutChange();
+    restore_.reset();
     document_ = SimaiDocument();
     savedDocument_ = SimaiDocument();
     sourceText_.clear();
@@ -416,6 +444,14 @@ ChartWorkspaceResult ChartWorkspace::revertDifficultyChart(int difficultyId)
 {
     if (!hasDocument_) return reject();
     if (difficultyId <= 0) {
+        if (restore_) {
+            document_ = restore_->previousDocument;
+            activeDifficultyId_ = restore_->previousDifficulty;
+            unifiedDesignerEnabled_ = restore_->previousUnifiedDesigner;
+            restore_.reset();
+            refreshSourceAndDirty();
+            return commit();
+        }
         if (sourceText_ == savedSourceText_) return acceptWithoutChange();
         document_ = savedDocument_;
         activeDifficultyId_ = resolveOpenDifficultyId(document_, activeDifficultyId_);
@@ -446,7 +482,7 @@ ChartWorkspaceResult ChartWorkspace::revertDifficultyChart(int difficultyId)
 
 bool ChartWorkspace::rebindSavePoint(const QString& savedSourceText)
 {
-    if (!hasDocument_) return false;
+    if (!hasDocument_ || restore_) return false;
     savedSourceText_ = savedSourceText;
     savedDocument_ = SimaiDocument::fromText(savedSourceText);
     dirty_ = sourceText_ != savedSourceText_;
@@ -513,6 +549,7 @@ SimaiDocument ChartWorkspace::documentForSectionSave(int difficultyId) const
 
 bool ChartWorkspace::markSectionSaved(int difficultyId, const QString& filePath)
 {
+    if (restore_ && difficultyId != 0) return false;
     if (!hasDocument_ || (difficultyId != 0 && difficultyId != MetadataSection
         && document_.difficulty(difficultyId) == nullptr)) return false;
     return markSectionSaved(documentForSectionSave(difficultyId), filePath, document_.videoPath);
@@ -524,6 +561,7 @@ bool ChartWorkspace::markSectionSaved(const SimaiDocument& savedDocument, const 
     if (!hasDocument_) return false;
     const QString nextFilePath = filePath.isEmpty() ? filePath_ : filePath;
     const QString savedText = savedDocument.toText();
+    restore_.reset();
     savedDocument_ = savedDocument;
     if (document_.videoPath != currentVideoPath) {
         document_.videoPath = currentVideoPath;
@@ -587,7 +625,7 @@ ChartWorkspaceResult ChartWorkspace::acceptWithoutChange() const
 void ChartWorkspace::refreshSourceAndDirty()
 {
     sourceText_ = document_.toText();
-    dirty_ = sourceText_ != savedSourceText_;
+    dirty_ = restorePending() || sourceText_ != savedSourceText_;
 }
 
 }  // namespace miacode

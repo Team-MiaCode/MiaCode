@@ -1772,14 +1772,54 @@ Failed: %2</source>
     <message id="dialog.restore_backup.abnormal_exit_confirm">
         <source>MiaCode did not exit normally last time.
 
-Restore the backup from %1?</source>
+Restore the backup from %1? A copy of the current chart will be kept in the backup history.</source>
         <translation>MiaCode 上次未正常退出。
 
-是否恢复 %1 的备份？</translation>
+是否恢复 %1 的备份？恢复前会将当前谱面备份到历史记录。</translation>
+    </message>
+    <message id="dialog.restore_backup.before_disk">
+        <source>Before restore · On disk · %1</source>
+        <translation>恢复前 · 磁盘版 · %1</translation>
+    </message>
+    <message id="dialog.restore_backup.before_draft">
+        <source>Before restore · Unsaved edits · %1</source>
+        <translation>恢复前 · 编辑稿 · %1</translation>
     </message>
     <message id="dialog.restore_backup.confirm">
-        <source>Restore the backup from %1?</source>
-        <translation>是否恢复 %1 的备份？</translation>
+        <source>Restore the backup from %1? The current file and any unsaved edits will be backed up separately first.</source>
+        <translation>是否恢复 %1 的备份？恢复前会分别保存磁盘原件和未保存的编辑稿。</translation>
+    </message>
+    <message id="dialog.restore_backup.invalid">
+        <source>This backup is empty, damaged, or missing chart data. The current chart is unchanged.</source>
+        <translation>备份为空、已损坏或缺少谱面数据。当前谱面未改动。</translation>
+    </message>
+    <message id="dialog.restore_backup.leave">
+        <source>Save the entire restored chart? Discarding returns to the state before recovery.</source>
+        <translation>要保存恢复后的整张谱面吗？放弃更改将返回恢复前的编辑状态。</translation>
+    </message>
+    <message id="dialog.restore_backup.leave_tab">
+        <source>Saving will write the entire restored chart. Discarding only reverts this difficulty.</source>
+        <translation>保存会写入恢复后的整张谱面。放弃更改只会还原当前难度的正文。</translation>
+    </message>
+    <message id="dialog.restore_backup.removed">
+        <source>This backup does not include %1. Saving will remove these difficulties from the file.</source>
+        <translation>备份中没有 %1。保存整张谱面后，文件中将移除这些难度。</translation>
+    </message>
+    <message id="dialog.restore_backup.save_all">
+        <source>Save Entire Chart</source>
+        <translation>保存整张谱面</translation>
+    </message>
+    <message id="dialog.restore_backup.save_all_confirm">
+        <source>Save the entire restored chart, including song details and all difficulties?</source>
+        <translation>要保存恢复后的整张谱面吗？曲目信息和所有难度将一起写入。</translation>
+    </message>
+    <message id="dialog.restore_backup.snapshot_failed">
+        <source>Could not back up the current chart. Recovery was canceled and your edits are intact.</source>
+        <translation>无法备份当前谱面，已取消恢复。当前编辑内容已保留。</translation>
+    </message>
+    <message id="dialog.restore_backup.source_changed">
+        <source>The original file has changed or cannot be read. Your restored edits are still open. Use Save As to keep both versions.</source>
+        <translation>原文件已被修改或无法读取。恢复的内容仍在编辑器中，可用「另存为」保留两个版本。</translation>
     </message>
     <message id="dialog.restore_backup.missing">
         <source>Backup file does not exist:

@@ -195,8 +195,7 @@ public:
     // boundary, not here.
     Q_INVOKABLE void closeDocument();
     // 打开最近 / 恢复备份, newest first, each entry { path, label }. Reads of
-    // document history, which is why they sit here; acting on one is a command
-    // and sits behind the unsaved-changes guard.
+    // document history, which is why they sit here.
     Q_INVOKABLE QVariantList recentDocuments();
     Q_INVOKABLE void removeRecentDocument(const QString& path);
     Q_INVOKABLE QVariantList backupDocuments();
@@ -367,6 +366,8 @@ private:
     void createDroppedChartInNewFolder(const QString& audioPath, const QString& targetDirectory,
                                        std::function<void()> finished);
     void saveSectionOrAskForPath(int difficultyId, std::function<void(bool)> onSaved);
+    bool confirmRestoredSave();
+    bool restoreSavePromptOpen_ = false;
     void requestLeaveSection(int difficultyId, std::function<void(bool)> onDecided);
     bool closeDecisionPending_ = false;
 };

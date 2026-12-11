@@ -713,6 +713,11 @@ bool deleteRecoveryFile(const QString& chartFilePath)
     if (!file.exists()) {
         return true;
     }
+    // CLI export also resets autosave when loading a chart. Only the GUI
+    // session can resolve a pending recovery and discard its file.
+    if (!g_sessionMarkerEnabled.load(std::memory_order_acquire)) {
+        return false;
+    }
     const bool removed = file.remove();
     if (removed) {
         logCrashRecovery("recovery_file_deleted",
