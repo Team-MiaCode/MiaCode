@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QVector>
+#include <optional>
 
 #include "core/chart/document/SimaiDocument.h"
 #include "core/chart/parser/SimaiParser.h"
@@ -87,6 +89,11 @@ public:
         int preferredDifficultyId = 0, ChartDocumentOrigin origin = ChartDocumentOrigin::Local);
     bool isNetPreview() const { return origin_ == ChartDocumentOrigin::NetPreview; }
     ChartWorkspaceResult replaceSource(const QString& source);
+    // Publish the restored draft and its disk baseline in a single revision.
+    ChartWorkspaceResult restoreBackup(const SimaiDocument& backup, const SimaiDocument& disk,
+                                       const QByteArray& diskBytes);
+    bool restorePending() const { return restore_.has_value(); }
+    bool restoreSourceUnchanged(const QByteArray& bytes) const;
     ChartWorkspaceResult replaceActiveDifficultyChart(const QString& chartText);
     bool updateDocumentField(ChartWorkspaceDocumentField field, const QString& value);
     ChartWorkspaceResult replaceExtraFields(const QString& value);
@@ -160,6 +167,13 @@ private:
     // The save point as a document, not just as text, so a per-difficulty
     // comparison is a field lookup rather than a re-parse.
     SimaiDocument savedDocument_;
+    struct RestoreState {
+        SimaiDocument previousDocument;
+        int previousDifficulty;
+        bool previousUnifiedDesigner;
+        QByteArray diskBytes;
+    };
+    std::optional<RestoreState> restore_;
     QString filePath_;
     int activeDifficultyId_ = 0;
     quint64 revision_ = 0;

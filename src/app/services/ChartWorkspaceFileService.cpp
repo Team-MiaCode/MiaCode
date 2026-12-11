@@ -247,6 +247,9 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
     const QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
     const ChartWorkspaceSnapshot before = workspace_->snapshot();
     if (!before.hasDocument) return {false, before.revision, QStringLiteral("document_unavailable"), {}};
+    if (workspace_->restorePending() && difficultyId != 0) {
+        return {false, before.revision, QStringLiteral("restore_requires_full_save"), {}};
+    }
     if (difficultyId != 0 && difficultyId != ChartWorkspace::MetadataSection
         && workspace_->document().difficulty(difficultyId) == nullptr)
         return {false, before.revision, QStringLiteral("difficulty_unavailable"), {}};
@@ -293,6 +296,17 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
         ChartWorkspaceFileResult result = fileFailure(QStringLiteral("write_failed"));
         file.cancelWriting();
         return result;
+    }
+    if (workspace_->restorePending()
+        && (normalizedPath == before.filePath || QFileInfo(normalizedPath) == QFileInfo(before.filePath))) {
+        // The pre-restore copy must still describe the file about to be replaced.
+        QFile source(before.filePath);
+        if (!source.open(QIODevice::ReadOnly)
+            || !workspace_->restoreSourceUnchanged(source.readAll())
+            || source.error() != QFileDevice::NoError) {
+            file.cancelWriting();
+            return {false, before.revision, QStringLiteral("restore_source_changed"), {}};
+        }
     }
     if (!file.commit()) return fileFailure(QStringLiteral("commit_failed"));
 

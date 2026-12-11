@@ -1011,9 +1011,10 @@ QVariantList DocumentModel::backupDocuments()
 
 void DocumentModel::restoreBackup(const QString& path)
 {
-    if (bridge() != nullptr) {
-        bridge()->restoreBackupDocument(path);
-    }
+    if (!hasDocument() || !bridge() || closeDecisionPending_ || workspace_->isNetPreview()
+        || !finishPendingEdits()) return;
+    metadataSaveTimer_.stop();
+    bridge()->restoreBackupDocument(path);
 }
 
 void DocumentModel::createDocumentFromPickedAudio()
@@ -1348,6 +1349,7 @@ bool DocumentModel::saveDifficultySection(int difficultyId)
 {
     if (!hasDocument() || fileService_ == nullptr) return false;
     if (!finishPendingEdits()) return false;
+    if (workspace_->restorePending()) return confirmRestoredSave();
     if (workspace_->isNetPreview()) { saveSectionOrAskForPath(0, {}); return true; }
     miacode::ChartWorkspaceFileResult saveResult;
     if (!runWorkspaceMutation([&] {
@@ -1586,7 +1588,7 @@ bool DocumentModel::saveMetadataImmediately()
 {
     metadataSaveTimer_.stop();
     if (!metadataExtraDraft_.isNull()) return false;
-    if (workspace_ && workspace_->isNetPreview()) return true;
+    if (workspace_ && (workspace_->isNetPreview() || workspace_->restorePending())) return true;
     if (closeDecisionPending_) return true;
     if (workspace_ == nullptr || !workspace_->metadataDirty()
         || currentFilePath().isEmpty()) return true;
@@ -1631,10 +1633,13 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
     }
     closeDecisionPending_ = true;
     metadataSaveTimer_.stop();
-    const auto finish = [this, onDecided = std::move(onDecided)](bool mayLeave) {
+    const bool restoring = workspace_->restorePending();
+    const auto finish = [this, restoring, onDecided = std::move(onDecided)](bool mayLeave) {
         closeDecisionPending_ = false;
-        if (workspace_ != nullptr && metadataExtraDraft_.isNull() && !workspace_->isNetPreview()
-            && workspace_->metadataDirty() && !currentFilePath().isEmpty()) {
+        if (restoring) {
+            metadataSaveTimer_.stop();
+        } else if (workspace_ != nullptr && metadataExtraDraft_.isNull() && !workspace_->isNetPreview()
+            && !workspace_->restorePending() && workspace_->metadataDirty() && !currentFilePath().isEmpty()) {
             metadataSaveTimer_.start();
         }
         if (onDecided) onDecided(mayLeave);
@@ -1657,24 +1662,35 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
     }
     const qulonglong generation = documentGeneration_;
     const auto revision = workspace_->snapshot().revision;
+    const auto message = restoring
+        ? miacode::localizedText(wholeDocument ? "dialog.restore_backup.leave"
+                                              : "dialog.restore_backup.leave_tab")
+        : wholeDocument ? miacode::localizedText("dialog.unsaved_changes.message")
+                        : miacode::localizedText("dialog.unsaved_tab_changes.message")
+                              .arg(SimaiDocument::difficultyName(difficultyId));
     uiRequests_->requestChoice(
         miacode::localizedText(wholeDocument ? "dialog.unsaved_changes.title" : "dialog.unsaved_tab_changes.title"),
-        wholeDocument ? miacode::localizedText("dialog.unsaved_changes.message")
-                      : miacode::localizedText("dialog.unsaved_tab_changes.message")
-                            .arg(SimaiDocument::difficultyName(difficultyId)),
+        message,
         unsavedSectionChoices(),
         QStringLiteral("cancel"),
-        [this, difficultyId, wholeDocument, generation, revision, finish](const QString& choiceId) {
+        [this, difficultyId, wholeDocument, restoring, generation, revision, finish](const QString& choiceId) {
             if (generation != documentGeneration_ || revision != workspace_->snapshot().revision) {
                 finish(false);
                 return;
             }
             if (choiceId == QLatin1String("save")) {
-                saveSectionOrAskForPath(difficultyId, finish);
+                saveSectionOrAskForPath(restoring ? 0 : difficultyId, finish);
                 return;
             }
             if (choiceId == QLatin1String("discard")) {
-                finish(wholeDocument ? discardChanges() : revertDifficultyChart(difficultyId));
+                const bool discarded = wholeDocument ? discardChanges() : revertDifficultyChart(difficultyId);
+                if (discarded && wholeDocument && restoring && workspace_->snapshot().dirty) {
+                    // Discarding a restore can uncover the user's earlier unsaved draft.
+                    closeDecisionPending_ = false;
+                    requestLeaveDocument(finish);
+                    return;
+                }
+                finish(discarded);
                 return;
             }
             finish(false);
@@ -1698,10 +1714,29 @@ int DocumentModel::saveSectionDifficultyId() const
     return active > 0 ? active : miacode::ChartWorkspace::MetadataSection;
 }
 
+bool DocumentModel::confirmRestoredSave()
+{
+    if (!uiRequests_ || closeDecisionPending_ || restoreSavePromptOpen_) return false;
+    restoreSavePromptOpen_ = true;
+    const auto revision = workspace_->snapshot().revision;
+    uiRequests_->requestConfirmation(
+        miacode::localizedText("dialog.restore_backup.title"),
+        miacode::localizedText("dialog.restore_backup.save_all_confirm"),
+        miacode::localizedText("dialog.restore_backup.save_all"),
+        [this, revision](bool accepted) {
+            restoreSavePromptOpen_ = false;
+            if (accepted && workspace_->restorePending() && workspace_->snapshot().revision == revision) {
+                saveWholeDocument();
+            }
+        });
+    return true;
+}
+
 bool DocumentModel::save()
 {
     if (!hasDocument()) return false;
     if (!finishPendingEdits()) return false;
+    if (workspace_->restorePending()) return confirmRestoredSave();
     if (workspace_->isNetPreview()) { saveSectionOrAskForPath(0, {}); return true; }
     if (fileService_ == nullptr) return false;
     const int sectionId = saveSectionDifficultyId();
@@ -1749,6 +1784,7 @@ bool DocumentModel::saveAs(const QUrl& fileUrl)
 bool DocumentModel::discardChanges()
 {
     if (workspace_ == nullptr) return false;
+    const bool restoring = workspace_->restorePending();
     // Discard must restore the in-memory save point, rather than reopening the
     // file. Reopening would create a new load transaction and would make the
     // close path depend on the still-unsettled v1 unified-designer semantics.
@@ -1760,6 +1796,8 @@ bool DocumentModel::discardChanges()
     reconcileUnifiedDesignerAfterSourceReplacement();
     refreshUnifiedDesignerState();
     publishWorkspaceCommit(WorkspaceCommitKind::SourceReplacement, true);
+    // Returning to the pre-restore draft is not a new metadata edit.
+    if (restoring) metadataSaveTimer_.stop();
     return true;
 }
 void DocumentModel::selectDifficulty(int id)
@@ -1774,7 +1812,7 @@ bool DocumentModel::addDifficulty(int id)
     if (!finishPendingEdits()) return false;
     if (!runWorkspaceMutation([&] { return workspace_->addDifficulty(id); })) return false;
     publishWorkspaceCommit(WorkspaceCommitKind::Structure);
-    saveSectionOrAskForPath(id, {});
+    if (!workspace_->restorePending()) saveSectionOrAskForPath(id, {});
     return true;
 }
 bool DocumentModel::removeDifficulty(int id)
@@ -1936,6 +1974,12 @@ bool DocumentModel::runWorkspaceMutation(const std::function<bool()>& mutate)
 
 void DocumentModel::noticeChartSaveFailed(const miacode::ChartWorkspaceFileResult& result)
 {
+    if (result.error == QLatin1String("restore_source_changed")) {
+        uiRequests_->postNotice(miacode::NoticeSeverity::Error,
+            miacode::localizedText("document.save_failed"),
+            miacode::localizedText("dialog.restore_backup.source_changed"));
+        return;
+    }
     // No failed file means the save stopped before writing, so there is no system reason to name.
     if (result.failedPath.isEmpty()) {
         uiRequests_->postNotice(miacode::NoticeSeverity::Error,
@@ -1954,8 +1998,10 @@ void DocumentModel::publishWorkspaceCommit(
 {
     Q_UNUSED(usedSystemEncoding);
     if (workspace_ == nullptr) return;
-    if (!closeDecisionPending_ && kind != WorkspaceCommitKind::SavePoint && workspace_->metadataDirty()
-        && !currentFilePath().isEmpty() && !workspace_->isNetPreview()) {
+    if (workspace_->restorePending()) {
+        metadataSaveTimer_.stop();
+    } else if (!closeDecisionPending_ && kind != WorkspaceCommitKind::SavePoint && workspace_->metadataDirty()
+               && !currentFilePath().isEmpty() && !workspace_->isNetPreview()) {
         // 同一事件中的字段修改合并为一次写入，覆盖页面与运行时入口。
         metadataSaveTimer_.start();
     }
