@@ -533,6 +533,9 @@ Item {
     readonly property var hoverPick: pointer.containsMouse && pointer.mouseY >= header && !controller?.playbackReadOnly
         ? pickAt(pointer.mouseX, pointer.mouseY) : null
     readonly property var hoverMarker: hoverPick?.marker ?? null
+    readonly property var resizeTarget: !boxTool && !pastePending && !pendingHold
+        && !controller?.timelineSlidePending && !pointer.pressed && hoverPick?.resize
+        ? hoverPick.marker.note : null
     readonly property var hoverPlacement: {
         if (pendingHold || controller?.timelineSlidePending || pastePending || boxTool
                 || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding
@@ -541,6 +544,7 @@ Item {
     }
     readonly property bool blockedTarget: hoverPlacement?.editable === false
     readonly property var hoverGuide: blockedTarget ? null : hoverPlacement
+    readonly property real touchSeekSecond: hoverLane === 9 && hoverGuide ? hoverGuide.second : NaN
     readonly property real placementSecond: hoverLane > 0 && hoverLane <= 8 && hoverGuide
         ? hoverGuide.second : NaN
     function eachAt(second) {
@@ -783,6 +787,16 @@ Item {
         Tooltip {
             visible: tempoHelp.hovered && !root.pastePending
             text: qsTrId("visual.drag_tempo")
+        }
+    }
+    Item {
+        x: root.touchLeft
+        width: root.touchWidth
+        height: root.header
+        HoverHandler { id: touchHelp }
+        Tooltip {
+            visible: touchHelp.hovered && !root.pastePending
+            text: qsTrId("visual.touch_hint")
         }
     }
     Connections {
@@ -1093,15 +1107,73 @@ Item {
                 objectName: "visualHoldTail_" + modelData.note.noteId
                 readonly property bool highlighted: modelData.note.editable
                     && (root.selectedId === modelData.note.noteId || root.hoverNoteId === modelData.note.noteId)
+                readonly property bool drawCap: highlighted && grip.marker?.note.noteId !== modelData.note.noteId
                 x: root.tailX(modelData) - width / 2
                 readonly property bool ring: modelData.note.kind === "hold"
                 y: root.yAt(root.sustainEnd(modelData)) - root.header - (ring || modelData.slide ? height / 2 : 0)
                 width: modelData.bodyWidth
                 height: ring ? Math.max(8, width * 0.6) : Math.min(6, width / 2)
                 radius: height / 2
-                color: highlighted && !ring ? root.accent : "transparent"
+                color: drawCap && !ring ? root.accent : "transparent"
                 border.color: root.ink
-                border.width: highlighted ? 1 : 0
+                border.width: drawCap ? 1 : 0
+            }
+        }
+        // Use one grip for the entire viewport. A coincident head owns the
+        // center of the hit area, so show only the two draggable edges there.
+        Item {
+            id: grip
+            objectName: "visualTailGrip"
+            readonly property var marker: {
+                if (root.boxTool || root.pastePending || root.pendingHold || root.controller?.timelineSlidePending
+                        || root.controller?.playbackReadOnly || root.endpointPreview) return null
+                const id = root.resizeTarget?.noteId ?? root.selectedId
+                if (id < 0) return null
+                return root.tails.find(m => m.note.noteId === id && m.note.editable) ?? null
+            }
+            readonly property bool hot: !!root.resizeTarget || (root.holding && pointer.tailHandle)
+            readonly property real at: marker ? root.sustainEnd(marker) : 0
+            readonly property bool split: !!marker && root.heads.some(h =>
+                Math.abs(h.note.second - at) * root.pixelsPerSecond < h.size / 2 + 4
+                && Math.abs(h.x - x) <= (h.padWidth ?? h.size) / 2 + 3)
+            readonly property color edge: hot ? "#71e1cf" : "#8fdcff"
+            visible: !!marker
+            x: marker ? root.tailX(marker) : 0
+            y: marker ? root.yAt(at) - root.header : 0
+            Rectangle {
+                visible: !grip.split
+                width: Math.min(18, Math.max(12, root.laneWidth * 0.72))
+                height: 9
+                x: -width / 2
+                y: -height / 2
+                radius: 3
+                color: grip.hot ? grip.edge : "#10202b"
+                border.color: grip.hot ? "#173441" : grip.edge
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 2
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            width: 8
+                            height: 1
+                            color: grip.hot ? "#10202b" : grip.edge
+                        }
+                    }
+                }
+            }
+            Repeater {
+                model: grip.split ? 2 : 0
+                Rectangle {
+                    required property int index
+                    width: 5
+                    height: 9
+                    x: (index ? 1 : -1) * Math.min(10, root.laneWidth * 0.40) - width / 2
+                    y: -height / 2
+                    radius: 2
+                    color: grip.edge
+                    border.color: "#10202b"
+                }
             }
         }
         Rectangle {
@@ -1121,6 +1193,26 @@ Item {
                 color: parent.border.color
                 source: Theme.iconUrl("lock.svg")
                 sourceSize: Theme.iconSourceSize(width, height)
+            }
+        }
+        // The T lane sets the time. Only a sensor tap on the disc places a Touch.
+        Rectangle {
+            objectName: "visualTouchSeek"
+            visible: Number.isFinite(root.touchSeekSecond)
+            x: root.laneX(9) - width / 2
+            y: visible ? root.yAt(root.touchSeekSecond) - root.header - height / 2 : 0
+            width: 23
+            height: 19
+            radius: 4
+            color: "#112b34"
+            border.color: "#71e1cf"
+            ControlsImpl.IconImage {
+                anchors.centerIn: parent
+                width: 15
+                height: width
+                source: Theme.iconUrl("locate-note.svg")
+                sourceSize: Theme.iconSourceSize(width, height)
+                color: parent.border.color
             }
         }
         // Short notches above the skins keep the exact snap visible, even if

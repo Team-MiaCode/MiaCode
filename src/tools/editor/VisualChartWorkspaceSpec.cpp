@@ -1814,6 +1814,12 @@ private slots:
         QTest::mouseMove(window.get(), at);
         QCOMPARE(tracks->property("hoverNoteId").toInt(), note);
         QCOMPARE(window->cursor().shape(), note ? Qt::OpenHandCursor : Qt::SizeVerCursor);
+        auto* grip = findItem(tracks.get(), "visualTailGrip");
+        QVERIFY(grip && grip->isVisible() == !note);
+        if (!note) {
+            QVERIFY(grip->property("split").toBool() && grip->property("hot").toBool());
+            QCOMPARE(qRound(grip->mapToScene(QPointF()).y()), at.y());
+        }
         QTest::mouseClick(window.get(), Qt::LeftButton, {}, at);
         QCOMPARE(controller.selectedNote(), note);
         QCOMPARE(controller.playheadSecond(), cursor);
@@ -3549,7 +3555,15 @@ private slots:
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
-        QTest::mouseClick(&window, Qt::LeftButton, {}, {340, qRound(tracks->property("lockY").toReal()) - 80});
+        const auto positionOnTrack = QPoint(340, qRound(tracks->property("lockY").toReal()) - 80);
+        auto* seek = findItem(tracks.get(), "visualTouchSeek");
+        QVERIFY(seek);
+        QTest::mouseMove(&window, positionOnTrack);
+        QVERIFY(seek->isVisible());
+        QCOMPARE(tracks->property("touchSeekSecond").toDouble(), 1.75);
+        QCOMPARE(qRound(seek->mapToScene(seek->boundingRect().center()).y()), positionOnTrack.y());
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, positionOnTrack);
         QCOMPARE(controller.playheadSecond(), 1.75);
         QCOMPARE(controller.slotId(), 1);
         QCOMPARE(edits.count(), 0);

@@ -4134,8 +4134,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>ドラッグで移動 · BPM をダブルクリックして編集</translation>
     </message>
     <message id="visual.touch_hint">
-        <source>Click a sensor on the disc to place a note</source>
-        <translation>右の円盤のセンサーをクリックして配置</translation>
+        <source>Set the time on T, then click a sensor on the disc</source>
+        <translation>T レーンで位置を決め、右の円盤のセンサーをクリックして配置</translation>
     </message>
     <message id="visual.place_tap">
         <source>Click the grid or the disc to place a note</source>
@@ -4324,6 +4324,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.reset_zoom">
         <source>Reset track zoom to 100%</source>
         <translation>レーンの表示倍率を 100% に戻す</translation>
+    </message>
+    <message id="visual.resize_tail">
+        <source>Drag vertically to resize · End %1</source>
+        <translation>上下にドラッグして長さを変更 · 終点 %1</translation>
     </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>

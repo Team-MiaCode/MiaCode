@@ -186,7 +186,7 @@ FocusScope {
         }
     }
     readonly property var inspectedNote: branchPreviewId >= 0
-        ? controller?.notes.find(n => n.noteId === branchPreviewId) : tracks.hoveredBranch ?? selected
+        ? controller?.notes.find(n => n.noteId === branchPreviewId) : tracks.resizeTarget ?? tracks.hoveredBranch ?? selected
     readonly property bool adjustingZoom: {
         const focus = root.Window.window?.activeFocusItem
         return focus instanceof Slider && focus.parent === zoomControl
@@ -196,6 +196,8 @@ FocusScope {
         if (activeDragCount >= 0) return tr1("visual.selection_count", activeDragCount)
         if (pasting) return qsTrId("visual.paste_preview")
         if (tracks.blockedTarget) return qsTrId("visual.locked_beat")
+        if (Number.isFinite(tracks.touchSeekSecond))
+            return tr1("visual.locate_note", tracks.timeStamp(tracks.touchSeekSecond))
         if (Number.isFinite(tracks.placementSecond))
             return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
@@ -227,6 +229,9 @@ FocusScope {
         if (adjustingZoom) return qsTrId("visual.zoom_keys")
         if (tracks.blockedTarget) return qsTrId("visual.show_source")
         if (activeLanePicker?.popup.visible) return qsTrId("visual.confirm_lane")
+        if (tracks.resizeTarget) return tr1("visual.resize_tail", tracks.timeStamp(tracks.resizeTarget.endSecond))
+        if (Number.isFinite(tracks.touchSeekSecond))
+            return formatPosition(controller.positionAt(tracks.touchSeekSecond))
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
         if (activeDragCount >= 0) return qsTrId("visual.release_box")
         if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")

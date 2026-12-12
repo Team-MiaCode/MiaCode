@@ -4134,8 +4134,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Drag to pan · Double-click BPM to edit</translation>
     </message>
     <message id="visual.touch_hint">
-        <source>Click a sensor on the disc to place a note</source>
-        <translation>Click a sensor on the disc to place a note</translation>
+        <source>Set the time on T, then click a sensor on the disc</source>
+        <translation>Set the time on T, then click a sensor on the disc</translation>
     </message>
     <message id="visual.place_tap">
         <source>Click the grid or the disc to place a note</source>
@@ -4324,6 +4324,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.reset_zoom">
         <source>Reset track zoom to 100%</source>
         <translation>Reset track zoom to 100%</translation>
+    </message>
+    <message id="visual.resize_tail">
+        <source>Drag vertically to resize · End %1</source>
+        <translation>Drag vertically to resize · End %1</translation>
     </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>

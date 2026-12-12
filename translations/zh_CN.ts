@@ -4134,8 +4134,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>拖动平移 · 双击 BPM 修改</translation>
     </message>
     <message id="visual.touch_hint">
-        <source>Click a sensor on the disc to place a note</source>
-        <translation>点击右侧圆盘的感应区放置音符</translation>
+        <source>Set the time on T, then click a sensor on the disc</source>
+        <translation>在 T 轨定位拍点，点击右侧圆盘的感应区放置音符</translation>
     </message>
     <message id="visual.place_tap">
         <source>Click the grid or the disc to place a note</source>
@@ -4324,6 +4324,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.reset_zoom">
         <source>Reset track zoom to 100%</source>
         <translation>键轨缩放恢复到 100%</translation>
+    </message>
+    <message id="visual.resize_tail">
+        <source>Drag vertically to resize · End %1</source>
+        <translation>上下拖动调整时长 · 终点 %1</translation>
     </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
