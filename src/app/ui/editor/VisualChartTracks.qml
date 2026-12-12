@@ -242,21 +242,23 @@ Item {
         readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
             : m.row.notes.length > 1 ? "_each" : ""))
         Repeater {
-            model: path.m.route.length - 1
+            model: path.m.legCount
             delegate: Item {
                 id: leg
                 required property int index
                 objectName: (path.ghost ? "visualGhostSlideLeg_" : "visualSlideLeg_") + path.note.noteId + "_" + index
-                readonly property point from: root.slidePoint(path.m, index, !path.ghost)
+                readonly property bool wing: path.m.fan && index > 0
+                readonly property point from: root.slidePoint(path.m, wing ? 0 : index, !path.ghost)
                 readonly property point to: root.slidePoint(path.m, index + 1, !path.ghost)
                 readonly property real length: Math.hypot(to.x - from.x, to.y - from.y)
                 readonly property bool focusedLeg: path.selected
-                    && path.m.route[index + 1].segment === root.controller?.segmentIndex
+                    && path.m.route[wing ? 1 : index + 1].segment === root.controller?.segmentIndex
                 readonly property bool emphasized: focusedLeg || path.hovered || path.boxed
                 readonly property color traceColor: focusedLeg
                     ? path.note.segments.length > 1 ? "#ffdc87" : "#8fdcff"
                     : path.boxed || path.previewed ? "#71e1cf" : root.ink
-                z: focusedLeg ? 1 : 0
+                z: wing ? -1 : focusedLeg ? 1 : 0
+                opacity: wing ? (emphasized ? 0.92 : 0.76) : 1
                 // Local +Y runs from the end back to the start, so the skin's upward arrow points forward.
                 x: to.x
                 y: to.y - root.header
@@ -265,18 +267,18 @@ Item {
                 Rectangle {
                     // Lay a contrasting rail behind the skin, never over its arrows.
                     visible: leg.emphasized && strip.height > 0
-                    x: strip.x - 2
+                    x: -width / 2
                     y: strip.y
-                    width: strip.width + 4
+                    width: strip.width + (leg.wing ? 2 : 4)
                     height: strip.height
                     color: "#dd10202b"
-                    border.width: leg.focusedLeg ? 1.5 : 1
+                    border.width: leg.focusedLeg && !leg.wing ? 1.5 : 1
                     border.color: leg.traceColor
                     radius: Math.min(height / 2, 3)
                 }
                 Item {
                     id: strip
-                    width: path.m.bodyWidth
+                    width: path.m.bodyWidth * (leg.wing ? 0.65 : 1)
                     x: -width / 2
                     // Limit tiled geometry to the viewport, keeping the texture phase when scrolling.
                     readonly property real rise: leg.from.y - leg.to.y
@@ -329,7 +331,9 @@ Item {
             // Read-only slides with custom timing still expose their parsed end lane.
             if (!parts.length) route.push({key: note.endKey, fraction: 1})
         }
-        return {row, note, x, size, members, slide, route, sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
+        const fan = note.kind === "wifi" && route.length === 2
+        return {row, note, x, size, members, slide, route, fan, legCount: fan ? 3 : route.length - 1,
+            sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
             bodyWidth: slide ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
     function noteMarkers(noteRows) {
@@ -462,18 +466,22 @@ Item {
             ? pointer.draftEnd : m.note.endSecond
     }
     function slidePoint(m, index, draggable = true) {
-        const node = m.route[index]
+        // A Wi-Fi is one editable segment. Its three simultaneous destinations
+        // share a start and duration, including when 8 and 1 straddle the grid.
+        const wing = m.fan && index > 1 ? (index === 2 ? -1 : 1) : 0
+        const node = m.route[wing ? 1 : index]
         const end = draggable && holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
             ? pointer.draftEnd : m.note.endSecond
         // A V pivot is a shape parameter, never an editable path node.
         const key = draggable && node.node !== undefined
             ? endpointPreview?.keys[m.note.noteId]?.[node.node] ?? node.key : node.key
-        return Qt.point(laneX(key), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
+        const lane = wing ? (key + wing + 7) % 8 + 1 : key
+        return Qt.point(laneX(lane), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
     }
     function closestSlideLeg(m, x, y) {
         let best = Infinity, segment = -1
         let a = slidePoint(m, 0)
-        for (let i = 1; i < m.route.length; ++i) {
+        for (let i = 1; i <= m.legCount; ++i) {
             const b = slidePoint(m, i)
             const dx = b.x - a.x, dy = b.y - a.y
             const length2 = dx * dx + dy * dy
@@ -481,9 +489,9 @@ Item {
             const distance = Math.hypot(x - a.x - u * dx, y - a.y - u * dy)
             if (distance < best) {
                 best = distance
-                segment = m.route[i].segment ?? -1
+                segment = m.route[m.fan ? 1 : i].segment ?? -1
             }
-            a = b
+            if (!m.fan) a = b
         }
         return {distance: best, segment}
     }

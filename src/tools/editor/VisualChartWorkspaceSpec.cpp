@@ -2556,6 +2556,62 @@ private slots:
         QVERIFY(!controller.enabled());
     }
 
+    void wifiSharesOneHeadAndThreeTargets_data()
+    {
+        QTest::addColumn<int>("head");
+        for (int key = 1; key <= 8; ++key)
+            QTest::newRow(qPrintable(QString("star %1").arg(key))) << key;
+    }
+
+    void wifiSharesOneHeadAndThreeTargets()
+    {
+        QFETCH(int, head);
+        const int end = (head + 3) % 8 + 1;
+        const auto chart = QString("(120){4}%1w%2[4:1],,,").arg(head).arg(end);
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 180},
+            {"width", 420}, {"height", 540}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(420, 540);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto revision = document.documentRevision();
+        const auto lock = tracks->property("lockY").toDouble();
+        const QList<int> lanes{end, (head + 2) % 8 + 1, (head + 4) % 8 + 1};
+        for (int i = 0; i < lanes.size(); ++i) {
+            auto* arm = findItem(tracks.get(), "visualSlideLeg_0_" + QString::number(i));
+            QVERIFY(arm && arm->isVisible());
+            const auto from = arm->property("from").toPointF();
+            const auto to = arm->property("to").toPointF();
+            QCOMPARE(qRound(from.x()), laneX(tracks.get(), head));
+            QCOMPARE(qRound(to.x()), laneX(tracks.get(), lanes[i]));
+            QCOMPARE(from.y(), lock - 90);
+            QCOMPARE(to.y(), lock - 180);
+            controller.selectBox(controller.mapEpoch(), {});
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, (from * 0.2 + to * 0.8).toPoint());
+            QCOMPARE(controller.selectedNote(), 0);
+            QCOMPARE(controller.segmentIndex(), 0);
+            QVERIFY(arm->property("focusedLeg").toBool());
+        }
+        controller.copyBox(false);
+        controller.pasteBox();
+        QTRY_VERIFY(controller.pastePending());
+        QCOMPARE(controller.pasteInfo()["count"].toInt(), 1);
+        for (int i = 0; i < lanes.size(); ++i) {
+            auto* arm = findItem(tracks.get(), "visualGhostSlideLeg_0_" + QString::number(i));
+            QVERIFY(arm && arm->isVisible());
+            QCOMPARE(qRound(arm->property("to").toPointF().x()), laneX(tracks.get(), lanes[i]));
+        }
+        controller.cancelPlacement();
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void placementToolsReflectDefaults()
     {
         timeline::view::State timeline;
