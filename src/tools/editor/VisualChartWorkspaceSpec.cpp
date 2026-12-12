@@ -1598,6 +1598,45 @@ private slots:
         QVERIFY(!document.dirty());
     }
 
+    void sharedEndpointMatchesHover_data()
+    {
+        QTest::addColumn<int>("dx");
+        QTest::addColumn<int>("note");
+        QTest::newRow("center selects tap") << 0 << 1;
+        QTest::newRow("left edge resizes hold") << -6 << 0;
+        QTest::newRow("right edge resizes hold") << 6 << 0;
+    }
+
+    void sharedEndpointMatchesHover()
+    {
+        QFETCH(int, dx);
+        QFETCH(int, note);
+        const QString chart = "(120){4}4h[4:1],4,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() == 2);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 180},
+            {"width", 480}, {"height", 480}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(480, 480);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto cursor = controller.playheadSecond();
+        const auto revision = document.documentRevision();
+        const auto at = QPoint(laneX(tracks.get(), 4) + dx, qRound(tracks->property("lockY").toReal()) - 90);
+        QTest::mouseMove(window.get(), at);
+        QCOMPARE(tracks->property("hoverNoteId").toInt(), note);
+        QCOMPARE(window->cursor().shape(), note ? Qt::OpenHandCursor : Qt::SizeVerCursor);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, at);
+        QCOMPARE(controller.selectedNote(), note);
+        QCOMPARE(controller.playheadSecond(), cursor);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void holdCentersAndEndCaps()
     {
         document.setChartText("(120){4}1h/4xh[#0.02]/8bh[4:1],");

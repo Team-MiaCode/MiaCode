@@ -198,6 +198,9 @@ Item {
             smooth: true
         }
     }
+    function sustainLayer(id) {
+        return id === hoverNoteId ? 3 : id === selectedId ? 2 : highlightedIds.has(id) ? 1 : 0
+    }
     component SlidePath: Item {
         id: path
         required property var m
@@ -207,7 +210,7 @@ Item {
         readonly property bool boxed: !ghost && root.highlightedIds.has(note.noteId)
         readonly property bool hovered: !ghost && (root.hoverNoteId === note.noteId || previewed)
         readonly property bool previewed: !ghost && root.branchPreviewId === note.noteId
-        z: previewed ? 3 : selected ? 2 : hovered || boxed ? 1 : 0
+        z: ghost ? 0 : previewed ? 4 : root.sustainLayer(note.noteId)
         readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
             : m.row.notes.length > 1 ? "_each" : ""))
         Repeater {
@@ -402,8 +405,20 @@ Item {
         }
         return best
     }
-    readonly property var hoverTail: pointer.containsMouse && !controller?.playbackReadOnly
-        ? tailAt(pointer.mouseX, pointer.mouseY) : null
+    // Hit testing, cursor and highlight must agree at a shared endpoint.
+    // The central strip belongs to the incoming tap, the edges to the preceding tail.
+    function pickAt(x, y) {
+        const head = hitAt(x, y)
+        const tail = tailAt(x, y)
+        const selectedTail = tail?.members && tail.note.editable && tail.note.noteId === controller.selectedNote
+        const sameGroup = selectedTail && head?.members && head.row.slotId === tail.row.slotId
+        const preferHead = head && !sameGroup && (!tail || head.note.noteId !== tail.note.noteId
+            && Math.abs(head.x - x) < Math.min(4, head.size / 4))
+        const marker = preferHead ? head : tail || head || bodyAt(x, y)
+        if (!marker) return null
+        return {marker, resize: marker === tail && (!marker.members || selectedTail),
+            sharedHead: !!tail && !tail.members && head?.note.noteId === tail.note.noteId}
+    }
     function tailX(m) { return m.slide ? laneX(m.note.endKey) : displayedX(m) }
     function sustainEnd(m) {
         return holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
@@ -467,8 +482,9 @@ Item {
         return guide.second >= startSecond && guide.second <= endSecond ? guide : null
     }
     readonly property int hoverLane: pointer.containsMouse ? laneAt(pointer.mouseX) : 0
-    readonly property var hoverMarker: pointer.containsMouse && pointer.mouseY >= header
-        ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
+    readonly property var hoverPick: pointer.containsMouse && pointer.mouseY >= header && !controller?.playbackReadOnly
+        ? pickAt(pointer.mouseX, pointer.mouseY) : null
+    readonly property var hoverMarker: hoverPick?.marker ?? null
     readonly property var hoverPlacement: {
         if (pendingHold || controller?.timelineSlidePending || pastePending || boxTool
                 || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding
@@ -767,46 +783,50 @@ Item {
                 opacity: 0.4
             }
         }
-        Repeater {
-            model: root.tails.filter(m => !m.slide)
-            delegate: Rectangle {
-                required property var modelData
-                readonly property var m: modelData
-                readonly property bool selected: root.selectedId === m.note.noteId
-                readonly property bool boxed: m.members ? m.members.some(n => root.highlightedIds.has(n.noteId))
-                                                       : root.highlightedIds.has(m.note.noteId)
-                readonly property bool hovered: root.hoverNoteId === m.note.noteId
-                readonly property bool ring: m.note.kind === "hold"
-                readonly property real endY: root.yAt(root.sustainEnd(m)) - root.header
-                readonly property real startY: root.yAt(m.note.second) - root.header
-                objectName: "visualSustainFocus_" + m.note.noteId
-                visible: (selected || boxed || hovered) && !root.controller?.playbackReadOnly
-                width: m.bodyWidth + 6
-                x: root.tailX(m) - width / 2
-                y: Math.max(-width, endY - (ring ? width / 2 : 3))
-                height: Math.max(0, Math.min(root.height, startY + (ring ? width / 2 : 3)) - y)
-                radius: ring ? width * 0.37 : 5
-                border.color: boxed ? "#71e1cf" : selected ? "#8fdcff" : "#c1e5f6"
-                border.width: selected || boxed ? 1.5 : 1
-                color: Qt.alpha(border.color, selected || boxed ? 0.15 : 0.08)
-            }
-        }
-        Repeater {
-            model: root.markers.filter(m => m.note.kind === "hold")
-            delegate: HoldStrip {
-                required property var modelData
-                objectName: "visualHoldBody_" + noteId
-                noteId: modelData.note.noteId
-                icon: modelData.note.icon
-                width: modelData.size
-                centerX: root.displayedX(modelData)
-                tailY: root.yAt(root.sustainEnd(modelData)) - root.header
-                headY: root.yAt(modelData.note.second) - root.header
-                opacity: modelData.note.editable ? 1 : 0.62
-            }
-        }
+        // Keep the active sustain above crossings, but underneath every note head.
         Item {
             anchors.fill: parent
+            Repeater {
+                model: root.tails.filter(m => !m.slide)
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property var m: modelData
+                    readonly property bool selected: root.selectedId === m.note.noteId
+                    readonly property bool boxed: m.members ? m.members.some(n => root.highlightedIds.has(n.noteId))
+                                                           : root.highlightedIds.has(m.note.noteId)
+                    readonly property bool hovered: root.hoverNoteId === m.note.noteId
+                    readonly property bool ring: m.note.kind === "hold"
+                    readonly property real endY: root.yAt(root.sustainEnd(m)) - root.header
+                    readonly property real startY: root.yAt(m.note.second) - root.header
+                    objectName: "visualSustainFocus_" + m.note.noteId
+                    z: root.sustainLayer(m.note.noteId)
+                    visible: (selected || boxed || hovered) && !root.controller?.playbackReadOnly
+                    width: m.bodyWidth + 6
+                    x: root.tailX(m) - width / 2
+                    y: Math.max(-width, endY - (ring ? width / 2 : 3))
+                    height: Math.max(0, Math.min(root.height, startY + (ring ? width / 2 : 3)) - y)
+                    radius: ring ? width * 0.37 : 5
+                    border.color: boxed ? "#71e1cf" : selected ? "#8fdcff" : "#c1e5f6"
+                    border.width: selected || boxed ? 1.5 : 1
+                    color: ring && (hovered || selected) ? Qt.tint(root.panelColor, Qt.alpha(border.color, 0.14))
+                        : Qt.alpha(border.color, selected || boxed ? 0.15 : 0.08)
+                }
+            }
+            Repeater {
+                model: root.markers.filter(m => m.note.kind === "hold")
+                delegate: HoldStrip {
+                    required property var modelData
+                    objectName: "visualHoldBody_" + noteId
+                    noteId: modelData.note.noteId
+                    z: root.sustainLayer(noteId)
+                    icon: modelData.note.icon
+                    width: modelData.size
+                    centerX: root.displayedX(modelData)
+                    tailY: root.yAt(root.sustainEnd(modelData)) - root.header
+                    headY: root.yAt(modelData.note.second) - root.header
+                    opacity: modelData.note.editable ? 1 : 0.62
+                }
+            }
             Repeater {
                 model: root.markers.filter(m => m.slide)
                 delegate: SlidePath {
@@ -817,40 +837,41 @@ Item {
                         : !m.note.editable ? 0.62 : root.selectedId >= 0 || root.highlightedIds.size > 0 ? 0.78 : 1
                 }
             }
-        }
-        Repeater {
-            model: root.markers.filter(m => m.note.kind === "touch_hold")
-            delegate: Item {
-                id: lengthBar
-                required property var modelData
-                readonly property var m: modelData
-                readonly property color tint: m.note.isBreak ? "#ff7950" : m.row.notes.length > 1
-                    ? "#ffe15b" : m.note.touchPad ? "#69dbcf" : "#fa89bf"
-                readonly property real topY: root.yAt(m.note.endSecond) - root.header
-                readonly property real bottomY: root.yAt(m.note.second) - root.header
-                x: m.x - width / 2
-                width: m.bodyWidth
-                Rectangle {
-                    objectName: "visualHoldBody_" + lengthBar.m.note.noteId
-                    width: lengthBar.width
-                    y: Math.max(-width, lengthBar.topY)
-                    height: Math.max(0, Math.min(root.height, lengthBar.bottomY) - y)
-                    radius: width / 2
-                    color: lengthBar.tint
-                    opacity: lengthBar.m.note.editable ? 0.82 : 0.42
-                    border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.3)
-                    border.width: lengthBar.m.note.isEx ? 2 : 1
+            Repeater {
+                model: root.markers.filter(m => m.note.kind === "touch_hold")
+                delegate: Item {
+                    id: lengthBar
+                    z: root.sustainLayer(m.note.noteId)
+                    required property var modelData
+                    readonly property var m: modelData
+                    readonly property color tint: m.note.isBreak ? "#ff7950" : m.row.notes.length > 1
+                        ? "#ffe15b" : m.note.touchPad ? "#69dbcf" : "#fa89bf"
+                    readonly property real topY: root.yAt(root.sustainEnd(m)) - root.header
+                    readonly property real bottomY: root.yAt(m.note.second) - root.header
+                    x: m.x - width / 2
+                    width: m.bodyWidth
                     Rectangle {
-                        visible: parent.height > 8
-                        width: Math.max(2, Math.round(parent.width * 0.34))
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        anchors.topMargin: 3
-                        anchors.bottomMargin: 3
+                        objectName: "visualHoldBody_" + lengthBar.m.note.noteId
+                        width: lengthBar.width
+                        y: Math.max(-width, lengthBar.topY)
+                        height: Math.max(0, Math.min(root.height, lengthBar.bottomY) - y)
                         radius: width / 2
-                        color: "#ffffff"
-                        opacity: 0.36
+                        color: lengthBar.tint
+                        opacity: lengthBar.m.note.editable ? 0.82 : 0.42
+                        border.color: lengthBar.m.note.isEx ? "#ffffff" : Qt.lighter(color, 1.3)
+                        border.width: lengthBar.m.note.isEx ? 2 : 1
+                        Rectangle {
+                            visible: parent.height > 8
+                            width: Math.max(2, Math.round(parent.width * 0.34))
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.topMargin: 3
+                            anchors.bottomMargin: 3
+                            radius: width / 2
+                            color: "#ffffff"
+                            opacity: 0.36
+                        }
                     }
                 }
             }
@@ -921,6 +942,8 @@ Item {
                 readonly property var notes: modelData.members ?? (modelData.slide && note.branchCount > 1
                     ? modelData.row.notes.filter(n => n.groupFirst === note.groupFirst) : [note])
                 readonly property bool selected: root.selectedId >= 0 && notes.some(n => n.noteId === root.selectedId)
+                readonly property bool hovered: !pointer.pressed && root.hoverNoteId >= 0 && !root.pendingHold
+                    && !root.controller?.timelineSlidePending && notes.some(n => n.noteId === root.hoverNoteId)
                 x: root.displayedX(modelData) - width / 2
                 y: root.yAt(note.second) - root.header - height / 2
                 width: modelData.size
@@ -950,10 +973,11 @@ Item {
                     width: parent.width + 6
                     height: parent.height + 6
                     objectName: "visualHeadFocus_" + head.note.noteId
-                    visible: head.selected || (root.highlightedIds.size > 0 && head.notes.some(n => root.highlightedIds.has(n.noteId)))
-                    color: "#2271e1cf"
-                    border.color: root.highlightedIds.size > 0 ? "#71e1cf" : "#8fdcff"
-                    border.width: 2
+                    readonly property bool boxed: root.highlightedIds.size > 0 && head.notes.some(n => root.highlightedIds.has(n.noteId))
+                    visible: head.selected || boxed || head.hovered
+                    color: head.selected || boxed ? "#2271e1cf" : "transparent"
+                    border.color: boxed ? "#71e1cf" : head.selected ? "#8fdcff" : "#f4fcff"
+                    border.width: head.selected || boxed ? 2 : 1
                     radius: width / 2
                 }
                 TouchCount { marker: head.modelData }
@@ -1216,8 +1240,9 @@ Item {
         hoverEnabled: true
         cursorShape: mouseY < root.header || root.controller?.playbackReadOnly ? Qt.ArrowCursor
             : root.blockedTarget ? Qt.ForbiddenCursor
-            : root.pastePending || root.boxTool || boxing ? Qt.CrossCursor
-            : root.hoverTail ? Qt.SizeVerCursor
+            : root.pastePending || root.boxTool || boxing || root.pendingHold || root.controller?.timelineSlidePending ? Qt.CrossCursor
+            : root.hoverPick?.resize || stretching ? Qt.SizeVerCursor
+            : root.hoverMarker && !root.hoverMarker.note.editable ? Qt.PointingHandCursor
             : root.hoverMarker ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
             : root.acceptsLane(root.hoverLane) ? Qt.CrossCursor : Qt.ArrowCursor
         anchors.fill: parent
@@ -1290,7 +1315,7 @@ Item {
             boxing = false
             if (boxEpoch !== root.controller.mapEpoch || root.controller.playbackReadOnly) return
             if (!boxMoved && Math.hypot(down.x - p.x, down.y - p.y) <= root.dragThreshold) {
-                const hit = root.hitAt(p.x, p.y) || root.tailAt(p.x, p.y) || root.bodyAt(p.x, p.y)
+                const hit = root.pickAt(p.x, p.y)?.marker
                 if (hit) {
                     if (hit.members) root.showTouches(hit, p.y, true)
                     else {
@@ -1431,21 +1456,15 @@ Item {
                 secondPoint = root.placementAt(mouse.y)
                 return
             }
-            const head = root.hitAt(mouse.x, mouse.y)
-            const tail = root.tailAt(mouse.x, mouse.y)
-            // At a shared endpoint the head center selects the new note; the handle edges resize the preceding hold.
-            const selectedTail = tail?.members && tail.note.editable && tail.note.noteId === root.controller.selectedNote
-            const sameGroup = selectedTail && head?.members && head.row.slotId === tail.row.slotId
-            const preferHead = head && !sameGroup && (!tail || head.note.noteId !== tail.note.noteId
-                && Math.abs(head.x - mouse.x) < Math.min(4, head.size / 4))
-            const hit = preferHead ? head : tail || head || root.bodyAt(mouse.x, mouse.y)
-            if (hit?.members && !(selectedTail && hit === tail && mouse.button === Qt.LeftButton)) {
+            const pick = root.pickAt(mouse.x, mouse.y)
+            const hit = pick?.marker
+            if (hit?.members && !(pick.resize && mouse.button === Qt.LeftButton)) {
                 root.showTouches(hit, mouse.y, true)
                 return
             }
             root.closeTouches()
-            tailHandle = !!tail && hit === tail && mouse.button === Qt.LeftButton
-            sharedHead = tailHandle && !tail.members && head?.note.noteId === tail.note.noteId
+            tailHandle = !!pick?.resize && mouse.button === Qt.LeftButton
+            sharedHead = tailHandle && pick.sharedHead
             if (!hit) {
                 if (mouse.button === Qt.RightButton) { root.controller.cancelPlacement(); return }
                 const key = lane
@@ -1503,7 +1522,7 @@ Item {
             }
             if (!pressedButtons && !root.holding && !root.boxTool && !(mouse.modifiers & Qt.ShiftModifier) && !root.controller.playbackReadOnly) {
                 const group = root.hoverMarker
-                if (group?.members) root.showTouches(group, mouse.y, false)
+                if (group?.members && !root.hoverPick.resize) root.showTouches(group, mouse.y, false)
                 else if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
             }
             if (!root.holding) return
