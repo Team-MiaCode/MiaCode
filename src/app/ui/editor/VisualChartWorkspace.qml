@@ -575,7 +575,7 @@ FocusScope {
                 width: Math.max(13, Math.min(23, shapeButton.availableWidth - symbol.implicitWidth - 6))
                 height: width
                 // The endpoints and arcs must match the actual disc, including V and Wi-Fi.
-                readonly property var paths: shapeButton.fromLane && shapeButton.toLane
+                readonly property var paths: shapeButton.modelData.length > 0 && shapeButton.fromLane && shapeButton.toLane
                     ? root.controller.slidePaths(Qt.rect(0, 0, 100, 100), shapeButton.fromLane,
                                                  shapeButton.modelData, shapeButton.toLane) : []
                 readonly property color ink: shapeButton.selected || shapeButton.hovered
@@ -1846,7 +1846,11 @@ FocusScope {
                                         readonly property int selectedSegment: root.controller?.segmentIndex ?? -1
                                         onSelectedSegmentChanged: Qt.callLater(revealSegment)
                                         readonly property int segmentCount: root.selected?.segments.length ?? 0
+                                        // Keep the common one- and two-leg controls after first use.
+                                        // A long chain should not leave all of its pickers alive.
+                                        property int retainedNodes: 0
                                         onSegmentCountChanged: {
+                                            if (segmentCount > 0 || retainedNodes > 0) retainedNodes = Math.max(2, segmentCount)
                                             if (segmentCount <= 1) {
                                                 wheelScroll.stop()
                                                 cancelFlick()
@@ -1872,10 +1876,11 @@ FocusScope {
                                             LaneNode { id: headNode; nodeIndex: 0 }
                                             Repeater {
                                                 id: pathLegs
-                                                model: root.selected?.segments.length ?? 0
+                                                model: pathBar.retainedNodes
                                                 delegate: Row {
                                                     id: leg
                                                     required property int index
+                                                    visible: index < pathBar.segmentCount
                                                     PanelButton {
                                                         id: link
                                                         objectName: "visualSegment_" + leg.index
@@ -1982,6 +1987,10 @@ FocusScope {
                                         readonly property string preview: activeButton?.enabled && activeButton.visible
                                             && (activeButton.hovered || activeButton.visualFocus) && !activeButton.selected
                                             ? activeButton.text : ""
+                                        // The legal shape set is small and bounded. Reuse its canvases
+                                        // across selections, with only valid entries visible and enabled.
+                                        property int capacity: 0
+                                        onAllowedChanged: if (allowed.length > capacity) capacity = allowed.length
                                         readonly property var allowed: !root.segment || !root.selected?.editable ? [] :
                                             ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w",
                                              "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"].filter(shape =>
@@ -1995,8 +2004,13 @@ FocusScope {
                                         rowSpacing: 4
                                         columnSpacing: 4
                                         Repeater {
-                                            model: shapePicker.allowed
-                                            delegate: ShapeButton {}
+                                            model: shapePicker.capacity
+                                            delegate: ShapeButton {
+                                                required property int index
+                                                modelData: shapePicker.allowed[index] ?? ""
+                                                visible: !!modelData
+                                                enabled: visible
+                                            }
                                         }
                                     }
                                 }
@@ -2131,12 +2145,13 @@ FocusScope {
                                     enabled: root.canEdit
                                     spacing: 4
                                     Repeater {
-                                        model: root.slideProperties ? ["b", "x", "trackBreak"]
-                                            : root.touchProperties ? ["f"] : ["b", "x"]
+                                        model: ["b", "x", "trackBreak", "f"]
                                         delegate: PathButton {
                                             id: modifier
                                             required property string modelData
                                             objectName: "visualModifier_" + modelData
+                                            visible: modelData === "f" ? root.touchProperties
+                                                : !root.touchProperties && (modelData !== "trackBreak" || root.slideProperties)
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             Layout.preferredWidth: Math.ceil(modifierLabel.implicitWidth) + 12

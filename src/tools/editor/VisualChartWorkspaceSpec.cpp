@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QMimeData>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QTranslator>
 #include <QInputMethodEvent>
@@ -5644,6 +5645,62 @@ private slots:
         QVERIFY(document.chartText() != original);
         QTest::keySequence(window.get(), QKeySequence::Undo);
         QTRY_COMPARE(document.chartText(), original);
+    }
+
+    void inspectorReusesControlsWithoutStaleState()
+    {
+        const QString chart = "(120){4}1-5[4:1],2bx,Cf,4^5[4:1],,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        const auto revision = document.documentRevision();
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 740}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 740);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto select = [&](int id, int key) {
+            controller.pressSlot(id, id, key);
+            controller.release(0);
+            QCOMPARE(controller.selectedNote(), id);
+        };
+        const auto button = [&](QString code) { return findItem(area.get(), "visualModifier_" + code); };
+        select(0, 1);
+        QTRY_VERIFY(findItem(area.get(), "visualSlideShape_w"));
+        QPointer<QQuickItem> wifi = findItem(area.get(), "visualSlideShape_w");
+        QPointer<QQuickItem> end = findItem(area.get(), "visualLaneNode_1");
+        QPointer<QQuickItem> breakButton = button("b");
+        auto* firework = button("f");
+        auto* pathBreak = button("trackBreak");
+        QVERIFY(wifi && end && breakButton && pathBreak && firework);
+        for (int pass = 0; pass < 3; ++pass) {
+            QVERIFY(wifi && wifi->isVisible() && wifi->isEnabled() && !wifi->property("selected").toBool());
+            QCOMPARE(wifi.data(), findItem(area.get(), "visualSlideShape_w"));
+            QVERIFY(end && end->isVisible() && end->property("lane").toInt() == 5);
+            QVERIFY(pathBreak->isVisible() && !firework->isVisible());
+            QVERIFY(!breakButton->property("checked").toBool());
+            select(1, 2);
+            QVERIFY(breakButton && breakButton->isVisible() && breakButton->property("checked").toBool());
+            QVERIFY(!pathBreak->isVisible() && !firework->isVisible());
+            QVERIFY(wifi && !wifi->isVisible() && !wifi->isEnabled());
+            QVERIFY(end && !end->isVisible() && area->property("slideShapePreview").toString().isEmpty());
+            select(2, 9);
+            QVERIFY(firework->isVisible() && firework->property("checked").toBool());
+            QVERIFY(!breakButton->isVisible() && !pathBreak->isVisible());
+            select(3, 4);
+            QVERIFY(!findItem(area.get(), "visualSlideShape_w"));
+            QVERIFY(!findItem(area.get(), "visualSlideShape_-"));
+            auto* arc = findItem(area.get(), "visualSlideShape_^");
+            QVERIFY(arc && arc->isVisible() && arc->property("selected").toBool());
+            controller.selectBox(controller.mapEpoch(), {});
+            QVERIFY(end && !end->isVisible());
+            select(0, 1);
+        }
+        QCOMPARE(document.chartText(), chart);
+        QCOMPARE(document.documentRevision(), revision);
     }
 
     void shapeAuditionAndSensorLabels()
