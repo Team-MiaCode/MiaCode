@@ -1139,7 +1139,11 @@ Item {
             border.color: "#28584c"
         }
     }
-    readonly property real draftSecond: pointer.stretching ? pointer.draftEnd : NaN
+    readonly property real draftSecond: {
+        if (controller?.timelineSlidePending) return slideDraft?.note.endSecond ?? NaN
+        if (pendingHold) return pendingTail?.second > controller.placementStartSecond ? pendingTail.second : NaN
+        return holding && pointer.draftEnd > pointer.headTime ? pointer.draftEnd : NaN
+    }
     Item {
         id: endGuide
         visible: Number.isFinite(root.draftSecond)
@@ -1208,7 +1212,7 @@ Item {
                 if (root.anchor !== next) root.pannedSecond = next
             } else if (root.heldSecond !== next) {
                 root.heldSecond = next
-                snapDraft(secondAt(mouseY))
+                if (!startingSlide) snapDraft(secondAt(mouseY))
             }
         }
         function cancelBox() {
@@ -1217,7 +1221,8 @@ Item {
             if (boxEpoch === root.controller?.mapEpoch && !root.controller?.playbackReadOnly)
                 root.pannedSecond = boxPan
         }
-        readonly property bool stretching: root.holding && (drawLength || tailHandle) && Number.isFinite(draftEnd)
+        readonly property bool stretching: root.holding && pressed && (startingSlide ? dragged
+            && root.hoverLane >= 1 && root.hoverLane <= 8 : (drawLength || tailHandle) && Number.isFinite(draftEnd))
         readonly property real initialAnchor: Number.isFinite(root.pannedSecond) ? root.pannedSecond : root.cursor
         readonly property real panMin: stretching ? Math.min(initialAnchor, headTime) : Math.min(0, root.controller?.firstSeconds ?? 0)
         readonly property real panMax: !stretching ? boxLimit : root.transportEnd > 0
@@ -1419,6 +1424,11 @@ Item {
                 if (root.controller.tool === "slide" && key >= 1 && key <= 8) {
                     root.controller.beginTimelineSlide(target, key)
                     startingSlide = root.controller.timelineSlidePending
+                    if (startingSlide) {
+                        headTime = target.second
+                        root.heldSecond = root.anchor
+                        root.holding = true
+                    }
                     return
                 }
                 if (!key || root.controller.tool === "slide" || (key === 9 && root.controller.tool.startsWith("touch")))
@@ -1495,13 +1505,14 @@ Item {
                 return
             }
             if (startingSlide) {
-                startingSlide = false
                 if (root.controller.timelineSlidePending && (dragged || distance > root.dragThreshold)) {
                     const target = root.placementAt(mouse.y)
                     const key = root.laneAt(mouse.x)
                     if (target && key >= 1 && key <= 8) root.controller.finishTimelineSlide(target, key)
                     else root.controller.cancelPlacement()
                 }
+                startingSlide = false
+                root.holding = false
                 return
             }
             if (secondPoint) {

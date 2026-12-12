@@ -2431,19 +2431,22 @@ private slots:
     void crossScreenDuration_data()
     {
         QTest::addColumn<QString>("token");
-        QTest::newRow("new hold") << QString();
-        QTest::newRow("hold") << QString("4h[4:1]");
-        QTest::newRow("touch hold") << QString("B3hf[4:1]");
-        QTest::newRow("slide") << QString("4-8[4:1]");
+        QTest::addColumn<QString>("tool");
+        QTest::newRow("new hold") << QString() << QString("hold");
+        QTest::newRow("new slide") << QString() << QString("slide");
+        QTest::newRow("hold") << QString("4h[4:1]") << QString("tap");
+        QTest::newRow("touch hold") << QString("B3hf[4:1]") << QString("tap");
+        QTest::newRow("slide") << QString("4-8[4:1]") << QString("tap");
     }
 
     void crossScreenDuration()
     {
         QFETCH(QString, token);
+        QFETCH(QString, tool);
         const QString chart = "(120){16}" + token + ",,";
         document.setChartText(chart);
         QTRY_VERIFY(controller.mapReady() && controller.notes().size() == (token.isEmpty() ? 0 : 1));
-        controller.setTool(token.isEmpty() ? "hold" : "tap");
+        controller.setTool(tool);
         timeline::view::State timeline;
         auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 200},
             {"subdivision", 16}, {"transportEnd", 20}, {"width", 480}, {"height", 425}, {"ink", "white"},
@@ -2464,8 +2467,9 @@ private slots:
             QVERIFY(handle && handle->isVisible());
             from = handle->mapToScene(handle->boundingRect().center()).toPoint();
         }
-        const QPoint edge(from.x(), header + 2);
-        const QPoint end(from.x(), header + 57);
+        const int endX = tool == "slide" ? laneX(tracks.get(), 8) : from.x();
+        const QPoint edge(endX, header + 2);
+        const QPoint end(endX, header + 57);
         const auto anchor = [&] { return tracks->property("anchor").toDouble(); };
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
         QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
@@ -2680,6 +2684,7 @@ private slots:
         const auto preview = controller.timelineSlidePreview(controller.guideAt(endSecond, 16), endKey);
         QCOMPARE(preview["traceSecond"].toDouble(), 1.875);
         QCOMPARE(preview["endSecond"].toDouble(), endSecond > 1.875 ? endSecond : 2.25);
+        QCOMPARE(tracks->property("draftSecond").toDouble(), preview["endSecond"].toDouble());
         if (!drag) QTest::mousePress(&window, Qt::LeftButton, {}, end);
         QCOMPARE(edits.size(), 0);
         QCOMPARE(document.chartText(), original);

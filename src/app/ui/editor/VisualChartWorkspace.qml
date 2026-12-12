@@ -147,6 +147,7 @@ FocusScope {
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
         if (activeDragCount >= 0) return qsTrId("visual.release_box")
         if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")
+        if (Number.isFinite(tracks.draftSecond)) return positionText + " · " + tracks.timeStamp(tracks.draftSecond)
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
         if (Number.isFinite(tracks.placementSecond))
             return formatPosition(controller.positionAt(tracks.placementSecond)) + " · " + tracks.timeStamp(tracks.placementSecond)
@@ -156,10 +157,15 @@ FocusScope {
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
     readonly property bool visualChartCanvas: true
-    readonly property var position: {
+    readonly property var playheadPosition: {
         const epoch = controller?.mapEpoch
-        return controller?.mapReady ? controller.positionAt(tracks.draggingBox
-            ? Math.max(controller.firstSeconds, tracks.boxTargetSecond) : controller.playheadSecond) : null
+        return controller?.mapReady ? controller.positionAt(controller.playheadSecond) : null
+    }
+    readonly property var position: {
+        if (!playheadPosition) return null
+        if (tracks.draggingBox) return controller.positionAt(Math.max(controller.firstSeconds, tracks.boxTargetSecond))
+        if (Number.isFinite(tracks.draftSecond)) return controller.positionAt(tracks.draftSecond)
+        return playheadPosition
     }
     function formatMetric(value, decimals = 2) {
         if (typeof value !== "number" || !Number.isFinite(value)) return ""
@@ -1874,7 +1880,7 @@ FocusScope {
                                     RhythmField {
                                         id: pointBpm
                                         objectName: "visualPointBpm"
-                                        modelValue: root.position?.bpm ?? root.controller?.initialBpm ?? 120
+                                        modelValue: root.playheadPosition?.bpm ?? root.controller?.initialBpm ?? 120
                                         applyOnFinish: false
                                         Accessible.name: qsTrId("visual.point_bpm")
                                         readonly property real targetSecond: root.controller?.playheadSecond ?? 0
