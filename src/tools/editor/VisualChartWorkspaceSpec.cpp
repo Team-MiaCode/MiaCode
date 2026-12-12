@@ -3130,7 +3130,12 @@ private slots:
         QTest::keyClick(window.get(), Qt::Key_Escape);
         QVERIFY(!reveal->isVisible());
         QTest::mouseClick(window.get(), Qt::LeftButton, {}, target);
-        QTRY_VERIFY(reveal->isVisible() && reveal->width() > 0);
+        // The notice may have a non-zero button width before its parent row
+        // has moved into the inspector. Click the button in the presented frame.
+        QSignalSpy frame(window.get(), &QQuickWindow::frameSwapped);
+        window->update();
+        QTRY_VERIFY(!frame.isEmpty());
+        QVERIFY(reveal->isVisible() && reveal->isEnabled() && !reveal->boundingRect().isEmpty());
         QTest::mouseClick(window.get(), Qt::LeftButton, {}, reveal->mapToScene(reveal->boundingRect().center()).toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 1, 1500);
         QVERIFY(area->property("codeOpen").toBool());
