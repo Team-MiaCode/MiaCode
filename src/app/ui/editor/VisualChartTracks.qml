@@ -88,11 +88,27 @@ Item {
     onVisibleChanged: if (!visible) { pannedSecond = NaN; closeTouches() }
     readonly property real startSecond: anchor - (height - lockY) / pixelsPerSecond
     readonly property real endSecond: anchor + (lockY - header) / pixelsPerSecond
+    // Consecutive tempo changes can each begin a new bar only a pixel
+    // apart. Resolve those collisions in the painting layer only.
+    function spacedGuides(lines, minPixels) {
+        const result = []
+        let previous = null
+        for (const guide of lines) {
+            if (previous && (guide.second - previous.second) * pixelsPerSecond < minPixels - 1e-5) {
+                if (previous.level === "bar" || (guide.level !== "bar" && (!guide.label || previous.label))) continue
+                result.pop()
+            }
+            result.push(guide)
+            previous = guide
+        }
+        return result
+    }
     readonly property var guides: {
         const epoch = controller?.mapEpoch
         return visible && controller?.mapReady && pixelsPerSecond > 0
-            ? controller.gridLines(startSecond, endSecond, subdivision, 6 / pixelsPerSecond) : []
+            ? spacedGuides(controller.gridLines(startSecond, endSecond, subdivision, 6 / pixelsPerSecond), 6) : []
     }
+    readonly property var guideLabels: spacedGuides(guides.filter(g => g.label), 16)
     function stepped(steps) {
         const epoch = controller?.mapEpoch
         return visible && controller?.mapReady ? controller.stepSecond(cursor, subdivision, steps) : cursor
@@ -532,7 +548,6 @@ Item {
         }
 
         // Keep a bright snap mark on each key above the quieter connecting rules.
-        let lastLabelY = Infinity
         const span = Math.max(3, Math.round(laneWidth * 0.20))
         const thin = drawing.align(1), thick = drawing.align(2)
         for (const guide of guides) {
@@ -552,11 +567,15 @@ Item {
             const size = bar ? span + 2 : beat ? span : Math.max(3, span - 3)
             for (let lane = 1; lane <= 9; ++lane)
                 ctx.fillRect(drawing.align(laneX(lane) - size / 2), y, size, bar ? thick : thin)
-            if (guide.label && (bar || lastLabelY - y >= 15)) {
-                ctx.font = canvasFont(bar ? 12 : 10, bar)
-                ctx.fillText(guide.label, measureWidth / 2, y)
-                lastLabelY = y
-            }
+        }
+        for (const guide of guideLabels) {
+            const y = drawing.align(yAt(guide.second))
+            if (y < header + 7 || y > height - 7) continue
+            const bar = guide.level === "bar"
+            ctx.fillStyle = bar ? "#e9eef5" : "#a3afbf"
+            const size = Math.floor((measureWidth - 3) * 1.48 / guide.label.length)
+            ctx.font = canvasFont(Math.max(8, Math.min(bar ? 12 : 10, size)), bar)
+            ctx.fillText(guide.label, measureWidth / 2, y)
         }
     }
     function paintChart(ctx) {

@@ -1768,6 +1768,24 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         auto* badge = findItem(tracks.get(), "visualTempoBadge_0");
         QVERIFY(badge && !findItem(tracks.get(), "visualTempoBadge_1"));
+        const auto checkSpacing = [&](const char* name, double minimum) {
+            auto values = tracks->property(name);
+            if (values.canConvert<QJSValue>()) values = values.value<QJSValue>().toVariant();
+            const auto guides = values.toList();
+            QVERIFY(guides.size() > 1);
+            double previous = -100;
+            for (const auto& item : guides) {
+                const auto mark = item.toMap()["second"].toDouble();
+                QVERIFY((mark - previous) * 100 > minimum - 1e-5);
+                previous = mark;
+            }
+        };
+        checkSpacing("guides", 6.);
+        checkSpacing("guideLabels", 16.);
+        for (const auto& tempo : controller.tempos()) {
+            const auto second = tempo.toMap()["second"].toDouble();
+            QCOMPARE(controller.guideAt(second, 4)["second"].toDouble(), second);
+        }
         auto* list = findItem(tracks.get(), "visualTempoGroupList");
         QVERIFY(list && !list->isVisible());
         QTest::mouseMove(&window, {180,30});
@@ -2563,6 +2581,48 @@ private slots:
         controller.press(-1, 0);
         controller.setTool("slide");
         controller.setSlideDuration(4, 1);
+    }
+
+    void selectedNoteLocationIsExplicitAndKeepsTheSelection()
+    {
+        document.setChartText("(120){4}1,2h[4:1],3,");
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() >= 3);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 720}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 720);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        const auto revision = document.documentRevision();
+        const auto label = [&] { return area->property("selectedNoteTime").toString(); };
+        QVERIFY(label().isEmpty());
+        controller.pressSlot(1, 1, 2);
+        controller.release(0);
+        QCOMPARE(controller.selectedNote(), 1);
+        QCOMPARE(label(), "0:01.750");
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(seeks.size(), 0);
+        controller.copyBox(false);
+        controller.pasteBox();
+        QVERIFY(controller.pastePending() && label().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(area.get(), "locateSelectedNote"));
+        QCOMPARE(seeks.size(), 0);
+        controller.cancelPlacement();
+        QCOMPARE(label(), "0:01.750");
+        tracks->setProperty("pannedSecond", 8.);
+        QVERIFY(QMetaObject::invokeMethod(area.get(), "locateSelectedNote"));
+        QCOMPARE(seeks.size(), 1);
+        QCOMPARE(controller.playheadSecond(), 1.75);
+        QCOMPARE(tracks->property("anchor").toDouble(), 1.75);
+        QVERIFY(label().isEmpty() && tracks->hasActiveFocus());
+        QCOMPARE(controller.selectedNote(), 1);
+        QCOMPARE(document.documentRevision(), revision);
     }
 
     void offCursorHitTargetsAndJitter()

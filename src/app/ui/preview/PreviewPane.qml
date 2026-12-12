@@ -11,6 +11,8 @@ Rectangle {
     readonly property bool compactVisualPreview: visualWorkspace && height < 500
     property string slideShapePreview: ""
     property int branchPreviewId: -1
+    property string selectedNoteTime: ""
+    signal locateSelectedNote()
 
     required property var previewSession
     required property var preferences
@@ -95,10 +97,38 @@ Rectangle {
             onClicked: root.visualChartEditor.enabled = !root.visualChartEditor.enabled
         }
 
+        IconButton {
+            id: locateNote
+            objectName: "visualLocateSelectedNote"
+            readonly property real room: heading.width - heading.titleNaturalWidth - renderModeButton.implicitWidth - 32
+            visible: root.visualWorkspace && root.surfaceActive && root.selectedNoteTime.length > 0
+            iconSource: Theme.iconUrl("locate-note.svg")
+            iconWidth: 15
+            iconHeight: 15
+            active: true
+            label: room >= measureFull.advanceWidth + 46 ? measureFull.text
+                 : room >= measureTime.advanceWidth + 46 ? root.selectedNoteTime : ""
+            tooltip: qsTrId("visual.locate_note_hint").arg(root.selectedNoteTime)
+            onClicked: root.locateSelectedNote()
+            TextMetrics {
+                id: measureFull
+                text: qsTrId("visual.locate_note").arg(root.selectedNoteTime)
+                font.family: Theme.uiFont
+                font.pixelSize: Theme.uiFontSize
+            }
+            TextMetrics {
+                id: measureTime
+                text: root.selectedNoteTime
+                font: measureFull.font
+            }
+        }
+
         ChromeRow {
             id: renderModeButton
             enabled: root.documentAvailable
             implicitWidth: renderModeLabelText.implicitWidth + leftPadding + rightPadding
+            width: locateNote.visible ? Math.min(implicitWidth, Math.max(44,
+                heading.width - heading.titleNaturalWidth - locateNote.implicitWidth - 32)) : implicitWidth
             selected: renderModeMenu.active
             focusPolicy: Qt.TabFocus
             Accessible.role: Accessible.Button
@@ -109,6 +139,7 @@ Rectangle {
             contentItem: Text {
                 id: renderModeLabelText
                 text: root.previewSession.renderModeLabel
+                elide: Text.ElideRight
                 color: !renderModeButton.enabled ? Theme.colors.text.disabled
                      : (renderModeButton.selected || renderModeButton.hovered || renderModeButton.visualFocus) ? Theme.colors.text.active
                      : Theme.colors.text.secondary
@@ -116,6 +147,10 @@ Rectangle {
                 font.pixelSize: Theme.uiFontSize
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
+            }
+            Tooltip {
+                visible: renderModeButton.hovered && renderModeLabelText.truncated
+                text: root.previewSession.renderModeLabel
             }
         }
     }

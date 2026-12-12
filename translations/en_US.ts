@@ -4245,6 +4245,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag vertically to change duration</source>
         <translation>Drag vertically to change duration</translation>
     </message>
+    <message id="visual.locate_note">
+        <source>Go to %1</source>
+        <translation>Go to %1</translation>
+    </message>
+    <message id="visual.locate_note_hint">
+        <source>Move the playhead to the selected note at %1</source>
+        <translation>Move the playhead to the selected note at %1</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

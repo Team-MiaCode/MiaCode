@@ -383,6 +383,8 @@ Item {
         visualWorkspace: root.visualWorkspaceActive
         slideShapePreview: root.activeVisualWorkspace?.slideShapePreview ?? ""
         branchPreviewId: root.activeVisualWorkspace?.branchPreviewId ?? -1
+        selectedNoteTime: root.activeVisualWorkspace?.selectedNoteTime ?? ""
+        onLocateSelectedNote: root.activeVisualWorkspace?.locateSelectedNote()
         transportMirrored: !root.visualWorkspaceActive && root.previewOnLeft
         previewSession: root.previewSession
         preferences: root.preferences

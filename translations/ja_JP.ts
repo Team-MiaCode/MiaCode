@@ -4245,6 +4245,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag vertically to change duration</source>
         <translation>上下にドラッグして長さを調整</translation>
     </message>
+    <message id="visual.locate_note">
+        <source>Go to %1</source>
+        <translation>%1 に移動</translation>
+    </message>
+    <message id="visual.locate_note_hint">
+        <source>Move the playhead to the selected note at %1</source>
+        <translation>選択したノーツの位置（%1）に再生ヘッドを移動</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

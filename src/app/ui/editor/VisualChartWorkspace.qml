@@ -62,6 +62,15 @@ FocusScope {
         return base
     }
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
+    readonly property string selectedNoteTime: visible && canEdit && selected && !pasting && !choosingEnd
+        && !tracks.boxGesture && Math.abs(selected.second - controller.playheadSecond) > 0.0005
+        ? tracks.timeStamp(selected.second) : ""
+    function locateSelectedNote() {
+        if (!selectedNoteTime) return
+        tracks.pannedSecond = NaN
+        controller.seekSlot(controller.slotId)
+        tracks.forceActiveFocus()
+    }
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
     readonly property string slideShapePreview: shapePicker.preview
     readonly property int branchPreviewId: {

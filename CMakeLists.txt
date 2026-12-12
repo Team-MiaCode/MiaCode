@@ -853,6 +853,7 @@ set(MIACODE_UI_ICON_FILES
     src/app/ui/resources/icons/remove.svg
     src/app/ui/resources/icons/arrow-up.svg
     src/app/ui/resources/icons/arrow-down.svg
+    src/app/ui/resources/icons/locate-note.svg
     src/app/ui/resources/icons/copy.svg
     src/app/ui/resources/icons/trash.svg
     src/app/ui/resources/icons/eye.svg
