@@ -5168,6 +5168,60 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void discSegmentTakesPriorityOverPlacement_data()
+    {
+        QTest::addColumn<QString>("tool");
+        QTest::newRow("touch") << QStringLiteral("touch");
+        QTest::newRow("touch hold") << QStringLiteral("touch_hold");
+        QTest::newRow("tap") << QStringLiteral("tap");
+    }
+
+    void discSegmentTakesPriorityOverPlacement()
+    {
+        QFETCH(QString, tool);
+        const QString chart = "(120){4}1-5[4:1]*-3[4:1],,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        controller.setTool(tool);
+        controller.pressSlot(0, 1, 1);
+        controller.release(0);
+        QCOMPARE(controller.selectedNote(), 1);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 480}, {"height", 480},
+            {"iconSkinRevision", "sd"}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        window->resize(480, 480);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto field = controller.playfield({480, 480}, 1);
+        const auto center = controller.targetCenter(field, 9, "C").toPoint();
+        auto* ghost = findItem(disc.get(), "visualHoveredSensor");
+        auto* sensor = findItem(disc.get(), "visualSensorHighlight");
+        QVERIFY(sensor && ghost);
+        const auto revision = document.documentRevision();
+        QTest::mouseMove(window.get(), {6, 6});
+        QTest::mouseMove(window.get(), center);
+        const bool promisedTouch = ghost->isVisible() || sensor->isVisible();
+        const auto hovered = disc->property("pointedNoteId");
+        QCOMPARE(controller.selectedNote(), 1);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, center);
+        const bool pressingShowsTouch = ghost->isVisible() || sensor->isVisible();
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, center);
+        QTRY_COMPARE(controller.selectedNote(), 0);
+        QVERIFY(!promisedTouch && !pressingShowsTouch);
+        QVERIFY(hovered.isValid() && hovered.toInt() == 0);
+        if (tool.startsWith("touch")) {
+            const auto pad = controller.targetCenter(field, 9, "B6").toPoint();
+            QTest::mouseMove(window.get(), pad);
+            QTRY_VERIFY(ghost->isVisible() && sensor->isVisible());
+            QCOMPARE(disc->property("pointedNoteId").toInt(), -1);
+            QCOMPARE(disc->property("hoverPad").toString(), QStringLiteral("B6"));
+        }
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void discHoverReflectsToolWithoutEditing()
     {
         auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420},

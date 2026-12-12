@@ -584,6 +584,7 @@ Item {
 
     VisualChartWorkspace {
         id: visualArea
+        discPointedNoteId: visible ? workspacePreview.discPointedNoteId : -1
         codeControlsHeight: {
             const editor = editorPane?.sourceEditorItem as SourceEditor
             return codeOpen && editor?.inputItem ? editor.y + editor.inputItem.y : 0

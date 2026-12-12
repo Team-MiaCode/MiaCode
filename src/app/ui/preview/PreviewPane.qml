@@ -12,6 +12,7 @@ Rectangle {
     property string slideShapePreview: ""
     property var endpointPreview: null
     property int branchPreviewId: -1
+    property int discPointedNoteId: -1
     property string selectedNoteTime: ""
     signal locateSelectedNote()
 
@@ -263,6 +264,13 @@ Rectangle {
     Component {
         id: visualEditorComponent
         VisualChartOverlay {
+            id: disc
+            Binding {
+                target: root
+                property: "discPointedNoteId"
+                value: disc.pointedNoteId
+                when: disc.visible && root.surfaceActive
+            }
             controller: root.visualChartEditor
             renderScale: Theme.uiScale
             iconSkinRevision: root.previewSession?.iconSkinRevision ?? ""

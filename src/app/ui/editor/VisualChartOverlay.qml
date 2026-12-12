@@ -35,6 +35,19 @@ Item {
     readonly property int hoverKey: !touchTool && pointing
         ? controller.ringKey(field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0
 
+    // Match the click priority: a handle or a note owns the point before
+    // a slide path, and only unclaimed space can promise a new placement.
+    readonly property bool inspecting: pointing && !boxTool && !pointer.pressed
+        && !controller?.placementStartKey && !slidePreview.drawing
+    readonly property bool overHandle: inspecting && ((headAnchor.visible && headAnchor.draggable && headAnchor.hovered)
+        || (tailAnchor.visible && tailAnchor.draggable && tailAnchor.hovered))
+    readonly property var pointedMarker: inspecting && !overHandle && markers.count
+        ? pointer.markerAt(Qt.point(pointer.mouseX, pointer.mouseY)) : null
+    readonly property var pointedLeg: inspecting && !overHandle && !pointedMarker && selectedSlide?.editable
+        ? slidePreview.hitSegment(Qt.point(pointer.mouseX, pointer.mouseY)) : null
+    readonly property int pointedNoteId: overHandle ? selectedSlide?.noteId ?? -1
+        : pointedMarker?.noteId ?? pointedLeg?.id ?? -1
+
     function center(key, pad) {
         return controller?.targetCenter(field, key, pad) ?? Qt.point(0, 0)
     }
@@ -89,6 +102,8 @@ Item {
     }
     readonly property bool touchTool: movingHead ? !!movingHead.touchPad : (controller?.tool.startsWith("touch") ?? false)
     readonly property string hoverPad: touchTool && pointing && !boxTool && !lockedPlacement
+        && (pointedNoteId < 0 || !!pointedMarker?.touchPad)
+        && (!pointer.pressed || (pointer.sensorGesture && !pointer.segmentHit && !pointer.slideGesture))
         ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
     readonly property string moveSensor: movingHead?.touchPad && hoverPad !== movingHead.touchPad ? hoverPad : ""
     function occupiedPad(pad) {
@@ -366,6 +381,10 @@ Item {
                 if (segment.id === root.branchPreviewId) result.push(...segment.paths)
             return result
         }
+        readonly property int pointedId: root.pointedLeg?.id ?? -1
+        readonly property int pointedIndex: root.pointedLeg?.index ?? -1
+        onPointedIdChanged: requestPaint()
+        onPointedIndexChanged: requestPaint()
         onBranchPathsChanged: requestPaint()
         onCandidateChanged: requestPaint()
         function hitSegment(p) {
@@ -478,6 +497,9 @@ Item {
             }
             for (const path of candidate)
                 drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
+            if (root.pointedLeg && !candidate.length) {
+                for (const path of root.pointedLeg.paths) drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
+            }
             ctx.restore()
         }
     }
@@ -522,7 +544,7 @@ Item {
         if (!hoverKey || iconSkinRevision === null || !controller?.mapReady || boxTool || lockedPlacement
                 || pointer.pressed || controller.placementStartKey > 0 || controller.dragKey > 0) return ""
         if (slotNotes.some(n => !n.touchPad && n.key === hoverKey)) return ""
-        if (selectedSlide && slidePreview.hitSegment(Qt.point(pointer.mouseX, pointer.mouseY))) return ""
+        if (pointedNoteId >= 0) return ""
         const flags = (controller.defaultBreak ? "_break" : slotNotes.length ? "_each" : "")
             + (controller.defaultEx ? "_ex" : "")
         const sprite = controller.tool === "slide" ? (flags ? "star" : "slide") : controller.tool
@@ -574,7 +596,7 @@ Item {
                 && !(root.selectedSlide && !slidePreview.drawing && n.groupFirst === root.selectedSlide.groupFirst))
             x: at.x - width / 2
             y: at.y - height / 2
-            readonly property bool targeted: (!root.lockedPlacement && root.hoverKey === keyNumber)
+            readonly property bool targeted: (!root.lockedPlacement && root.pointedNoteId < 0 && root.hoverKey === keyNumber)
                 || root.previewEndKey === keyNumber
             width: root.badgeSize * (targeted ? 1.04 : 0.81)
             height: width
@@ -804,6 +826,8 @@ Item {
             : (headAnchor.visible && headAnchor.draggable && headAnchor.hovered)
                      || (tailAnchor.visible && tailAnchor.draggable && tailAnchor.hovered)
             ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+            : root.pointedMarker ? (root.pointedMarker.editable ? Qt.OpenHandCursor : Qt.PointingHandCursor)
+            : root.pointedLeg || (pressed && segmentHit) ? Qt.PointingHandCursor
             : root.lockedPlacement && !markerAt(Qt.point(mouseX, mouseY))
                 && (root.hoverKey || (root.touchTool && root.controller.sensorAt(root.field, Qt.point(mouseX, mouseY))))
             ? Qt.ForbiddenCursor

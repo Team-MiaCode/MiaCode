@@ -127,7 +127,7 @@ FocusScope {
         const button = branchList.hoveredButton
         if (!(selected?.branchCount > 1)) return -1
         if (button?.visible && button.hovered && !button.selected) return selected.groupFirst + button.index
-        const branch = tracks.hoveredBranch
+        const branch = tracks.hoveredBranch ?? discNote
         return branch && branch.groupFirst === selected.groupFirst && branch.noteId !== selected.noteId
             ? branch.noteId : -1
     }
@@ -196,12 +196,18 @@ FocusScope {
     }
     // Hover can refer to any visible beat. Keep the pinned inspector and
     // its clipboard target independent of this temporary status readout.
-    readonly property var pointedNote: canEdit && !pasting && !choosingEnd && !hasBox && !tracks.boxTool
-        && !tracks.pointerEditing && tracks.hoverNoteId >= 0 && !tracks.hoverMarker?.members
-        ? tracks.hoverMarker?.note : null
+    property int discPointedNoteId: -1
+    readonly property var discNote: discPointedNoteId >= 0
+        ? controller?.notes.find(n => n.noteId === discPointedNoteId) : null
+    readonly property var pointedNote: {
+        if (!canEdit || pasting || choosingEnd || hasBox || tracks.boxTool || tracks.pointerEditing) return null
+        if (discNote) return discNote
+        return tracks.hoverNoteId >= 0 && !tracks.hoverMarker?.members ? tracks.hoverMarker?.note : null
+    }
     readonly property string pointedToken: {
         if (!pointedNote) return ""
-        const raw = (controller.noteSource(tracks.hoverMarker?.row.epoch ?? -1, pointedNote.noteId).text ?? "")
+        const epoch = discNote ? controller.mapEpoch : tracks.hoverMarker?.row.epoch ?? -1
+        const raw = (controller.noteSource(epoch, pointedNote.noteId).text ?? "")
             .replace(/\s+/g, " ").trim()
         return raw.length > 24 ? raw.slice(0, 13) + "…" + raw.slice(-10) : raw
     }
