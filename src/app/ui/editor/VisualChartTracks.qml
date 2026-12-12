@@ -504,6 +504,7 @@ Item {
     }
     VisualChartCanvas {
         id: drawing
+        renderScale: Theme.uiScale
         anchors.fill: parent
         onPaint: root.paintChart(beginFrame())
         onWidthChanged: requestPaint()

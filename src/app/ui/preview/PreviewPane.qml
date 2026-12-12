@@ -176,6 +176,7 @@ Rectangle {
         id: visualEditorComponent
         VisualChartOverlay {
             controller: root.visualChartEditor
+            renderScale: Theme.uiScale
             layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
             outlineHasSensorLabels: root.previewSession.runtime?.outlineHasSensorLabels ?? false
             slideShapePreview: root.slideShapePreview

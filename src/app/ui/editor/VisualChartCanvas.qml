@@ -1,14 +1,14 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
-import MiaCode.UI
 
 // Keep logical coordinates for drawing and hit testing. The texture is sampled
 // at the workbench scale, including when the software scene graph is in use.
 Item {
     id: root
 
-    readonly property real resolution: Math.max(1, Theme.uiScale)
+    property real renderScale: 1
+    readonly property real resolution: Math.max(1, renderScale)
     readonly property real pixelsPerUnit: resolution * Screen.devicePixelRatio
     signal paint()
 

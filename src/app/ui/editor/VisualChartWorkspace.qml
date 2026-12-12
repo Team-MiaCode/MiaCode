@@ -261,6 +261,7 @@ FocusScope {
             leftPadding: Math.max(0, (width - glyph.width - symbol.implicitWidth - spacing) / 2)
             VisualChartCanvas {
                 id: glyph
+                        renderScale: Theme.uiScale
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(13, Math.min(23, shapeButton.availableWidth - symbol.implicitWidth - 6))
                 height: width

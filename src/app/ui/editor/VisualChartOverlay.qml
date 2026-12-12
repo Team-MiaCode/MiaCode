@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import MiaCode.UI
 
 Item {
     id: root
@@ -9,6 +8,7 @@ Item {
     readonly property bool visualChartCanvas: true
     required property var controller
     required property real layoutScale
+    property real renderScale: 1
     property bool outlineHasSensorLabels: false
     property string slideShapePreview: ""
     readonly property rect field: controller?.playfield(Qt.size(width, height), layoutScale) ?? Qt.rect(0, 0, 0, 0)
@@ -31,6 +31,7 @@ Item {
     // Crisp vector 5-pointed star icon (zero font glyph dependency)
     component StarIcon: VisualChartCanvas {
         id: starCanvas
+        renderScale: root.renderScale
         property color fillColor: root.accent
         property color strokeColor: "#142a30"
         property real strokeWidth: 1.5
@@ -78,6 +79,7 @@ Item {
     // Subtle concentric radar guide rings for the 33-sensor touch layout
     VisualChartCanvas {
         id: touchRadarGuides
+        renderScale: root.renderScale
         anchors.fill: parent
         visible: root.touchTool && !root.outlineHasSensorLabels && root.field.width > 0
         readonly property rect field: root.field
@@ -149,6 +151,7 @@ Item {
 
     VisualChartCanvas {
         id: sensorHighlight
+        renderScale: root.renderScale
         anchors.fill: parent
         visible: !!root.hoverPad
         readonly property string pad: root.hoverPad
@@ -187,6 +190,7 @@ Item {
     readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
     VisualChartCanvas {
         id: slidePreview
+        renderScale: root.renderScale
         objectName: "visualSlidePreview"
         anchors.fill: parent
         readonly property bool drawing: root.pendingSlide || ((root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved)
