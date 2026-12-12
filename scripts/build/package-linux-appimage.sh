@@ -114,6 +114,9 @@ for lib in "$BUILD_DIR/bin"/*.so*; do
   cp -L "$lib" "$APPDIR/usr/lib/" 2>/dev/null || true
 done
 
+FFMPEG_DEV_DIR="${MIACODE_FFMPEG_DEV_DIR:-$ROOT_DIR/third_party/ffmpeg/linux/dev}"
+deploy_preview_ffmpeg_libraries "$APPDIR"
+
 # Copy license files
 for f in LICENSE THIRD_PARTY_NOTICES.md; do
   [[ -f "$ROOT_DIR/$f" ]] && cp "$ROOT_DIR/$f" "$DIST_DIR/"
@@ -151,7 +154,11 @@ if [[ -f "$FFMPEG_SRC" && -x "$FFMPEG_SRC" ]]; then
   mkdir -p "$APPDIR/usr/bin/ffmpeg"
   cp "$FFMPEG_SRC" "$APPDIR/usr/bin/ffmpeg/ffmpeg"
   chmod +x "$APPDIR/usr/bin/ffmpeg/ffmpeg"
+  if command -v patchelf >/dev/null 2>&1; then
+    patchelf --set-rpath '$ORIGIN/../../lib' "$APPDIR/usr/bin/ffmpeg/ffmpeg"
+  fi
 fi
+collect_export_ffmpeg_libraries "$APPDIR/usr/bin/ffmpeg/ffmpeg"
 
 package_step "Deploying with linuxdeploy"
 LINUXDEPLOY_BIN="$(command -v linuxdeploy-x86_64 || command -v linuxdeploy)"
@@ -200,6 +207,7 @@ APPDIR="$(dirname "$(readlink -f "$0")")"
 export QT_PLUGIN_PATH="$APPDIR/usr/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 export QML_IMPORT_PATH="$APPDIR/usr/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
 export QML2_IMPORT_PATH="$APPDIR/usr/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$APPDIR/usr/bin/MiaCode" "$@"
 EOF
 chmod +x "$DIST_DIR/AppRun"
@@ -212,6 +220,7 @@ APPDIR="$(dirname "$(readlink -f "$0")")"
 export QT_PLUGIN_PATH="$APPDIR/usr/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 export QML_IMPORT_PATH="$APPDIR/usr/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
 export QML2_IMPORT_PATH="$APPDIR/usr/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$APPDIR/usr/bin/MiaCode" "$@"
 EOF
 chmod +x "$DIST_DIR/AppRun.wrapped"
@@ -222,6 +231,7 @@ chmod +x "$DIST_DIR/AppRun.wrapped"
   --desktop-file="$APPDIR/usr/share/applications/miacode.desktop" \
   --icon-file="$ICON_TARGET" \
   --custom-apprun="$DIST_DIR/AppRun" \
+  "${EXPORT_FFMPEG_LIBRARY_ARGS[@]}" \
   --plugin qt \
   --output appimage
 

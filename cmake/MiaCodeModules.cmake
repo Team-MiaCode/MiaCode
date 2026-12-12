@@ -541,10 +541,7 @@ target_sources(miacode_stage_media PRIVATE ${QtAVPlayer_SOURCES})
 target_include_directories(miacode_stage_media PRIVATE
     "${QTAVPLAYER_SRC}"                  # makes <QtAVPlayer/...> resolve
 )
-if (WIN32 OR APPLE)
-    target_include_directories(miacode_stage_media PRIVATE
-        "${MIACODE_FFMPEG_DEV_DIR}/include")
-endif()
+target_include_directories(miacode_stage_media PRIVATE ${MIACODE_FFMPEG_INCLUDE_DIRS})
 target_compile_definitions(miacode_stage_media PRIVATE
     QT_AVPLAYER_MULTIMEDIA
     QT_BUILD_QTAVPLAYER_LIB
@@ -559,9 +556,10 @@ if (WIN32)
         d3dcompiler  # QtAVPlayer D3DCompile (MinGW; MSVC uses pragma comment)
     )
 elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_libraries(miacode_stage_media PRIVATE
-        PkgConfig::MIACODE_FFMPEG
-        PkgConfig::MIACODE_VAAPI)
+    target_link_libraries(miacode_stage_media PRIVATE PkgConfig::MIACODE_VAAPI)
+    if (NOT MIACODE_FFMPEG_FROM_DEV_DIR)
+        target_link_libraries(miacode_stage_media PRIVATE PkgConfig::MIACODE_FFMPEG)
+    endif()
 endif()
 endif()
 
@@ -635,11 +633,7 @@ miacode_add_module(miacode_export
     PUBLIC miacode_audio_bass miacode_preview_quick Qt6::Quick Qt6::Qml
     QRC resources/intro.qrc
 )
-if (WIN32 OR APPLE)
-    target_include_directories(miacode_export PRIVATE "${MIACODE_FFMPEG_DEV_DIR}/include")
-else()
-    target_include_directories(miacode_export PRIVATE ${MIACODE_FFMPEG_INCLUDE_DIRS})
-endif()
+target_include_directories(miacode_export PRIVATE ${MIACODE_FFMPEG_INCLUDE_DIRS})
 target_link_libraries(miacode_export PRIVATE
     ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY} ${AVUTIL_LIBRARY} ${SWSCALE_LIBRARY})
 if (WIN32)

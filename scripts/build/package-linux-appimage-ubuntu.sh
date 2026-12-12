@@ -23,6 +23,10 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export DEBIAN_FRONTEND=noninteractive
 
 install_sys_deps() {
+  if [[ "${MIACODE_SKIP_SYS_DEPS:-0}" == "1" ]]; then
+    echo "MIACODE_SKIP_SYS_DEPS=1; assuming the system dependencies are already installed"
+    return 0
+  fi
   if command -v apt-get >/dev/null 2>&1; then
     # GitHub runners and non-root shells need sudo for apt operations.
     local sudo=""
@@ -69,12 +73,11 @@ install_sys_deps() {
       libva-dev \
       libva-drm2 \
       libdrm-dev \
-      libavcodec-dev \
-      libavformat-dev \
-      libavutil-dev \
-      libswscale-dev \
-      libswresample-dev \
-      libavfilter-dev \
+      nasm \
+      libdav1d-dev \
+      libx264-dev \
+      libmp3lame-dev \
+      libvorbis-dev \
       xz-utils \
       zlib1g-dev
 
@@ -128,29 +131,23 @@ ensure_qt() {
 }
 
 ensure_ffmpeg() {
-  local ffmpeg_dir="$ROOT_DIR/third_party/ffmpeg/linux"
-  mkdir -p "$ffmpeg_dir"
-  if [[ -x "$ffmpeg_dir/ffmpeg" && -s "$ffmpeg_dir/ffmpeg" ]]; then
-    echo "FFmpeg exists at $ffmpeg_dir/ffmpeg"
-    return
-  fi
-  if bash "$ROOT_DIR/scripts/ffmpeg/ensure-linux-ffmpeg.sh" 2>/dev/null; then
-    return
-  fi
-  echo "ensure-linux-ffmpeg.sh failed, falling back to system ffmpeg"
-  if command -v ffmpeg >/dev/null 2>&1; then
-    cp "$(command -v ffmpeg)" "$ffmpeg_dir/ffmpeg"
-    chmod +x "$ffmpeg_dir/ffmpeg"
-  else
-    echo "No ffmpeg available" >&2
-    exit 1
-  fi
+  # The export binary is built from source so it carries only the encoders,
+  # filters and muxers the pipeline uses. The previous BtbN download was 139 MB
+  # and pulled its own dependency chain into the package.
+  bash "$ROOT_DIR/scripts/ffmpeg/ensure-linux-ffmpeg.sh"
+}
+
+ensure_ffmpeg_dev() {
+  # QtAVPlayer links these LGPL decode-only libraries instead of the host
+  # FFmpeg, whose librsvg/x265/flite dependency chain alone is ~180 MB.
+  MIACODE_LINUX_FFMPEG_DEV_DIR="$ROOT_DIR/third_party/ffmpeg/linux/dev" \
+    bash "$ROOT_DIR/scripts/ffmpeg/ensure-linux-ffmpeg-dev.sh"
 }
 
 ensure_linuxdeploy() {
   mkdir -p "$HOME/.local/bin"
   if [[ -x "$HOME/.local/bin/linuxdeploy" ]]; then
-    chmod +x "$HOME/.local/bin/linuxdeploy"
+    chmod +x "$HOME/.local/bin/linuxdeploy" 2>/dev/null || true
     echo "$HOME/.local/bin/linuxdeploy"
     return
   fi
@@ -162,7 +159,7 @@ ensure_linuxdeploy() {
 ensure_linuxdeploy_plugin_qt() {
   mkdir -p "$HOME/.local/bin"
   if [[ -x "$HOME/.local/bin/linuxdeploy-plugin-qt" ]]; then
-    chmod +x "$HOME/.local/bin/linuxdeploy-plugin-qt"
+    chmod +x "$HOME/.local/bin/linuxdeploy-plugin-qt" 2>/dev/null || true
     echo "$HOME/.local/bin/linuxdeploy-plugin-qt"
     return
   fi
@@ -177,7 +174,7 @@ ensure_appimagetool() {
   # The old AppImageKit "13" asset was removed upstream and now returns a plain
   # "Not Found" body that fails to execute; the maintained repo hosts the binary.
   if [[ -x "$tool" ]] && head -c 4 "$tool" 2>/dev/null | grep -q ELF; then
-    chmod +x "$tool"
+    chmod +x "$tool" 2>/dev/null || true
     echo "$tool"
     return
   fi
@@ -269,10 +266,14 @@ for entry in entries:
 
 install_sys_deps
 ensure_qt
+ensure_ffmpeg_dev
 ensure_ffmpeg
 ensure_linuxdeploy
 ensure_linuxdeploy_plugin_qt
 ensure_appimagetool
+
+FFMPEG_DEV_DIR="${MIACODE_FFMPEG_DEV_DIR:-$ROOT_DIR/third_party/ffmpeg/linux/dev}"
+export MIACODE_FFMPEG_DEV_DIR="$FFMPEG_DEV_DIR"
 
 parse_version() {
   local cmake_file="$1"
@@ -350,6 +351,9 @@ for lib in "$BUILD_DIR/bin"/*.so*; do
   cp -L "$lib" "$APPDIR/usr/lib/" 2>/dev/null || true
 done
 
+# QtAVPlayer links the trimmed preview SDK instead of a system FFmpeg.
+deploy_preview_ffmpeg_libraries "$APPDIR"
+
 for f in LICENSE THIRD_PARTY_NOTICES.md; do
   [[ -f "$ROOT_DIR/$f" ]] && cp "$ROOT_DIR/$f" "$DIST_DIR/"
 done
@@ -386,6 +390,7 @@ if [[ -f "$FFMPEG_SRC" && -x "$FFMPEG_SRC" ]]; then
   cp "$FFMPEG_SRC" "$APPDIR/usr/bin/ffmpeg/ffmpeg"
   chmod +x "$APPDIR/usr/bin/ffmpeg/ffmpeg"
 fi
+collect_export_ffmpeg_libraries "$APPDIR/usr/bin/ffmpeg/ffmpeg"
 
 package_step "Deploying with linuxdeploy"
 LINUXDEPLOY_BIN="$(command -v linuxdeploy || echo "$HOME/.local/bin/linuxdeploy")"
@@ -418,6 +423,7 @@ APPDIR="$(dirname "$(readlink -f "$0")")"
 export QT_PLUGIN_PATH="$APPDIR/usr/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
 export QML_IMPORT_PATH="$APPDIR/usr/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
 export QML2_IMPORT_PATH="$APPDIR/usr/qml${QML2_IMPORT_PATH:+:$QML2_IMPORT_PATH}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$APPDIR/usr/bin/MiaCode" "$@"
 EOF
 chmod +x "$DIST_DIR/AppRun"
@@ -448,12 +454,48 @@ fi
   --desktop-file="$APPDIR/usr/share/applications/miacode.desktop" \
   --icon-file="$APPDIR/usr/share/icons/hicolor/512x512/apps/miacode.png" \
   --custom-apprun="$DIST_DIR/AppRun" \
+  "${EXPORT_FFMPEG_LIBRARY_ARGS[@]}" \
   --plugin qt
+
+package_step "Trimming the AppDir payload"
+QT_MEDIA_PLUGIN="$APPDIR/usr/plugins/multimedia/libffmpegmediaplugin.so"
+if qt_multimedia_abi_matches_preview "$QT_MEDIA_PLUGIN"; then
+  replace_preview_ffmpeg_libraries "$APPDIR"
+else
+  # The preview SDK and Qt's media backend use different FFmpeg majors. Keep
+  # Qt's runtime as well so QMediaDevices keeps working; rebuild the preview SDK
+  # against the matching FFmpeg release to get the small single-runtime package.
+  echo "WARNING: Qt Multimedia uses a different FFmpeg ABI than the preview SDK;" >&2
+  echo "         keeping Qt's bundled FFmpeg runtime in addition to the project SDK." >&2
+  patch_preview_ffmpeg_rpaths "$APPDIR"
+fi
+if [[ -x "$APPDIR/usr/bin/ffmpeg/ffmpeg" ]] && command -v patchelf >/dev/null 2>&1; then
+  # The export binary is started from usr/bin/ffmpeg/; AppRun also exports
+  # LD_LIBRARY_PATH, this keeps the rpath correct when it is launched directly.
+  patchelf --set-rpath '$ORIGIN/../../lib' "$APPDIR/usr/bin/ffmpeg/ffmpeg"
+fi
+remove_package_payload "$APPDIR"
+
+# linuxdeploy's bundled strip is too old for recent RELR sections, so it was
+# skipped above. The main executable keeps a full symbol table; the Qt and
+# FFmpeg libraries are already stripped.
+strip --strip-unneeded "$APPDIR/usr/bin/MiaCode"
+
+verify_package_payload "$APPDIR"
 
 package_step "Building AppImage"
 TARGET_APPIMAGE="${DIST_DIR}/${PACKAGE_NAME}.AppImage"
 mkdir -p "$(dirname "$TARGET_APPIMAGE")"
-"$APPIMAGETOOL_BIN" "$APPDIR" "$TARGET_APPIMAGE"
+# The AppImage is always delivered inside the .7z artifact, and appimagetool's
+# bundled mksquashfs has no xz support (zstd -22 is ~20% worse than LZMA2).
+# Storing the payload uncompressed lets the outer `7z -mx=9` compress the whole
+# content once instead of hardly shrinking an already compressed squashfs.
+"$APPIMAGETOOL_BIN" \
+  --mksquashfs-opt -noI \
+  --mksquashfs-opt -noD \
+  --mksquashfs-opt -noF \
+  --mksquashfs-opt -noX \
+  "$APPDIR" "$TARGET_APPIMAGE"
 chmod +x "$TARGET_APPIMAGE"
 
 package_step "Packaging complete"
