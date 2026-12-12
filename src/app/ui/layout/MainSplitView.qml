@@ -372,6 +372,7 @@ Item {
         documentAvailable: root.documentSession.hasDocument
         surfaceActive: detached === root.previewDetached
         visualWorkspace: root.visualWorkspaceActive
+        slideShapePreview: root.activeVisualWorkspace?.slideShapePreview ?? ""
         transportMirrored: !root.visualWorkspaceActive && root.previewOnLeft
         previewSession: root.previewSession
         preferences: root.preferences
@@ -442,7 +443,7 @@ Item {
             Row {
                 id: detachedSettingsActions
                 parent: detachedPreviewWindow.settingsInTitleBar ? detachedTitleBar.trailingHost : detachedToolBar
-                anchors.right: detachedPreviewWindow.settingsInTitleBar ? undefined : detachedToolBar.right
+                anchors.right: detachedPreviewWindow.settingsInTitleBar ? undefined : parent.right
                 anchors.rightMargin: detachedPreviewWindow.settingsInTitleBar ? 0 : 8
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height

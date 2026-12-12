@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import MiaCode.UI
 
 Item {
     id: root
@@ -8,19 +9,27 @@ Item {
     readonly property bool visualChartCanvas: true
     required property var controller
     required property real layoutScale
+    property bool outlineHasSensorLabels: false
+    property string slideShapePreview: ""
     readonly property rect field: controller?.playfield(Qt.size(width, height), layoutScale) ?? Qt.rect(0, 0, 0, 0)
     readonly property var slotNotes: controller?.notes ?? []
     readonly property real badgeSize: Math.max(14, Math.min(34, field.width * 0.066))
     readonly property color ink: "#f5fbff"
     readonly property color accent: "#71e1cf"
     readonly property color muted: "#b6bdc6"
+    readonly property color endpointColor: "#ffdc87"
+    readonly property bool boxTool: controller?.boxSelectionMode ?? false
+    readonly property bool pasting: controller?.pastePending ?? false
+    readonly property bool pointing: pointer.enabled && pointer.containsMouse && !pasting && !pointer.boxing
+    readonly property int hoverKey: !touchTool && pointing
+        ? controller.ringKey(field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0
 
     function center(key, pad) {
         return controller?.targetCenter(field, key, pad) ?? Qt.point(0, 0)
     }
 
     // Crisp vector 5-pointed star icon (zero font glyph dependency)
-    component StarIcon: Canvas {
+    component StarIcon: VisualChartCanvas {
         id: starCanvas
         property color fillColor: root.accent
         property color strokeColor: "#142a30"
@@ -30,8 +39,7 @@ Item {
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
+            const ctx = beginFrame()
             const cx = width / 2, cy = height / 2
             const outerR = Math.min(width, height) * 0.44
             const innerR = outerR * 0.42
@@ -58,7 +66,7 @@ Item {
     }
 
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
-    readonly property string hoverPad: touchTool && pointer.containsMouse
+    readonly property string hoverPad: touchTool && pointing && !boxTool
         ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
     readonly property var sensors: {
         const pads = ["C"]
@@ -68,16 +76,15 @@ Item {
     }
 
     // Subtle concentric radar guide rings for the 33-sensor touch layout
-    Canvas {
+    VisualChartCanvas {
         id: touchRadarGuides
         anchors.fill: parent
-        visible: root.touchTool && root.field.width > 0
+        visible: root.touchTool && !root.outlineHasSensorLabels && root.field.width > 0
         readonly property rect field: root.field
         onFieldChanged: requestPaint()
         onVisibleChanged: if (visible) requestPaint()
         onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
+            const ctx = beginFrame()
             if (field.width <= 0) return
             const cx = field.x + field.width / 2
             const cy = field.y + field.height / 2
@@ -112,10 +119,11 @@ Item {
     }
 
     Repeater {
-        model: root.touchTool ? root.sensors : []
+        model: root.touchTool && !root.outlineHasSensorLabels ? root.sensors : []
         delegate: Text {
             required property string modelData
             readonly property point at: root.center(9, modelData)
+            objectName: "visualPadLabel_" + modelData
             readonly property bool hovered: root.hoverPad === modelData
             readonly property bool occupied: root.slotNotes.some(n => {
                 const id = n.sensorId || n.touchPad || ""
@@ -139,7 +147,7 @@ Item {
         }
     }
 
-    Canvas {
+    VisualChartCanvas {
         id: sensorHighlight
         anchors.fill: parent
         visible: !!root.hoverPad
@@ -148,8 +156,7 @@ Item {
         onPadChanged: requestPaint()
         onFieldChanged: requestPaint()
         onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
+            const ctx = beginFrame()
             if (!pad) return
             const center = root.center(9, pad)
             const radius = root.controller.sensorRadius(field, pad)
@@ -178,7 +185,7 @@ Item {
 
     readonly property bool pendingSlide: controller?.tool === "slide" && controller.placementStartKey > 0 && !controller.timelineSlidePending
     readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
-    Canvas {
+    VisualChartCanvas {
         id: slidePreview
         objectName: "visualSlidePreview"
         anchors.fill: parent
@@ -207,8 +214,17 @@ Item {
         }
         readonly property var paths: drawing ? (shape ? root.controller.slidePaths(root.field, start, shape, end) : []) : pathsFor(true)
         readonly property var siblings: drawing ? pathsFor(false).concat(pathsFor(true)) : pathsFor(false)
-        readonly property var focusPaths: !drawing && (root.selectedSlide?.segments.length ?? 0) > 1
+        readonly property var focusPaths: !drawing && ((root.selectedSlide?.segments.length ?? 0) > 1 || candidate.length)
             ? segments.find(s => s.id === root.selectedSlide.noteId && s.index === root.controller.segmentIndex)?.paths ?? [] : []
+        // Preview only the selected leg. Pointer hit testing still uses the chart.
+        readonly property var candidate: {
+            const shape = root.slideShapePreview
+            if (!shape || drawing || !root.selectedSlide?.editable) return []
+            const leg = root.selectedSlide.segments[root.controller.segmentIndex]
+            return leg && shape !== leg.shape && root.controller.slideShapeAllowed(leg.start, shape, leg.end)
+                ? root.controller.slidePaths(root.field, leg.start, shape, leg.end) : []
+        }
+        onCandidateChanged: requestPaint()
         function hitSegment(p) {
             let hit = null
             let best = Math.pow(Math.max(7, root.badgeSize * 0.35), 2)
@@ -232,28 +248,70 @@ Item {
         onSiblingsChanged: requestPaint()
         onPathsChanged: requestPaint()
         onDrawingChanged: requestPaint()
+        // Use the same polylines for painting, direction marks and hit testing.
+        function drawPath(ctx, path, stroke, weight, alpha, arrow) {
+            if (path.length < 2) return
+            let length = 0
+            ctx.beginPath()
+            ctx.moveTo(path[0].x, path[0].y)
+            for (let i = 1; i < path.length; ++i) {
+                ctx.lineTo(path[i].x, path[i].y)
+                if (arrow) length += Math.hypot(path[i].x - path[i-1].x, path[i].y - path[i-1].y)
+            }
+            ctx.globalAlpha = alpha
+            ctx.lineWidth = weight + 2.5
+            ctx.strokeStyle = "#17222e"
+            ctx.stroke()
+            ctx.lineWidth = weight
+            ctx.strokeStyle = stroke
+            ctx.stroke()
+            if (!arrow || length < 3 * root.badgeSize) return
+            let left = length * 0.58
+            for (let i = 1; i < path.length; ++i) {
+                const a = path[i-1], b = path[i]
+                const dx = b.x - a.x, dy = b.y - a.y
+                const distance = Math.hypot(dx, dy)
+                if (!distance) continue
+                if (left > distance) {
+                    left -= distance
+                    continue
+                }
+                const size = Math.max(4, weight * 1.45)
+                ctx.save()
+                ctx.translate(a.x + left * dx / distance, a.y + left * dy / distance)
+                ctx.rotate(Math.atan2(dy, dx))
+                ctx.beginPath()
+                ctx.moveTo(-size * 0.5, -size)
+                ctx.lineTo(size * 0.5, 0)
+                ctx.lineTo(-size * 0.5, size)
+                ctx.lineWidth = weight
+                ctx.strokeStyle = "#17222e"
+                ctx.stroke()
+                ctx.lineWidth = weight * 0.58
+                ctx.strokeStyle = stroke
+                ctx.stroke()
+                ctx.restore()
+                break
+            }
+        }
         onPaint: {
-            const ctx = getContext("2d")
-            ctx.clearRect(0, 0, width, height)
+            const ctx = beginFrame()
+            ctx.save()
             ctx.lineJoin = "round"
             ctx.lineCap = "round"
-            ctx.strokeStyle = drawing ? "#7be9dd" : "#9adfff"
-            ctx.globalAlpha = drawing ? 0.68 : 0.88
-            ctx.lineWidth = Math.max(3, root.badgeSize * 0.18)
-            const all = []
-            for (const collection of [siblings, paths, focusPaths])
-                for (const path of collection) all.push(path)
-            for (let index = 0; index < all.length; ++index) {
-                const path = all[index]
-                const focused = index >= siblings.length + paths.length
-                ctx.globalAlpha = index < siblings.length ? 0.34 : focused ? 1 : focusPaths.length ? 0.52 : drawing ? 0.72 : 0.88
-                ctx.strokeStyle = index < siblings.length ? "#6ea8c4" : focused ? "#fff3a8" : drawing ? "#7be9dd" : "#9adfff"
-                if (!path.length) continue
-                ctx.beginPath()
-                ctx.moveTo(path[0].x, path[0].y)
-                for (let i = 1; i < path.length; ++i) ctx.lineTo(path[i].x, path[i].y)
-                ctx.stroke()
+            const weight = Math.max(3, root.badgeSize * 0.15)
+            for (const path of siblings)
+                drawPath(ctx, path, "#a2cbe1", weight * 0.6, 0.55, false)
+            for (const path of paths) {
+                if (!focusPaths.includes(path))
+                    drawPath(ctx, path, drawing ? root.accent : "#8fdcff",
+                             weight, focusPaths.length ? 0.76 : 1, true)
             }
+            for (const path of focusPaths)
+                drawPath(ctx, path, root.endpointColor, weight * 1.15, candidate.length ? 0.18 : 1, !candidate.length)
+            for (const path of candidate)
+                drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
+            ctx.restore()
         }
     }
 
@@ -270,6 +328,23 @@ Item {
                           : Qt.point(p.x + offset, p.y)
     }
 
+    function boxedNotes(from, to) {
+        const ids = []
+        const left = Math.min(from.x, to.x), right = Math.max(from.x, to.x)
+        const top = Math.min(from.y, to.y), bottom = Math.max(from.y, to.y)
+        for (let i = 0; i < slotNotes.length; ++i) {
+            const note = slotNotes[i]
+            if (!note.editable) continue
+            const p = selectedSlide && note.groupFirst === selectedSlide.groupFirst
+                ? center(note.key, "") : noteCenter(i)
+            if (p.x >= left && p.x <= right && p.y >= top && p.y <= bottom)
+                ids.push(note.noteId)
+        }
+        return ids
+    }
+    readonly property var highlighted: new Set(pointer.boxing && pointer.moved
+        ? boxedNotes(pointer.down, pointer.end) : pasting ? [] : (controller?.boxNotes ?? []))
+
     // Passive 1..8 ring key indicators: hide cleanly when an active slide anchor or note badge sits on that key
     Repeater {
         model: root.controller?.mapReady && !root.touchTool ? 8 : 0
@@ -285,18 +360,20 @@ Item {
                 && !(root.selectedSlide && !slidePreview.drawing && n.groupFirst === root.selectedSlide.groupFirst))
             x: at.x - width / 2
             y: at.y - height / 2
-            width: root.badgeSize * 0.92
+            readonly property bool targeted: root.hoverKey === keyNumber
+            width: root.badgeSize * (targeted ? 1.04 : 0.81)
             height: width
             radius: width / 2
-            opacity: coveredByAnchor || coveredByNote ? 0 : 0.84
-            color: "#661b2832"
-            border.width: 1
-            border.color: "#78c8d6e2"
+            visible: !coveredByAnchor && !coveredByNote
+            color: targeted ? "#ee133f47" : "#dc1c2732"
+            border.width: targeted ? 2 : 1
+            border.color: targeted ? root.accent : "#839fb6c6"
             Text {
                 anchors.centerIn: parent
                 text: String(parent.keyNumber)
-                color: root.ink
-                font.pixelSize: root.badgeSize * 0.44
+                color: parent.targeted ? root.accent : root.ink
+                font.weight: Font.DemiBold
+                font.pixelSize: Math.max(10, root.badgeSize * 0.42)
             }
         }
     }
@@ -311,17 +388,23 @@ Item {
             required property var modelData
             readonly property point at: root.noteCenter(index)
             readonly property bool selected: root.controller?.selectedNote === modelData.noteId
+                || root.highlighted.has(modelData.noteId)
             readonly property bool representedBySlideAnchor: !!root.selectedSlide && !slidePreview.drawing
                 && modelData.groupFirst === root.selectedSlide.groupFirst
             x: at.x - width / 2
             y: at.y - height / 2
             width: root.badgeSize
             height: width
-            opacity: representedBySlideAnchor ? 0 : 1
+            visible: !representedBySlideAnchor
+            readonly property bool hovered: visible && pointer.enabled && pointer.containsMouse
+                && contains(mapFromItem(pointer, pointer.mouseX, pointer.mouseY))
+            readonly property color rim: !modelData.editable ? root.muted
+                : modelData.isBreak || modelData.headBreak ? root.endpointColor
+                : modelData.touchPad ? root.accent : modelData.slideShape ? "#8fdcff" : "#ff9cbf"
             radius: modelData.editable ? width / 2 : width * 0.22
-            color: selected ? "#581f5c54" : modelData.editable ? "#38184943" : "#44363d45"
-            border.width: selected ? 2.5 : 1.5
-            border.color: selected ? "#ffffff" : modelData.editable ? root.accent : root.muted
+            color: Qt.tint("#cf12202b", Qt.alpha(rim, selected || hovered ? 0.32 : 0.12))
+            border.width: selected || hovered ? 2.5 : 1.5
+            border.color: selected ? root.ink : rim
 
             Rectangle {
                 visible: badge.selected
@@ -330,8 +413,8 @@ Item {
                 radius: badge.modelData.editable ? width / 2 : width * 0.24
                 color: "transparent"
                 border.width: 1.5
-                border.color: root.accent
-                opacity: 0.85
+                border.color: badge.rim
+                opacity: 0.95
             }
 
             Text {
@@ -341,7 +424,7 @@ Item {
                 style: Text.Outline
                 styleColor: "#102226"
                 font.bold: true
-                font.pixelSize: root.badgeSize * 0.44
+                font.pixelSize: Math.max(9, root.badgeSize * 0.42)
             }
         }
     }
@@ -388,7 +471,8 @@ Item {
             const offset = width * 1.15 / (Math.hypot(dx, dy) || 1)
             return Qt.point(p.x + dx * offset, p.y + dy * offset)
         }
-        readonly property bool draggable: !!root.selectedSlide?.editable && (!tail || root.selectedSlide.kind !== "wifi")
+        readonly property bool draggable: !root.boxTool && !!root.selectedSlide?.editable
+            && (!tail || root.selectedSlide.kind !== "wifi")
         readonly property bool hovered: pointer.containsMouse && contains(mapFromItem(pointer, pointer.mouseX, pointer.mouseY))
         visible: !!root.selectedSlide && !slidePreview.drawing
         x: at.x - width / 2
@@ -396,9 +480,17 @@ Item {
         width: root.badgeSize * 1.12
         height: width
         radius: width / 2
-        color: tail ? "#cc1e4156" : "#cc234a45"
-        border.width: hovered ? 3 : 2
-        border.color: tail ? "#ffd979" : root.accent
+        color: tail ? "#f42c2c2a" : "#f41a393b"
+        border.width: hovered && draggable ? 3 : 2
+        border.color: tail ? root.endpointColor : root.accent
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: width / 2
+            color: "transparent"
+            border.color: "#b5182631"
+            border.width: 2
+        }
 
         StarIcon {
             visible: !anchor.tail
@@ -414,7 +506,7 @@ Item {
             visible: anchor.tail
             anchors.centerIn: parent
             text: String(root.selectedSlide?.endKey ?? "")
-            color: "#ffd979"
+            color: root.endpointColor
             font.bold: true
             font.pixelSize: root.badgeSize * 0.52
         }
@@ -425,15 +517,65 @@ Item {
     SlideAnchor { id: headAnchor; objectName: "visualDiscHeadAnchor"; tail: false }
     SlideAnchor { id: tailAnchor; objectName: "visualDiscTailAnchor"; tail: true }
 
+    Rectangle {
+        objectName: "visualDiscSelection"
+        visible: pointer.boxing && pointer.moved
+        x: Math.min(pointer.down.x, pointer.end.x)
+        y: Math.min(pointer.down.y, pointer.end.y)
+        width: Math.abs(pointer.down.x - pointer.end.x)
+        height: Math.abs(pointer.down.y - pointer.end.y)
+        color: Qt.alpha(root.accent, 0.15)
+        border.color: root.accent
+    }
+
     MouseArea {
         id: pointer
-        enabled: !root.controller?.playbackReadOnly && !root.controller?.pastePending
+        enabled: !root.controller?.playbackReadOnly
         anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: root.pasting ? Qt.RightButton : Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
         preventStealing: true
+        cursorShape: root.pasting ? Qt.ArrowCursor : root.boxTool || boxing ? Qt.CrossCursor
+            : (headAnchor.visible && headAnchor.draggable && headAnchor.hovered)
+                     || (tailAnchor.visible && tailAnchor.draggable && tailAnchor.hovered)
+            ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+            : root.hoverKey || root.hoverPad ? Qt.CrossCursor : Qt.ArrowCursor
         property point down
+        property point end
         property bool moved: false
+        property bool boxing: false
+        property int boxEpoch: -1
+        property bool cancelled: false
+        function cancelPointer() {
+            cancelled = true
+            boxing = false
+            slideGesture = false
+            completingSlide = false
+            segmentHit = false
+            root.controller?.cancelGesture()
+        }
+        function markerAt(p) {
+            if (headAnchor.visible && headAnchor.contains(headAnchor.mapFromItem(root, p)))
+                return root.selectedSlide
+            for (let i = markers.count - 1; i >= 0; --i) {
+                const badge = markers.itemAt(i)
+                if (badge?.visible && badge.contains(badge.mapFromItem(root, p))) return badge.modelData
+            }
+            return null
+        }
+        function finishBox(p) {
+            boxing = false
+            if (boxEpoch !== root.controller.mapEpoch || !root.controller.mapReady) return
+            if (moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance) {
+                root.controller.selectBox(boxEpoch, root.boxedNotes(down, p))
+                return
+            }
+            const note = markerAt(p)
+            if (note) {
+                root.controller.press(note.noteId, 0)
+                root.controller.release(0)
+            } else root.controller.selectBox(boxEpoch, [])
+        }
         property int downNote: -1
         property bool sensorGesture: false
         property bool slideGesture: false
@@ -442,7 +584,14 @@ Item {
         property int endKeyPressed: 0
         onPressed: mouse => {
             root.forceActiveFocus()
+            cancelled = false
+            if (root.pasting) {
+                cancelPointer()
+                root.controller.cancelPlacement()
+                return
+            }
             down = Qt.point(mouse.x, mouse.y)
+            end = down
             moved = false
             downNote = -1
             slideGesture = false
@@ -451,6 +600,11 @@ Item {
             if (completingSlide) {
                 endKeyPressed = root.controller.ringKey(root.field, down)
                 if (mouse.button === Qt.RightButton) root.controller.cancelPlacement()
+                return
+            }
+            if (mouse.button === Qt.LeftButton && (root.boxTool || (mouse.modifiers & Qt.ShiftModifier))) {
+                boxEpoch = root.controller.mapEpoch
+                boxing = true
                 return
             }
             sensorGesture = root.touchTool
@@ -464,13 +618,10 @@ Item {
                     }
                 }
             }
-            for (let i = markers.count - 1; i >= 0; --i) {
-                const badge = markers.itemAt(i)
-                if (badge && badge.contains(badge.mapFromItem(root, down))) {
-                    downNote = badge.modelData.noteId
-                    sensorGesture = !!badge.modelData.touchPad
-                    break
-                }
+            const marker = markerAt(down)
+            if (marker) {
+                downNote = marker.noteId
+                sensorGesture = !!marker.touchPad
             }
             if (mouse.button === Qt.LeftButton && downNote < 0 && root.selectedSlide?.editable) {
                 const segment = slidePreview.hitSegment(down)
@@ -491,12 +642,15 @@ Item {
             }
         }
         onPositionChanged: mouse => {
-            if (segmentHit || completingSlide || !pressedButtons) return
+            if (cancelled || segmentHit || completingSlide || !pressedButtons) return
             const p = Qt.point(mouse.x, mouse.y)
             moved = moved || Math.hypot(p.x - down.x, p.y - down.y) >= Qt.styleHints.startDragDistance
+            if (boxing) { end = p; return }
             if ((!sensorGesture || slideGesture) && moved && (pressedButtons & Qt.LeftButton)) root.controller?.move(root.controller.ringKey(root.field, p))
         }
         onReleased: mouse => {
+            if (cancelled) return
+            if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
             if (segmentHit) { segmentHit = false; return }
             if (completingSlide) {
                 completingSlide = false
@@ -518,12 +672,21 @@ Item {
                 else root.controller.release(sensorGesture ? (pad ? 9 : 0) : root.controller.ringKey(root.field, p), pad)
             }
         }
-        onCanceled: root.controller?.cancelGesture()
+        onCanceled: cancelPointer()
+    }
+    onBoxToolChanged: if (pointer?.pressed) pointer.cancelPointer()
+    onVisibleChanged: if (!visible && pointer?.pressed) pointer.cancelPointer()
+    Connections {
+        target: root.controller
+        function onMapChanged() {
+            if (pointer.boxing) pointer.cancelPointer()
+        }
     }
 
     function editKey(event) {
         if (controller?.playbackReadOnly) return ""
-        if (event.key === Qt.Key_Escape && (controller?.placementStartKey || controller?.pastePending)) return "cancel"
+        if (event.key === Qt.Key_Escape && (pointer.pressed || controller?.placementStartKey || root.pasting)) return "cancel"
+        if (controller?.pastePending) return ""
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
@@ -546,7 +709,10 @@ Item {
         if (!op) return
         event.accepted = true
         if (event.isAutoRepeat) return
-        if (op === "cancel") controller.cancelPlacement()
+        if (op === "cancel") {
+            pointer.cancelPointer()
+            controller.cancelPlacement()
+        }
         else if (op === "undo" || op === "redo") controller.requestHistory(op === "redo")
         else if (op === "delete") controller.removeSelected()
         else if (op === "tool_1") { controller.boxSelectionMode = false; controller.tool = "tap" }
@@ -556,6 +722,6 @@ Item {
         else if (op === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
         else controller.toggleModifier(op)
     }
-    onActiveFocusChanged: if (!activeFocus) controller?.cancelGesture()
+    onActiveFocusChanged: if (!activeFocus) pointer?.cancelPointer()
     Component.onDestruction: controller?.cancelGesture()
 }

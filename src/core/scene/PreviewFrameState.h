@@ -227,6 +227,7 @@ struct PreviewMediaFrameState {
 struct PreviewAssetState {
     QImage outlineImage;
     double layoutRingDiameterRatio = 0.0;
+    bool outlineHasSensorLabels = false;
 };
 
 struct PreviewRenderState {

@@ -616,15 +616,19 @@ miacode::preview::scene::PreviewAssetState PreviewSceneAssetLoader::loadAssetSta
     PreviewOutlineImageMode outlineImageMode)
 {
     miacode::preview::scene::PreviewAssetState assets;
+    QString outlinePath;
     if (outlineImageMode == PreviewOutlineImageMode::PausedJudgeAreaComposite) {
         assets.outlineImage = buildPausedJudgeAreaComposite(outlineImagePath);
-        if (assets.outlineImage.isNull()) {
-            const QString fallbackPath = miacode::assets::outlinePathForVariant(PreviewOutlineVariant::JudgeAreaLabeled);
-            assets.outlineImage = fallbackPath.isEmpty() ? QImage() : QImage(fallbackPath);
-        }
+        assets.outlineHasSensorLabels = !assets.outlineImage.isNull();
+        if (assets.outlineImage.isNull())
+            outlinePath = miacode::assets::outlinePathForVariant(PreviewOutlineVariant::JudgeAreaLabeled);
     } else {
-        const QString outlinePath = miacode::assets::outlinePathForVariantOrCustom(outlineVariant, outlineImagePath);
-        assets.outlineImage = outlinePath.isEmpty() ? QImage() : QImage(outlinePath);
+        outlinePath = miacode::assets::outlinePathForVariantOrCustom(outlineVariant, outlineImagePath);
+    }
+    if (!outlinePath.isEmpty()) {
+        assets.outlineImage = QImage(outlinePath);
+        assets.outlineHasSensorLabels = !assets.outlineImage.isNull()
+            && outlinePath == miacode::assets::outlineJudgeAreaLabeledPath();
     }
     assets.layoutRingDiameterRatio = miacode::layout_ring::kOutlinePlayfieldDiameterRatio;
     return assets;

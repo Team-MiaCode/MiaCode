@@ -22,8 +22,15 @@ FocusScope {
     property Item backgroundSource
     readonly property var panelColors: Theme.colors
     readonly property var stageColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
+    readonly property int panelInset: Theme.panelPadding + 3
+    readonly property color selectionInk: panelColors.accent.focus
+    readonly property color selectionFill: Qt.tint(panelColors.background.elevated,
+        Qt.alpha(panelColors.accent.primary, Theme.darkTheme ? 0.34 : 0.14))
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
+    readonly property string slideShapePreview: shapePicker.preview
+    readonly property bool pasting: controller?.pastePending ?? false
+    readonly property bool choosingEnd: (controller?.placementStartKey ?? 0) > 0
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"
@@ -41,8 +48,10 @@ FocusScope {
         const tpl = qsTrId(id)
         return tpl.includes("%1") ? tpl.arg(arg) : `${tpl} ${arg}`
     }
-    readonly property string positionText: {
-        const p = root.position
+    readonly property string positionText: formatPosition(position)
+    readonly property string pastePositionText: pasting && controller.pasteRows.length
+        ? formatPosition(controller.positionAt(controller.pasteRows[0].second)) : ""
+    function formatPosition(p) {
         if (!p || p.measure === undefined) return ""
         const tpl = qsTrId("visual.position")
         const m = String(p.measure)
@@ -53,6 +62,10 @@ FocusScope {
     onVisibleChanged: {
         codeOpen = false
         if (visible) tracks.forceActiveFocus()
+    }
+    function clearSelection() {
+        controller.selectBox(controller.mapEpoch, [])
+        tracks.forceActiveFocus()
     }
     function beginPaste() {
         controller.pasteBox()
@@ -81,7 +94,18 @@ FocusScope {
     function shortcut(event) {
         const focusItem = root.Window.window?.activeFocusItem
         if (!canEdit || code.activeFocus || !visible || focusItem instanceof TextInput) return ""
-        if (event.key === Qt.Key_Escape && (controller.placementStartKey || controller.pastePending)) return "cancel"
+        if (event.key === Qt.Key_Escape) {
+            if (choosingEnd || pasting) return "cancel"
+            if (hasBox || selected) return "deselect"
+        }
+        if (pasting) {
+            if (event.matches(StandardKey.Paste) || event.matches(StandardKey.Cut)
+                || event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace
+                || (event.modifiers === Qt.NoModifier && [Qt.Key_B, Qt.Key_X, Qt.Key_F].includes(event.key)))
+                return "ignore"
+            if (event.modifiers === Qt.NoModifier && (event.key === Qt.Key_Enter || event.key === Qt.Key_Return))
+                return "confirm_paste"
+        }
         if (hasBox && event.matches(StandardKey.Copy)) return "copy"
         if (hasBox && event.matches(StandardKey.Cut)) return "cut"
         if (controller.canPaste && event.matches(StandardKey.Paste)) return "paste"
@@ -116,15 +140,21 @@ FocusScope {
         e.accepted = true
         const repeatable = action === "step_up" || action === "step_down"
         if (e.isAutoRepeat && !repeatable) return
+        if (action === "ignore") return
         if (action === "cancel") controller.cancelPlacement()
+        else if (action === "deselect") clearSelection()
+        else if (action === "confirm_paste") controller.confirmPaste()
         else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
         else if (action === "paste") beginPaste()
         else if (action === "delete") controller.removeSelected()
         else if (action.startsWith("tool_")) selectToolShortcut(Number(action.slice(5)))
         else if (action === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
-        else if (action === "step_up") tracks.stepGrid(1)
-        else if (action === "step_down") tracks.stepGrid(-1)
+        else if (action === "step_up" || action === "step_down") {
+            const direction = action === "step_up" ? 1 : -1
+            if (pasting) tracks.nudgePaste(direction)
+            else tracks.stepGrid(direction)
+        }
         else if (action === "div_down") stepSubdivision(-1)
         else if (action === "div_up") stepSubdivision(1)
         else if (action === "return_playhead") tracks.pannedSecond = NaN
@@ -140,66 +170,140 @@ FocusScope {
         Layout.fillWidth: true
     }
     component PanelCaption: Caption {
-        color: root.panelColors.text.section
+        font.pixelSize: Theme.secondaryFontSize
+        color: root.panelColors.text.heading
     }
-    component SectionCard: Rectangle {
-        id: card
-        default property alias content: cardColumn.data
-        property int cardSpacing: 5
+    component HintText: Caption {
+        color: root.panelColors.text.secondary
+        font.weight: Font.Normal
+        wrapMode: Text.Wrap
+    }
+    component PanelSection: Item {
+        id: section
+        default property alias content: contents.data
+        property int rowSpacing: 6
+        property bool divider: true
         Layout.fillWidth: true
-        implicitHeight: cardColumn.implicitHeight + 14
-        radius: Theme.controlRadius
-        color: Theme.overlayColor(
-            Theme.darkTheme ? Theme.colors.background.surface : Theme.colors.background.elevated,
-            Theme.darkTheme ? 0.52 : 0.72)
-        border.width: 1 / card.Screen.devicePixelRatio
-        border.color: Theme.colors.border.normal
+        implicitHeight: contents.implicitHeight + 20
+        Rectangle {
+            width: parent.width
+            height: 1 / section.Screen.devicePixelRatio
+            color: Theme.separatorColor
+            visible: section.divider
+        }
         ColumnLayout {
-            id: cardColumn
-            x: 7
-            y: 7
-            width: Math.max(0, parent.width - 14)
-            spacing: card.cardSpacing
+            id: contents
+            width: parent.width
+            y: 10
+            spacing: section.rowSpacing
         }
     }
     component PanelButton: AppButton {
+        id: command
         colorScheme: root.panelColors
         minimumButtonWidth: 0
-        implicitHeight: 26
-        font.pixelSize: Theme.compactFontSize
-        leftPadding: 8
-        rightPadding: 8
-        // Panel actions keep shortcuts such as Undo in the visual workspace.
-        focusPolicy: Qt.StrongFocus
-    }
-    component CompactButton: PanelButton {
+        implicitHeight: 27
+        font.pixelSize: Theme.secondaryFontSize
         leftPadding: 6
         rightPadding: 6
-        Layout.minimumWidth: 34
-        Layout.preferredWidth: Math.min(58, Math.max(38, contentItem.implicitWidth + leftPadding + rightPadding))
-        Layout.maximumWidth: 58
-        Layout.alignment: Qt.AlignVCenter
-    }
-    component PathButton: PanelButton {
-        id: chip
-        implicitHeight: 24
-        leftPadding: 7
-        rightPadding: 7
-        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
-        font.pixelSize: Theme.compactFontSize
+        focusPolicy: Qt.StrongFocus
         background: HoverChrome {
             fillBounds: true
             cornerRadius: Theme.compactControlRadius
-            baseColor: root.panelColors.background.elevated
-            stateColors: root.panelColors.buttonState
-            borderColor: chip.selected ? root.panelColors.accent.primary : root.panelColors.border.control
-            borderWidth: chip.selected ? 1.5 : 1 / chip.Screen.devicePixelRatio
-            selected: chip.selected
-            hovered: chip.hovered
-            pressed: chip.down
-            focused: chip.visualFocus
+            readonly property bool chosen: command.enabled && (command.selected || command.checked)
+            emphasizedFill: command.enabled && command.filled
+            baseColor: !command.enabled ? root.panelColors.background.controlDisabled
+                     : command.destructive ? root.panelColors.danger.primary
+                     : command.emphasized ? root.panelColors.accent.primary
+                     : chosen ? root.selectionFill : root.panelColors.background.elevated
+            borderColor: chosen ? root.selectionInk : command.filled ? "transparent" : root.panelColors.border.normal
+            borderWidth: chosen ? 1 : 1 / command.Screen.devicePixelRatio
+            stateColors: command.destructive ? root.panelColors.dangerState
+                       : command.emphasized ? root.panelColors.accentState : root.panelColors.buttonState
+            hovered: command.hovered
+            pressed: command.down
+            focused: command.visualFocus
         }
     }
+    component CompactButton: PanelButton {
+        Layout.minimumWidth: 36
+        Layout.preferredWidth: Math.min(68, Math.max(44, contentItem.implicitWidth + leftPadding + rightPadding))
+        Layout.maximumWidth: 68
+        Layout.alignment: Qt.AlignVCenter
+    }
+    component PathButton: PanelButton {
+        implicitHeight: 25
+        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
+    }
+    component ShapeButton: PathButton {
+        id: shapeButton
+        required property string modelData
+        readonly property int fromLane: root.segment?.start ?? 0
+        readonly property int toLane: root.segment?.end ?? 0
+        objectName: "visualSlideShape_" + modelData
+        implicitHeight: 31
+        text: modelData
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.minimumWidth: 0
+        padding: 0
+        selected: root.segment?.shape === modelData
+        Accessible.name: qsTrId("visual.slide_shape") + " " + modelData
+        Accessible.checkable: true
+        Accessible.checked: selected
+        tooltip: Accessible.name + "    " + fromLane + " → " + toLane
+        onClicked: root.controller.setSlideShape(modelData)
+        onHoveredChanged: if (hovered) shapePicker.activeButton = shapeButton
+        onVisualFocusChanged: if (visualFocus) shapePicker.activeButton = shapeButton
+
+        contentItem: Row {
+            spacing: 2
+            leftPadding: Math.max(0, (width - glyph.width - symbol.implicitWidth - spacing) / 2)
+            VisualChartCanvas {
+                id: glyph
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(13, Math.min(23, shapeButton.availableWidth - symbol.implicitWidth - 6))
+                height: width
+                // The endpoints and arcs must match the actual disc, including V and Wi-Fi.
+                readonly property var paths: shapeButton.fromLane && shapeButton.toLane
+                    ? root.controller.slidePaths(Qt.rect(0, 0, width, height), shapeButton.fromLane,
+                                                 shapeButton.modelData, shapeButton.toLane) : []
+                readonly property color ink: shapeButton.selected || shapeButton.hovered
+                    ? root.panelColors.text.active : root.panelColors.text.secondary
+                onPathsChanged: requestPaint()
+                onInkChanged: requestPaint()
+                onPaint: {
+                    const ctx = beginFrame()
+                    ctx.lineJoin = "round"
+                    ctx.lineCap = "round"
+                    ctx.strokeStyle = ink
+                    ctx.lineWidth = 1.35
+                    ctx.fillStyle = ink
+                    for (const path of paths) {
+                        if (path.length < 2) continue
+                        ctx.beginPath()
+                        ctx.moveTo(path[0].x, path[0].y)
+                        for (let j = 1; j < path.length; ++j)
+                            ctx.lineTo(path[j].x, path[j].y)
+                        ctx.stroke()
+                        ctx.beginPath()
+                        ctx.arc(path[0].x, path[0].y, 1.75, 0, Math.PI * 2)
+                        ctx.fill()
+                    }
+                }
+            }
+            Text {
+                id: symbol
+                anchors.verticalCenter: parent.verticalCenter
+                text: shapeButton.text
+                font.family: Theme.uiFont
+                font.pixelSize: Theme.secondaryFontSize
+                font.weight: shapeButton.selected ? Font.Bold : Font.Medium
+                color: shapeButton.foregroundColor
+            }
+        }
+    }
+
     component LaneNode: AppComboBox {
         id: node
         required property int nodeIndex
@@ -262,6 +366,12 @@ FocusScope {
         id: integer
         required property string modelText
         property int maximum: 2147483647
+        signal canceled()
+        Keys.onEscapePressed: {
+            resetValue()
+            canceled()
+            tracks.forceActiveFocus()
+        }
         implicitHeight: 25
         topPadding: 2
         bottomPadding: 2
@@ -288,6 +398,12 @@ FocusScope {
         property bool applyOnFinish: true
         property int draftEpoch: -1
         signal committed(real value)
+        signal submitted()
+        readonly property bool validValue: acceptableInput && (allowNegative || Number(text) > 0)
+        Keys.onEscapePressed: {
+            resetValue()
+            tracks.forceActiveFocus()
+        }
         implicitHeight: 26
         topPadding: 2
         bottomPadding: 2
@@ -313,12 +429,16 @@ FocusScope {
             draftEpoch = -1
             text = Qt.binding(() => String(modelValue))
         }
-        onAccepted: if (applyOnFinish) tracks.forceActiveFocus()
+        onAccepted: {
+            if (applyOnFinish) tracks.forceActiveFocus()
+            else if (validValue) submitted()
+        }
+        onActiveFocusChanged: if (!activeFocus && !validValue) resetValue()
         onTextEdited: draftEpoch = root.controller.mapEpoch
         onModelValueChanged: resetValue()
         onEditingFinished: {
             if (!applyOnFinish) return
-            if (root.canEdit && draftEpoch === root.controller.mapEpoch && acceptableInput && (allowNegative || Number(text) > 0))
+            if (root.canEdit && draftEpoch === root.controller.mapEpoch && validValue)
                 committed(Number(text))
             resetValue()
         }
@@ -327,7 +447,17 @@ FocusScope {
     SplitView {
         id: mainVerticalSplit
         objectName: "visualMainSplit"
-        anchors.fill: parent
+        // When zoom leaves less room than the split allows, fit all three
+        // panes and their hit targets instead of clipping the right edge.
+        readonly property real requiredWidth: tracksPane.SplitView.minimumWidth
+            + toolsPane.SplitView.minimumWidth + preview.SplitView.minimumWidth + 2 * Theme.splitDividerThickness
+        readonly property real requiredHeight: columnsSplit.SplitView.minimumHeight
+            + (root.codeOpen ? code.SplitView.minimumHeight + Theme.splitDividerThickness : 0)
+        transformOrigin: Item.TopLeft
+        scale: root.width > 0 && root.height > 0
+            ? Math.min(1, root.width / requiredWidth, root.height / requiredHeight) : 1
+        width: root.width / scale
+        height: root.height / scale
         orientation: Qt.Vertical
 
         handle: SplitHandle {
@@ -369,8 +499,24 @@ FocusScope {
                             id: positionBadge
                             objectName: "visualPositionBadge"
                             visible: root.positionText.length > 0
-                            readonly property real maxBadgeWidth: Math.max(72, tracksHeader.width - 112)
+                            readonly property real maxBadgeWidth: Math.max(72, tracksHeader.width - tracksHeader.titleNaturalWidth - 27)
+                            readonly property string fullLabel: root.controller?.playbackReadOnly
+                                ? qsTrId("visual.playback_readonly") : root.positionText
+                            readonly property bool abbreviated: labelMetrics.advanceWidth + 14 > maxBadgeWidth
                             width: Math.min(maxBadgeWidth, positionLabel.implicitWidth + 14)
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: fullLabel
+                            TextMetrics {
+                                id: labelMetrics
+                                font.family: Theme.uiFont
+                                font.pixelSize: Theme.compactFontSize
+                                text: positionBadge.fullLabel
+                            }
+                            HoverHandler { id: positionHover }
+                            Tooltip {
+                                visible: positionHover.hovered && positionBadge.abbreviated
+                                text: positionBadge.fullLabel
+                            }
                             height: 22
                             radius: Theme.compactControlRadius
                             color: Theme.overlayColor(Theme.colors.background.control, Theme.darkTheme ? 0.72 : 0.85)
@@ -383,8 +529,11 @@ FocusScope {
                                 anchors.fill: parent
                                 anchors.leftMargin: 7
                                 anchors.rightMargin: 7
-                                text: root.controller?.playbackReadOnly
-                                    ? qsTrId("visual.playback_readonly") : root.positionText
+                                text: positionBadge.abbreviated && root.position && !root.controller?.playbackReadOnly
+                                    ? `${root.position.measure}:${root.formatMetric(root.position.beat)} · ${root.formatMetric(root.position.bpm)} BPM`
+                                    : positionBadge.fullLabel
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 9
                                 color: root.controller?.playbackReadOnly
                                     ? Theme.colors.syntax.warning : Theme.colors.text.secondary
                                 font.family: Theme.uiFont
@@ -428,8 +577,8 @@ FocusScope {
             Item {
                 id: toolsPane
                 objectName: "visualToolsPane"
-                SplitView.minimumWidth: 252
-                SplitView.preferredWidth: Math.round(Math.max(264, Math.min(296, root.width * 0.255)))
+                SplitView.minimumWidth: 264
+                SplitView.preferredWidth: Math.round(Math.max(272, Math.min(320, root.width * 0.242)))
                 SplitView.maximumWidth: 360
                 clip: true
 
@@ -459,12 +608,12 @@ FocusScope {
 
                         AppSegmentedControl {
                             objectName: "visualInteractionMode"
-                            fontPixelSize: Theme.compactFontSize
-                            horizontalTextPadding: 5
+                            fontPixelSize: Theme.secondaryFontSize
+                            horizontalTextPadding: 7
                             width: Math.min(
-                                Math.max(104, implicitWidth),
+                                Math.max(118, implicitWidth),
                                 Math.max(96, inspectorHeader.width - Math.min(inspectorHeader.titleNaturalWidth, 108) - 24))
-                            implicitHeight: 24
+                            implicitHeight: 26
                             radius: Theme.compactControlRadius
                             tabs: [
                                 {id: "place", label: qsTrId("visual.place_mode"), tooltip: qsTrId("visual.place_mode") + " (V)", objectName: "visualPlaceMode"},
@@ -484,57 +633,231 @@ FocusScope {
                         color: Theme.separatorColor
                     }
 
+                    // Keep the tool choice within reach while inspecting a long slide.
+                    RowLayout {
+                        id: toolRow
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.panelInset
+                        Layout.rightMargin: root.panelInset
+                        Layout.topMargin: 10
+                        Layout.bottomMargin: 10
+                        spacing: 5
+                        Repeater {
+                            model: ["Tap", "Hold", "Slide", "Touch"]
+                            delegate: PanelButton {
+                                id: tool
+                                required property int index
+                                required property string modelData
+                                objectName: "visualTool_" + modelData
+                                enabled: root.canEdit
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                Layout.minimumWidth: 0
+                                implicitHeight: 56
+                                padding: 0
+                                selected: !tracks.boxTool && (index === 3 ? root.touchTool
+                                    : modelData.toLowerCase() === root.controller?.tool)
+                                tooltip: modelData + " (" + (index + 1) + ")"
+                                Accessible.name: modelData
+                                Accessible.checkable: true
+                                Accessible.checked: selected
+                                onClicked: {
+                                    root.controller.boxSelectionMode = false
+                                    root.controller.tool = modelData.toLowerCase()
+                                    tracks.forceActiveFocus()
+                                }
+                                contentItem: Item {
+                                    Image {
+                                        objectName: "visualToolIcon_" + tool.modelData
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        y: 8
+                                        width: tool.modelData === "Hold" ? 16 : 22
+                                        height: 22
+                                        source: tracks.sprite(tool.modelData.toLowerCase())
+                                        sourceSize: Theme.iconSourceSize(width, height)
+                                        fillMode: tool.modelData === "Hold" ? Image.Stretch : Image.PreserveAspectFit
+                                        opacity: !tool.enabled ? 0.5 : tool.selected || tool.hovered ? 1 : 0.9
+                                    }
+                                    Text {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 5
+                                        y: 3
+                                        text: String(tool.index + 1)
+                                        font.family: Theme.uiFont
+                                        font.pixelSize: Theme.captionFontSize
+                                        color: tool.selected ? root.panelColors.text.active : root.panelColors.text.secondary
+                                        opacity: tool.selected || tool.hovered ? 0.95 : 0.7
+                                    }
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.bottom: parent.bottom
+                                        anchors.bottomMargin: 6
+                                        color: tool.foregroundColor
+                                        text: tool.modelData
+                                        font.family: Theme.uiFont
+                                        font.pixelSize: Theme.secondaryFontSize
+                                        font.weight: tool.selected ? Font.DemiBold : Font.Normal
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Pending operations stay visible even when the inspector is scrolled.
+                    Rectangle {
+                        id: placementNotice
+                        objectName: "visualPlacementNotice"
+                        visible: root.pasting || root.choosingEnd
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.panelInset
+                        Layout.rightMargin: root.panelInset
+                        Layout.bottomMargin: 9
+                        implicitHeight: noticeContent.implicitHeight + 12
+                        color: root.selectionFill
+                        radius: Theme.controlRadius
+                        border.color: root.selectionInk
+
+                        ColumnLayout {
+                            id: noticeContent
+                            x: 9
+                            y: 6
+                            width: parent.width - 18
+                            spacing: 3
+                            RowLayout {
+                                Layout.fillWidth: true
+                                PanelCaption {
+                                    text: root.pasting ? qsTrId("visual.paste_preview")
+                                        : root.tr1("visual.select_endpoint", root.controller?.placementStartKey ?? 0)
+                                }
+                                CompactButton {
+                                    objectName: "visualCancelPlacement"
+                                    Layout.preferredWidth: implicitWidth + 2
+                                    Layout.maximumWidth: 92
+                                    text: qsTrId("action.cancel")
+                                    tooltip: text + " (Esc)"
+                                    onClicked: {
+                                        root.controller.cancelPlacement()
+                                        tracks.forceActiveFocus()
+                                    }
+                                }
+                            }
+                            HintText {
+                                objectName: "visualPastePosition"
+                                visible: root.pasting
+                                text: root.pastePositionText
+                                color: root.panelColors.text.active
+                                font.pixelSize: Theme.secondaryFontSize
+                            }
+                            HintText {
+                                color: root.panelColors.text.primary
+                                text: root.pasting ? qsTrId("visual.paste_hint")
+                                    : root.controller?.tool === "hold" ? qsTrId("visual.finish_hold") : qsTrId("visual.finish_slide")
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        id: selectionActions
+                        readonly property bool clipboardOnly: !tracks.boxTool && !root.hasBox
+                        visible: !placementNotice.visible && (!clipboardOnly || !!root.controller?.canPaste)
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.panelInset
+                        Layout.rightMargin: root.panelInset
+                        Layout.bottomMargin: 9
+                        spacing: 5
+
+                        RowLayout {
+                            visible: !selectionActions.clipboardOnly
+                            Layout.fillWidth: true
+                            PanelCaption {
+                                objectName: "visualSelectionSummary"
+                                text: root.hasBox ? root.tr1("visual.selection_count", root.controller.boxNotes.length)
+                                                   : qsTrId("visual.box_hint")
+                            }
+                            PathButton {
+                                visible: root.hasBox
+                                objectName: "visualClearBox"
+                                enabled: root.canEdit
+                                text: qsTrId("visual.deselect")
+                                tooltip: text + " (Esc)"
+                                onClicked: root.clearSelection()
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            HintText {
+                                visible: selectionActions.clipboardOnly
+                                text: qsTrId("visual.quick_box_hint")
+                            }
+                            Repeater {
+                                model: ["copy", "cut", "paste", "delete"]
+                                delegate: PanelButton {
+                                    required property string modelData
+                                    objectName: "visualBox_" + modelData
+                                    visible: !selectionActions.clipboardOnly || modelData === "paste"
+                                    enabled: root.canEdit && (modelData === "paste" ? root.controller.canPaste : root.hasBox)
+                                    Layout.fillWidth: !selectionActions.clipboardOnly
+                                    Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : 1
+                                    leftPadding: 2
+                                    rightPadding: 2
+                                    text: modelData === "copy" ? qsTrId("visual.box_copy")
+                                        : modelData === "cut" ? qsTrId("visual.box_cut")
+                                        : modelData === "paste" ? qsTrId("visual.box_paste")
+                                        : qsTrId("metadata.delete")
+                                    tooltip: modelData === "delete" ? qsTrId("visual.delete") + " (Del)"
+                                        : text + (Qt.platform.os === "osx" ? " (⌘" : " (Ctrl+")
+                                          + (modelData === "copy" ? "C)" : modelData === "cut" ? "X)" : "V)")
+                                    Accessible.name: modelData === "delete" ? qsTrId("visual.delete") : text
+                                    onClicked: {
+                                        if (modelData === "paste") root.beginPaste()
+                                        else if (modelData === "delete") root.controller.removeSelected()
+                                        else root.controller.copyBox(modelData === "cut")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     ScrollView {
                         id: tools
+                        objectName: "visualInspectorScroll"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
+                        // Only follow focus inside the scrolling controls. The tool
+                        // strip, track and simai drawer must not change this offset.
+                        function revealFocus() {
+                            const control = root.Window.window?.activeFocusItem
+                            if (!control?.visible || !visible || availableHeight <= 0) return
+                            let ancestor = control.parent
+                            while (ancestor && ancestor !== toolsBody) ancestor = ancestor.parent
+                            if (!ancestor) return
+                            const top = control.mapToItem(toolsBody, 0, 0).y
+                            const bottom = top + control.height
+                            const current = contentItem.contentY
+                            const next = top < current ? top - 4
+                                : bottom > current + availableHeight ? bottom - availableHeight + 4 : current
+                            if (next !== current)
+                                contentItem.contentY = Math.max(0, Math.min(contentHeight - availableHeight, next))
+                        }
+                        onAvailableHeightChanged: Qt.callLater(revealFocus)
+                        Connections {
+                            target: root.Window.window
+                            function onActiveFocusItemChanged() { Qt.callLater(tools.revealFocus) }
+                        }
+
                         ColumnLayout {
-                            width: Math.max(0, tools.availableWidth - 2 * Theme.panelPadding)
-                            x: Theme.panelPadding
-                            spacing: 6
+                            id: toolsBody
+                            width: Math.max(0, tools.availableWidth - 2 * root.panelInset)
+                            x: root.panelInset
+                            spacing: 0
 
-                            Item { implicitHeight: 2 }
-
-                            // Box Selection Clipboard Strip (zero text truncation)
-                            GridLayout {
-                                columns: 4
-                                columnSpacing: 3
-                                Layout.fillWidth: true
-                                visible: tracks.boxTool || root.hasBox || !!root.controller?.canPaste
-                                Repeater {
-                                    model: ["copy", "cut", "paste", "delete"]
-                                    delegate: PanelButton {
-                                        required property string modelData
-                                        objectName: "visualBox_" + modelData
-                                        implicitHeight: 25
-                                        destructive: modelData === "delete" && enabled
-                                        text: modelData === "copy" ? qsTrId("visual.box_copy")
-                                            : modelData === "cut" ? qsTrId("visual.box_cut")
-                                            : modelData === "paste" ? qsTrId("visual.box_paste")
-                                            : qsTrId("metadata.delete")
-                                        tooltip: modelData === "delete" ? qsTrId("visual.delete") : ""
-                                        Accessible.name: modelData === "delete" ? qsTrId("visual.delete") : text
-                                        enabled: root.canEdit && (modelData === "paste" ? root.controller.canPaste : root.hasBox)
-                                        Layout.fillWidth: true
-                                        Layout.preferredWidth: 1
-                                        leftPadding: 2
-                                        rightPadding: 2
-                                        onClicked: {
-                                            if (modelData === "paste") root.beginPaste()
-                                            else if (modelData === "delete") root.controller.removeSelected()
-                                            else root.controller.copyBox(modelData === "cut")
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Section 1: Subdivision & Zoom
-                            SectionCard {
-                                cardSpacing: 4
+                            PanelSection {
+                                rowSpacing: 5
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 6
@@ -576,23 +899,13 @@ FocusScope {
                                             Accessible.checked: selected
                                             Accessible.name: qsTrId("visual.subdivision") + " " + text
                                             onClicked: root.subdivision = modelData
-                                            Rectangle {
-                                                anchors.bottom: parent.bottom
-                                                anchors.bottomMargin: 2
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                width: parent.width * 0.52
-                                                height: 2
-                                                radius: 1
-                                                color: root.panelColors.accent.primary
-                                                visible: parent.selected
-                                            }
                                         }
                                     }
                                 }
                                 LabeledSlider {
                                     colorScheme: root.panelColors
                                     label: qsTrId("visual.zoom")
-                                    labelWidth: 38
+                                    labelWidth: 48
                                     objectName: "visualZoom"
                                     from: 50; to: 500; stepSize: 5
                                     value: root.zoom * 100
@@ -600,77 +913,14 @@ FocusScope {
                                 }
                             }
 
-                            // Section 2: Note Authoring Tools (compact 2x2 horizontal cards)
-                            SectionCard {
-                                cardSpacing: 4
-                                PanelCaption { text: qsTrId("visual.tools") }
-                                GridLayout {
-                                    columns: 2
-                                    rowSpacing: 4
-                                    columnSpacing: 4
-                                    uniformCellWidths: true
-                                    Layout.fillWidth: true
-                                    Repeater {
-                                        model: ["Tap", "Hold", "Slide", "Touch"]
-                                        delegate: PanelButton {
-                                            id: tool
-                                            required property int index
-                                            required property string modelData
-                                            Layout.fillWidth: true
-                                            Layout.preferredWidth: 1
-                                            implicitHeight: 34
-                                            leftPadding: 8
-                                            rightPadding: 8
-                                            objectName: "visualTool_" + modelData
-                                            enabled: root.canEdit
-                                            selected: index === 3 ? root.touchTool : modelData.toLowerCase() === root.controller?.tool
-                                            tooltip: modelData + " (" + (index + 1) + ")"
-                                            Accessible.name: modelData
-                                            onClicked: { root.controller.boxSelectionMode = false; root.controller.tool = modelData.toLowerCase() }
-                                            contentItem: RowLayout {
-                                                spacing: 6
-                                                Item {
-                                                    Layout.preferredWidth: 22
-                                                    Layout.preferredHeight: 22
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    Image {
-                                                        objectName: "visualToolIcon_" + tool.modelData
-                                                        anchors.centerIn: parent
-                                                        width: tool.modelData === "Hold" ? 15 : tool.modelData === "Slide" ? 21 : 19
-                                                        height: tool.modelData === "Hold" ? 21 : width
-                                                        source: tracks.sprite(tool.modelData.toLowerCase())
-                                                        sourceSize: Theme.iconSourceSize(width, height)
-                                                        fillMode: tool.modelData === "Hold" ? Image.Stretch : Image.PreserveAspectFit
-                                                        opacity: tool.enabled ? 1 : 0.55
-                                                    }
-                                                }
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    horizontalAlignment: Text.AlignLeft
-                                                    verticalAlignment: Text.AlignVCenter
-                                                    color: !tool.enabled ? root.panelColors.text.disabled
-                                                        : tool.selected ? root.panelColors.text.active
-                                                        : root.panelColors.text.primary
-                                                    text: tool.modelData
-                                                    font.family: Theme.uiFont
-                                                    font.pixelSize: Theme.secondaryFontSize
-                                                    font.weight: tool.selected ? Font.DemiBold : Font.Normal
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Section 3: Contextual Note / Slide Properties
-                            SectionCard {
-                                cardSpacing: 5
+                            PanelSection {
+                                id: propertiesSection
+                                visible: !root.pasting && !root.hasBox && (!tracks.boxTool || !!root.selected)
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 3
                                     PanelCaption {
-                                        text: root.slideProperties ? qsTrId("visual.slide_properties")
+                                        text: root.slideProperties && root.selected ? qsTrId("visual.slide_properties")
                                             : root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                             : root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
                                                 + (root.selected.durationLabel ? " · " + root.selected.durationLabel : "")
@@ -689,6 +939,7 @@ FocusScope {
                                     }
                                     PathButton {
                                         objectName: "visualDeleteSlide"
+                                        tooltip: qsTrId("visual.delete_slide")
                                         leftPadding: 6
                                         rightPadding: 6
                                         visible: root.slideProperties && !!root.selected?.editable
@@ -717,7 +968,7 @@ FocusScope {
                                         text: "×"
                                         Accessible.name: qsTrId("visual.deselect")
                                         tooltip: qsTrId("visual.deselect")
-                                        onClicked: root.controller.press(-1, 0)
+                                        onClicked: root.clearSelection()
                                     }
                                 }
 
@@ -742,8 +993,8 @@ FocusScope {
                                 }
 
                                 ColumnLayout {
-                                    visible: root.slideProperties
-                                    enabled: root.canEdit && (!root.selected || root.selected.editable)
+                                    visible: root.slideProperties && !!root.selected?.editable && !!root.segment
+                                    enabled: root.canEdit
                                     Layout.fillWidth: true
                                     spacing: 4
 
@@ -931,34 +1182,36 @@ FocusScope {
                                     }
 
                                     GridLayout {
+                                        id: shapePicker
+                                        property Item activeButton: null
+                                        readonly property string preview: activeButton?.enabled && activeButton.visible
+                                            && (activeButton.hovered || activeButton.visualFocus) && !activeButton.selected
+                                            ? activeButton.text : ""
                                         readonly property var allowed: !root.segment || !root.selected?.editable ? [] :
                                             ["-", "^", "<", ">", "p", "q", "pp", "qq", "s", "z", "v", "w",
                                              "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"].filter(shape =>
                                                 (shape !== "w" || root.selected.segments.length === 1)
                                                 && root.controller.slideShapeAllowed(root.segment.start, shape, root.segment.end))
                                         visible: allowed.length > 0
-                                        columns: Math.max(1, Math.ceil(allowed.length / Math.max(1, Math.ceil(allowed.length / 6))))
+                                        readonly property int maxColumns: toolsPane.width >= 294 ? 6 : 5
+                                        columns: Math.max(1, Math.ceil(allowed.length / Math.max(1, Math.ceil(allowed.length / maxColumns))))
                                         uniformCellWidths: true
                                         Layout.fillWidth: true
-                                        rowSpacing: 2
-                                        columnSpacing: 2
+                                        rowSpacing: 4
+                                        columnSpacing: 4
                                         Repeater {
-                                            model: parent.allowed
-                                            delegate: PathButton {
-                                                required property string modelData
-                                                objectName: "visualSlideShape_" + modelData
-                                                implicitHeight: 23
-                                                text: modelData
-                                                Layout.fillWidth: true
-                                                Layout.preferredWidth: 1
-                                                Layout.minimumWidth: 0
-                                                leftPadding: 0
-                                                rightPadding: 0
-                                                selected: root.segment?.shape === modelData
-                                                onClicked: root.controller.setSlideShape(modelData)
-                                            }
+                                            model: shapePicker.allowed
+                                            delegate: ShapeButton {}
                                         }
                                     }
+                                }
+
+                                HintText {
+                                    objectName: "visualToolHint"
+                                    visible: !root.selected && !root.choosingEnd && root.canEdit
+                                    text: root.touchTool ? qsTrId("visual.touch_hint")
+                                        : root.slideProperties ? qsTrId("visual.place_slide")
+                                        : root.controller?.tool === "hold" ? qsTrId("visual.place_hold") : qsTrId("visual.place_tap")
                                 }
 
                                 ColumnLayout {
@@ -982,6 +1235,11 @@ FocusScope {
                                     property int draftEpoch: -1
                                     property int draftNote: -1
                                     property string draftTool: ""
+                                    function cancelDraft() {
+                                        draftEpoch = -1
+                                        denField.resetValue()
+                                        numField.resetValue()
+                                    }
                                     function markEdited() {
                                         draftEpoch = root.controller.mapEpoch
                                         draftNote = root.controller.selectedNote
@@ -999,7 +1257,6 @@ FocusScope {
                                         denField.resetValue()
                                         numField.resetValue()
                                     }
-                                    PanelCaption { visible: !root.slideProperties; text: qsTrId("visual.duration") }
                                     FocusScope {
                                         Layout.fillWidth: true
                                         Layout.preferredHeight: fractionFields.implicitHeight
@@ -1008,12 +1265,18 @@ FocusScope {
                                             id: fractionFields
                                             anchors.fill: parent
                                             spacing: 4
-                                            PanelCaption { Layout.fillWidth: false; text: "[" }
+                                            Caption {
+                                                text: qsTrId("visual.duration")
+                                                Layout.fillWidth: false
+                                                Layout.rightMargin: 4
+                                                font.weight: Font.Normal
+                                            }
                                             IntegerField {
                                                 id: denField
                                                 objectName: "visualDurationDen"
                                                 Accessible.name: qsTrId("visual.duration_den")
                                                 modelText: String(fractionEditor.pair[0] ?? "")
+                                                onCanceled: fractionEditor.cancelDraft()
                                                 maximum: 384
                                                 onTextEdited: fractionEditor.markEdited()
                                                 onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
@@ -1024,10 +1287,10 @@ FocusScope {
                                                 objectName: "visualDurationNum"
                                                 Accessible.name: qsTrId("visual.duration_num")
                                                 modelText: String(fractionEditor.pair[1] ?? "")
+                                                onCanceled: fractionEditor.cancelDraft()
                                                 onTextEdited: fractionEditor.markEdited()
                                                 onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
                                             }
-                                            PanelCaption { Layout.fillWidth: false; text: "]" }
                                         }
                                     }
                                     RowLayout {
@@ -1060,79 +1323,59 @@ FocusScope {
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    visible: root.slideProperties
                                     enabled: root.canEdit && (!root.selected || root.selected.editable)
-                                    spacing: 3
+                                    spacing: 4
                                     Repeater {
-                                        model: root.slideProperties ? ["b", "x", "trackBreak"] : []
+                                        model: root.slideProperties ? ["b", "x", "trackBreak"]
+                                            : root.touchProperties ? ["f"] : ["b", "x"]
                                         delegate: PathButton {
                                             id: modifier
                                             required property string modelData
                                             objectName: "visualModifier_" + modelData
-                                            clip: true
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
-                                            Layout.preferredWidth: Math.max(44, Math.ceil(modifierLabel.implicitWidth) + 8)
-                                            leftPadding: 3
-                                            rightPadding: 3
-                                            selected: modelData === "b" ? (root.selected?.headBreak ?? root.controller.defaultBreak)
-                                                : modelData === "x" ? (root.selected?.isEx ?? root.controller.defaultEx)
-                                                : (root.selected?.slideBreak ?? root.controller.defaultSlideBreak)
-                                            text: qsTrId(modelData === "b" ? "visual.slide_head_break"
-                                                : modelData === "x" ? "visual.slide_head_ex" : "visual.slide_break")
+                                            Layout.preferredWidth: Math.ceil(modifierLabel.implicitWidth) + 12
+                                            leftPadding: 4
+                                            rightPadding: 4
+                                            selected: checked
+                                            checked: {
+                                                const note = root.selected
+                                                if (modelData === "b")
+                                                    return (root.slideProperties ? note?.headBreak : note?.isBreak)
+                                                        ?? root.controller?.defaultBreak ?? false
+                                                if (modelData === "x") return note?.isEx ?? root.controller?.defaultEx ?? false
+                                                if (modelData === "f") return note?.firework ?? root.controller?.defaultFirework ?? false
+                                                return note?.slideBreak ?? root.controller?.defaultSlideBreak ?? false
+                                            }
+                                            text: {
+                                                if (modelData === "b") return root.slideProperties ? qsTrId("visual.slide_head_break") : qsTrId("visual.break")
+                                                if (modelData === "x") return root.slideProperties ? qsTrId("visual.slide_head_ex") : qsTrId("visual.ex")
+                                                return modelData === "f" ? qsTrId("visual.firework") : qsTrId("visual.slide_break")
+                                            }
                                             Accessible.role: Accessible.CheckBox
                                             Accessible.checked: selected
                                             contentItem: Text {
                                                 id: modifierLabel
                                                 text: modifier.text
                                                 font.family: Theme.uiFont
-                                                font.pixelSize: Theme.compactFontSize
+                                                font.pixelSize: root.slideProperties ? Theme.compactFontSize : Theme.secondaryFontSize
                                                 font.weight: modifier.selected ? Font.DemiBold : Font.Normal
                                                 fontSizeMode: Text.HorizontalFit
                                                 minimumPixelSize: 9
                                                 elide: Text.ElideRight
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
-                                                color: modifier.selected ? root.panelColors.text.onAccent : root.panelColors.text.primary
+                                                color: modifier.foregroundColor
                                             }
-                                            background: Rectangle {
-                                                radius: Theme.compactControlRadius
-                                                color: modifier.selected ? root.panelColors.accent.primary : root.panelColors.background.elevated
-                                                border.width: 1 / modifier.Screen.devicePixelRatio
-                                                border.color: modifier.selected || modifier.hovered || modifier.visualFocus
-                                                    ? root.panelColors.accent.primary : root.panelColors.border.control
-                                            }
-                                            onClicked: root.controller.toggleModifier(modelData)
-                                        }
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-                                    visible: !root.slideProperties
-                                    Repeater {
-                                        model: root.slideProperties ? [] : root.touchProperties ? ["f"] : ["b", "x"]
-                                        delegate: AppCheckBox {
-                                            colorScheme: root.panelColors
-                                            compact: true
-                                            required property string modelData
-                                            Layout.fillWidth: true
-                                            objectName: "visualModifier_" + modelData
-                                            enabled: root.canEdit && (!root.selected || root.selected.editable)
-                                            text: qsTrId(modelData === "b" ? "visual.break" : modelData === "f" ? "visual.firework" : "visual.ex")
-                                            checked: modelData === "b" ? (root.selected?.isBreak ?? root.controller?.defaultBreak ?? false)
-                                                : modelData === "f" ? (root.selected?.firework ?? root.controller?.defaultFirework ?? false)
-                                                : (root.selected?.isEx ?? root.controller?.defaultEx ?? false)
                                             onClicked: root.controller.toggleModifier(modelData)
                                         }
                                     }
                                 }
                             }
 
-                            // Section 4: Transform Selected Notes
-                            SectionCard {
-                                cardSpacing: 4
+                            PanelSection {
+                                objectName: "visualTransformSection"
+                                visible: !root.pasting && (root.hasBox || !!root.selected?.editable)
                                 PanelCaption { text: qsTrId("visual.transform") }
                                 GridLayout {
                                     columns: 2
@@ -1159,18 +1402,17 @@ FocusScope {
                                 }
                             }
 
-                            // Section 5: Rhythm & BPM
-                            SectionCard {
-                                cardSpacing: 4
+                            PanelSection {
+                                visible: !root.pasting
                                 PanelCaption { text: qsTrId("visual.rhythm") }
                                 GridLayout {
                                     columns: 2
                                     uniformCellWidths: true
-                                    columnSpacing: 6
-                                    rowSpacing: 2
+                                    columnSpacing: 8
+                                    rowSpacing: 4
                                     Layout.fillWidth: true
-                                    PanelCaption { text: qsTrId("visual.start_bpm") }
-                                    PanelCaption { text: qsTrId("visual.first") }
+                                    Caption { text: qsTrId("visual.start_bpm"); font.weight: Font.Normal }
+                                    Caption { text: qsTrId("visual.first"); font.weight: Font.Normal }
                                     RhythmField {
                                         objectName: "visualStartBpm"
                                         modelValue: root.controller?.initialBpm ?? 120
@@ -1185,7 +1427,7 @@ FocusScope {
                                         onCommitted: v => root.controller.setOffset(v)
                                     }
                                 }
-                                PanelCaption { text: qsTrId("visual.point_bpm") }
+                                Caption { text: qsTrId("visual.point_bpm"); font.weight: Font.Normal }
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 4
@@ -1195,14 +1437,18 @@ FocusScope {
                                         modelValue: root.position?.bpm ?? root.controller?.initialBpm ?? 120
                                         applyOnFinish: false
                                         Accessible.name: qsTrId("visual.point_bpm")
+                                        readonly property real targetSecond: root.controller?.playheadSecond ?? 0
+                                        onTargetSecondChanged: if (draftEpoch >= 0) resetValue()
+                                        onSubmitted: if (applyBpm.enabled) applyBpm.click()
                                     }
                                     CompactButton {
+                                        id: applyBpm
                                         objectName: "visualApplyBpm"
                                         implicitHeight: 26
                                         emphasized: enabled
                                         text: qsTrId("visual.set_short")
                                         Accessible.name: qsTrId("visual.set_bpm")
-                                        enabled: root.canEdit && pointBpm.acceptableInput && Number(pointBpm.text) > 0
+                                        enabled: root.canEdit && pointBpm.validValue
                                             && (pointBpm.draftEpoch < 0 || pointBpm.draftEpoch === root.controller.mapEpoch)
                                         onClicked: {
                                             root.controller.setPointBpm(Number(pointBpm.text))
@@ -1245,8 +1491,8 @@ FocusScope {
             visible: root.codeOpen
             SplitView.fillWidth: true
             SplitView.minimumHeight: 120
-            SplitView.preferredHeight: Math.round(Math.min(270, root.height * 0.36))
-            SplitView.maximumHeight: Math.round(Math.max(180, root.height * 0.65))
+            SplitView.preferredHeight: Math.round(Math.max(120, Math.min(270, mainVerticalSplit.height * 0.36, mainVerticalSplit.height - 390)))
+            SplitView.maximumHeight: Math.round(Math.max(180, mainVerticalSplit.height * 0.65))
             clip: true
         }
     }

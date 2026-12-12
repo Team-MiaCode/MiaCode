@@ -4097,6 +4097,58 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Inspector</source>
         <translation>制谱面板</translation>
     </message>
+    <message id="visual.selection_count">
+        <source>Selected: %1</source>
+        <translation>已选 %1 项</translation>
+    </message>
+    <message id="visual.paste_preview">
+        <source>Paste preview</source>
+        <translation>粘贴预览</translation>
+    </message>
+    <message id="visual.paste_hint">
+        <source>↑↓ Move · Click or Enter to paste · Esc Cancel</source>
+        <translation>↑↓ 微调 · 单击或 Enter 粘贴 · Esc 取消</translation>
+    </message>
+    <message id="visual.box_hint">
+        <source>Drag across notes to select</source>
+        <translation>拖动框选音符</translation>
+    </message>
+    <message id="visual.quick_box_hint">
+        <source>Shift + drag to select</source>
+        <translation>Shift + 拖动框选</translation>
+    </message>
+    <message id="visual.finish_hold">
+        <source>Choose a Hold end · Esc to cancel</source>
+        <translation>选择 Hold 终点 · Esc 取消</translation>
+    </message>
+    <message id="visual.finish_slide">
+        <source>Choose a Slide end · Esc to cancel</source>
+        <translation>选择 Slide 终点 · Esc 取消</translation>
+    </message>
+    <message id="visual.select_endpoint">
+        <source>Start on key %1</source>
+        <translation>起点为 %1 号键</translation>
+    </message>
+    <message id="visual.drag_tempo">
+        <source>Drag to pan · Double-click BPM to edit</source>
+        <translation>拖动平移 · 双击 BPM 修改</translation>
+    </message>
+    <message id="visual.touch_hint">
+        <source>Click a sensor on the disc to place a note</source>
+        <translation>点击右侧圆盘的感应区放置音符</translation>
+    </message>
+    <message id="visual.place_tap">
+        <source>Click the grid or the disc to place a note</source>
+        <translation>点击键轨或圆盘放置音符</translation>
+    </message>
+    <message id="visual.place_hold">
+        <source>Drag along a lane, or click the start and end</source>
+        <translation>在键轨上拖动，或依次点击起点和终点</translation>
+    </message>
+    <message id="visual.place_slide">
+        <source>Drag between keys on the grid or disc</source>
+        <translation>在键轨或圆盘上从起点拖到终点</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

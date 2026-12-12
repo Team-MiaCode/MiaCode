@@ -8,6 +8,8 @@ Rectangle {
     id: root
     property var visualChartEditor: null
     property bool visualWorkspace: false
+    readonly property bool compactVisualPreview: visualWorkspace && height < 500
+    property string slideShapePreview: ""
 
     required property var previewSession
     required property var preferences
@@ -175,11 +177,14 @@ Rectangle {
         VisualChartOverlay {
             controller: root.visualChartEditor
             layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
+            outlineHasSensorLabels: root.previewSession.runtime?.outlineHasSensorLabels ?? false
+            slideShapePreview: root.slideShapePreview
         }
     }
 
     PreviewTransport {
         id: transport
+        compact: root.compactVisualPreview
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: statistics.top
@@ -198,6 +203,7 @@ Rectangle {
 
     NoteStatistics {
         id: statistics
+        compact: root.compactVisualPreview
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

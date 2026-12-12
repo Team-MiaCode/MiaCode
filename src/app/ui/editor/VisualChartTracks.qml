@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import MiaCode.UI
 
 Item {
     id: root
@@ -40,6 +41,7 @@ Item {
     readonly property real waveformPeak: timeline?.waveformPeak ?? 0
     readonly property int gutter: Math.min(88, Math.max(76, width * 0.16))
     readonly property int header: 27
+    readonly property int measureWidth: Math.min(34, Math.round(gutter * 0.36))
     // Reserve two legible sensor labels even in the narrowest layout.
     readonly property real touchWidth: Math.max(44, (width - gutter) * 1.5 / 9.5)
     readonly property real touchLeft: width - touchWidth
@@ -64,7 +66,8 @@ Item {
     readonly property real endSecond: anchor + (lockY - header) / pixelsPerSecond
     readonly property var guides: {
         const epoch = controller?.mapEpoch
-        return visible && controller?.mapReady ? controller.gridLines(startSecond, endSecond, subdivision) : []
+        return visible && controller?.mapReady && pixelsPerSecond > 0
+            ? controller.gridLines(startSecond, endSecond, subdivision, 6 / pixelsPerSecond) : []
     }
     function stepped(steps) {
         const epoch = controller?.mapEpoch
@@ -347,6 +350,18 @@ Item {
         const row = rows.find(r => Math.abs(r.second - note.second) < 1e-7)
         return marker({notes: row ? [...row.notes, note] : [note]}, note, laneX(note.key), headSize)
     }
+    function nudgePaste(steps) {
+        const first = controller?.pasteRows[0]
+        if (!pastePending || !first) return
+        pointer.pasteY = NaN
+        const next = controller.stepSecond(first.second, subdivision, steps)
+        if (next === first.second) return
+        const guide = controller.guideAt(next, subdivision)
+        if (guide.second === undefined) return
+        controller.updatePastePreview(guide)
+        const y = yAt(next)
+        if (y < header + headSize || y > height - headSize) panTo(next)
+    }
     function updatePasteAt(y) {
         if (!pastePending || !Number.isFinite(y) || y < header || y >= height) return false
         const guide = controller.guideAt(anchor + (lockY - y) / pixelsPerSecond, subdivision)
@@ -373,61 +388,66 @@ Item {
         for (let i = count - 1; i >= 0; --i)
             ctx.lineTo(center - waveformRows[i] * scale, height - (i + 0.5) * step)
         ctx.closePath()
-        ctx.fillStyle = "#74c6ba"
-        ctx.globalAlpha = 0.33
+        ctx.fillStyle = "#69c2c8"
+        ctx.globalAlpha = 0.20
         ctx.fill()
     }
-    function paintChart(ctx) {
-        ctx.clearRect(0, 0, width, height)
+    function paintLanes(ctx) {
         ctx.fillStyle = panelColor
         ctx.fillRect(0, 0, width, height)
-        // Elevated column header bar
-        ctx.fillStyle = Qt.lighter(panelColor, 1.35)
+        ctx.fillStyle = Qt.lighter(panelColor, 1.16)
+        ctx.fillRect(0, 0, gutter, height)
+        ctx.fillRect(touchLeft, 0, touchWidth, height)
+        ctx.fillStyle = Qt.lighter(panelColor, 1.11)
+        for (let i = 0; i < 8; i += 2)
+            ctx.fillRect(Math.round(gutter + laneWidth * i), header, laneWidth, height - header)
+        ctx.fillStyle = Qt.lighter(panelColor, 1.42)
         ctx.fillRect(0, 0, width, header)
-        if (hoverLane >= 1 && hoverLane <= 9 && !controller?.playbackReadOnly) {
-            ctx.save()
-            ctx.globalAlpha = 0.18
-            ctx.fillStyle = accent
-            const hx = hoverLane === 9 ? touchLeft : gutter + (hoverLane - 1) * laneWidth
-            const hw = hoverLane === 9 ? touchWidth : laneWidth
-            ctx.fillRect(hx, 0, hw, header - 1)
-            ctx.restore()
-        }
         ctx.fillStyle = lineColor
         ctx.fillRect(0, header - 1, width, 1)
-        ctx.fillRect(gutter, 0, 1, header)
-        ctx.fillRect(touchLeft, 0, 1, header)
+        for (let i = 0; i <= 8; ++i) {
+            const x = Math.round(gutter + i * laneWidth)
+            ctx.fillStyle = i === 4 ? Qt.lighter(lineColor, 1.5) : lineColor
+            ctx.globalAlpha = i === 0 || i === 4 || i === 8 ? 1 : 0.65
+            ctx.fillRect(x, 0, 1, height)
+        }
+        ctx.globalAlpha = 1
         ctx.font = canvasFont(10, true)
         ctx.textAlign = "center"
         ctx.textBaseline = "middle"
         ctx.fillStyle = muted
-        ctx.fillText("BPM", gutter / 2, header / 2)
+        ctx.fillText("BPM", (measureWidth + gutter) / 2, header / 2)
+        ctx.fillText("#", measureWidth / 2, header / 2)
         ctx.font = canvasFont(12, true)
-        for (let lane = 0; lane < 8; ++lane) {
-            const x = gutter + lane * laneWidth
-            ctx.fillStyle = lineColor
-            ctx.fillRect(x, header, 1, height - header)
-            ctx.fillStyle = hoverLane === lane + 1 ? accent : ink
-            ctx.fillText(String(lane + 1), x + laneWidth / 2, header / 2)
+        for (let lane = 1; lane <= 9; ++lane) {
+            const hot = hoverLane === lane && !controller?.playbackReadOnly
+            if (hot) {
+                const span = lane === 9 ? touchWidth : laneWidth
+                const left = Math.round(laneX(lane) - span / 2)
+                ctx.fillStyle = accent
+                ctx.globalAlpha = 0.22
+                ctx.fillRect(left, 0, span, header - 1)
+                ctx.globalAlpha = 1
+                ctx.fillRect(left, header - 2, span, 2)
+            }
+            ctx.fillStyle = hot ? Qt.lighter(accent, 1.6) : lane === 9 ? "#82d8e6" : ink
+            ctx.fillText(lane === 9 ? "T" : String(lane), laneX(lane), header / 2)
         }
-        ctx.fillStyle = lineColor
-        ctx.fillRect(touchLeft, header, 1, height - header)
-        ctx.fillStyle = hoverLane === 9 ? accent : ink
-        ctx.fillText("T", laneX(9), header / 2)
-        if (!controller?.enabled || height <= header) return
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(0, header, width, height - header)
-        ctx.clip()
-        drawWaveform(ctx)
-        ctx.fillStyle = "#343c49"
-        ctx.globalAlpha = 0.55
+    }
+    function paintGuides(ctx) {
+        ctx.fillStyle = "#64738b"
+        ctx.globalAlpha = 0.16
         for (const row of rows)
             ctx.fillRect(gutter, Math.round(yAt(row.second)), width - gutter, 1)
+
+        // Keep a bright snap mark on each key above the quieter connecting rules.
+        let lastLabelY = Infinity
+        const span = Math.max(3, Math.round(laneWidth * 0.20))
+        const thin = drawing.align(1), thick = drawing.align(2)
         for (const guide of guides) {
-            const y = Math.round(yAt(guide.second))
+            const y = drawing.align(yAt(guide.second))
             const bar = guide.level === "bar"
-            ctx.globalAlpha = 1
+            const beat = guide.level === "quarter"
             switch (guide.level) {
             case "bar": ctx.fillStyle = "#e9eef5"; break
             case "quarter": ctx.fillStyle = "#a3afbf"; break
@@ -435,19 +455,40 @@ Item {
             case "triplet": ctx.fillStyle = "#716483"; break
             default: ctx.fillStyle = "#454e60"
             }
-            ctx.fillRect(gutter, y, width - gutter, bar ? 2 : 1)
-            if (guide.label) {
+            ctx.globalAlpha = bar ? 0.52 : beat ? 0.38 : 0.32
+            ctx.fillRect(gutter, y, width - gutter, thin)
+            ctx.globalAlpha = 1
+            const size = bar ? span + 2 : beat ? span : Math.max(3, span - 3)
+            for (let lane = 1; lane <= 9; ++lane)
+                ctx.fillRect(drawing.align(laneX(lane) - size / 2), y, size, bar ? thick : thin)
+            if (guide.label && (bar || lastLabelY - y >= 15)) {
                 ctx.font = canvasFont(bar ? 12 : 10, bar)
-                ctx.textAlign = "left"
-                ctx.fillText(guide.label, 4, y)
+                ctx.fillText(guide.label, measureWidth / 2, y)
+                lastLabelY = y
             }
         }
+    }
+    function paintChart(ctx) {
+        paintLanes(ctx)
+        if (!controller?.enabled || height <= header) return
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(0, header, width, height - header)
+        ctx.clip()
+        drawWaveform(ctx)
+        paintGuides(ctx)
         drawSlideWaits(ctx, markers, muted)
         drawSlideWaits(ctx, pasteMarkers, accent)
         if (slideDraft) drawSlideWaits(ctx, [slideDraft], accent)
         ctx.globalAlpha = 1
         ctx.fillStyle = "#ef5364"
-        ctx.fillRect(gutter, yAt(cursor), width - gutter, 3)
+        const y = drawing.align(yAt(cursor))
+        ctx.fillRect(gutter, y, width - gutter, drawing.align(2))
+        ctx.beginPath()
+        ctx.moveTo(width, y - 5)
+        ctx.lineTo(width - 7, y + 1)
+        ctx.lineTo(width, y + 7)
+        ctx.fill()
         ctx.restore()
     }
     function drawSlideWaits(ctx, noteMarkers, color) {
@@ -461,10 +502,10 @@ Item {
                 ctx.fillRect(m.x - 0.5, y, 1, Math.min(3, bottom - y))
         }
     }
-    Canvas {
+    VisualChartCanvas {
         id: drawing
         anchors.fill: parent
-        onPaint: root.paintChart(getContext("2d"))
+        onPaint: root.paintChart(beginFrame())
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
     }
@@ -489,6 +530,16 @@ Item {
     onMutedChanged: drawing.requestPaint()
     onFontFamilyChanged: drawing.requestPaint()
     onHoverLaneChanged: drawing.requestPaint()
+    onAccentChanged: drawing.requestPaint()
+    Item {
+        width: root.gutter
+        height: root.header
+        HoverHandler { id: tempoHelp }
+        Tooltip {
+            visible: tempoHelp.hovered && !root.pastePending
+            text: qsTrId("visual.drag_tempo")
+        }
+    }
     Connections {
         target: root.timeline
         function onMusicalGridChanged() {
@@ -502,6 +553,16 @@ Item {
         width: root.width
         height: Math.max(0, root.height - y)
         clip: true
+        Rectangle {
+            objectName: "visualLaneHighlight"
+            visible: root.hoverLane > 0 && !root.boxTool && !root.pastePending
+                && (!!root.hoverGuide || !!root.hoverMarker || !!root.pendingTail || !!root.slideDraft)
+            x: root.hoverLane === 9 ? root.touchLeft : root.gutter + (root.hoverLane - 1) * root.laneWidth
+            width: root.hoverLane === 9 ? root.touchWidth : root.laneWidth
+            height: parent.height
+            color: root.accent
+            opacity: 0.085
+        }
         Rectangle {
             visible: !!root.hoverGuide
             x: root.gutter
@@ -756,18 +817,31 @@ Item {
             }
         }
         Item {
+            id: pasteLayer
             objectName: "visualPastePreview"
             visible: root.pastePending
-            opacity: 0.45
+            opacity: 0.68
             anchors.fill: parent
+            readonly property var groups: root.controller?.pasteRows ?? []
+            readonly property color tint: "#7bf4d3"
+            readonly property real firstY: root.yAt(groups[0]?.second ?? 0) - root.header
+            readonly property real lastY: root.yAt(groups[groups.length - 1]?.second ?? 0) - root.header
             Rectangle {
-                readonly property var firstRow: root.controller?.pasteRows[0]
-                visible: !!firstRow
+                visible: pasteLayer.groups.length > 0
+                x: root.gutter
+                width: root.width - x
+                y: Math.max(-2, pasteLayer.lastY - root.headSize * 0.65)
+                height: Math.max(0, Math.min(parent.height, pasteLayer.firstY + root.headSize * 0.65) - y)
+                color: Qt.alpha(pasteLayer.tint, 0.15)
+                border.color: Qt.alpha(pasteLayer.tint, 0.70)
+            }
+            Rectangle {
+                visible: pasteLayer.groups.length > 0
                 x: root.gutter
                 width: root.width - x
                 height: 2
-                y: root.yAt(firstRow?.second ?? 0) - root.header
-                color: root.accent
+                y: Math.round(pasteLayer.firstY)
+                color: pasteLayer.tint
             }
             Repeater {
                 model: root.pasteMarkers.filter(m => m.slide)
@@ -785,6 +859,17 @@ Item {
                     readonly property var note: modelData.note
                     readonly property real head: root.yAt(note.second) - root.header
                     readonly property real tail: root.yAt(note.endSecond) - root.header
+                    Rectangle {
+                        visible: !pastedNote.modelData.slide || pastedNote.note.noteId === pastedNote.note.groupFirst
+                        x: pastedNote.modelData.x - width / 2
+                        y: pastedNote.head - height / 2
+                        width: pastedNote.modelData.size + 6
+                        height: width
+                        radius: width / 2
+                        border.width: 2
+                        border.color: pasteLayer.tint
+                        color: Qt.alpha(pasteLayer.tint, 0.14)
+                    }
                     HoldStrip {
                         visible: pastedNote.note.kind === "hold"
                         icon: visible ? pastedNote.note.icon : ""
@@ -838,7 +923,8 @@ Item {
         }
         return ids
     }
-    readonly property var highlightedIds: new Set(pointer.boxing ? notesInBox(pointer.boxEnd) : (controller?.boxNotes ?? []))
+    readonly property var highlightedIds: new Set(pointer.boxing ? notesInBox(pointer.boxEnd)
+        : pastePending ? [] : (controller?.boxNotes ?? []))
     Rectangle {
         visible: pointer.boxing
         x: Math.min(pointer.down.x, pointer.boxEnd.x)
@@ -851,6 +937,11 @@ Item {
     MouseArea {
         id: pointer
         hoverEnabled: true
+        cursorShape: mouseY < root.header || root.controller?.playbackReadOnly ? Qt.ArrowCursor
+            : root.pastePending || root.boxTool || boxing ? Qt.CrossCursor
+            : root.hoverTail ? Qt.SizeVerCursor
+            : root.hoverMarker ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+            : root.acceptsLane(root.hoverLane) ? Qt.CrossCursor : Qt.ArrowCursor
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: true
@@ -1101,7 +1192,8 @@ Item {
             root.holding = false
         }
         onExited: if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
-        onCanceled: {
+        onCanceled: cancelPointer()
+        function cancelPointer() {
             pasteClick = false
             if (startingSlide) root.controller?.cancelPlacement()
             startingSlide = false
@@ -1194,17 +1286,21 @@ Item {
                     required property var modelData
                     objectName: "visualTempoBadge_" + modelData.index
                     visible: modelData.second >= root.startSecond && modelData.second <= root.endSecond
-                    width: root.gutter - 21
-                    height: 20
-                    x: root.gutter - width - 2
+                    width: root.gutter - root.measureWidth - 3
+                    height: 19
+                    x: root.measureWidth
                     y: Math.max(0, Math.min(parent.height - height, root.yAt(modelData.second) - root.header - height / 2))
-                    radius: height / 2
-                    color: modelData.initial ? "#22596b" : "#654383"
-                    border.color: modelData.initial ? "#82cdd8" : "#c8a5e8"
+                    readonly property bool hovered: railPointer.containsMouse
+                        && contains(mapFromItem(railPointer, railPointer.mouseX, railPointer.mouseY))
+                    readonly property color tint: modelData.initial ? "#83deeb" : "#d1afff"
+                    radius: 4
+                    color: Qt.tint("#18202a", Qt.alpha(tint, hovered ? 0.26 : 0.11))
+                    border.color: Qt.alpha(tint, hovered ? 1 : 0.40)
+                    Accessible.name: modelData.bpm + " BPM"
                     Text {
                         anchors.fill: parent
                         anchors.margins: 2
-                        text: tempoBadge.modelData.bpm + " BPM" + (tempoBadge.modelData.members.length > 1
+                        text: String(tempoBadge.modelData.bpm) + (tempoBadge.modelData.members.length > 1
                             ? " +" + (tempoBadge.modelData.members.length - 1) : "")
                         font.pixelSize: 11
                         minimumPixelSize: 8
@@ -1212,7 +1308,7 @@ Item {
                         font.weight: Font.DemiBold
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
-                        color: "#ffffff"
+                        color: tempoBadge.tint
                     }
                 }
             }
@@ -1567,9 +1663,10 @@ Item {
         }
     }
     Keys.onEscapePressed: event => {
-        event.accepted = !!touchGroup || !!controller?.placementStartKey || pastePending
+        event.accepted = pointer.pressed || !!touchGroup || !!controller?.placementStartKey || pastePending
+        if (pointer.pressed) pointer.cancelPointer()
         controller?.cancelPlacement()
         closeTouches()
     }
-    onActiveFocusChanged: if (!activeFocus) { pointer.boxing = false; controller?.cancelGesture(); holding = false }
+    onActiveFocusChanged: if (!activeFocus) pointer?.cancelPointer()
 }

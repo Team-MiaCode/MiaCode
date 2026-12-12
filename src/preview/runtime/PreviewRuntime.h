@@ -71,6 +71,7 @@ class PreviewRuntime : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(double layoutSquareScale READ layoutSquareScale NOTIFY layoutSquareScaleChanged)
+    Q_PROPERTY(bool outlineHasSensorLabels READ outlineHasSensorLabels NOTIFY outlineHasSensorLabelsChanged)
     Q_PROPERTY(bool introOverlayActive READ introOverlayActive NOTIFY introOverlayStateChanged)
     Q_PROPERTY(int introOverlayFrame READ introOverlayFrame NOTIFY introOverlayStateChanged)
     // The PV-preview hold leaves the overlay transparent around the card so the
@@ -185,6 +186,7 @@ public:
     void setBackgroundBrightnessOuter(double brightness);
     void setBackgroundBrightnessInner(double brightness);
     double layoutSquareScale() const { return frameState_.render.layoutSquareScale; }
+    bool outlineHasSensorLabels() const { return frameState_.assets.outlineHasSensorLabels; }
     void setLayoutSquareScale(double scale);
     void setFireworkBrightness(double brightness);
     void setFireworkStyle(PreviewFireworkStyle style);
@@ -277,6 +279,7 @@ public:
 
 signals:
     void layoutSquareScaleChanged();
+    void outlineHasSensorLabelsChanged();
     void frameStateChanged();
     void hudMetricsChanged();
     void framePresented();

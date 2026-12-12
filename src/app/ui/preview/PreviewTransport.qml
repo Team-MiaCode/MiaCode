@@ -14,6 +14,7 @@ Item {
     property bool exportPageActive: false
     property bool detached: false
     property bool allowDetach: true
+    property bool compact: false
     property bool topEdgeHighlighted: false
     // Mirrors the control row when the preview sits left of the editor: the
     // frequent stop/play pair then moves to the editor-adjacent edge, next to
@@ -30,8 +31,8 @@ Item {
 
 
     readonly property real progressTopInset: 3
-    readonly property real controlsBottomInset: 5
-    readonly property real interactionGap: Theme.panelPadding
+    readonly property real controlsBottomInset: compact ? 2 : 5
+    readonly property real interactionGap: compact ? 1 : Theme.panelPadding
     implicitHeight: progressTopInset + progress.height + interactionGap
                     + transportRow.implicitHeight + controlsBottomInset
 

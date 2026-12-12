@@ -2135,10 +2135,14 @@ void PreviewRuntime::refreshAssetStateFromRepository()
     if (assets_ == nullptr) {
         return;
     }
+    const bool hadLabels = outlineHasSensorLabels();
     frameState_.assets = assets_->assetState();
     frameState_.skin = assets_->skinAssets();
     frameState_.judgeOverlay = assets_->judgeOverlayAssets();
     frameState_.judgeEffect = assets_->judgeEffectAssets();
+    if (hadLabels != outlineHasSensorLabels()) {
+        emit outlineHasSensorLabelsChanged();
+    }
 }
 
 void PreviewRuntime::armFireworkPsoWarmupIfReady()

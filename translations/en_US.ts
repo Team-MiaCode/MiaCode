@@ -4097,6 +4097,58 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Inspector</source>
         <translation>Inspector</translation>
     </message>
+    <message id="visual.selection_count">
+        <source>Selected: %1</source>
+        <translation>Selected: %1</translation>
+    </message>
+    <message id="visual.paste_preview">
+        <source>Paste preview</source>
+        <translation>Paste preview</translation>
+    </message>
+    <message id="visual.paste_hint">
+        <source>↑↓ Move · Click or Enter to paste · Esc Cancel</source>
+        <translation>↑↓ Move · Click or Enter to paste · Esc Cancel</translation>
+    </message>
+    <message id="visual.box_hint">
+        <source>Drag across notes to select</source>
+        <translation>Drag across notes to select</translation>
+    </message>
+    <message id="visual.quick_box_hint">
+        <source>Shift + drag to select</source>
+        <translation>Shift + drag to select</translation>
+    </message>
+    <message id="visual.finish_hold">
+        <source>Choose a Hold end · Esc to cancel</source>
+        <translation>Choose a Hold end · Esc to cancel</translation>
+    </message>
+    <message id="visual.finish_slide">
+        <source>Choose a Slide end · Esc to cancel</source>
+        <translation>Choose a Slide end · Esc to cancel</translation>
+    </message>
+    <message id="visual.select_endpoint">
+        <source>Start on key %1</source>
+        <translation>Start on key %1</translation>
+    </message>
+    <message id="visual.drag_tempo">
+        <source>Drag to pan · Double-click BPM to edit</source>
+        <translation>Drag to pan · Double-click BPM to edit</translation>
+    </message>
+    <message id="visual.touch_hint">
+        <source>Click a sensor on the disc to place a note</source>
+        <translation>Click a sensor on the disc to place a note</translation>
+    </message>
+    <message id="visual.place_tap">
+        <source>Click the grid or the disc to place a note</source>
+        <translation>Click the grid or the disc to place a note</translation>
+    </message>
+    <message id="visual.place_hold">
+        <source>Drag along a lane, or click the start and end</source>
+        <translation>Drag along a lane, or click the start and end</translation>
+    </message>
+    <message id="visual.place_slide">
+        <source>Drag between keys on the grid or disc</source>
+        <translation>Drag between keys on the grid or disc</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

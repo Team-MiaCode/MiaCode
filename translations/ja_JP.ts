@@ -4097,6 +4097,58 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Inspector</source>
         <translation>インスペクター</translation>
     </message>
+    <message id="visual.selection_count">
+        <source>Selected: %1</source>
+        <translation>%1 件を選択中</translation>
+    </message>
+    <message id="visual.paste_preview">
+        <source>Paste preview</source>
+        <translation>貼り付けプレビュー</translation>
+    </message>
+    <message id="visual.paste_hint">
+        <source>↑↓ Move · Click or Enter to paste · Esc Cancel</source>
+        <translation>↑↓ 移動 · クリック / Enter 確定 · Esc 取消</translation>
+    </message>
+    <message id="visual.box_hint">
+        <source>Drag across notes to select</source>
+        <translation>ドラッグしてノーツを選択</translation>
+    </message>
+    <message id="visual.quick_box_hint">
+        <source>Shift + drag to select</source>
+        <translation>Shift ＋ ドラッグで範囲選択</translation>
+    </message>
+    <message id="visual.finish_hold">
+        <source>Choose a Hold end · Esc to cancel</source>
+        <translation>ホールドの終点を選択 · Esc で取消</translation>
+    </message>
+    <message id="visual.finish_slide">
+        <source>Choose a Slide end · Esc to cancel</source>
+        <translation>スライドの終点を選択 · Esc で取消</translation>
+    </message>
+    <message id="visual.select_endpoint">
+        <source>Start on key %1</source>
+        <translation>始点はキー %1</translation>
+    </message>
+    <message id="visual.drag_tempo">
+        <source>Drag to pan · Double-click BPM to edit</source>
+        <translation>ドラッグで移動 · BPM をダブルクリックして編集</translation>
+    </message>
+    <message id="visual.touch_hint">
+        <source>Click a sensor on the disc to place a note</source>
+        <translation>右の円盤のセンサーをクリックして配置</translation>
+    </message>
+    <message id="visual.place_tap">
+        <source>Click the grid or the disc to place a note</source>
+        <translation>レーンか円盤をクリックして配置</translation>
+    </message>
+    <message id="visual.place_hold">
+        <source>Drag along a lane, or click the start and end</source>
+        <translation>レーンでドラッグ、または始点と終点をクリック</translation>
+    </message>
+    <message id="visual.place_slide">
+        <source>Drag between keys on the grid or disc</source>
+        <translation>レーンか円盤で始点から終点までドラッグ</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>
