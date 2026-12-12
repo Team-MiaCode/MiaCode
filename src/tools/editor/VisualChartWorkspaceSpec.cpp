@@ -1110,6 +1110,64 @@ private slots:
         QTRY_COMPARE(document.chartText(), sourceText);
     }
 
+    void dragSensorUsesGrabbedNote_data()
+    {
+        QTest::addColumn<QString>("tool");
+        QTest::addColumn<QString>("pad");
+        QTest::addColumn<QString>("suffix");
+        QTest::newRow("Tap over Touch") << QString("tap") << QString("B1") << QString("f");
+        QTest::newRow("Slide over Touch Hold") << QString("slide") << QString("A1") << QString("hf[4:1]");
+        QTest::newRow("Hold over center") << QString("hold") << QString("C") << QString("h[4:1]");
+        QTest::newRow("Touch with other defaults") << QString("touch") << QString("E8") << QString("hf[4:1]");
+    }
+
+    void dragSensorUsesGrabbedNote()
+    {
+        QFETCH(QString, tool);
+        QFETCH(QString, pad);
+        QFETCH(QString, suffix);
+        const QString prefix = "(120){4}";
+        const QString original = prefix + pad + suffix + ",";
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == original);
+        controller.setTool("touch");
+        const bool firework = suffix.contains('f');
+        if (controller.defaultFirework() == firework) controller.toggleModifier("f");
+        controller.setTool(tool);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        window->resize(420, 420);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto field = controller.playfield({420, 420}, 1);
+        const auto from = controller.targetCenter(field, 9, pad).toPoint();
+        const auto to = controller.targetCenter(field, 9, "B6").toPoint();
+        auto* tag = findItem(disc.get(), "visualSensorFirework");
+        auto* code = findItem(disc.get(), "visualSensorCode");
+        auto* guide = findItem(disc.get(), "visualMoveGuide");
+        QVERIFY(tag && code && guide && !guide->isVisible());
+        const auto revision = document.documentRevision();
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(window.get(), to);
+        const auto shown = code->isVisible() ? code->property("text").toString() : QString();
+        const auto hasFlag = tag->isVisible();
+        QVERIFY(guide->isVisible());
+        QCOMPARE(disc->property("moveSensor").toString(), "B6");
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, to);
+        QVERIFY(!guide->isVisible());
+        QCOMPARE(controller.placementStartKey(), 0);
+        QCOMPARE(controller.tool(), tool);
+        QCOMPARE(document.chartText(), prefix + "B6" + suffix + ",");
+        QCOMPARE(shown, "B6");
+        QCOMPARE(hasFlag, firework);
+        QCOMPARE(disc->property("touchTool").toBool(), tool == "touch");
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
     void pointerEditOwnsShortcuts_data()
     {
         QTest::addColumn<bool>("onDisc");
@@ -1155,10 +1213,14 @@ private slots:
         QTest::mousePress(window.get(), Qt::LeftButton, {}, target(1));
         QTest::mouseMove(window.get(), target(6));
         QCOMPARE(controller.dragKey(), 6);
+        auto* guide = findItem(disc.get(), "visualMoveGuide");
+        QVERIFY(guide && guide->isVisible());
+        QCOMPARE(area->property("statusName").toString(), QString("Tap 1 → 6"));
         if (history) {
             QTest::keySequence(window.get(), QKeySequence::Undo);
             QCOMPARE(undo.count(), 0);
             QCOMPARE(controller.dragKey(), 0);
+            QVERIFY(!guide->isVisible());
             QTest::mouseRelease(window.get(), Qt::LeftButton, {}, target(6));
             QCOMPARE(document.documentRevision(), revision);
             QCOMPARE(document.chartText(), edited);

@@ -165,6 +165,11 @@ FocusScope {
         if (Number.isFinite(tracks.placementSecond))
             return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
+        if (selected && !controller.slideStrokeStart) {
+            const to = selected.touchPad ? root.Window.window?.activeFocusItem?.moveSensor
+                : !selected.slideShape ? controller.dragKey : 0
+            if (to) return noteName(selected.kind) + " " + (selected.sensorId || selected.key) + " → " + to
+        }
         const note = inspectedNote
         if (note) {
             const address = note.sensorId || (note.slideShape

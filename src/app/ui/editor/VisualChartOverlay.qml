@@ -77,9 +77,20 @@ Item {
         }
     }
 
-    readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
+    // While dragging, use the grabbed note's domain and artwork. The tool
+    // and its placement defaults are for the *next* note only.
+    readonly property var movingHead: {
+        if (pointer.pressed && pointer.moved && !pointer.cancelled && pointer.sensorGesture
+                && (pointer.pressedButtons & Qt.LeftButton) && pointer.downNote >= 0)
+            return slotNotes.find(n => n.noteId === pointer.downNote && n.editable && n.touchPad)
+        if (controller?.dragKey > 0 && !controller.slideStrokeStart)
+            return slotNotes.find(n => n.noteId === controller.selectedNote && !n.slideShape && !n.touchPad)
+        return null
+    }
+    readonly property bool touchTool: movingHead ? !!movingHead.touchPad : (controller?.tool.startsWith("touch") ?? false)
     readonly property string hoverPad: touchTool && pointing && !boxTool && !lockedPlacement
         ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
+    readonly property string moveSensor: movingHead?.touchPad && hoverPad !== movingHead.touchPad ? hoverPad : ""
     function occupiedPad(pad) {
         return slotNotes.some(n => {
             const id = n.sensorId || n.touchPad || ""
@@ -271,8 +282,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: sensorName.height - 6
                 height: width
-                source: sensorName.visible && visible ? "image://noteicon/" + root.controller.tool
-                    + (root.slotNotes.length ? "_each" : "") + "?skin=" + root.iconSkinRevision : ""
+                source: sensorName.visible && visible ? "image://noteicon/"
+                    + (root.movingHead?.icon || (root.controller.tool + (root.slotNotes.length ? "_each" : "")))
+                    + "?skin=" + root.iconSkinRevision : ""
                 fillMode: Image.PreserveAspectFit
                 mipmap: true
             }
@@ -287,7 +299,7 @@ Item {
         }
         FireworkTag {
             objectName: "visualSensorFirework"
-            visible: !!root.controller?.defaultFirework
+            visible: root.movingHead?.firework ?? !!root.controller?.defaultFirework
         }
     }
 
@@ -522,6 +534,37 @@ Item {
             + (controller.defaultEx ? "_ex" : "")
         const sprite = controller.tool === "slide" ? (flags ? "star" : "slide") : controller.tool
         return "image://noteicon/" + sprite + flags + "?skin=" + iconSkinRevision
+    }
+
+    // A dotted guide stops short of the badges and cannot be confused with a slide.
+    Item {
+        id: moveGuide
+        objectName: "visualMoveGuide"
+        readonly property point start: root.noteCenter(root.movingHead)
+        readonly property point end: !root.movingHead ? start : root.moveSensor
+            ? root.center(9, root.moveSensor) : !root.touchTool ? root.center(root.controller.dragKey, "") : start
+        readonly property real inset: root.badgeSize * 0.76
+        readonly property real span: Math.hypot(end.x - start.x, end.y - start.y) - 2 * inset
+        visible: span > 9
+        x: start.x
+        y: start.y
+        transformOrigin: Item.TopLeft
+        rotation: Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI
+        Repeater {
+            id: dashes
+            model: moveGuide.visible ? Math.min(44, Math.ceil(moveGuide.span / 10)) : 0
+            delegate: Rectangle {
+                required property int index
+                readonly property real step: moveGuide.span / Math.max(1, dashes.count)
+                x: moveGuide.inset + (index + 0.5) * step - width / 2
+                y: -height / 2
+                width: Math.max(3, 0.55 * step)
+                height: 3
+                radius: 1.5
+                color: root.accent
+                opacity: 0.52 + 0.48 * (index + 1) / Math.max(1, dashes.count)
+            }
+        }
     }
 
     // Passive 1..8 ring key indicators: hide cleanly when an active slide anchor or note badge sits on that key
@@ -861,7 +904,7 @@ Item {
             if (mouse.button === Qt.LeftButton || downNote >= 0) {
                 const pad = sensorGesture ? root.controller.sensorAt(root.field, down) : ""
                 const key = root.controller.ringKey(root.field, down)
-                slideGesture = mouse.button === Qt.LeftButton && root.controller.tool === "slide" && key > 0
+                slideGesture = mouse.button === Qt.LeftButton && !sensorGesture && root.controller.tool === "slide" && key > 0
                 if (slideGesture) root.controller.beginSlideStroke(key, downNote)
                 else root.controller.press(downNote, sensorGesture ? (pad ? 9 : 0) : key, pad)
             }
