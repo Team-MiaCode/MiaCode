@@ -102,6 +102,7 @@ FocusScope {
         }
     }
     readonly property string statusName: {
+        if (tracks.draggingBox) return qsTrId("visual.box_tool")
         if (pasting) return qsTrId("visual.paste_preview")
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
         if (selected) {
@@ -115,6 +116,7 @@ FocusScope {
     }
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
+        if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
         if (pasting) return pastePositionText
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
         if (selected) return formatPosition(controller.positionAt(selected.second))
@@ -125,7 +127,8 @@ FocusScope {
     readonly property bool visualChartCanvas: true
     readonly property var position: {
         const epoch = controller?.mapEpoch
-        return controller?.mapReady ? controller.positionAt(controller.playheadSecond) : null
+        return controller?.mapReady ? controller.positionAt(tracks.draggingBox
+            ? Math.max(controller.firstSeconds, tracks.boxTargetSecond) : controller.playheadSecond) : null
     }
     function formatMetric(value, decimals = 2) {
         if (typeof value !== "number" || !Number.isFinite(value)) return ""
@@ -233,7 +236,7 @@ FocusScope {
         e.accepted = true
         const repeatable = action === "step_up" || action === "step_down"
         if (e.isAutoRepeat && !repeatable) return
-        if (action === "ignore") return
+        if (action === "ignore" || tracks.boxGesture) return
         if (action === "shortcuts") showShortcuts()
         else if (action === "cancel") controller.cancelPlacement()
         else if (action === "deselect") clearSelection()

@@ -4110,8 +4110,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>↑↓ 微调 · 单击或 Enter 粘贴 · Esc 取消</translation>
     </message>
     <message id="visual.box_hint">
-        <source>Drag across notes to select</source>
-        <translation>拖动框选音符</translation>
+        <source>Drag to select · Scroll to extend</source>
+        <translation>拖动框选，滚轮延伸选区</translation>
     </message>
     <message id="visual.quick_box_hint">
         <source>Shift + drag to select</source>

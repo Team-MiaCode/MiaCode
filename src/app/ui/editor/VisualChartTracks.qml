@@ -986,12 +986,23 @@ Item {
             }
         }
     }
-    function notesInBox(p) {
+    readonly property bool boxGesture: pointer.boxing
+    readonly property bool draggingBox: pointer.boxing && pointer.boxMoved
+    readonly property real boxTargetSecond: pointer.secondAt(pointer.boxEnd.y)
+    function notesInBox(p, complete = false) {
         const ids = []
-        for (const m of root.markers) {
-            const y = root.yAt(m.note.second)
-            if (m.x < Math.min(pointer.down.x, p.x) || m.x > Math.max(pointer.down.x, p.x)
-                || y < Math.min(pointer.down.y, p.y) || y > Math.max(pointer.down.y, p.y)) continue
+        const start = pointer.boxStartSecond
+        const end = pointer.secondAt(p.y)
+        const first = Math.min(start, end) - 1e-7
+        const last = Math.max(start, end) + 1e-7
+        const left = Math.min(pointer.down.x, p.x)
+        const right = Math.max(pointer.down.x, p.x)
+        // Highlight visible heads only while dragging. Materialize any rows
+        // that have left the viewport once, on release.
+        const heads = complete && (first < startSecond || last > endSecond)
+            ? noteMarkers(controller.visibleRows(first, last)) : markers
+        for (const m of heads) {
+            if (m.x < left || m.x > right || m.note.second < first || m.note.second > last) continue
             for (const note of m.members ?? [m.note]) if (note.editable) ids.push(note.noteId)
         }
         return ids
@@ -999,13 +1010,28 @@ Item {
     readonly property var highlightedIds: new Set(pointer.boxing ? notesInBox(pointer.boxEnd)
         : pastePending ? [] : (controller?.boxNotes ?? []))
     Rectangle {
-        visible: pointer.boxing
-        x: Math.min(pointer.down.x, pointer.boxEnd.x)
-        y: Math.min(pointer.down.y, pointer.boxEnd.y)
-        width: Math.abs(pointer.down.x - pointer.boxEnd.x)
-        height: Math.abs(pointer.down.y - pointer.boxEnd.y)
-        border.color: root.accent
-        color: "#2851c8bb"
+        id: marquee
+        objectName: "visualBoxRectangle"
+        visible: root.draggingBox
+        readonly property real startY: root.yAt(pointer.boxStartSecond)
+        x: Math.max(root.gutter, Math.min(pointer.down.x, pointer.boxEnd.x))
+        y: Math.max(root.header, Math.min(startY, pointer.boxEnd.y))
+        width: Math.max(0, Math.min(root.width, Math.max(pointer.down.x, pointer.boxEnd.x)) - x)
+        height: Math.max(0, Math.min(root.height, Math.max(startY, pointer.boxEnd.y)) - y)
+        border.color: "#81ead5"
+        border.width: 1
+        color: "#295fe1c4"
+        radius: 3
+        Rectangle {
+            visible: marquee.width > 2 && marquee.height > 2
+            width: 7
+            height: 7
+            radius: 2
+            x: (pointer.boxEnd.x > pointer.down.x ? parent.width : 0) - width / 2
+            y: (pointer.boxEnd.y > marquee.startY ? parent.height : 0) - height / 2
+            color: "#cbfff3"
+            border.color: "#28584c"
+        }
     }
     MouseArea {
         id: pointer
@@ -1021,6 +1047,41 @@ Item {
         property bool boxing: false
         property int boxEpoch: -1
         property point boxEnd
+        property bool boxMoved: false
+        property real boxStartSecond: 0
+        property real boxPan: NaN
+        readonly property real boxLimit: Math.max(root.controller?.contentEndSecond ?? 0, root.cursor,
+            Number.isFinite(boxPan) ? boxPan : 0)
+        function secondAt(y) {
+            return root.anchor + (root.lockY - Math.max(root.header, Math.min(root.height, y))) / root.pixelsPerSecond
+        }
+        function panBox(distance) {
+            if (!distance) return
+            boxMoved = true
+            const next = Math.max(Math.min(0, root.controller.firstSeconds),
+                Math.min(boxLimit, root.anchor + distance / root.pixelsPerSecond))
+            if (root.anchor !== next) root.pannedSecond = next
+        }
+        function cancelBox() {
+            if (!boxing) return
+            boxing = false
+            if (boxEpoch === root.controller?.mapEpoch && !root.controller?.playbackReadOnly)
+                root.pannedSecond = boxPan
+        }
+        readonly property real edgeSpeed: {
+            if (!root.draggingBox || !pressed || !root.visible || !root.activeFocus || !root.controller?.mapReady
+                    || root.controller.playbackReadOnly || boxEpoch !== root.controller.mapEpoch) return 0
+            const margin = Math.max(20, Math.min(42, (height - root.header) * 0.08))
+            const top = (root.header + margin - boxEnd.y) / margin
+            const bottom = (boxEnd.y - height + margin) / margin
+            if (top > 0 && root.anchor < boxLimit) return Math.min(1, top)
+            if (bottom > 0 && root.anchor > Math.min(0, root.controller.firstSeconds)) return -Math.min(1, bottom)
+            return 0
+        }
+        FrameAnimation {
+            running: pointer.edgeSpeed !== 0
+            onTriggered: pointer.panBox(pointer.edgeSpeed * (pointer.height - root.header) * Math.min(frameTime, 0.05))
+        }
         function pressExisting(hit) {
             const note = hit.note
             root.controller.pressSlot(hit.row.slotId, note.noteId, note.touchPad ? 9 : note.key)
@@ -1030,7 +1091,7 @@ Item {
         function finishBox(p) {
             boxing = false
             if (boxEpoch !== root.controller.mapEpoch || root.controller.playbackReadOnly) return
-            if (Math.hypot(down.x - p.x, down.y - p.y) <= root.dragThreshold) {
+            if (!boxMoved && Math.hypot(down.x - p.x, down.y - p.y) <= root.dragThreshold) {
                 const hit = root.hitAt(p.x, p.y) || root.tailAt(p.x, p.y) || root.bodyAt(p.x, p.y)
                 if (hit) {
                     if (hit.members) root.showTouches(hit, p.y, true)
@@ -1044,7 +1105,7 @@ Item {
                 if (target) root.controller.seekGrid(target.second)
                 return
             }
-            root.controller.selectBox(boxEpoch, root.notesInBox(p))
+            root.controller.selectBox(boxEpoch, root.notesInBox(p, true))
         }
         property int downId: -1
         property point down
@@ -1080,13 +1141,14 @@ Item {
                 root.updatePasteAt(pasteY)
             }
             const zoom = (event.modifiers & Qt.ControlModifier) !== 0
-            if (!zoom && (event.modifiers & Qt.ShiftModifier)) {
+            if (boxing || (!zoom && (event.modifiers & Qt.ShiftModifier))) {
                 wheelRemainder = 0
                 // Shift-wheel can arrive on the horizontal axis. Trackpads supply pixels directly.
                 const pixels = event.pixelDelta.y || event.pixelDelta.x
                 const angle = event.angleDelta.y || event.angleDelta.x
                 const distance = pixels || angle / 120 * (root.height - root.header) / 4
-                if (!pressed && distance) root.panTo(root.anchor + distance / root.pixelsPerSecond)
+                if (boxing) panBox(distance)
+                else if (!pressed && distance) root.panTo(root.anchor + distance / root.pixelsPerSecond)
                 event.accepted = true
                 return
             }
@@ -1103,6 +1165,7 @@ Item {
         }
         onPressed: mouse => {
             root.forceActiveFocus()
+            if (boxing && mouse.button === Qt.RightButton) { cancelBox(); return }
             downId = -1
             startingSlide = false
             secondPoint = null
@@ -1137,9 +1200,12 @@ Item {
                 return
             }
             if (mouse.button === Qt.LeftButton && (root.boxTool || (mouse.modifiers & Qt.ShiftModifier))) {
-                boxing = true
                 boxEpoch = root.controller.mapEpoch
+                boxStartSecond = secondAt(down.y)
+                boxPan = root.pannedSecond
+                boxMoved = false
                 boxEnd = down
+                boxing = true
                 root.closeTouches()
                 return
             }
@@ -1205,7 +1271,11 @@ Item {
                 root.updatePasteAt(pasteY)
                 return
             }
-            if (boxing) { boxEnd = Qt.point(mouse.x, mouse.y); return }
+            if (boxing) {
+                boxEnd = Qt.point(mouse.x, mouse.y)
+                if (Math.hypot(mouse.x - down.x, mouse.y - down.y) > root.dragThreshold) boxMoved = true
+                return
+            }
             if (startingSlide) {
                 dragged = dragged || Math.hypot(mouse.x - down.x, mouse.y - down.y) > root.dragThreshold
                 return
@@ -1226,7 +1296,11 @@ Item {
                 root.controller.move(root.laneAt(mouse.x))
         }
         onReleased: mouse => {
-            if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
+            if (boxing) {
+                if (mouse.button === Qt.LeftButton) finishBox(Qt.point(mouse.x, mouse.y))
+                else cancelBox()
+                return
+            }
             const distance = Math.hypot(mouse.x - down.x, mouse.y - down.y)
             if (pasteClick) {
                 pasteClick = false
@@ -1277,7 +1351,7 @@ Item {
             if (startingSlide) root.controller?.cancelPlacement()
             startingSlide = false
             secondPoint = null
-            boxing = false
+            cancelBox()
             root.controller?.cancelGesture()
             root.holding = false
         }
@@ -1338,11 +1412,13 @@ Item {
             if (root.controller.playbackReadOnly) {
                 root.closeTouches()
                 root.holding = false
+                pointer.cancelBox()
                 if (railPointer.pressedButtons & Qt.RightButton) railPointer.pressEpoch = -1
                 root.finishTempo(false)
             }
         }
         function onMapChanged() {
+            pointer.cancelBox()
             root.closeTouches()
             root.holding = false
             singleClick.stop()
@@ -1712,7 +1788,7 @@ Item {
     Rectangle {
         id: returnPill
         objectName: "visualReturnToPlayhead"
-        visible: root.pannedOffscreen && !root.pastePending && root.height > root.header + 64
+        visible: root.pannedOffscreen && !root.pastePending && !pointer.boxing && root.height > root.header + 64
         z: 8
         width: returnText.implicitWidth + 20
         height: 24

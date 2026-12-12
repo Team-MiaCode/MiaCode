@@ -4110,8 +4110,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>↑↓ Move · Click or Enter to paste · Esc Cancel</translation>
     </message>
     <message id="visual.box_hint">
-        <source>Drag across notes to select</source>
-        <translation>Drag across notes to select</translation>
+        <source>Drag to select · Scroll to extend</source>
+        <translation>Drag to select · Scroll to extend</translation>
     </message>
     <message id="visual.quick_box_hint">
         <source>Shift + drag to select</source>

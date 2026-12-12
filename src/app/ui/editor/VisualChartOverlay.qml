@@ -685,6 +685,7 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             cancelled = false
+            if (boxing && mouse.button === Qt.RightButton) { cancelPointer(); return }
             if (root.pasting || (mouse.button === Qt.RightButton && root.controller.placementStartKey > 0)) {
                 cancelPointer()
                 root.controller.cancelPlacement()
@@ -749,7 +750,11 @@ Item {
         }
         onReleased: mouse => {
             if (cancelled) return
-            if (boxing) { finishBox(Qt.point(mouse.x, mouse.y)); return }
+            if (boxing) {
+                if (mouse.button === Qt.LeftButton) finishBox(Qt.point(mouse.x, mouse.y))
+                else cancelPointer()
+                return
+            }
             if (segmentHit) { segmentHit = false; return }
             if (completingSlide) {
                 completingSlide = false
@@ -785,6 +790,8 @@ Item {
     function editKey(event) {
         if (controller?.playbackReadOnly) return ""
         if (event.key === Qt.Key_Escape && (pointer.pressed || controller?.placementStartKey || root.pasting)) return "cancel"
+        if (pointer.boxing && (event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)
+                || event.matches(StandardKey.Paste) || event.matches(StandardKey.SelectAll))) return "ignore"
         if (controller?.pastePending) return ""
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
@@ -807,7 +814,7 @@ Item {
         const op = editKey(event)
         if (!op) return
         event.accepted = true
-        if (event.isAutoRepeat) return
+        if (event.isAutoRepeat || (pointer.boxing && op !== "cancel")) return
         if (op === "cancel") {
             pointer.cancelPointer()
             controller.cancelPlacement()

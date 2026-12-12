@@ -22,6 +22,7 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(int mapEpoch READ mapEpoch NOTIFY mapChanged)
     Q_PROPERTY(double initialBpm READ initialBpm NOTIFY mapChanged)
     Q_PROPERTY(double firstSeconds READ firstSeconds NOTIFY mapChanged)
+    Q_PROPERTY(double contentEndSecond READ contentEndSecond NOTIFY mapChanged)
     Q_PROPERTY(QVariantList tempos READ tempos NOTIFY mapChanged)
     Q_PROPERTY(int division READ division WRITE setDivision NOTIFY divisionChanged)
     Q_PROPERTY(int slotId READ slotId NOTIFY slotChanged)
@@ -62,6 +63,7 @@ public:
     void setDivision(int value);
     double initialBpm() const { return mapReady() ? map_.sections.first().bpm : 120; }
     double firstSeconds() const { return mapReady() ? map_.sections.first().second : 0; }
+    double contentEndSecond() const { return latestEndSeconds_.isEmpty() ? firstSeconds() : latestEndSeconds_.last(); }
     QVariantList tempos() const;
     Q_INVOKABLE QVariantMap guideAt(double second, int division) const;
     Q_INVOKABLE QVariantMap positionAt(double second) const;

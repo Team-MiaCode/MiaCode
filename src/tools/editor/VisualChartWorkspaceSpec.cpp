@@ -25,7 +25,7 @@
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <QTest>
-#include <QtTest/qtestwheel.h>
+#include <QWheelEvent>
 #include <QQuickImageProvider>
 #include <algorithm>
 #include <cmath>
@@ -78,6 +78,18 @@ class VisualChartWorkspaceSpec final : public QObject
         if (image.isNull()) return {};
         return image.pixelColor(qFloor((x + 0.5) * image.width() / window.width()),
                                 qFloor((y + 0.5) * image.height() / window.height()));
+    }
+
+    // The offscreen QtTest wheel helper sends the local point through the
+    // native-pixel path, unlike mouseMove. Deliver logical coordinates to
+    // the window so clicks and wheel steps exercise the very same target.
+    static void wheelAt(QWindow* window, QPointF point, QPoint angle, QPoint pixels = {},
+                        Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QWheelEvent event(point, window->mapToGlobal(point), pixels, angle,
+                          QGuiApplication::mouseButtons(), modifiers, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &event);
+        QCoreApplication::processEvents();
     }
 
     static QRect visiblePixels(const QImage& image)
@@ -1024,6 +1036,149 @@ private slots:
         QTRY_COMPARE(document.chartText(), chart);
     }
 
+    void boxGestureProtectsPreviousSelection_data()
+    {
+        QTest::addColumn<bool>("onDisc");
+        QTest::newRow("on track") << false;
+        QTest::newRow("on disc") << true;
+    }
+
+    void boxGestureProtectsPreviousSelection()
+    {
+        QFETCH(bool, onDisc);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1060}, {"height", 600}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 380}, {"height", 380}});
+        auto window = createWindow();
+        QVERIFY(area && disc && window);
+        window->resize(1060, 600);
+        area->setParentItem(window->contentItem());
+        disc->setParentItem(area.get());
+        disc->setX(680);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        controller.setBoxSelectionMode(true);
+        controller.selectBox(controller.mapEpoch(), {1});
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        auto* selection = onDisc ? findItem(disc.get(), "visualDiscSelection")
+                                 : findItem(tracks, "visualBoxRectangle");
+        QVERIFY(selection);
+        const auto oldText = document.chartText();
+        const auto revision = document.documentRevision();
+        const auto field = controller.playfield({380, 380}, 1);
+        const auto to = onDisc ? disc->mapToScene(controller.targetCenter(field, 1, {})).toPoint()
+                               : tracks->mapToScene(QPointF(laneX(tracks, 1), tracks->property("lockY").toDouble())).toPoint();
+        const auto from = to + QPoint(26, 29);
+        const auto begin = [&] {
+            QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+            QTest::mouseMove(window.get(), to);
+        };
+        begin();
+        QVERIFY(selection->isVisible());
+        QTest::keyClick(window.get(), Qt::Key_Delete);
+        QTest::keySequence(window.get(), QKeySequence::Cut);
+        QTest::keySequence(window.get(), QKeySequence::SelectAll);
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, to);
+        QVERIFY(!selection->isVisible());
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, to);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(controller.boxNotes(), QList<int>{1});
+        begin();
+        QVERIFY(selection->isVisible());
+        workspace.setPlaybackReadOnly(true);
+        QTRY_VERIFY(!selection->isVisible());
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, to);
+        workspace.setPlaybackReadOnly(false);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), oldText);
+    }
+
+    void boxFollowsChartWhilePanningAndCancelsCleanly()
+    {
+        const auto original = QStringLiteral("(120){4}") + QStringLiteral("1/8,").repeated(25);
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() >= 25);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 740}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 740);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* rect = findItem(area.get(), "visualBoxRectangle");
+        QVERIFY(tracks && rect);
+        const auto first = controller.playheadSecond();
+        const auto revision = document.documentRevision();
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        const auto anchor = [&] { return tracks->property("anchor").toDouble(); };
+        const auto point = [&](int lane, int dx, double y) {
+            return tracks->mapToScene(QPointF(laneX(tracks, lane) + dx, y)).toPoint();
+        };
+        const auto head = tracks->property("header").toReal();
+        const auto base = tracks->property("lockY").toReal();
+        const auto pps = tracks->property("pixelsPerSecond").toReal();
+        const auto from = point(1, -8, base + 5);
+        const auto to = point(2, 4, base - pps * 0.5);
+        const auto edge = point(2, 4, head + 2);
+
+        // A temporary selection can extend past the original viewport.
+        QTest::mousePress(window.get(), Qt::LeftButton, Qt::ShiftModifier, from);
+        QTest::mouseMove(window.get(), to);
+        QVERIFY(rect->isVisible());
+        wheelAt(window.get(), to, {0, 480});
+        QVERIFY(anchor() > first + (tracks->height() - base) / pps);
+        const auto end = anchor() + (base - tracks->mapFromScene(to).y()) / pps;
+        QList<int> expected;
+        for (int i = 0; i < 25 && first + i / 2.0 <= end + 1e-7; ++i)
+            expected << 2 * i;
+        QVERIFY(expected.size() > 4);
+        QVERIFY(rect->y() >= head && rect->y() + rect->height() <= tracks->height() + 1);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, Qt::ShiftModifier, to);
+        QCOMPARE(controller.boxNotes(), expected);
+        QCOMPARE(controller.playheadSecond(), first);
+        QVERIFY(!controller.boxSelectionMode());
+        QVERIFY(seeks.isEmpty());
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::keySequence(window.get(), QKeySequence::Cut);
+        QTRY_COMPARE(document.documentRevision(), revision + 1);
+        QCOMPARE(document.chartText().count(QStringLiteral("1/8,")), 25 - expected.size());
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
+        controller.selectBox(controller.mapEpoch(), {1});
+        controller.setBoxSelectionMode(true);
+        tracks->setProperty("pannedSecond", 2.0);
+        const auto restored = document.documentRevision();
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(window.get(), edge);
+        QTRY_VERIFY_WITH_TIMEOUT(anchor() > 2.12, 2500);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, edge);
+        QVERIFY(!rect->isVisible());
+        QCOMPARE(anchor(), 2.0);
+        QCOMPARE(controller.boxNotes(), QList<int>{1});
+        QCOMPARE(document.documentRevision(), restored);
+
+        // Reverse drag must include rows that have scrolled above the view.
+        tracks->setProperty("pannedSecond", 10.0);
+        const auto revFrom = point(8, 6, base - 3);
+        const auto revTo = point(7, -4, base + 3);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, revFrom);
+        QTest::mouseMove(window.get(), revTo);
+        wheelAt(window.get(), revTo, {0, -2400});
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, revTo);
+        QCOMPARE(anchor(), 0.0);
+        expected.clear();
+        for (int i = 0; i < 25 && first + i / 2.0 <= 10.0; ++i)
+            expected << 2 * i + 1;
+        QCOMPARE(controller.boxNotes(), expected);
+        QCOMPARE(document.documentRevision(), restored);
+    }
+
     void boxClipboardAndHistory()
     {
         const QString original = "(120){8}1/8,2h[8:1]/C,6,";
@@ -1277,7 +1432,7 @@ private slots:
         QCOMPARE(timeAt(1), 1.875);
         QCOMPARE(notesIn(0).last().toMap()["endSecond"].toDouble(), 2.0);
         QCOMPARE(notesIn(1).last().toMap()["traceSecond"].toDouble(), 2.125);
-        QTest::wheelEvent(window.get(), point, {0, 120});
+        wheelAt(window.get(), point, {0, 120});
         QTRY_COMPARE(timeAt(0), 2.0);
         QCOMPARE(timeAt(1), 2.125);
         QCOMPARE(edits.size(), 0);
@@ -1618,14 +1773,14 @@ private slots:
         QCOMPARE(controller.playheadSecond(), 1.25);
 
         workspace.setPlaybackReadOnly(true);
-        QTest::wheelEvent(window.get(), tap, {0, 120});
+        wheelAt(window.get(), tap, {0, 120});
         QCOMPARE(pause.size(), 2);
         QVERIFY(!workspace.playbackReadOnly());
         QCOMPARE(controller.playheadSecond(), 1.75);
-        QTest::wheelEvent(window.get(), tap, {0, 120}, {}, Qt::ShiftModifier);
+        wheelAt(window.get(), tap, {0, 120}, {}, Qt::ShiftModifier);
         QCOMPARE(pause.size(), 3);
         QVERIFY(tracks->property("anchor").toDouble() > controller.playheadSecond());
-        QTest::wheelEvent(window.get(), tap, {0, 120}, {}, Qt::ControlModifier);
+        wheelAt(window.get(), tap, {0, 120}, {}, Qt::ControlModifier);
         QCOMPARE(pause.size(), 4);
         QVERIFY(area->property("zoom").toDouble() > 1.0);
 
@@ -1951,7 +2106,7 @@ private slots:
         start();
         QTest::mouseMove(&window, head - QPoint(0, 60));
         QTRY_VERIFY(strip->property("headY").toReal() - strip->property("tailY").toReal() > 58);
-        QTest::wheelEvent(&window, head, {0, 12 * 120});
+        wheelAt(&window, head, {0, 12 * 120});
         QCOMPARE(controller.playheadSecond(), 2.75);
         QCOMPARE(controller.placementStartSecond(), 1.25);
         QCOMPARE(document.chartText(), original);
@@ -2079,7 +2234,7 @@ private slots:
         QTest::mousePress(&window, Qt::LeftButton, {}, head);
         if (!drag) {
             QTest::mouseRelease(&window, Qt::LeftButton, {}, head);
-            QTest::wheelEvent(&window, head, {0, 240});
+            wheelAt(&window, head, {0, 240});
             QCOMPARE(controller.playheadSecond(), 1.5);
         }
         QVERIFY(anchor->isVisible());
@@ -2483,7 +2638,7 @@ private slots:
         const QPointF buttonPosition = add->mapToScene({});
         QVERIFY(buttonPosition.y() >= path->mapToScene({0, path->height()}).y());
         QCOMPARE(buttonPosition.y(), trim->mapToScene({}).y());
-        QTest::wheelEvent(window.get(), first->mapToScene({8, 8}), {0, -120});
+        wheelAt(window.get(), first->mapToScene({8, 8}), {0, -120});
         QTRY_VERIFY(path->property("contentX").toReal() > 0);
         QCOMPARE(add->mapToScene({}), buttonPosition);
         controller.selectSegment(7);
@@ -2753,28 +2908,28 @@ private slots:
         const QPoint onTracks = tracks->mapToScene(tracks->boundingRect().center()).toPoint();
         const auto revision = document.documentRevision();
         const double step = 2.0 / division;
-        QTest::wheelEvent(&window, onTracks, {0, 60});
+        wheelAt(&window, onTracks, {0, 60});
         QCOMPARE(controller.playheadSecond(), 1.25);
-        QTest::wheelEvent(&window, onTracks, {0, 60});
+        wheelAt(&window, onTracks, {0, 60});
         QCOMPARE(controller.playheadSecond(), 1.25 + step);
         QCOMPARE(controller.slotId(), division == 4 ? 1 : -1);
         QVERIFY(timeline.subdivisionGuides(1.25, 2.0, division).contains(controller.playheadSecond()));
         QCOMPARE(document.documentRevision(), revision);
-        QTest::wheelEvent(&window, onTracks, {0, -120});
+        wheelAt(&window, onTracks, {0, -120});
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(controller.slotId(), 0);
-        QTest::wheelEvent(&window, onTracks, {0, 120});
+        wheelAt(&window, onTracks, {0, 120});
         QCOMPARE(controller.playheadSecond(), 1.25 + step);
-        if (division > 4) QTest::wheelEvent(&window, onTracks, {0, (division / 4 - 1) * 120});
+        if (division > 4) wheelAt(&window, onTracks, {0, (division / 4 - 1) * 120});
         QCOMPARE(controller.playheadSecond(), 1.75);
         QCOMPARE(controller.slotId(), 1);
-        QTest::wheelEvent(&window, onTracks, {0, -120 * (division / 4 + 1)});
+        wheelAt(&window, onTracks, {0, -120 * (division / 4 + 1)});
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(zoom->property("to").toDouble(), 500.0);
-        QTest::wheelEvent(&window, onTracks, {0, 120 * 60}, {}, Qt::ControlModifier);
+        wheelAt(&window, onTracks, {0, 120 * 60}, {}, Qt::ControlModifier);
         QCOMPARE(area->property("zoom").toDouble(), 5.0);
         QCOMPARE(zoom->property("value").toDouble(), 500.0);
-        QTest::wheelEvent(&window, onTracks, {0, -120 * 60}, {}, Qt::ControlModifier);
+        wheelAt(&window, onTracks, {0, -120 * 60}, {}, Qt::ControlModifier);
         QCOMPARE(area->property("zoom").toDouble(), 0.5);
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(document.documentRevision(), revision);
@@ -2896,21 +3051,21 @@ private slots:
         const auto revision = document.documentRevision();
         QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
         const auto anchor = [&] { return tracks->property("anchor").toDouble(); };
-        QTest::wheelEvent(window.get(), pos, {0, 60});
-        QTest::wheelEvent(window.get(), pos, {0, 120}, {}, Qt::ShiftModifier);
+        wheelAt(window.get(), pos, {0, 60});
+        wheelAt(window.get(), pos, {0, 120}, {}, Qt::ShiftModifier);
         QCOMPARE(anchor(), 2.25);
-        QTest::wheelEvent(window.get(), pos, {}, {-25, 0}, Qt::ShiftModifier);
+        wheelAt(window.get(), pos, {}, {-25, 0}, Qt::ShiftModifier);
         QCOMPARE(anchor(), 2.0);
-        QTest::wheelEvent(window.get(), pos, {1200, 0}, {}, Qt::ShiftModifier);
+        wheelAt(window.get(), pos, {1200, 0}, {}, Qt::ShiftModifier);
         QCOMPARE(anchor(), 6.0);
-        QTest::wheelEvent(window.get(), pos, {0, -1200}, {}, Qt::ShiftModifier);
+        wheelAt(window.get(), pos, {0, -1200}, {}, Qt::ShiftModifier);
         QCOMPARE(anchor(), 0.0);
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(controller.selectedNote(), 0);
         QCOMPARE(seeks.size(), 0);
-        QTest::wheelEvent(window.get(), pos, {0, 60});
+        wheelAt(window.get(), pos, {0, 60});
         QCOMPARE(seeks.size(), 0);
-        QTest::wheelEvent(window.get(), pos, {0, 60});
+        wheelAt(window.get(), pos, {0, 60});
         QCOMPARE(anchor(), 1.75);
         QCOMPARE(controller.playheadSecond(), anchor());
         QCOMPARE(seeks.size(), 1);
