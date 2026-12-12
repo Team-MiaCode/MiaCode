@@ -9,10 +9,13 @@ Item {
     required property var controller
     required property real layoutScale
     property real renderScale: 1
+    // The standalone overlay also runs without the application's skin provider.
+    property var iconSkinRevision: null
+    visible: !controller?.playbackReadOnly
     property bool outlineHasSensorLabels: false
     property string slideShapePreview: ""
     readonly property rect field: controller?.playfield(Qt.size(width, height), layoutScale) ?? Qt.rect(0, 0, 0, 0)
-    readonly property var slotNotes: controller?.notes ?? []
+    readonly property var slotNotes: visible ? controller?.notes ?? [] : []
     readonly property real badgeSize: Math.max(14, Math.min(34, field.width * 0.066))
     readonly property color ink: "#f5fbff"
     readonly property color accent: "#71e1cf"
@@ -20,7 +23,7 @@ Item {
     readonly property color endpointColor: "#ffdc87"
     readonly property bool boxTool: controller?.boxSelectionMode ?? false
     readonly property bool pasting: controller?.pastePending ?? false
-    readonly property bool pointing: pointer.enabled && pointer.containsMouse && !pasting && !pointer.boxing
+    readonly property bool pointing: visible && pointer.enabled && pointer.containsMouse && !pasting && !pointer.boxing
     readonly property int hoverKey: !touchTool && pointing
         ? controller.ringKey(field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0
 
@@ -69,6 +72,12 @@ Item {
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
     readonly property string hoverPad: touchTool && pointing && !boxTool
         ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
+    function occupiedPad(pad) {
+        return slotNotes.some(n => {
+            const id = n.sensorId || n.touchPad || ""
+            return id === pad || (pad === "C" && id.startsWith("C"))
+        })
+    }
     readonly property var sensors: {
         const pads = ["C"]
         for (const ring of ["A", "B", "D", "E"])
@@ -127,25 +136,20 @@ Item {
             readonly property point at: root.center(9, modelData)
             objectName: "visualPadLabel_" + modelData
             readonly property bool hovered: root.hoverPad === modelData
-            readonly property bool occupied: root.slotNotes.some(n => {
-                const id = n.sensorId || n.touchPad || ""
-                return id === modelData || (modelData === "C" && id.startsWith("C"))
-            })
             readonly property string zone: modelData[0]
             x: at.x - width / 2
             y: at.y - height / 2
-            visible: !occupied || hovered
+            visible: !hovered && !root.occupiedPad(modelData)
             text: modelData
-            color: hovered ? "#ffffff"
-                : zone === "C" ? "#ffe49e"
+            color: zone === "C" ? "#ffe49e"
                 : zone === "A" ? "#dcf4ff"
                 : zone === "B" ? "#a6ece0"
                 : "#b4c2cf"
-            opacity: hovered ? 1 : 0.76
-            font.bold: hovered || zone === "C"
+            opacity: 0.82
+            font.bold: zone === "C"
             style: Text.Outline
             styleColor: "#16262c"
-            font.pixelSize: root.badgeSize * (hovered ? 0.46 : 0.40)
+            font.pixelSize: Math.max(9, root.badgeSize * 0.40)
         }
     }
 
@@ -183,6 +187,28 @@ Item {
             ctx.lineWidth = 2
             ctx.fill()
             ctx.stroke()
+        }
+    }
+
+    Rectangle {
+        id: sensorName
+        objectName: "visualHoveredSensor"
+        readonly property point at: root.hoverPad ? root.center(9, root.hoverPad) : Qt.point(0, 0)
+        visible: !!root.hoverPad && !root.occupiedPad(root.hoverPad)
+        x: at.x - width / 2
+        y: at.y - height / 2
+        height: Math.max(16, Math.round(root.badgeSize * 0.88))
+        width: Math.max(height, sensorText.implicitWidth + 8)
+        radius: height * 0.26
+        color: "#103435"
+        border.color: root.accent
+        Text {
+            id: sensorText
+            anchors.centerIn: parent
+            text: root.hoverPad
+            color: root.ink
+            font.bold: true
+            font.pixelSize: Math.max(10, Math.round(root.badgeSize * 0.46))
         }
     }
 
@@ -329,6 +355,7 @@ Item {
     // Keep stacked taps and shared slide heads individually selectable.
     function noteCenter(index) {
         const n = slotNotes[index]
+        if (!n) return Qt.point(0, 0)
         const p = center(n.key, n.touchPad)
         const siblings = slotNotes.filter(s => s.key === n.key && s.touchPad === n.touchPad)
         const offset = (siblings.findIndex(s => s.noteId === n.noteId) - (siblings.length - 1) / 2) * badgeSize
@@ -356,6 +383,18 @@ Item {
     readonly property var highlighted: new Set(pointer.boxing && pointer.moved
         ? boxedNotes(pointer.down, pointer.end) : pasting ? [] : (controller?.boxNotes ?? []))
 
+    // Match the timeline's ghost to the active skin and default modifiers.
+    readonly property string hoverIcon: {
+        if (!hoverKey || iconSkinRevision === null || !controller?.mapReady || boxTool
+                || pointer.pressed || controller.placementStartKey > 0 || controller.dragKey > 0) return ""
+        if (slotNotes.some(n => !n.touchPad && n.key === hoverKey)) return ""
+        if (selectedSlide && slidePreview.hitSegment(Qt.point(pointer.mouseX, pointer.mouseY))) return ""
+        const flags = (controller.defaultBreak ? "_break" : slotNotes.length ? "_each" : "")
+            + (controller.defaultEx ? "_ex" : "")
+        const sprite = controller.tool === "slide" ? (flags ? "star" : "slide") : controller.tool
+        return "image://noteicon/" + sprite + flags + "?skin=" + iconSkinRevision
+    }
+
     // Passive 1..8 ring key indicators: hide cleanly when an active slide anchor or note badge sits on that key
     Repeater {
         model: root.controller?.mapReady && !root.touchTool ? 8 : 0
@@ -379,10 +418,24 @@ Item {
             color: targeted ? "#ee133f47" : "#dc1c2732"
             border.width: targeted ? 2 : 1
             border.color: targeted ? root.accent : "#839fb6c6"
+            Image {
+                id: ghost
+                objectName: "visualDiscGhost_" + parent.keyNumber
+                anchors.centerIn: parent
+                width: parent.width * 1.36
+                height: width
+                visible: parent.targeted && !!root.hoverIcon
+                source: visible ? root.hoverIcon : ""
+                fillMode: Image.PreserveAspectFit
+                opacity: 0.72
+                mipmap: true
+            }
             Text {
                 anchors.centerIn: parent
                 text: String(parent.keyNumber)
-                color: parent.targeted ? root.accent : root.ink
+                style: ghost.visible ? Text.Outline : Text.Normal
+                styleColor: "#102226"
+                color: parent.targeted && !ghost.visible ? root.accent : root.ink
                 font.weight: Font.DemiBold
                 font.pixelSize: Math.max(10, root.badgeSize * 0.42)
             }

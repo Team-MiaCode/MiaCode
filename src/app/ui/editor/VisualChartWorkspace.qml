@@ -23,9 +23,26 @@ FocusScope {
     readonly property var panelColors: Theme.colors
     readonly property var stageColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
     readonly property int panelInset: Theme.panelPadding + 3
-    readonly property color selectionInk: panelColors.accent.focus
+    readonly property color selectionInk: Qt.alpha(panelColors.accent.focus, 1)
     readonly property color selectionFill: Qt.tint(panelColors.background.elevated,
-        Qt.alpha(panelColors.accent.primary, Theme.darkTheme ? 0.34 : 0.14))
+        Qt.alpha(panelColors.accent.primary, Theme.darkTheme ? 0.27 : 0.10))
+    // Keep small labels readable without changing the palette outside this inspector.
+    function luminance(color) {
+        const linear = x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+        return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+    readonly property color actionFill: {
+        const foreground = luminance(Qt.color(panelColors.text.onAccent))
+        const base = Qt.color(panelColors.accent.primary)
+        const direction = foreground > luminance(base) ? -1 : 1
+        for (let step = 0; step <= 10; ++step) {
+            const fill = step ? Theme.shiftLightness(base, direction * step * 0.025) : base
+            const background = luminance(fill)
+            if ((Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05) >= 4.52)
+                return fill
+        }
+        return base
+    }
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
     readonly property string slideShapePreview: shapePicker.preview
@@ -214,7 +231,7 @@ FocusScope {
             emphasizedFill: command.enabled && command.filled
             baseColor: !command.enabled ? root.panelColors.background.controlDisabled
                      : command.destructive ? root.panelColors.danger.primary
-                     : command.emphasized ? root.panelColors.accent.primary
+                     : command.emphasized ? root.actionFill
                      : chosen ? root.selectionFill : root.panelColors.background.elevated
             borderColor: chosen ? root.selectionInk : command.filled ? "transparent" : root.panelColors.border.normal
             borderWidth: chosen ? 1 : 1 / command.Screen.devicePixelRatio
@@ -267,7 +284,7 @@ FocusScope {
                 height: width
                 // The endpoints and arcs must match the actual disc, including V and Wi-Fi.
                 readonly property var paths: shapeButton.fromLane && shapeButton.toLane
-                    ? root.controller.slidePaths(Qt.rect(0, 0, width, height), shapeButton.fromLane,
+                    ? root.controller.slidePaths(Qt.rect(0, 0, 100, 100), shapeButton.fromLane,
                                                  shapeButton.modelData, shapeButton.toLane) : []
                 readonly property color ink: shapeButton.selected || shapeButton.hovered
                     ? root.panelColors.text.active : root.panelColors.text.secondary
@@ -275,10 +292,26 @@ FocusScope {
                 onInkChanged: requestPaint()
                 onPaint: {
                     const ctx = beginFrame()
+                    // Fit the actual path, not the whole circle. A one-key arc should
+                    // occupy as much of its thumbnail as a diametric stroke.
+                    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+                    for (const path of paths) {
+                        for (const point of path) {
+                            x0 = Math.min(x0, point.x)
+                            y0 = Math.min(y0, point.y)
+                            x1 = Math.max(x1, point.x)
+                            y1 = Math.max(y1, point.y)
+                        }
+                    }
+                    const span = Math.max(x1 - x0, y1 - y0)
+                    if (!(span > 0) || width <= 5 || height <= 5) return
+                    const fit = (Math.min(width, height) - 5) / span
+                    ctx.translate((width - (x0 + x1) * fit) / 2, (height - (y0 + y1) * fit) / 2)
+                    ctx.scale(fit, fit)
                     ctx.lineJoin = "round"
                     ctx.lineCap = "round"
                     ctx.strokeStyle = ink
-                    ctx.lineWidth = 1.35
+                    ctx.lineWidth = 1.45 / fit
                     ctx.fillStyle = ink
                     for (const path of paths) {
                         if (path.length < 2) continue
@@ -288,7 +321,7 @@ FocusScope {
                             ctx.lineTo(path[j].x, path[j].y)
                         ctx.stroke()
                         ctx.beginPath()
-                        ctx.arc(path[0].x, path[0].y, 1.75, 0, Math.PI * 2)
+                        ctx.arc(path[0].x, path[0].y, 1.9 / fit, 0, Math.PI * 2)
                         ctx.fill()
                     }
                 }
@@ -621,7 +654,7 @@ FocusScope {
                                 {id: "box", label: qsTrId("visual.box_tool"), tooltip: qsTrId("visual.box_tool") + " (V)", objectName: "visualBoxMode"}
                             ]
                             selectedId: tracks.boxTool ? "box" : "place"
-                            activeBackground: Theme.colors.accent.primary
+                            activeBackground: root.actionFill
                             activeForeground: Theme.colors.text.onAccent
                             enabled: root.canEdit
                             onTabSelected: mode => root.controller.boxSelectionMode = mode === "box"
@@ -687,7 +720,7 @@ FocusScope {
                                         font.family: Theme.uiFont
                                         font.pixelSize: Theme.captionFontSize
                                         color: tool.selected ? root.panelColors.text.active : root.panelColors.text.secondary
-                                        opacity: tool.selected || tool.hovered ? 0.95 : 0.7
+                                        opacity: tool.selected || tool.hovered ? 1 : 0.90
                                     }
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter
@@ -750,7 +783,7 @@ FocusScope {
                                 font.pixelSize: Theme.secondaryFontSize
                             }
                             HintText {
-                                color: root.panelColors.text.primary
+                                color: root.panelColors.text.active
                                 text: root.pasting ? qsTrId("visual.paste_hint")
                                     : root.controller?.tool === "hold" ? qsTrId("visual.finish_hold") : qsTrId("visual.finish_slide")
                             }
@@ -968,7 +1001,7 @@ FocusScope {
                                         visible: root.canEdit && !!root.selected
                                         text: "×"
                                         Accessible.name: qsTrId("visual.deselect")
-                                        tooltip: qsTrId("visual.deselect")
+                                        tooltip: qsTrId("visual.deselect") + " (Esc)"
                                         onClicked: root.clearSelection()
                                     }
                                 }
@@ -1089,6 +1122,7 @@ FocusScope {
                                                         objectName: "visualSegment_" + leg.index
                                                         text: root.selected?.segments[leg.index]?.shape ?? ""
                                                         Accessible.name: root.tr1("visual.segment", leg.index + 1) + " " + text
+                                                        tooltip: Accessible.name
                                                         selected: pathBar.selectedSegment === leg.index
                                                         readonly property color ink: selected || hovered || visualFocus
                                                             ? root.panelColors.accent.primary : root.panelColors.text.secondary
@@ -1106,19 +1140,20 @@ FocusScope {
                                                             }
                                                             Rectangle {
                                                                 anchors.centerIn: parent
-                                                                width: Math.max(18, shapeLabel.implicitWidth + 8)
-                                                                height: shapeLabel.implicitHeight + 2
+                                                                width: Math.max(20, shapeLabel.implicitWidth + 8)
+                                                                height: Math.max(18, shapeLabel.implicitHeight + 2)
                                                                 radius: 3
-                                                                color: link.hovered ? root.panelColors.buttonState.hover : root.panelColors.background.elevated
-                                                                border.width: link.selected ? 1.5 : 1 / link.Screen.devicePixelRatio
-                                                                border.color: link.selected ? root.panelColors.accent.primary : root.panelColors.border.control
+                                                                color: link.selected ? root.actionFill : link.hovered
+                                                                    ? root.panelColors.buttonState.hover : root.panelColors.background.elevated
+                                                                border.width: link.selected ? 0 : 1 / link.Screen.devicePixelRatio
+                                                                border.color: link.visualFocus ? root.selectionInk : root.panelColors.border.control
                                                                 Text {
                                                                     id: shapeLabel
                                                                     anchors.centerIn: parent
-                                                                    text: link.text
-                                                                    color: link.ink
+                                                                    text: link.text === "-" ? "−" : link.text
+                                                                    color: link.selected ? root.panelColors.text.onAccent : root.panelColors.text.active
                                                                     font.family: Theme.uiFont
-                                                                    font.pixelSize: Theme.compactFontSize
+                                                                    font.pixelSize: Theme.secondaryFontSize
                                                                     font.weight: Font.DemiBold
                                                                 }
                                                             }

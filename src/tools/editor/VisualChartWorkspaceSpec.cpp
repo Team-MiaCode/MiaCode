@@ -28,6 +28,7 @@
 #include <QtTest/qtestwheel.h>
 #include <QQuickImageProvider>
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 using namespace miacode;
@@ -2761,6 +2762,7 @@ private slots:
         QQmlComponent prefComp(&engine);
         prefComp.setData(
             "import QtQuick\nimport MiaCode.UI\nQtObject {\n"
+            "    readonly property var themes: Theme.themeCatalog\n"
             "    property bool darkTheme: true\n"
             "    property string activeThemeToken: 'dark'\n"
             "    property string uiFontFamily: ''\n"
@@ -2836,6 +2838,34 @@ private slots:
         const QColor lightStage = area->property("stageColors").toMap().value("background").toMap().value("surface").value<QColor>();
         QVERIFY(lightPanel.lightnessF() > 0.8);
         QCOMPARE(lightStage, darkStage);
+
+        // Selected controls must remain legible when the user swaps any of
+        // the bundled themes while the visual editor is active.
+        const auto contrast = [](QColor a, QColor b) {
+            const auto lightness = [](QColor c) {
+                const auto linear = [](double s) {
+                    return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+                };
+                return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+            };
+            const auto x = lightness(a), y = lightness(b);
+            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+        };
+        auto* mode = findItem(area.get(), "visualInteractionMode");
+        auto* tap = findItem(area.get(), "visualTool_Tap");
+        QVERIFY(mode && tap && tap->property("selected").toBool());
+        const auto catalog = prefs->property("themes").toMap();
+        QVERIFY(!catalog.isEmpty());
+        for (auto it = catalog.cbegin(); it != catalog.cend(); ++it) {
+            prefs->setProperty("activeThemeToken", it.key());
+            prefs->setProperty("darkTheme", it.value().toMap().value("dark").toBool());
+            const auto buttonRatio = contrast(mode->property("activeForeground").value<QColor>(),
+                                              mode->property("activeBackground").value<QColor>());
+            const auto toolRatio = contrast(tap->property("foregroundColor").value<QColor>(),
+                                            area->property("selectionFill").value<QColor>());
+            QVERIFY2(buttonRatio >= 4.5 && toolRatio >= 4.5,
+                     qPrintable(QStringLiteral("%1  mode=%2  tool=%3").arg(it.key()).arg(buttonRatio).arg(toolRatio)));
+        }
 
         // Box delete button keeps concise label without losing full accessible description.
         controller.setBoxSelectionMode(true);
@@ -2992,6 +3022,56 @@ private slots:
         QCOMPARE(controller.tool(), QStringLiteral("tap"));
         QTest::keyClick(window.get(), Qt::Key_Return);
         QCOMPARE(area->property("subdivision").toInt(), 2);
+    }
+
+    void discHoverReflectsToolWithoutEditing()
+    {
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420},
+            {"iconSkinRevision", "sd"}, {"outlineHasSensorLabels", true}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        window->resize(420, 420);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto field = controller.playfield({420, 420}, 1);
+        const auto key = [&](int lane) { return controller.targetCenter(field, lane, {}).toPoint(); };
+        const auto revision = document.documentRevision();
+        const auto sourceText = document.chartText();
+        auto* ghost = findItem(disc.get(), "visualDiscGhost_6");
+        auto* sensor = findItem(disc.get(), "visualHoveredSensor");
+        QVERIFY(ghost && sensor);
+        if (controller.defaultBreak()) controller.toggleModifier("b");
+        if (controller.defaultEx()) controller.toggleModifier("x");
+        QTest::mouseMove(window.get(), key(6));
+        QTRY_VERIFY(ghost->isVisible());
+        QTRY_COMPARE(ghost->property("status").toInt(), 1);
+        QCOMPARE(ghost->property("source").toUrl().path(), "/tap_each");
+        controller.setTool("hold");
+        QTRY_COMPARE(ghost->property("source").toUrl().path(), "/hold_each");
+        controller.setTool("slide");
+        controller.toggleModifier("b");
+        controller.toggleModifier("x");
+        QTRY_COMPARE(ghost->property("source").toUrl().path(), "/star_break_ex");
+        QTRY_COMPARE(ghost->property("status").toInt(), 1);
+        controller.setBoxSelectionMode(true);
+        QVERIFY(!ghost->isVisible());
+        controller.setBoxSelectionMode(false);
+        QTest::mouseMove(window.get(), key(1));
+        QTRY_VERIFY(disc->property("hoverIcon").toString().isEmpty());
+        controller.setTool("touch");
+        const auto b6 = controller.targetCenter(field, 9, QStringLiteral("B6"));
+        QTest::mouseMove(window.get(), b6.toPoint());
+        QTRY_VERIFY(sensor->isVisible());
+        QVERIFY(QLineF(sensor->mapToItem(disc.get(), sensor->boundingRect().center()), b6).length() < 1.0);
+        QCOMPARE(disc->property("hoverPad").toString(), "B6");
+        workspace.setPlaybackReadOnly(true);
+        QVERIFY(!disc->isVisible());
+        QVERIFY(!sensor->isVisible());
+        workspace.setPlaybackReadOnly(false);
+        QTRY_VERIFY(disc->isVisible());
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), sourceText);
     }
 
     void discSelectionNeverPlacesNotes()
