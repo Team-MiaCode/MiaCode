@@ -4174,15 +4174,15 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>ノーツ編集</translation>
     </message>
     <message id="visual.guide_toolkeys">
-        <source>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</source>
-        <translation>Tap・Hold・Slide・Touch を選択。もう一度 4 で Touch Hold に切り替え。</translation>
+        <source>Toggle Touch and Touch Hold</source>
+        <translation>Touch と Touch Hold を切り替え</translation>
     </message>
     <message id="visual.guide_switch">
-        <source>Switch between placing and box selection</source>
+        <source>Switch Place / Box select</source>
         <translation>配置と範囲選択を切り替え</translation>
     </message>
     <message id="visual.guide_box">
-        <source>Box-select while in Place mode</source>
+        <source>Temporarily box-select</source>
         <translation>配置中に一時的に範囲選択</translation>
     </message>
     <message id="visual.guide_step">
@@ -4198,7 +4198,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>タイムラインの拡大・縮小</translation>
     </message>
     <message id="visual.guide_pan">
-        <source>Scroll without moving the playhead</source>
+        <source>Pan without seeking</source>
         <translation>再生位置を変えずにスクロール</translation>
     </message>
     <message id="visual.guide_home">
@@ -4206,24 +4206,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>再生位置に戻る</translation>
     </message>
     <message id="visual.guide_flags">
-        <source>Break, Ex, fireworks</source>
-        <translation>ブレイク・EX・花火</translation>
+        <source>Break / EX / fireworks</source>
+        <translation>ブレイク / EX / 花火</translation>
     </message>
     <message id="visual.guide_all">
         <source>Select all editable notes</source>
         <translation>編集可能なノーツをすべて選択</translation>
     </message>
     <message id="visual.guide_copy">
-        <source>Copy or cut. Box-select to include all branches.</source>
-        <translation>コピー・切り取り。範囲選択では同じ始点の全分岐が対象です。</translation>
+        <source>Copy / cut</source>
+        <translation>コピー / 切り取り</translation>
     </message>
     <message id="visual.guide_paste">
-        <source>Preview, adjust with ↑ ↓, then click or press Enter</source>
-        <translation>貼り付け位置を ↑ ↓ で調整し、クリックか Enter で確定</translation>
+        <source>Preview at the playhead</source>
+        <translation>再生位置でプレビュー</translation>
     </message>
     <message id="visual.guide_delete">
-        <source>Delete a note. Right-click cancels pending placement.</source>
-        <translation>ノーツを削除。配置中の右クリックはキャンセル。</translation>
+        <source>Delete a note</source>
+        <translation>ノーツを削除</translation>
     </message>
     <message id="visual.guide_cancel">
         <source>Cancel or deselect</source>
@@ -4268,6 +4268,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.release_box">
         <source>Release to select · Esc to cancel</source>
         <translation>離して選択・Esc でキャンセル</translation>
+    </message>
+    <message id="visual.guide_nudge">
+        <source>Adjust by one grid step</source>
+        <translation>グリッド単位で調整</translation>
+    </message>
+    <message id="visual.guide_click">
+        <source>Click</source>
+        <translation>クリック</translation>
+    </message>
+    <message id="visual.guide_confirm">
+        <source>Confirm the position</source>
+        <translation>位置を確定</translation>
+    </message>
+    <message id="visual.guide_abort">
+        <source>Cancel paste</source>
+        <translation>貼り付けを中止</translation>
+    </message>
+    <message id="visual.copy_branch_scope">
+        <source>Only this branch. Box-select to include all branches.</source>
+        <translation>選択中の分岐のみ。範囲選択で全分岐を含めます。</translation>
     </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>

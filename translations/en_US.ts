@@ -4174,16 +4174,16 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Edit notes</translation>
     </message>
     <message id="visual.guide_toolkeys">
-        <source>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</source>
-        <translation>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</translation>
+        <source>Toggle Touch and Touch Hold</source>
+        <translation>Toggle Touch and Touch Hold</translation>
     </message>
     <message id="visual.guide_switch">
-        <source>Switch between placing and box selection</source>
-        <translation>Switch between placing and box selection</translation>
+        <source>Switch Place / Box select</source>
+        <translation>Switch Place / Box select</translation>
     </message>
     <message id="visual.guide_box">
-        <source>Box-select while in Place mode</source>
-        <translation>Box-select while in Place mode</translation>
+        <source>Temporarily box-select</source>
+        <translation>Temporarily box-select</translation>
     </message>
     <message id="visual.guide_step">
         <source>Move one grid step</source>
@@ -4198,32 +4198,32 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Zoom the timeline</translation>
     </message>
     <message id="visual.guide_pan">
-        <source>Scroll without moving the playhead</source>
-        <translation>Scroll without moving the playhead</translation>
+        <source>Pan without seeking</source>
+        <translation>Pan without seeking</translation>
     </message>
     <message id="visual.guide_home">
         <source>Return to the playhead</source>
         <translation>Return to the playhead</translation>
     </message>
     <message id="visual.guide_flags">
-        <source>Break, Ex, fireworks</source>
-        <translation>Break, Ex, fireworks</translation>
+        <source>Break / EX / fireworks</source>
+        <translation>Break / EX / fireworks</translation>
     </message>
     <message id="visual.guide_all">
         <source>Select all editable notes</source>
         <translation>Select all editable notes</translation>
     </message>
     <message id="visual.guide_copy">
-        <source>Copy or cut. Box-select to include all branches.</source>
-        <translation>Copy or cut. Box-select to include all branches.</translation>
+        <source>Copy / cut</source>
+        <translation>Copy / cut</translation>
     </message>
     <message id="visual.guide_paste">
-        <source>Preview, adjust with ↑ ↓, then click or press Enter</source>
-        <translation>Preview, adjust with ↑ ↓, then click or press Enter</translation>
+        <source>Preview at the playhead</source>
+        <translation>Preview at the playhead</translation>
     </message>
     <message id="visual.guide_delete">
-        <source>Delete a note. Right-click cancels pending placement.</source>
-        <translation>Delete a note. Right-click cancels pending placement.</translation>
+        <source>Delete a note</source>
+        <translation>Delete a note</translation>
     </message>
     <message id="visual.guide_cancel">
         <source>Cancel or deselect</source>
@@ -4268,6 +4268,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.release_box">
         <source>Release to select · Esc to cancel</source>
         <translation>Release to select · Esc to cancel</translation>
+    </message>
+    <message id="visual.guide_nudge">
+        <source>Adjust by one grid step</source>
+        <translation>Adjust by one grid step</translation>
+    </message>
+    <message id="visual.guide_click">
+        <source>Click</source>
+        <translation>Click</translation>
+    </message>
+    <message id="visual.guide_confirm">
+        <source>Confirm the position</source>
+        <translation>Confirm the position</translation>
+    </message>
+    <message id="visual.guide_abort">
+        <source>Cancel paste</source>
+        <translation>Cancel paste</translation>
+    </message>
+    <message id="visual.copy_branch_scope">
+        <source>Only this branch. Box-select to include all branches.</source>
+        <translation>Only this branch. Box-select to include all branches.</translation>
     </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>

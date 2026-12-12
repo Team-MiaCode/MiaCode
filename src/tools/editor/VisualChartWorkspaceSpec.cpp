@@ -3831,6 +3831,15 @@ private slots:
         tracks->forceActiveFocus();
         QTest::keyClick(window.get(), Qt::Key_Slash, Qt::ShiftModifier);
         QTRY_VERIFY_WITH_TIMEOUT(area->property("shortcutsVisible").toBool(), 1000);
+        auto* sheet = findItem(window->contentItem(), "visualShortcutSheet");
+        QVERIFY(sheet);
+        QTRY_VERIFY(sheet->property("wide").toBool());
+        for (const auto* tool : {"Tap", "Hold", "Slide", "Touch"}) {
+            auto* icon = findItem(sheet, QStringLiteral("visualGuideTool_") + tool);
+            QVERIFY(icon);
+            QTRY_COMPARE(icon->property("status").toInt(), 1);
+            QVERIFY(icon->isVisible() && icon->width() > 0);
+        }
         QTest::keyClick(window.get(), Qt::Key_Delete);
         QTest::keyClick(window.get(), Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!area->property("shortcutsVisible").toBool(), 1000);

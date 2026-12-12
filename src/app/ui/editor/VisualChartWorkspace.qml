@@ -22,6 +22,7 @@ FocusScope {
         id: shortcutSheet
         active: false
         sourceComponent: VisualChartShortcuts {
+            iconSkinRevision: root.iconSkinRevision
             onClosed: shortcutSheet.active = false
         }
         onLoaded: item.open()
@@ -1043,6 +1044,8 @@ FocusScope {
                                     tooltip: modelData === "delete" ? qsTrId("visual.delete") + " (Del)"
                                         : text + (Qt.platform.os === "osx" ? " (⌘" : " (Ctrl+")
                                           + (modelData === "copy" ? "C)" : modelData === "cut" ? "X)" : "V)")
+                                          + (modelData !== "paste" && root.selected?.branchCount > 1
+                                              ? "\n" + qsTrId("visual.copy_branch_scope") : "")
                                     Accessible.name: modelData === "delete" ? qsTrId("visual.delete") : text
                                     onClicked: {
                                         if (modelData === "paste") root.beginPaste()

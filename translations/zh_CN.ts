@@ -4174,15 +4174,15 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>音符编辑</translation>
     </message>
     <message id="visual.guide_toolkeys">
-        <source>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</source>
-        <translation>依次选 Tap、Hold、Slide、Touch。再按 4 切换到 Touch Hold。</translation>
+        <source>Toggle Touch and Touch Hold</source>
+        <translation>切换 Touch 和 Touch Hold</translation>
     </message>
     <message id="visual.guide_switch">
-        <source>Switch between placing and box selection</source>
+        <source>Switch Place / Box select</source>
         <translation>切换放置与框选</translation>
     </message>
     <message id="visual.guide_box">
-        <source>Box-select while in Place mode</source>
+        <source>Temporarily box-select</source>
         <translation>放置模式下临时框选</translation>
     </message>
     <message id="visual.guide_step">
@@ -4198,7 +4198,7 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>缩放时间轴</translation>
     </message>
     <message id="visual.guide_pan">
-        <source>Scroll without moving the playhead</source>
+        <source>Pan without seeking</source>
         <translation>平移视图，红线拍位不变</translation>
     </message>
     <message id="visual.guide_home">
@@ -4206,24 +4206,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>回到红线位置</translation>
     </message>
     <message id="visual.guide_flags">
-        <source>Break, Ex, fireworks</source>
-        <translation>绝赞、保护、烟花</translation>
+        <source>Break / EX / fireworks</source>
+        <translation>绝赞 / 保护 / 烟花</translation>
     </message>
     <message id="visual.guide_all">
         <source>Select all editable notes</source>
         <translation>全选可编辑音符</translation>
     </message>
     <message id="visual.guide_copy">
-        <source>Copy or cut. Box-select to include all branches.</source>
-        <translation>复制或剪切。框选会包含共头的全部分支。</translation>
+        <source>Copy / cut</source>
+        <translation>复制 / 剪切</translation>
     </message>
     <message id="visual.guide_paste">
-        <source>Preview, adjust with ↑ ↓, then click or press Enter</source>
-        <translation>预览粘贴，用 ↑ ↓ 微调，单击或按 Enter 确认</translation>
+        <source>Preview at the playhead</source>
+        <translation>从红线位置预览</translation>
     </message>
     <message id="visual.guide_delete">
-        <source>Delete a note. Right-click cancels pending placement.</source>
-        <translation>删除音符。等待落点时右键只取消操作。</translation>
+        <source>Delete a note</source>
+        <translation>删除音符</translation>
     </message>
     <message id="visual.guide_cancel">
         <source>Cancel or deselect</source>
@@ -4268,6 +4268,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.release_box">
         <source>Release to select · Esc to cancel</source>
         <translation>松开选中 · Esc 取消</translation>
+    </message>
+    <message id="visual.guide_nudge">
+        <source>Adjust by one grid step</source>
+        <translation>按分音格微调</translation>
+    </message>
+    <message id="visual.guide_click">
+        <source>Click</source>
+        <translation>单击</translation>
+    </message>
+    <message id="visual.guide_confirm">
+        <source>Confirm the position</source>
+        <translation>确认落点</translation>
+    </message>
+    <message id="visual.guide_abort">
+        <source>Cancel paste</source>
+        <translation>取消粘贴</translation>
+    </message>
+    <message id="visual.copy_branch_scope">
+        <source>Only this branch. Box-select to include all branches.</source>
+        <translation>只处理当前分支。框选可包含共头的全部分支。</translation>
     </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
