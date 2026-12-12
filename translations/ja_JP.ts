@@ -4345,6 +4345,22 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Read-only at %1 · Move the preview</source>
         <translation>%1 は読み取り専用です。貼り付け位置を変更してください</translation>
     </message>
+    <message id="visual.note_head">
+        <source>Start</source>
+        <translation>始点</translation>
+    </message>
+    <message id="visual.note_tail">
+        <source>End</source>
+        <translation>終点</translation>
+    </message>
+    <message id="visual.view_head">
+        <source>Show the start at %1 without moving playback</source>
+        <translation>再生位置を変えずに始点 %1 を表示</translation>
+    </message>
+    <message id="visual.view_tail">
+        <source>Show the end at %1 without moving playback</source>
+        <translation>再生位置を変えずに終点 %1 を表示</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

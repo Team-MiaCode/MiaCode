@@ -4345,6 +4345,22 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Read-only at %1 · Move the preview</source>
         <translation>%1 为只读拍位，请移动粘贴预览</translation>
     </message>
+    <message id="visual.note_head">
+        <source>Start</source>
+        <translation>起点</translation>
+    </message>
+    <message id="visual.note_tail">
+        <source>End</source>
+        <translation>尾端</translation>
+    </message>
+    <message id="visual.view_head">
+        <source>Show the start at %1 without moving playback</source>
+        <translation>将键轨移到起点 %1，播放位置不变</translation>
+    </message>
+    <message id="visual.view_tail">
+        <source>Show the end at %1 without moving playback</source>
+        <translation>将键轨移到尾端 %1，播放位置不变</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

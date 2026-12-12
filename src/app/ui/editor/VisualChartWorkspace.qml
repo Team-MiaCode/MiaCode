@@ -1349,6 +1349,9 @@ FocusScope {
                                 contentItem: Item {
                                     Text {
                                         id: codeMark
+                                        // Keep a short simai token whole before reserving space for the icon.
+                                        visible: token.implicitWidth + implicitWidth + 5 <= parent.width
+                                            || (parent.width >= 118 && token.implicitWidth > parent.width)
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "</>"
                                         textFormat: Text.PlainText
@@ -1358,8 +1361,10 @@ FocusScope {
                                         color: root.panelColors.text.secondary
                                     }
                                     Text {
-                                        anchors.left: codeMark.right
-                                        anchors.leftMargin: 5
+                                        id: token
+                                        objectName: "visualSourceToken"
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: codeMark.visible ? codeMark.width + 5 : 0
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
                                         font.family: Theme.codeFont.family
@@ -1369,6 +1374,33 @@ FocusScope {
                                         text: root.selectedSource?.text ?? ""
                                         elide: Text.ElideMiddle
                                     }
+                                }
+                            }
+                            GlyphCommand {
+                                id: viewEndpoint
+                                objectName: "visualViewEndpoint"
+                                // Only show a shortcut for a clipped sustain. If both ends are
+                                // on the same side, reveal the nearer one first.
+                                readonly property bool available: selectionActions.single && root.canEdit
+                                    && !!root.selected?.editable && root.selected.endSecond > root.selected.second
+                                    && tracks.height > tracks.header + 100
+                                readonly property real headY: available ? tracks.yAt(root.selected.second) : 0
+                                readonly property real tailY: available ? tracks.yAt(root.selected.endSecond) : 0
+                                readonly property real margin: Math.max(10, tracks.headSize / 2 + 3)
+                                readonly property bool toEnd: (tailY < tracks.header + margin && headY >= tracks.header + margin)
+                                    || tailY > tracks.height - margin
+                                visible: available && (tailY < tracks.header + margin || headY > tracks.height - margin)
+                                enabled: !tracks.pointerEditing && !root.focusedDisc?.pointerEditing
+                                symbol: (toEnd ? tailY : headY) < tracks.header + margin ? "arrow-up" : "arrow-down"
+                                text: qsTrId(toEnd ? "visual.note_tail" : "visual.note_head")
+                                tooltip: !available ? "" : root.tr1(toEnd ? "visual.view_tail" : "visual.view_head",
+                                    tracks.timeStamp(toEnd ? root.selected.endSecond : root.selected.second))
+                                Accessible.name: tooltip
+                                Layout.preferredWidth: Math.max(50, Math.min(66, contentItem.implicitWidth + 8))
+                                leftPadding: 4
+                                rightPadding: 4
+                                onClicked: {
+                                    if (available) tracks.revealSpan(root.selected.second, root.selected.endSecond, toEnd)
                                 }
                             }
                             Repeater {

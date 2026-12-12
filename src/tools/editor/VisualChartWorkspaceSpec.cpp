@@ -3697,6 +3697,107 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void revealLongNoteWithoutSeeking_data()
+    {
+        QTest::addColumn<QString>("token");
+        QTest::newRow("hold") << QString("4h[1:4]");
+        QTest::newRow("touch hold") << QString("B3hf[1:4]");
+        QTest::newRow("slide") << QString("4-8[1:4]");
+        QTest::newRow("wifi") << QString("4w8[1:4]");
+        QTest::newRow("short hold") << QString("4h[4:1]");
+        QTest::newRow("tap") << QString("4");
+    }
+
+    void revealLongNoteWithoutSeeking()
+    {
+        QFETCH(QString, token);
+        const QString chart = "(120){4}" + token + ",,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1030}, {"height", 680}, {"zoom", 1.75}, {"transportEnd", 6.0}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1030, 680);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* jump = findItem(area.get(), "visualViewEndpoint");
+        auto* reveal = findItem(area.get(), "visualShowSource");
+        QVERIFY(tracks && jump && reveal && !jump->isVisible());
+        const auto revision = document.documentRevision();
+        const auto playhead = controller.playheadSecond();
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        controller.pressSlot(0, 0, token.startsWith('B') ? 0 : 4);
+        controller.release(0);
+        QCOMPARE(controller.selectedNote(), 0);
+        const auto note = controller.notes().first().toMap();
+        const double start = note["second"].toDouble(), end = note["endSecond"].toDouble();
+        const auto y = [&](double t) {
+            return tracks->property("lockY").toReal()
+                - (t - tracks->property("anchor").toReal()) * tracks->property("pixelsPerSecond").toReal();
+        };
+        const auto inside = [&](double t) {
+            return y(t) > tracks->property("header").toInt() + 10 && y(t) < tracks->height() - 10;
+        };
+        auto follow = [&](bool tail) {
+            QSignalSpy frame(window.get(), &QQuickWindow::frameSwapped);
+            window->update();
+            QTRY_VERIFY(!frame.isEmpty());
+            QVERIFY(jump->isVisible() && jump->isEnabled() && jump->width() > 28);
+            QCOMPARE(jump->property("toEnd").toBool(), tail);
+            QVERIFY(reveal->width() >= 60);
+            auto* sourceToken = findItem(reveal, "visualSourceToken");
+            QVERIFY(sourceToken && sourceToken->property("text").toString() == token);
+            if (sourceToken->implicitWidth() <= sourceToken->parentItem()->width())
+                QVERIFY(!sourceToken->property("truncated").toBool());
+            QVERIFY(reveal->mapRectToScene(reveal->boundingRect()).right() <= jump->mapRectToScene(jump->boundingRect()).left());
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, jump->mapToScene(jump->boundingRect().center()).toPoint());
+            QTRY_VERIFY(inside(tail ? end : start));
+            QVERIFY(tracks->hasActiveFocus());
+        };
+        QVERIFY(inside(start));
+        if (token.contains("1:4")) {
+            QVERIFY(!inside(end));
+            // The end can extend beyond the audio. The view may reach it
+            // without extending playback or moving the live red line.
+            controller.copyBox(false);
+            follow(true);
+            auto* grip = findItem(tracks, "visualTailGrip");
+            QVERIFY(grip && grip->isVisible());
+            QVERIFY(qAbs(grip->mapToItem(tracks, QPointF()).y() - y(end)) < 1);
+            QVERIFY(!inside(start));
+            follow(false);
+            QVERIFY(qIsNaN(tracks->property("pannedSecond").toReal()));
+            controller.pasteBox();
+            QVERIFY(controller.pastePending() && !jump->isVisible());
+            controller.cancelPlacement();
+            QVERIFY(jump->isVisible());
+            area->setProperty("zoom", 0.5);
+            tracks->setProperty("pannedSecond", start + 1.05);
+            QVERIFY(inside(start) && inside(end));
+            QVERIFY(!jump->isVisible());
+            area->setProperty("zoom", 1.75);
+        } else {
+            QVERIFY(!jump->isVisible());
+            tracks->setProperty("pannedSecond", 7.);
+            if (token == "4") QVERIFY(!jump->isVisible());
+            else {
+                follow(true);
+                QVERIFY(inside(start) && !jump->isVisible());
+            }
+        }
+        QCOMPARE(controller.playheadSecond(), playhead);
+        QCOMPARE(controller.selectedNote(), 0);
+        QCOMPARE(area->property("zoom").toReal(), 1.75);
+        QVERIFY(seeks.isEmpty() && edits.isEmpty());
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void hoverStatusDistinguishesFineBeatFromPlayhead()
     {
         timeline::view::State timeline;

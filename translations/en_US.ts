@@ -4345,6 +4345,22 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Read-only at %1 · Move the preview</source>
         <translation>Read-only at %1 · Move the preview</translation>
     </message>
+    <message id="visual.note_head">
+        <source>Start</source>
+        <translation>Start</translation>
+    </message>
+    <message id="visual.note_tail">
+        <source>End</source>
+        <translation>End</translation>
+    </message>
+    <message id="visual.view_head">
+        <source>Show the start at %1 without moving playback</source>
+        <translation>Show the start at %1 without moving playback</translation>
+    </message>
+    <message id="visual.view_tail">
+        <source>Show the end at %1 without moving playback</source>
+        <translation>Show the end at %1 without moving playback</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

@@ -136,6 +136,20 @@ Item {
         pannedSecond = Math.max(Math.min(0, controller.firstSeconds), Math.min(end, second))
     }
 
+    // Keep the playhead and zoom intact. A tail can outlive the audio, so
+    // frame the selected note itself rather than clamping it to transportEnd.
+    function revealSpan(first, last, toEnd) {
+        const inset = Math.min((height - header) / 4, Math.max(44, headSize))
+        const span = (height - header - 2 * inset) / pixelsPerSecond
+        const low = toEnd ? Math.max(first, last - span) : first
+        const high = Math.min(last, low + span)
+        const center = (low + high) / 2 + ((height + header) / 2 - lockY) / pixelsPerSecond
+        // Returning to a head on the playhead resumes the normal follow view.
+        pannedSecond = !toEnd && Math.abs(first - cursor) < 0.0005 && last - first > span
+            ? NaN : Math.max(Math.min(0, controller.firstSeconds), center)
+        forceActiveFocus()
+    }
+
     // Move the current delegates at full pointer precision. Only rebuild
     // their model when crossing a band or changing chart/zoom/geometry.
     readonly property real bandHeight: Math.max(64, Math.min(128, (height - header) / 5))
