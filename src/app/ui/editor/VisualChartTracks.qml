@@ -1,5 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Controls.impl as ControlsImpl
 import MiaCode.UI
 
 Item {
@@ -1161,6 +1163,12 @@ Item {
         property real wheelRemainder: 0
         property bool zoomWheel: false
         onWheel: event => {
+            // Scrolling over a popup must never seek or zoom the chart.
+            const popup = root.touchGroup ? touchMenu : root.expandedGroup ? groupList : null
+            if (popup?.visible && popup.contains(popup.mapFromItem(pointer, event.x, event.y))) {
+                event.accepted = true
+                return
+            }
             if (root.pastePending) {
                 pasteY = event.y
                 root.updatePasteAt(pasteY)
@@ -1381,6 +1389,100 @@ Item {
             root.holding = false
         }
     }
+    function timeStamp(second) {
+        const ms = Math.round(Math.abs(second) * 1000)
+        return (second < 0 ? "−" : "") + Math.floor(ms / 60000) + ":"
+            + String(Math.floor(ms / 1000) % 60).padStart(2, "0") + "." + String(ms % 1000).padStart(3, "0")
+    }
+
+    component TrackPopup: Rectangle {
+        id: flyout
+        required property string title
+        required property int count
+        required property color tint
+        required property real targetY
+        signal dismissed()
+        readonly property int rowHeight: 28
+        readonly property int headerHeight: 28
+        readonly property int capacity: Math.max(4, Math.min(10, Math.floor((root.height * 0.6 - 32) / rowHeight)))
+        width: Math.min(180, root.width - root.gutter - 8)
+        height: Math.max(0, Math.min(root.height - root.header - 8,
+            headerHeight + 5 + rowHeight * Math.min(capacity, count)))
+        y: Math.max(root.header + 4, Math.min(root.height - height - 4, targetY - headerHeight - rowHeight / 2))
+        radius: 6
+        color: Qt.tint(root.panelColor, "#dc1e2933")
+        border.color: Qt.alpha(tint, 0.65)
+        // Do not let a click on the header or in the padding reach the chart.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+        }
+        Text {
+            x: 9
+            height: flyout.headerHeight
+            text: flyout.title + "  ×" + flyout.count
+            font.family: root.fontFamily || "sans-serif"
+            font.weight: Font.DemiBold
+            font.pixelSize: 12
+            color: flyout.tint
+            verticalAlignment: Text.AlignVCenter
+        }
+        Controls.AbstractButton {
+            id: closeButton
+            objectName: "visualCloseGroup_" + flyout.title
+            anchors.right: parent.right
+            anchors.rightMargin: 2
+            y: 2
+            width: 24
+            height: 24
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            Accessible.name: qsTrId("action.close")
+            onClicked: flyout.dismissed()
+            contentItem: Item {
+                ControlsImpl.IconImage {
+                    anchors.centerIn: parent
+                    width: 14
+                    height: width
+                    source: Theme.iconUrl("close.svg")
+                    sourceSize: Theme.iconSourceSize(14, 14)
+                    color: closeButton.hovered ? "#ffffff" : "#b6c6d4"
+                }
+            }
+            background: Rectangle { radius: 4; color: closeButton.hovered ? "#18ffffff" : "transparent" }
+        }
+        Rectangle {
+            x: 6
+            y: flyout.headerHeight - 1
+            width: flyout.width - 12
+            height: 1
+            color: "#24ffffff"
+        }
+    }
+    component TrackList: ListView {
+        id: entries
+        required property TrackPopup popup
+        anchors.fill: parent
+        anchors.margins: 4
+        anchors.topMargin: popup.headerHeight
+        anchors.bottomMargin: 5
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        readonly property bool overflows: contentHeight > height + 0.5
+        readonly property real entryWidth: width - (overflows ? 9 : 0)
+        Controls.ScrollBar.vertical: Controls.ScrollBar {
+            objectName: "visualGroupScroll_" + entries.popup.title
+            id: scrollRail
+            width: 8
+            padding: 2
+            policy: entries.overflows ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+            contentItem: Rectangle {
+                implicitWidth: 4
+                radius: 2
+                color: scrollRail.pressed ? entries.popup.tint : scrollRail.hovered ? "#c6d6e4" : "#7b909f"
+            }
+        }
+    }
     readonly property var tempoPoints: controller?.tempos ?? []
     readonly property var tempoGroups: {
         const groups = []
@@ -1428,7 +1530,7 @@ Item {
         if (!point) return
         const value = Number(bpmInput.text)
         editingTempo = null
-        if (apply && !controller.playbackReadOnly && bpmInput.acceptableInput && value > 0)
+        if (apply && !controller.playbackReadOnly && bpmInput.validValue)
             controller.setBadgeBpm(point.index, point.epoch, value)
     }
     Connections {
@@ -1436,6 +1538,8 @@ Item {
         function onPlaybackReadOnlyChanged() {
             if (root.controller.playbackReadOnly) {
                 root.closeTouches()
+                root.expandedGroup = null
+                singleClick.stop()
                 root.holding = false
                 pointer.cancelBox()
                 if (railPointer.pressedButtons & Qt.RightButton) railPointer.pressEpoch = -1
@@ -1500,7 +1604,8 @@ Item {
             hoverEnabled: true
             preventStealing: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton
-            cursorShape: pressed && draggingView ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            cursorShape: pressed && draggingView ? Qt.ClosedHandCursor
+                : badges.childAt(mouseX, mouseY) ? Qt.PointingHandCursor : Qt.OpenHandCursor
             property real pressY: 0
             property real pressAnchor: 0
             property int pressEpoch: -1
@@ -1569,16 +1674,17 @@ Item {
         Rectangle {
             visible: !!root.editingTempo
             width: root.gutter - 21
-            height: 20
+            height: 23
             x: root.gutter - width - 2
             y: Math.max(0, Math.min(parent.height - height,
                 root.yAt(root.editingTempo?.second ?? 0) - root.header - height / 2))
-            radius: height / 2
-            color: "#253046"
-            border.color: "#c8a5e8"
+            radius: 4
+            color: Qt.tint(root.panelColor, "#df233344")
+            border.color: !bpmInput.validValue ? "#ff8b99" : root.editingTempo?.initial ? "#83deeb" : "#d1afff"
             TextInput {
                 id: bpmInput
                 objectName: "visualInlineBpm"
+                readonly property bool validValue: acceptableInput && Number.isFinite(Number(text)) && Number(text) > 0
                 anchors.fill: parent
                 anchors.leftMargin: 4
                 anchors.rightMargin: 4
@@ -1588,54 +1694,84 @@ Item {
                 font.pixelSize: 12
                 selectByMouse: true
                 clip: true
-                validator: DoubleValidator { bottom: 0; locale: "C" }
+                validator: DoubleValidator { bottom: 0; locale: "C"; notation: DoubleValidator.StandardNotation }
+                selectionColor: "#436485"
+                selectedTextColor: "#ffffff"
+                Accessible.name: "BPM"
                 Keys.onEscapePressed: event => {
                     root.finishTempo(false)
                     root.forceActiveFocus()
                     event.accepted = true
                 }
                 onAccepted: {
+                    if (!validValue) { selectAll(); return }
                     root.finishTempo(true)
                     root.forceActiveFocus()
                 }
-                onEditingFinished: root.finishTempo(true)
+                onActiveFocusChanged: if (!activeFocus && root.editingTempo) root.finishTempo(true)
             }
         }
     }
-    Rectangle {
+    TrackPopup {
         id: groupList
         visible: !!root.expandedGroup
+        title: "BPM"
+        tint: "#d1afff"
+        count: root.expandedGroup?.members.length ?? 0
+        targetY: root.expandedGroup?.centerY ?? 0
         x: root.gutter - 3
-        width: 108
-        height: Math.min(root.height - root.header, 190, (root.expandedGroup?.members.length ?? 0) * 24 + 4)
-        y: Math.max(root.header, Math.min(root.height - height, (root.expandedGroup?.centerY ?? 0) - 12))
-        color: "#ee292536"
-        border.color: "#c8a5e8"
-        radius: 4
+        onDismissed: root.expandedGroup = null
         HoverHandler {
             id: groupHover
             onHoveredChanged: if (hovered) closeGroup.stop(); else closeGroup.restart()
         }
-        ListView {
+        TrackList {
+            id: tempi
+            popup: groupList
             objectName: "visualTempoGroupList"
-            anchors.fill: parent
-            anchors.margins: 2
-            clip: true
             model: root.expandedGroup?.members ?? []
             delegate: Rectangle {
                 id: entry
                 required property var modelData
-                width: ListView.view.width
-                height: 24
-                color: menuAction.containsMouse ? "#654383" : "transparent"
+                width: tempi.entryWidth
+                height: groupList.rowHeight
+                radius: 4
+                color: Qt.alpha(groupList.tint, menuAction.pressed ? 0.25 : menuAction.containsMouse ? 0.16 : 0)
+                Rectangle {
+                    x: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 3
+                    height: 13
+                    radius: 1
+                    color: entry.modelData.initial ? "#83deeb" : groupList.tint
+                }
                 Text {
-                    anchors.centerIn: parent
-                    text: entry.modelData.bpm + " BPM"
-                    color: "white"
+                    x: 15
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: tempoTime.x - x - 4
+                    text: String(entry.modelData.bpm)
                     font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 10
+                    color: "#f2f7fc"
+                    elide: Text.ElideRight
+                }
+                Text {
+                    id: tempoTime
+                    objectName: "visualTempoTime_" + entry.modelData.index
+                    anchors.right: parent.right
+                    anchors.rightMargin: 7
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.timeStamp(entry.modelData.second)
+                    font.family: Theme.codeFont.family
+                    font.pixelSize: 11
+                    color: "#bfccda"
                 }
                 MouseArea {
                     id: menuAction
+                    objectName: "visualTempoMember_" + entry.modelData.index
+                    cursorShape: Qt.PointingHandCursor
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1690,37 +1826,33 @@ Item {
         interval: 250
         onTriggered: if (!touchMenuHover.hovered && !root.touchPinned && !root.holding) root.closeTouches()
     }
-    Rectangle {
+    TrackPopup {
         id: touchMenu
         visible: !!root.touchGroup
-        width: 148
-        height: Math.max(0, Math.min(root.height - root.header, 186, (root.touchGroup?.members.length ?? 0) * 26 + 4))
+        title: "Touch"
+        count: root.touchGroup?.members.length ?? 0
+        targetY: root.touchMenuY
+        tint: "#83e5d5"
         x: Math.max(0, root.touchLeft - width + 1)
-        y: Math.max(root.header, Math.min(root.height - height, root.touchMenuY - 13))
-        radius: 4
-        color: "#f322303a"
-        border.color: root.accent
+        onDismissed: root.closeTouches()
         HoverHandler {
             id: touchMenuHover
             onHoveredChanged: if (hovered) closeTouchMenu.stop(); else if (!root.touchPinned) closeTouchMenu.restart()
         }
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-        }
-        ListView {
+        TrackList {
+            id: touchEntries
             objectName: "visualTouchGroupList"
-            anchors.fill: parent
-            anchors.margins: 2
-            clip: true
+            popup: touchMenu
             model: root.touchGroup?.members ?? []
             delegate: Rectangle {
                 id: member
                 required property var modelData
                 readonly property var note: modelData
-                width: ListView.view.width
-                height: 26
-                color: root.controller?.selectedNote === note.noteId ? "#365963" : rowAction.containsMouse ? "#30434b" : "transparent"
+                width: touchEntries.entryWidth
+                height: touchMenu.rowHeight
+                radius: 4
+                color: Qt.alpha(touchMenu.tint, root.controller?.selectedNote === note.noteId ? 0.22
+                    : rowAction.containsMouse || lengthGrip.containsMouse || removeAction.containsMouse ? 0.11 : 0)
                 Image {
                     x: 3
                     anchors.verticalCenter: parent.verticalCenter
@@ -1731,15 +1863,16 @@ Item {
                     mipmap: true
                 }
                 Text {
-                    x: 26
+                    x: 29
                     anchors.verticalCenter: parent.verticalCenter
                     text: member.note.sensorId
-                    color: root.ink
+                    color: "#f2f7fc"
                     font.bold: true
                     font.pixelSize: 12
                 }
                 MouseArea {
                     id: rowAction
+                    cursorShape: Qt.PointingHandCursor
                     objectName: "visualTouchMember_" + member.note.noteId
                     anchors.fill: parent
                     hoverEnabled: true
@@ -1752,7 +1885,8 @@ Item {
                     visible: member.note.kind === "touch_hold"
                     enabled: member.note.editable
                     anchors.right: removeAction.left
-                    width: 66
+                    width: Math.min(76, parent.width - 83)
+                    hoverEnabled: true
                     height: parent.height
                     cursorShape: Qt.SizeVerCursor
                     preventStealing: true
@@ -1789,20 +1923,47 @@ Item {
                     onCanceled: { root.controller.cancelGesture(); root.holding = false }
                     Text {
                         anchors.centerIn: parent
+                        width: parent.width - 4
+                        horizontalAlignment: Text.AlignHCenter
                         text: "↕ " + member.note.durationLabel
-                        color: root.ink
+                        color: lengthGrip.containsMouse ? "#ffffff" : touchMenu.tint
                         font.pixelSize: 11
+                        minimumPixelSize: 9
+                        fontSizeMode: Text.HorizontalFit
+                        elide: Text.ElideRight
+                    }
+                    Tooltip {
+                        visible: lengthGrip.containsMouse && !lengthGrip.pressed
+                        text: qsTrId("visual.drag_duration")
                     }
                 }
                 MouseArea {
                     id: removeAction
+                    objectName: "visualTouchRemove_" + member.note.noteId
                     anchors.right: parent.right
-                    width: 22
+                    width: 26
                     height: parent.height
-                    enabled: member.note.editable
+                    visible: member.note.editable
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: root.chooseTouch(member.note, true)
-                    Text { anchors.centerIn: parent; text: "×"; color: root.ink; font.pixelSize: 16 }
-                    Accessible.name: qsTrId("visual.delete")
+                    Accessible.name: qsTrId("visual.delete") + " " + member.note.sensorId
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 23
+                        height: 23
+                        radius: 4
+                        color: removeAction.containsMouse ? "#55df4553" : "transparent"
+                        ControlsImpl.IconImage {
+                            anchors.centerIn: parent
+                            width: 14
+                            height: width
+                            source: Theme.iconUrl("trash.svg")
+                            sourceSize: Theme.iconSourceSize(14, 14)
+                            color: removeAction.containsMouse ? "#ffbac3" : "#b4c0ce"
+                        }
+                    }
+                    Tooltip { visible: removeAction.containsMouse; text: removeAction.Accessible.name }
                 }
             }
         }
@@ -1813,7 +1974,8 @@ Item {
     Rectangle {
         id: returnPill
         objectName: "visualReturnToPlayhead"
-        visible: root.pannedOffscreen && !root.pastePending && !pointer.boxing && root.height > root.header + 64
+        visible: root.pannedOffscreen && !root.pastePending && !pointer.boxing && !root.touchGroup
+            && !root.expandedGroup && root.height > root.header + 64
         z: 8
         width: returnText.implicitWidth + 20
         height: 24
@@ -1844,8 +2006,11 @@ Item {
         }
     }
     Keys.onEscapePressed: event => {
-        event.accepted = pointer.pressed || !!touchGroup || !!controller?.placementStartKey || pastePending
-        if (pointer.pressed) pointer.cancelPointer()
+        event.accepted = pointer.pressed || holding || !!touchGroup || !!expandedGroup
+            || !!controller?.placementStartKey || pastePending
+        if (pointer.pressed || holding) pointer.cancelPointer()
+        expandedGroup = null
+        singleClick.stop()
         controller?.cancelPlacement()
         closeTouches()
     }

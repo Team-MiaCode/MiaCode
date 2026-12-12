@@ -88,6 +88,9 @@ class VisualChartWorkspaceSpec final : public QObject
     {
         QWheelEvent event(point, window->mapToGlobal(point), pixels, angle,
                           QGuiApplication::mouseButtons(), modifiers, Qt::NoScrollPhase, false);
+        // Flickable discards wheel samples with a zero or repeated timestamp.
+        static quint64 timestamp = 0;
+        event.setTimestamp(timestamp += 16);
         QCoreApplication::sendEvent(window, &event);
         QCoreApplication::processEvents();
     }
@@ -1659,6 +1662,96 @@ private slots:
         QCOMPARE(document.chartText(), "(120){4}A1/C,");
     }
 
+    void cancellingGroupedTouchResizeReleasesThePointer()
+    {
+        const QString chart = "(120){4}B1h[4:1]/C/B4f/D5hf[8:1]/E2,,5,";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 5);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
+            {"width", 360}, {"height", 400}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(window && tracks);
+        window->resize(360, 400);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto center = [](QQuickItem* item) { return item->mapToScene(item->boundingRect().center()).toPoint(); };
+        const auto item = [&](const QString& name) { return findItem(tracks.get(), name); };
+        auto* note = item("visualNote_0");
+        QVERIFY(note);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center(note));
+        QTRY_VERIFY(item("visualTouchResize_3"));
+        auto* grip = item("visualTouchResize_3");
+        const auto from = center(grip);
+        const auto to = from - QPoint(0, 110);
+        const auto revision = document.documentRevision();
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(window.get(), to);
+        QVERIFY(tracks->property("holding").toBool());
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, to);
+        QTRY_VERIFY(!tracks->property("holding").toBool());
+        QVERIFY(!item("visualTouchGroupList")->isVisible());
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+        // A subsequent grid step must move the chart again.
+        controller.seekGrid(1.75);
+        QTRY_COMPARE(tracks->property("anchor").toDouble(), 1.75);
+    }
+
+    void groupedTouchScrollingStaysInTheList()
+    {
+        const auto chart = QStringLiteral("(120){4}A1/A2/A3/A4/A5/A6/A7/A8/B1/B2/B3/B4/B5/B6/B7/B8/C,1,2,");
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 17);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
+            {"width", 300}, {"height", 330}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(window && tracks);
+        window->resize(300, 330);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto center = [](QQuickItem* item) { return item->mapToScene(item->boundingRect().center()).toPoint(); };
+        const auto item = [&](const QString& name) { return findItem(tracks.get(), name); };
+        auto* first = item("visualNote_0");
+        auto* list = item("visualTouchGroupList");
+        QVERIFY(first && list);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center(first));
+        QTRY_VERIFY(list->isVisible() && list->property("count").toInt() == 17);
+        QTRY_VERIFY(list->height() > 0 && list->property("contentHeight").toDouble() > list->height());
+        QTRY_VERIFY(item("visualGroupScroll_Touch") && item("visualGroupScroll_Touch")->isVisible());
+        QTRY_VERIFY(item("visualTouchMember_0") && item("visualTouchMember_0")->isVisible());
+        const auto here = center(list);
+        QTest::mouseMove(window.get(), here);
+        const auto initial = controller.playheadSecond();
+        QSignalSpy seeks(&controller, &VisualChartEditorController::seekRequested);
+        wheelAt(window.get(), here, {0, 120});
+        QCOMPARE(controller.playheadSecond(), initial);
+        QVERIFY(list->isVisible());
+        wheelAt(window.get(), here, {0, -120});
+        QTRY_VERIFY_WITH_TIMEOUT(list->property("contentY").toDouble() > 0, 1200);
+        wheelAt(window.get(), here, {0, -1200});
+        QTRY_VERIFY_WITH_TIMEOUT(list->property("atYEnd").toBool(), 2500);
+        wheelAt(window.get(), here, {0, -120});
+        QVERIFY(list->isVisible());
+        QVERIFY(seeks.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!list->property("moving").toBool(), 1500);
+        auto* last = item("visualTouchMember_16");
+        QVERIFY(last && last->isVisible());
+        QVERIFY(list->boundingRect().contains(list->mapFromItem(last, last->boundingRect().center())));
+        QTest::mouseMove(window.get(), center(last));
+        QTRY_VERIFY_WITH_TIMEOUT(last->property("containsMouse").toBool(), 1000);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center(last));
+        QTRY_COMPARE_WITH_TIMEOUT(controller.selectedNote(), 16, 1000);
+        QVERIFY(!list->isVisible());
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void crowdedTempoLabels()
     {
         document.setChartText("(120){32},(140){32},(160){32},(180){32},");
@@ -1681,6 +1774,25 @@ private slots:
         QTest::mouseMove(&window, badge->mapToScene(badge->boundingRect().center()).toPoint());
         QTRY_VERIFY(list->isVisible());
         QCOMPARE(list->property("count").toInt(), 4);
+        auto* time = findItem(tracks.get(), "visualTempoTime_0");
+        QVERIFY(time && time->property("text").toString() == "0:01.250");
+        QTRY_VERIFY_WITH_TIMEOUT(findItem(tracks.get(), "visualTempoMember_2"), 1500);
+        auto* third = findItem(tracks.get(), "visualTempoMember_2");
+        const auto at = third->mapToScene(third->boundingRect().center()).toPoint();
+        const auto revision = document.documentRevision();
+        QTest::mouseMove(&window, at);
+        QTest::mouseClick(&window, Qt::LeftButton, {}, at);
+        QTest::mouseDClick(&window, Qt::LeftButton, {}, at);
+        auto* input = findItem(tracks.get(), "visualInlineBpm");
+        QVERIFY(input);
+        QTRY_VERIFY(input->hasActiveFocus() && !list->isVisible());
+        QCOMPARE(input->property("text").toString(), "160");
+        QTest::keyClick(&window, Qt::Key_0);
+        QTest::keyClick(&window, Qt::Key_Return);
+        QVERIFY(input->hasActiveFocus() && !input->property("validValue").toBool());
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QVERIFY(!input->isVisible());
+        QCOMPARE(document.documentRevision(), revision);
         tracks->setProperty("pixelsPerSecond", 600);
         QTRY_VERIFY(findItem(tracks.get(), "visualTempoBadge_1") && findItem(tracks.get(), "visualTempoBadge_3"));
     }

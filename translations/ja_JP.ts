@@ -4241,6 +4241,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Right-click</source>
         <translation>右クリック</translation>
     </message>
+    <message id="visual.drag_duration">
+        <source>Drag vertically to change duration</source>
+        <translation>上下にドラッグして長さを調整</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

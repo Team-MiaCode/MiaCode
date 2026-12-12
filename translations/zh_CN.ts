@@ -4241,6 +4241,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Right-click</source>
         <translation>右键</translation>
     </message>
+    <message id="visual.drag_duration">
+        <source>Drag vertically to change duration</source>
+        <translation>上下拖动调整时长</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>
