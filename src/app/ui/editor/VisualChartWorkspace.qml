@@ -45,12 +45,20 @@ FocusScope {
     property real transportEnd: 0
     property int subdivision: 4
     property Item backgroundSource
-    readonly property var panelColors: Theme.colors
+    readonly property var panelColors: {
+        const palette = Theme.colors
+        const surface = palette.background.elevated
+        const text = Object.assign({}, palette.text, {
+            primary: inkAgainst(palette.text.primary, surface, 4.52),
+            secondary: inkAgainst(palette.text.secondary, surface, 4.52)
+        })
+        return Object.assign({}, palette, {text})
+    }
     readonly property var stageColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
     readonly property int panelInset: Theme.panelPadding + 3
     readonly property bool compactPanel: toolsPane.height < 756
     readonly property int sectionInset: Math.round(Math.max(5, Math.min(10, 5 + (toolsPane.height - 688) / 17)))
-    readonly property color selectionInk: Qt.alpha(panelColors.accent.focus, 1)
+    readonly property color selectionInk: inkAgainst(panelColors.accent.focus, selectionFill, 3.05)
     readonly property color selectionFill: Qt.tint(panelColors.background.elevated,
         Qt.alpha(panelColors.accent.primary, Theme.darkTheme ? 0.27 : 0.10))
     // Keep small labels readable without changing the palette outside this inspector.
@@ -58,18 +66,19 @@ FocusScope {
         const linear = x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
         return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
     }
-    readonly property color actionFill: {
-        const foreground = luminance(Qt.color(panelColors.text.onAccent))
-        const base = Qt.color(panelColors.accent.primary)
-        const direction = foreground > luminance(base) ? -1 : 1
-        for (let step = 0; step <= 10; ++step) {
-            const fill = step ? Theme.shiftLightness(base, direction * step * 0.025) : base
-            const background = luminance(fill)
-            if ((Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05) >= 4.52)
-                return fill
+    function inkAgainst(preferred, surface, minimum) {
+        const base = Qt.alpha(preferred, 1)
+        const background = luminance(Qt.color(surface))
+        const direction = background < 0.18 ? 1 : -1
+        for (let i = 0; i <= 16; ++i) {
+            const ink = i ? Theme.shiftLightness(base, direction * i * 0.015) : base
+            const value = luminance(ink)
+            if ((Math.max(background, value) + 0.05) / (Math.min(background, value) + 0.05) >= minimum)
+                return ink
         }
         return base
     }
+    readonly property color actionFill: inkAgainst(panelColors.accent.primary, panelColors.text.onAccent, 4.52)
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property string selectedNoteTime: visible && canEdit && selected && !pasting && !choosingEnd
         && !tracks.boxGesture && Math.abs(selected.second - controller.playheadSecond) > 0.0005
@@ -1144,7 +1153,7 @@ FocusScope {
                                         font.family: Theme.uiFont
                                         font.pixelSize: Theme.captionFontSize
                                         color: tool.selected ? root.panelColors.text.active : root.panelColors.text.secondary
-                                        opacity: tool.selected || tool.hovered ? 1 : 0.90
+                                        opacity: tool.enabled ? 1 : 0.55
                                     }
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter

@@ -4736,6 +4736,9 @@ private slots:
         auto* mode = findItem(area.get(), "visualInteractionMode");
         auto* tap = findItem(area.get(), "visualTool_Tap");
         QVERIFY(mode && tap && tap->property("selected").toBool());
+        auto* holdTool = findItem(area.get(), "visualTool_Hold");
+        auto* idleFill = holdTool ? holdTool->property("background").value<QQuickItem*>() : nullptr;
+        QVERIFY(idleFill);
         const auto catalog = prefs->property("themes").toMap();
         QVERIFY(!catalog.isEmpty());
         for (auto it = catalog.cbegin(); it != catalog.cend(); ++it) {
@@ -4745,8 +4748,13 @@ private slots:
                                               mode->property("activeBackground").value<QColor>());
             const auto toolRatio = contrast(tap->property("foregroundColor").value<QColor>(),
                                             area->property("selectionFill").value<QColor>());
-            QVERIFY2(buttonRatio >= 4.5 && toolRatio >= 4.5,
-                     qPrintable(QStringLiteral("%1  mode=%2  tool=%3").arg(it.key()).arg(buttonRatio).arg(toolRatio)));
+            const auto idleRatio = contrast(holdTool->property("foregroundColor").value<QColor>(),
+                                            idleFill->property("baseColor").value<QColor>());
+            const auto borderRatio = contrast(area->property("selectionInk").value<QColor>(),
+                                              area->property("selectionFill").value<QColor>());
+            QVERIFY2(buttonRatio >= 4.5 && toolRatio >= 4.5 && idleRatio >= 4.5 && borderRatio >= 3.,
+                     qPrintable(QStringLiteral("%1 mode=%2 tool=%3 idle=%4 border=%5")
+                                    .arg(it.key()).arg(buttonRatio).arg(toolRatio).arg(idleRatio).arg(borderRatio)));
         }
 
         // Box delete button keeps concise label without losing full accessible description.
