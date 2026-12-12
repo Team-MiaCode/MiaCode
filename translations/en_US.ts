@@ -4149,6 +4149,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag between keys on the grid or disc</source>
         <translation>Drag between keys on the grid or disc</translation>
     </message>
+    <message id="visual.show_source">
+        <source>Reveal in simai code</source>
+        <translation>Reveal in simai code</translation>
+    </message>
+    <message id="visual.readonly_hint">
+        <source>Use the code snippet above to edit this note in simai.</source>
+        <translation>Use the code snippet above to edit this note in simai.</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

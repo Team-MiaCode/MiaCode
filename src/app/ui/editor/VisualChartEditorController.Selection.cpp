@@ -67,22 +67,60 @@ void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
     emit selectionChanged();
 }
 
+QVariantMap VisualChartEditorController::selectedSource() const
+{
+    if (!enabled_ || !mapReady() || !inSlot(selected_) || map_.version != liveVersion()) return {};
+    const auto& note = map_.notes.at(selected_);
+    const auto [start, end] = note.range;
+    if (start < 0 || start >= end || end > map_.source.size()) return {};
+    auto text = map_.source.mid(start, end - start);
+    // In the source, a later branch starts after '*'. On the clipboard
+    // it needs the original key and head modifiers to stand on its own.
+    if (note.branchCount > 1 && selected_ != note.groupFirst)
+        text.prepend(map_.source.mid(note.slideHead.start, note.slideHead.end - note.slideHead.start));
+    return {{"text", text}, {"start", start}, {"end", end}};
+}
+
+void VisualChartEditorController::selectAllNotes()
+{
+    if (!enabled_ || playbackReadOnly() || press_ || !mapReady() || pastePending() || pending_) return;
+    QList<int> ids;
+    ids.reserve(map_.notes.size());
+    for (int i = 0; i < map_.notes.size(); ++i)
+        if (map_.notes.at(i).editable) ids.append(i);
+    selectBox(mapEpoch_, ids);
+}
+
 void VisualChartEditorController::copyBox(bool cut)
 {
-    if (press_ || !enabled_ || playbackReadOnly() || boxNotes_.isEmpty()) return;
+    if (press_ || !enabled_ || playbackReadOnly() || !mapReady() || pastePending() || pending_) return;
     const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
-    const auto clip = edit.copySelection(boxNotes_);
+    editor::ChartClip clip;
+    editor::SimaiTextEditTransaction tx;
+    if (boxNotes_.isEmpty()) {
+        if (!inSlot(selected_) || !map_.notes.at(selected_).editable) return;
+        const auto text = selectedSource().value("text").toString();
+        if (text.isEmpty()) return;
+        clip.append({{}, text});
+        if (cut) tx = map_.notes.at(selected_).branchCount > 1
+            ? edit.removeSlide(selected_) : edit.removeSelection({selected_});
+    } else {
+        clip = edit.copySelection(boxNotes_);
+        if (cut) tx = edit.removeSelection(boxNotes_);
+    }
     auto* clipboard = QGuiApplication::clipboard();
-    if (clip.isEmpty() || !clipboard) return;
+    if (clip.isEmpty() || !clipboard || (cut && !tx.hasEdit)) return;
     QJsonArray rows;
     for (const auto& moment : clip)
         rows.append(QJsonArray{QString::number(moment.beat.n), QString::number(moment.beat.d), moment.notes});
     auto* mime = new QMimeData;
-    mime->setData(selectionMime, QJsonDocument(rows).toJson(QJsonDocument::Compact));
-    const auto tx = cut ? edit.removeSelection(boxNotes_) : editor::SimaiTextEditTransaction{};
+    const auto payload = QJsonDocument(rows).toJson(QJsonDocument::Compact);
+    mime->setData(selectionMime, payload);
+    if (clip.size() == 1) mime->setText(clip.first().notes);
     const auto version = map_.version;
     clipboard->setMimeData(mime);
-    if (cut && version == liveVersion() && map_.version == version) submit(tx, -1);
+    if (cut && version == liveVersion() && map_.version == version && clipboard->mimeData()
+        && clipboard->mimeData()->data(selectionMime) == payload) submit(tx, -1);
 }
 
 void VisualChartEditorController::pasteBox()

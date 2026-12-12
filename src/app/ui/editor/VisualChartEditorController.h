@@ -102,7 +102,9 @@ public:
     bool pastePending() const { return paste_.has_value(); }
     const QVariantList& pasteRows() const { return pasteRows_; }
     int segmentIndex() const { return segment_; }
+    Q_INVOKABLE QVariantMap selectedSource() const;
     Q_INVOKABLE void selectBox(int epoch, const QList<int>& ids);
+    Q_INVOKABLE void selectAllNotes();
     Q_INVOKABLE void copyBox(bool cut);
     Q_INVOKABLE void pasteBox();
     Q_INVOKABLE void updatePastePreview(const QVariantMap& guide);

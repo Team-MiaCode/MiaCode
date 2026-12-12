@@ -124,9 +124,10 @@ Item {
     readonly property var inputContext: editorPane.inputContext
     readonly property bool canUndo: editorPane.canUndo
     readonly property bool canRedo: editorPane.canRedo
-    readonly property bool canCut: editorPane.canCut
-    readonly property bool canCopy: editorPane.canCopy
-    readonly property bool canPaste: editorPane.canPaste
+    readonly property bool visualCommandTarget: visualWorkspaceActive && !visualArea.editingCode
+    readonly property bool canCut: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCut
+    readonly property bool canCopy: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCopy
+    readonly property bool canPaste: visualCommandTarget ? visualArea.canPasteNotes : editorPane.canPaste
     readonly property bool canTransform: editorPane.canTransform
     readonly property string selectionBeatStatusText: editorPane.selectionBeatStatusText
     readonly property string selectionBeatTooltipText: editorPane.selectionBeatTooltipText
@@ -243,15 +244,18 @@ Item {
     }
 
     function cut() {
-        editorPane.cut()
+        if (visualCommandTarget) visualChartEditor.copyBox(true)
+        else editorPane.cut()
     }
 
     function copy() {
-        editorPane.copy()
+        if (visualCommandTarget) visualChartEditor.copyBox(false)
+        else editorPane.copy()
     }
 
     function paste() {
-        editorPane.paste()
+        if (visualCommandTarget) visualArea.beginPaste()
+        else editorPane.paste()
     }
 
     function requestCloseActiveEditor() {
@@ -259,10 +263,12 @@ Item {
     }
 
     function selectAll() {
-        editorPane.selectAll()
+        if (visualCommandTarget) visualChartEditor.selectAllNotes()
+        else editorPane.selectAll()
     }
 
     function showFindReplace() {
+        if (visualWorkspaceActive) visualArea.codeOpen = true
         editorPane.openFindReplace()
     }
 
@@ -572,6 +578,11 @@ Item {
     VisualChartWorkspace {
         id: visualArea
         onNavigationGesture: root.previewSession.pauseForNavigation()
+        onSourceRequested: (start, end) => {
+            if (root.visualWorkspaceActive)
+                root.editorSync.requestNavigation(root.documentSession.currentDifficultyId,
+                    root.documentSession.documentRevision, start, end, true, true)
+        }
         backgroundSource: root.backgroundSource
         anchors.fill: parent
         visible: root.visualWorkspaceActive

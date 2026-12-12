@@ -4149,6 +4149,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag between keys on the grid or disc</source>
         <translation>レーンか円盤で始点から終点までドラッグ</translation>
     </message>
+    <message id="visual.show_source">
+        <source>Reveal in simai code</source>
+        <translation>simai コードで表示</translation>
+    </message>
+    <message id="visual.readonly_hint">
+        <source>Use the code snippet above to edit this note in simai.</source>
+        <translation>上のコードをクリックして simai で編集できます。</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

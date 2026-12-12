@@ -11,6 +11,9 @@ FocusScope {
     required property var controller
     required property var timeline
     signal navigationGesture()
+    signal sourceRequested(int start, int end)
+    readonly property bool editingCode: codeOpen && (code.activeFocus || code.focus)
+    onCodeOpenChanged: if (visible && !codeOpen) tracks.forceActiveFocus()
     readonly property alias previewHost: preview
     readonly property alias codeHost: code
     readonly property bool canEdit: !!controller?.mapReady && !controller.playbackReadOnly
@@ -49,6 +52,23 @@ FocusScope {
     readonly property bool pasting: controller?.pastePending ?? false
     readonly property bool choosingEnd: (controller?.placementStartKey ?? 0) > 0
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
+    readonly property bool canCopyNotes: canEdit && !pasting && !choosingEnd && (hasBox || !!selected?.editable)
+    readonly property bool canPasteNotes: canEdit && !pasting && !choosingEnd && !!controller?.canPaste
+    readonly property var selectedSource: {
+        const epoch = controller?.mapEpoch
+        return selected && controller.mapReady ? controller.selectedSource() : null
+    }
+    function openSource() {
+        const source = selectedSource
+        if (!source?.text) return
+        codeOpen = true
+        Qt.callLater(revealSource, controller.mapEpoch, controller.selectedNote)
+    }
+    function revealSource(epoch, noteId) {
+        if (visible && codeOpen && controller?.mapEpoch === epoch
+                && controller.selectedNote === noteId && selectedSource?.text)
+            sourceRequested(selectedSource.start, selectedSource.end)
+    }
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
@@ -85,6 +105,7 @@ FocusScope {
         tracks.forceActiveFocus()
     }
     function beginPaste() {
+        if (!canPasteNotes) return
         controller.pasteBox()
         if (controller.pastePending) tracks.forceActiveFocus()
     }
@@ -123,9 +144,10 @@ FocusScope {
             if (event.modifiers === Qt.NoModifier && (event.key === Qt.Key_Enter || event.key === Qt.Key_Return))
                 return "confirm_paste"
         }
-        if (hasBox && event.matches(StandardKey.Copy)) return "copy"
-        if (hasBox && event.matches(StandardKey.Cut)) return "cut"
-        if (controller.canPaste && event.matches(StandardKey.Paste)) return "paste"
+        if (event.matches(StandardKey.Copy)) return canCopyNotes ? "copy" : "ignore"
+        if (event.matches(StandardKey.Cut)) return canCopyNotes ? "cut" : "ignore"
+        if (event.matches(StandardKey.Paste)) return canPasteNotes ? "paste" : "ignore"
+        if (event.matches(StandardKey.SelectAll)) return pasting || choosingEnd ? "ignore" : "select_all"
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
@@ -164,6 +186,7 @@ FocusScope {
         else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
         else if (action === "paste") beginPaste()
+        else if (action === "select_all") controller.selectAllNotes()
         else if (action === "delete") controller.removeSelected()
         else if (action.startsWith("tool_")) selectToolShortcut(Number(action.slice(5)))
         else if (action === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
@@ -792,7 +815,9 @@ FocusScope {
 
                     ColumnLayout {
                         id: selectionActions
-                        readonly property bool clipboardOnly: !tracks.boxTool && !root.hasBox
+                        readonly property bool single: !!root.selected && !root.hasBox
+                        readonly property bool clipboardOnly: !single && !tracks.boxTool && !root.hasBox
+                        readonly property bool showBoxActions: !single && !clipboardOnly
                         visible: !placementNotice.visible && (!clipboardOnly || !!root.controller?.canPaste)
                         Layout.fillWidth: true
                         Layout.leftMargin: root.panelInset
@@ -801,7 +826,7 @@ FocusScope {
                         spacing: 5
 
                         RowLayout {
-                            visible: !selectionActions.clipboardOnly
+                            visible: selectionActions.showBoxActions
                             Layout.fillWidth: true
                             PanelCaption {
                                 objectName: "visualSelectionSummary"
@@ -824,15 +849,53 @@ FocusScope {
                                 visible: selectionActions.clipboardOnly
                                 text: qsTrId("visual.quick_box_hint")
                             }
+                            PanelButton {
+                                id: revealButton
+                                objectName: "visualShowSource"
+                                visible: selectionActions.single && !!root.selectedSource?.text
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 62
+                                Layout.preferredWidth: 1
+                                tooltip: qsTrId("visual.show_source") + "\n" + (root.selectedSource?.text ?? "")
+                                Accessible.name: qsTrId("visual.show_source")
+                                Accessible.description: root.selectedSource?.text ?? ""
+                                onClicked: root.openSource()
+                                contentItem: Item {
+                                    Text {
+                                        id: codeMark
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "</>"
+                                        textFormat: Text.PlainText
+                                        font.family: Theme.codeFont.family
+                                        font.pixelSize: Theme.compactFontSize
+                                        font.weight: Font.DemiBold
+                                        color: root.panelColors.text.secondary
+                                    }
+                                    Text {
+                                        anchors.left: codeMark.right
+                                        anchors.leftMargin: 5
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        font.family: Theme.codeFont.family
+                                        font.pixelSize: Theme.compactFontSize
+                                        color: revealButton.foregroundColor
+                                        textFormat: Text.PlainText
+                                        text: root.selectedSource?.text ?? ""
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+                            }
                             Repeater {
                                 model: ["copy", "cut", "paste", "delete"]
                                 delegate: PanelButton {
                                     required property string modelData
                                     objectName: "visualBox_" + modelData
-                                    visible: !selectionActions.clipboardOnly || modelData === "paste"
-                                    enabled: root.canEdit && (modelData === "paste" ? root.controller.canPaste : root.hasBox)
-                                    Layout.fillWidth: !selectionActions.clipboardOnly
-                                    Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : 1
+                                    visible: selectionActions.showBoxActions || (modelData === "paste" ? root.controller?.canPaste ?? false
+                                        : selectionActions.single && !!root.selected?.editable && modelData !== "delete")
+                                    enabled: modelData === "paste" ? root.canPasteNotes : root.canCopyNotes
+                                    Layout.fillWidth: selectionActions.showBoxActions
+                                    Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : selectionActions.single
+                                        ? Math.max(42, Math.ceil(contentItem.implicitWidth) + 10) : 1
                                     leftPadding: 2
                                     rightPadding: 2
                                     text: modelData === "copy" ? qsTrId("visual.box_copy")
@@ -954,9 +1017,10 @@ FocusScope {
                                     Layout.fillWidth: true
                                     spacing: 3
                                     PanelCaption {
-                                        text: root.slideProperties && root.selected ? qsTrId("visual.slide_properties")
-                                            : root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
-                                            : root.selected ? (root.selected.editable ? qsTrId("visual.selected") : qsTrId("editor.visual_chart.readonly"))
+                                        text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
+                                            : root.selected && !root.selected.editable ? qsTrId("editor.visual_chart.readonly")
+                                            : root.slideProperties && root.selected ? qsTrId("visual.slide_properties")
+                                            : root.selected ? qsTrId("visual.selected")
                                                 + (root.selected.durationLabel ? " · " + root.selected.durationLabel : "")
                                             : qsTrId("visual.defaults")
                                         elide: Text.ElideRight
@@ -1007,7 +1071,7 @@ FocusScope {
                                 }
 
                                 RowLayout {
-                                    visible: root.touchTool && !root.slideProperties
+                                    visible: root.touchTool && (!root.selected || root.touchProperties) && !root.slideProperties
                                     enabled: root.canEdit
                                     spacing: 4
                                     Layout.fillWidth: true
@@ -1244,8 +1308,9 @@ FocusScope {
 
                                 HintText {
                                     objectName: "visualToolHint"
-                                    visible: !root.selected && !root.choosingEnd && root.canEdit
-                                    text: root.touchTool ? qsTrId("visual.touch_hint")
+                                    visible: !root.choosingEnd && root.canEdit && (!root.selected || !root.selected.editable)
+                                    text: root.selected ? qsTrId("visual.readonly_hint")
+                                        : root.touchTool ? qsTrId("visual.touch_hint")
                                         : root.slideProperties ? qsTrId("visual.place_slide")
                                         : root.controller?.tool === "hold" ? qsTrId("visual.place_hold") : qsTrId("visual.place_tap")
                                 }

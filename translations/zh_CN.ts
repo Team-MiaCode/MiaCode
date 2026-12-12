@@ -4149,6 +4149,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag between keys on the grid or disc</source>
         <translation>在键轨或圆盘上从起点拖到终点</translation>
     </message>
+    <message id="visual.show_source">
+        <source>Reveal in simai code</source>
+        <translation>在 simai 代码中定位</translation>
+    </message>
+    <message id="visual.readonly_hint">
+        <source>Use the code snippet above to edit this note in simai.</source>
+        <translation>点击上方代码片段，在 simai 中编辑这个音符。</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

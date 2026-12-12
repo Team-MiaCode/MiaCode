@@ -880,6 +880,117 @@ private slots:
         QTRY_COMPARE(document.chartText(), original);
     }
 
+    void singleSelectionClipboard_data()
+    {
+        QTest::addColumn<int>("id");
+        QTest::addColumn<QString>("spelling");
+        QTest::addColumn<QString>("remaining");
+        QTest::newRow("first branch") << 0 << QStringLiteral("1bx-3b[4:1]") << QStringLiteral("1bx>6[8:1]/4/Cf");
+        QTest::newRow("second branch") << 1 << QStringLiteral("1bx>6[8:1]") << QStringLiteral("1bx-3b[4:1]/4/Cf");
+        QTest::newRow("tap") << 2 << QStringLiteral("4") << QStringLiteral("1bx-3b[4:1]*>6[8:1]/Cf");
+        QTest::newRow("touch") << 3 << QStringLiteral("Cf") << QStringLiteral("1bx-3b[4:1]*>6[8:1]/4");
+    }
+
+    void singleSelectionClipboard()
+    {
+        QFETCH(int, id);
+        QFETCH(QString, spelling);
+        QFETCH(QString, remaining);
+        const QString prefix = QStringLiteral("|| 选中音符\n(120){4}");
+        const QString chord = QStringLiteral("1bx-3b[4:1]*>6[8:1]/4/Cf");
+        const QString original = prefix + chord + ",7,,";
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 4
+                    && controller.notes().first().toMap()["branchCount"].toInt() == 2);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1050}, {"height", 760}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1050, 760);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* reveal = findItem(area.get(), "visualShowSource");
+        QVERIFY(tracks && reveal);
+        controller.pressSlot(0, id, id == 3 ? 9 : id == 2 ? 4 : 1);
+        controller.release(0);
+        QCOMPARE(controller.selectedNote(), id);
+        QVERIFY(area->property("canCopyNotes").toBool());
+        QVERIFY(controller.boxNotes().isEmpty());
+        const auto revision = document.documentRevision();
+        QSignalSpy requests(area.get(), SIGNAL(sourceRequested(int,int)));
+        auto* tool = findItem(area.get(), "visualTool_Tap");
+        QVERIFY(tool);
+        QTRY_VERIFY(reveal->isVisible() && reveal->width() >= 62
+                    && reveal->mapToScene(QPointF{}).y() >= tool->mapToScene({0, tool->height()}).y());
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, reveal->mapToScene(reveal->boundingRect().center()).toPoint());
+        QTRY_COMPARE(requests.size(), 1);
+        QVERIFY(area->property("codeOpen").toBool());
+        const auto start = requests.first().at(0).toInt(), end = requests.first().at(1).toInt();
+        QCOMPARE(original.mid(start, end - start), id == 1 ? QStringLiteral(">6[8:1]") : spelling);
+        area->setProperty("codeOpen", false);
+        tracks->forceActiveFocus();
+        QTest::keySequence(window.get(), QKeySequence::Copy);
+        QCOMPARE(QGuiApplication::clipboard()->text(), spelling);
+        QVERIFY(controller.canPaste());
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::keySequence(window.get(), QKeySequence::Cut);
+        QTRY_COMPARE(document.chartText(), prefix + remaining + ",7,,");
+        QCOMPARE(document.documentRevision(), revision + 1);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
+        controller.seekSlot(2);
+        const auto pasteRevision = document.documentRevision();
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(controller.pastePending());
+        QCOMPARE(document.documentRevision(), pasteRevision);
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_COMPARE(document.chartText(), prefix + chord + ",7," + spelling + ",");
+        QCOMPARE(document.documentRevision(), pasteRevision + 1);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
+    void visualSelectAllSkipsReadOnlyNotes()
+    {
+        const QString chart = "(120){4}1?-3[4:1]*-5[8:1]/4!-8[4:1]/7,3h[8:1],";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && !controller.notes().first().toMap()["editable"].toBool());
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1050}, {"height", 720}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1050, 720);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* track = findItem(area.get(), "visualChartTracks");
+        auto* reveal = findItem(area.get(), "visualShowSource");
+        auto* hint = findItem(area.get(), "visualToolHint");
+        QVERIFY(track && reveal && hint);
+        controller.pressSlot(0, 1, 1);
+        controller.release(0);
+        QVERIFY(!area->property("canCopyNotes").toBool());
+        QVERIFY(hint->isVisible() && reveal->isVisible());
+        QSignalSpy requests(area.get(), SIGNAL(sourceRequested(int,int)));
+        QVERIFY(QMetaObject::invokeMethod(reveal, "click"));
+        controller.setTool("tap"); // Selection changed before the drawer was laid out.
+        QCoreApplication::processEvents();
+        QCOMPARE(requests.size(), 0);
+        area->setProperty("codeOpen", false);
+        track->forceActiveFocus();
+        QTest::keySequence(window.get(), QKeySequence::SelectAll);
+        QCOMPARE(controller.boxNotes(), QList<int>({3, 4}));
+        QVERIFY(area->property("canCopyNotes").toBool());
+        QTest::keySequence(window.get(), QKeySequence::Cut);
+        QTRY_COMPARE(document.chartText(), QString("(120){4}1?-3[4:1]*-5[8:1]/4!-8[4:1],,"));
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
     void boxClipboardAndHistory()
     {
         const QString original = "(120){8}1/8,2h[8:1]/C,6,";
