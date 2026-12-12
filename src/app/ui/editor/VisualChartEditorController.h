@@ -39,6 +39,7 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(bool boxSelectionMode READ boxSelectionMode WRITE setBoxSelectionMode NOTIFY boxSelectionModeChanged)
     Q_PROPERTY(bool pastePending READ pastePending NOTIFY pastePreviewChanged)
+    Q_PROPERTY(QVariantMap pasteInfo READ pasteInfo NOTIFY pastePreviewChanged)
     Q_PROPERTY(QVariantList pasteRows READ pasteRows NOTIFY pastePreviewChanged)
     Q_PROPERTY(int segmentIndex READ segmentIndex NOTIFY selectionChanged)
     Q_PROPERTY(bool timelineSlidePending READ timelineSlidePending NOTIFY placementChanged)
@@ -100,7 +101,9 @@ public:
     bool boxSelectionMode() const { return boxSelectionMode_; }
     void setBoxSelectionMode(bool boxSelect);
     bool pastePending() const { return paste_.has_value(); }
-    const QVariantList& pasteRows() const { return pasteRows_; }
+    QVariantMap pasteInfo() const;
+    QVariantList pasteRows() const;
+    Q_INVOKABLE QVariantList visiblePasteRows(double start, double end) const;
     int segmentIndex() const { return segment_; }
     Q_INVOKABLE QVariantMap selectedSource() const;
     Q_INVOKABLE void selectBox(int epoch, const QList<int>& ids);
@@ -229,9 +232,14 @@ private:
         QString previewSource;
         simai::ChartEditMap previewMap;
         QHash<int, QStringList> previewSlidePaths;
+        struct Row {
+            double second;
+            double endSecond;
+            double latestEnd;
+        };
+        QVector<Row> rows;
     };
     std::optional<PendingPaste> paste_;
-    QVariantList pasteRows_;
 
     struct Press {
         simai::ChartEditVersion version;

@@ -21,6 +21,14 @@ namespace miacode::ui {
 namespace {
 constexpr int maxDivision = 384;
 
+double lastNoteEnd(const simai::ChartEditMap& map, const simai::BeatSlot& slot)
+{
+    double end = slot.second;
+    for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i)
+        end = std::max(end, map.notes.at(i).endSecond);
+    return end;
+}
+
 QHash<int, QStringList> customSlidePaths(const SimaiParseResult& parsed)
 {
     QHash<int, QStringList> paths;
@@ -97,9 +105,7 @@ void VisualChartEditorController::refreshSnapshot()
     latestEndSeconds_.clear();
     double latest = -std::numeric_limits<double>::infinity();
     for (const auto& slot : map_.beatSlots) {
-        double end = slot.second;
-        for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i)
-            end = std::max(end, map_.notes.at(i).endSecond);
+        const double end = lastNoteEnd(map_, slot);
         rowEndSeconds_.append(end);
         latest = std::max(latest, end);
         latestEndSeconds_.append(latest);
@@ -966,16 +972,50 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
         if (!parsed.ok) paste.previewMap = {};
         paste.previewSlidePaths = customSlidePaths(parsed);
     }
-    pasteRows_.clear();
+    // Index the full clip, but defer skin and segment data to the visible rows.
+    // An early sustain can cross the viewport long after its head has left it.
+    paste.rows.clear();
     const auto& previewSlots = paste.previewMap.beatSlots;
     if (positions.size() == paste.clip.size() && positions.size() == previewSlots.size()) {
+        double latest = -std::numeric_limits<double>::infinity();
+        paste.rows.reserve(positions.size());
         for (int i = 0; i < previewSlots.size(); ++i) {
             const auto& slot = previewSlots.at(i);
-            pasteRows_.append(QVariantMap{{"second", positions[i]},
-                {"notes", slotNotes(paste.previewMap, slot, paste.previewSlidePaths, positions[i] - slot.second)}});
+            const double end = positions[i] + (lastNoteEnd(paste.previewMap, slot) - slot.second);
+            latest = std::max(latest, end);
+            paste.rows.append({positions[i], end, latest});
         }
     }
     emit pastePreviewChanged();
+}
+
+QVariantMap VisualChartEditorController::pasteInfo() const
+{
+    if (!paste_ || paste_->rows.isEmpty()) return {};
+    return {{"second", paste_->rows.first().second}, {"endSecond", paste_->rows.last().latestEnd},
+            {"count", int(paste_->previewMap.notes.size())}};
+}
+
+QVariantList VisualChartEditorController::pasteRows() const
+{
+    const auto infinity = std::numeric_limits<double>::infinity();
+    return visiblePasteRows(-infinity, infinity);
+}
+
+QVariantList VisualChartEditorController::visiblePasteRows(double start, double end) const
+{
+    if (!paste_ || !(start <= end)) return {};
+    const auto& rows = paste_->rows;
+    const auto first = std::lower_bound(rows.cbegin(), rows.cend(), start,
+        [](const auto& row, double time) { return row.latestEnd < time; });
+    QVariantList result;
+    for (auto it = first; it != rows.cend() && it->second <= end; ++it) {
+        if (it->endSecond < start) continue;
+        const auto& slot = paste_->previewMap.beatSlots.at(it - rows.cbegin());
+        result.append(QVariantMap{{"second", it->second}, {"notes", slotNotes(
+            paste_->previewMap, slot, paste_->previewSlidePaths, it->second - slot.second)}});
+    }
+    return result;
 }
 
 double VisualChartEditorController::placementStartSecond() const

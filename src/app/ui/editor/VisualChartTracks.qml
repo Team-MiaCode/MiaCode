@@ -14,15 +14,36 @@ Item {
         holding = false
         closeTouches()
     }
+    readonly property var pasteInfo: controller?.pasteInfo ?? ({})
+    property var viewBeforePaste: null
+    property bool committingPaste: false
+    function commitPaste() {
+        committingPaste = true
+        controller.confirmPaste()
+        committingPaste = false
+    }
     onPastePendingChanged: {
         if (pastePending) {
             closeTouches()
             expandedGroup = null
             singleClick.stop()
             finishTempo(false)
+            const target = controller.pasteInfo.second
+            const y = yAt(target)
+            if (y < header + headSize || y > height - headSize) {
+                const followY = lockY - (target - cursor) * pixelsPerSecond
+                const follow = followY >= header + headSize && followY <= height - headSize
+                viewBeforePaste = {pan: pannedSecond, cursor, epoch: controller.mapEpoch, focus: follow ? cursor : target}
+                pannedSecond = follow ? NaN : target
+            }
         } else {
             pointer.pasteY = NaN
             pointer.pasteClick = false
+            const before = viewBeforePaste
+            if (before && !committingPaste && visible && controller?.mapEpoch === before.epoch
+                    && cursor === before.cursor && anchor === before.focus)
+                pannedSecond = before.pan
+            viewBeforePaste = null
         }
     }
     required property var controller
@@ -109,6 +130,26 @@ Item {
     // The provider caches the alpha-tight crop of each composed skin sprite.
     readonly property real headSize: laneWidth * 0.54
     function sprite(icon) { return "image://noteicon/" + icon + "?skin=" + iconSkinRevision }
+    component TouchCount: Rectangle {
+        required property var marker
+        property bool ghost: false
+        visible: !!marker.members
+        objectName: !visible ? "" : ghost ? "visualPasteTouchCount_" + marker.note.noteId
+            : "visualTouchCount_" + marker.row.slotId
+        x: Math.min(parent.width - 3, root.width - parent.x - width - 1)
+        width: countLabel.implicitWidth + 5
+        height: countLabel.implicitHeight + 1
+        radius: 3
+        color: "#264f58"
+        Text {
+            id: countLabel
+            anchors.centerIn: parent
+            text: "×" + (parent.marker.members?.length ?? 0)
+            font.pixelSize: 10
+            font.bold: true
+            color: "#ffffff"
+        }
+    }
     component HoldStrip: Item {
         id: strip
         required property string icon
@@ -239,7 +280,7 @@ Item {
         return {row, note, x, size, members, slide, route, sustain: note.kind === "hold" || note.kind === "touch_hold" || slide,
             bodyWidth: slide ? Math.max(8, size * 0.28) : note.kind === "hold" ? size : Math.max(note.touchPad ? 8 : 3, size * 0.43)}
     }
-    function noteMarkers(noteRows, groupTouches) {
+    function noteMarkers(noteRows) {
         const result = []
         for (const row of noteRows) {
             const touches = []
@@ -247,25 +288,27 @@ Item {
                 if (note.touchPad) touches.push(note)
                 else result.push(marker(row, note, laneX(note.key), headSize))
             }
-            if (groupTouches && touches.length > 2) {
+            if (touches.length > 2) {
                 const longest = touches.reduce((a, b) => b.kind === "touch_hold"
                     && (a.kind !== "touch_hold" || b.endSecond - b.second > a.endSecond - a.second) ? b : a)
                 result.push(marker(row, longest, laneX(9), Math.max(20, headSize), touches))
             } else {
                 const cell = touchWidth / Math.max(1, touches.length)
-                const size = Math.max(groupTouches ? 18 : 3, Math.min(headSize, cell - 4))
+                const size = Math.max(18, Math.min(headSize, cell - 4))
                 touches.forEach((n, i) => result.push(marker(row, n, touchLeft + (i + 0.5) * cell, size)))
             }
         }
         return result
     }
-    readonly property var markers: noteMarkers(rows, true)
+    readonly property var markers: noteMarkers(rows)
     readonly property int selectedId: !pastePending && !controller?.playbackReadOnly ? controller?.selectedNote ?? -1 : -1
     readonly property int hoverNoteId: !pastePending && !pointer.boxing && !controller?.playbackReadOnly
         ? hoverMarker?.note.noteId ?? -1 : -1
-    readonly property var pasteMarkers: noteMarkers((controller?.pasteRows ?? []).filter(row =>
-        row.second <= endSecond + headSize / pixelsPerSecond
-        && row.notes.some(note => note.endSecond >= startSecond - headSize / pixelsPerSecond)), false)
+    readonly property var pasteMarkers: {
+        if (!visible || !pastePending || !pasteInfo.count || !(pixelsPerSecond > 0)) return []
+        const margin = Math.max(headSize, 20) / pixelsPerSecond
+        return noteMarkers(controller.visiblePasteRows(startSecond - margin, endSecond + margin))
+    }
     readonly property var tails: markers.filter(m => m.sustain).map(m => {
         const selected = m.members?.find(n => n.noteId === controller.selectedNote && n.kind === "touch_hold")
         return selected ? marker(m.row, selected, m.x, m.size, m.members) : m
@@ -392,11 +435,10 @@ Item {
         return marker({notes: row ? [...row.notes, note] : [note]}, note, laneX(note.key), headSize)
     }
     function nudgePaste(steps) {
-        const first = controller?.pasteRows[0]
-        if (!pastePending || !first) return
+        if (!pastePending || !pasteInfo.count) return
         pointer.pasteY = NaN
-        const next = controller.stepSecond(first.second, subdivision, steps)
-        if (next === first.second) return
+        const next = controller.stepSecond(pasteInfo.second, subdivision, steps)
+        if (next === pasteInfo.second) return
         const guide = controller.guideAt(next, subdivision)
         if (guide.second === undefined) return
         controller.updatePastePreview(guide)
@@ -808,31 +850,14 @@ Item {
                     y: -3
                     width: parent.width + 6
                     height: parent.height + 6
-                    visible: (head.modelData.members ?? [head.note]).some(n => n.noteId === root.controller?.selectedNote
+                    visible: (head.modelData.members ?? [head.note]).some(n => n.noteId === root.selectedId
                         || root.highlightedIds.has(n.noteId))
                     color: "#2271e1cf"
                     border.color: root.accent
                     border.width: 2
                     radius: width / 2
                 }
-                Rectangle {
-                    visible: !!head.modelData.members
-                    objectName: visible ? "visualTouchCount_" + head.modelData.row.slotId : ""
-                    y: 0
-                    x: Math.min(head.width - 3, root.width - head.x - width - 1)
-                    width: countLabel.implicitWidth + 5
-                    height: countLabel.implicitHeight + 1
-                    radius: 3
-                    color: "#264f58"
-                    Text {
-                        id: countLabel
-                        anchors.centerIn: parent
-                        text: "×" + (head.modelData.members?.length ?? 0)
-                        font.pixelSize: 10
-                        font.bold: true
-                        color: "#ffffff"
-                    }
-                }
+                TouchCount { marker: head.modelData }
                 Image {
                     visible: head.note.kind !== "hold" && root.controller?.selectedNote === head.note.noteId && root.controller.dragKey > 0
                     x: root.gutter + (root.controller.dragKey - 0.5) * root.laneWidth - head.modelData.x
@@ -870,12 +895,11 @@ Item {
             visible: root.pastePending
             opacity: 0.68
             anchors.fill: parent
-            readonly property var groups: root.controller?.pasteRows ?? []
             readonly property color tint: "#7bf4d3"
-            readonly property real firstY: root.yAt(groups[0]?.second ?? 0) - root.header
-            readonly property real lastY: root.yAt(groups[groups.length - 1]?.second ?? 0) - root.header
+            readonly property real firstY: root.yAt(root.pasteInfo.second ?? 0) - root.header
+            readonly property real lastY: root.yAt(root.pasteInfo.endSecond ?? 0) - root.header
             Rectangle {
-                visible: pasteLayer.groups.length > 0
+                visible: !!root.pasteInfo.count
                 x: root.gutter
                 width: root.width - x
                 y: Math.max(-2, pasteLayer.lastY - root.headSize * 0.65)
@@ -884,7 +908,7 @@ Item {
                 border.color: Qt.alpha(pasteLayer.tint, 0.70)
             }
             Rectangle {
-                visible: pasteLayer.groups.length > 0
+                visible: !!root.pasteInfo.count
                 x: root.gutter
                 width: root.width - x
                 height: 2
@@ -943,12 +967,13 @@ Item {
                         height: width
                         x: pastedNote.modelData.x - width / 2
                         y: pastedNote.head - height / 2
+                        TouchCount { marker: pastedNote.modelData; ghost: true }
                         source: visible ? root.sprite(pastedNote.note.icon) : ""
                         fillMode: Image.PreserveAspectFit
                         mipmap: true
                         Text {
                             anchors.centerIn: parent
-                            visible: !!pastedNote.note.touchPad
+                            visible: !pastedNote.modelData.members && !!pastedNote.note.touchPad
                             text: pastedNote.note.sensorId
                             font.pixelSize: Math.max(8, Math.min(12, parent.width * 0.6))
                             font.bold: true
@@ -1206,7 +1231,7 @@ Item {
             if (pasteClick) {
                 pasteClick = false
                 if (mouse.button === Qt.LeftButton && distance <= root.dragThreshold && root.updatePasteAt(mouse.y))
-                    root.controller.confirmPaste()
+                    root.commitPaste()
                 return
             }
             if (startingSlide) {

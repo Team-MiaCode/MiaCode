@@ -1128,6 +1128,108 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void largePastePreviewsOnlyVisibleRowsAndCommitsFullClip()
+    {
+        const auto chart = QStringLiteral("(120){16}") + QStringLiteral("1,2,3,4,5,6,7,8,").repeated(256);
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() >= 2048);
+        controller.selectAllNotes();
+        QCOMPARE(controller.boxNotes().size(), 2048);
+        controller.copyBox(false);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1180}, {"height", 720}, {"subdivision", 16}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1180, 720);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        tracks->forceActiveFocus();
+        const auto revision = document.documentRevision();
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(controller.pastePending());
+        QCOMPARE(controller.pasteInfo()["count"].toInt(), 2048);
+        QCOMPARE(controller.pasteInfo()["endSecond"].toDouble(), 1.25 + 2047 * 0.125);
+        QCOMPARE(controller.visiblePasteRows(16.0, 16.25).size(), 3);
+        QVERIFY(controller.visiblePasteRows(-1, 1).isEmpty());
+        QVERIFY(findItem(tracks, "visualPasteGhost_0"));
+        QVERIFY(!findItem(tracks, "visualPasteGhost_2047"));
+        QTest::keyClick(window.get(), Qt::Key_Up);
+        QCOMPARE(controller.pasteInfo()["second"].toDouble(), 1.375);
+        QCOMPARE(document.documentRevision(), revision);
+        tracks->setProperty("pannedSecond", controller.pasteInfo()["endSecond"]);
+        QTRY_VERIFY(findItem(tracks, "visualPasteGhost_2047"));
+        QVERIFY(!findItem(tracks, "visualPasteGhost_0"));
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_VERIFY(!controller.pastePending() && controller.mapReady());
+        QCOMPARE(edits.size(), 1);
+        QCOMPARE(document.documentRevision(), revision + 1);
+        controller.selectAllNotes();
+        QCOMPARE(controller.boxNotes().size(), 4096);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
+    void pasteRevealsAnchorAndRestoresPanOnlyOnCancel()
+    {
+        const QString chart = "(120){4}B1h[1:3]/C/B4f/D5hf[8:1]/E2,3,4,5,";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 5);
+        controller.selectAllNotes();
+        controller.copyBox(false);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 740}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 740);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* layer = findItem(area.get(), "visualPastePreview");
+        QVERIFY(tracks && layer);
+        tracks->forceActiveFocus();
+        const auto revision = document.documentRevision();
+        tracks->setProperty("pannedSecond", 28.);
+        QVERIFY(tracks->property("pannedOffscreen").toBool());
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(controller.pastePending() && layer->isVisible());
+        QCOMPARE(tracks->property("anchor").toReal(), 1.25);
+        QCOMPARE(controller.pasteInfo()["count"].toInt(), 8);
+        QCOMPARE(controller.pasteInfo()["endSecond"].toDouble(), 7.25);
+        const auto pps = tracks->property("pixelsPerSecond").toReal();
+        QCOMPARE(layer->property("firstY").toReal() - layer->property("lastY").toReal(), 6.0 * pps);
+        const auto crossing = controller.visiblePasteRows(6.9, 7.0);
+        QCOMPARE(crossing.size(), 1);
+        QCOMPARE(crossing.first().toMap()["second"].toDouble(), 1.25);
+        const auto* count = findItem(tracks, "visualPasteTouchCount_0");
+        QVERIFY(count && count->isVisible());
+        QCOMPARE(count->childItems().first()->property("text").toString(), "×5");
+        QVERIFY(!findItem(tracks, "visualPasteGhost_1"));
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QCOMPARE(tracks->property("anchor").toReal(), 28.);
+        QVERIFY(controller.pasteInfo().isEmpty());
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        tracks->setProperty("pannedSecond", 4.);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QCOMPARE(tracks->property("anchor").toReal(), 4.);
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTest::keyClick(window.get(), Qt::Key_Up);
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_VERIFY(!controller.pastePending() && controller.mapReady());
+        QVERIFY(tracks->property("anchor").toReal() < 4.);
+        QCOMPARE(document.documentRevision(), revision + 1);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
     void pastePreviewTracksGridAndCancelsCleanly()
     {
         const QString original = "(120){8}1/2h[4:1],C/3-7[4:1],(240){8},,,,,";

@@ -136,8 +136,8 @@ FocusScope {
         return tpl.includes("%1") ? tpl.arg(arg) : `${tpl} ${arg}`
     }
     readonly property string positionText: formatPosition(position)
-    readonly property string pastePositionText: pasting && controller.pasteRows.length
-        ? formatPosition(controller.positionAt(controller.pasteRows[0].second)) : ""
+    readonly property string pastePositionText: pasting && tracks.pasteInfo.count
+        ? formatPosition(controller.positionAt(tracks.pasteInfo.second)) : ""
     function formatPosition(p) {
         if (!p || p.measure === undefined) return ""
         const tpl = qsTrId("visual.position")
@@ -237,7 +237,7 @@ FocusScope {
         if (action === "shortcuts") showShortcuts()
         else if (action === "cancel") controller.cancelPlacement()
         else if (action === "deselect") clearSelection()
-        else if (action === "confirm_paste") controller.confirmPaste()
+        else if (action === "confirm_paste") tracks.commitPaste()
         else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
         else if (action === "paste") beginPaste()
@@ -851,7 +851,7 @@ FocusScope {
                             RowLayout {
                                 Layout.fillWidth: true
                                 PanelCaption {
-                                    text: root.pasting ? qsTrId("visual.paste_preview")
+                                    text: root.pasting ? qsTrId("visual.paste_preview") + "  ×" + (tracks.pasteInfo.count ?? 0)
                                         : root.tr1("visual.select_endpoint", root.controller?.placementStartKey ?? 0)
                                 }
                                 CompactButton {
