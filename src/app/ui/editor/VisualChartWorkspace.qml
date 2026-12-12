@@ -540,10 +540,55 @@ FocusScope {
             }
         }
     }
-    component IntegerField: AppTextField {
+    component NumberField: AppTextField {
+        id: numberField
+        required property string errorHint
+        property bool validValue: acceptableInput && Number.isFinite(Number(text))
+        property bool showError: false
+        function explain() {
+            forceActiveFocus()
+            selectAll()
+            showError = true
+            explanation.open()
+        }
+        function checkEnter(event) {
+            event.accepted = !validValue
+            if (!validValue) explain()
+        }
+        Keys.onReturnPressed: event => checkEnter(event)
+        Keys.onEnterPressed: event => checkEnter(event)
+        onTextChanged: showError = false
+        onActiveFocusChanged: if (!activeFocus) showError = false
+        onShowErrorChanged: if (!showError) explanation.close()
+        Accessible.description: showError ? errorHint : ""
+        Tooltip {
+            id: explanation
+            text: numberField.errorHint
+            delay: 0
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: numberField.showError
+            radius: Theme.controlRadius
+            color: "transparent"
+            border.width: 2
+            border.color: root.panelColors.danger.primary
+        }
+        topPadding: 2
+        bottomPadding: 2
+        font.pixelSize: Theme.secondaryFontSize
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        color: root.panelColors.text.active
+        backgroundColor: root.panelColors.background.control
+        outlined: true
+    }
+    component IntegerField: NumberField {
         id: integer
         required property string modelText
         property int maximum: 2147483647
+        errorHint: maximum < 2147483647 ? root.tr1("visual.input_integer", maximum)
+            : qsTrId("visual.input_positive")
         signal canceled()
         Keys.onEscapePressed: {
             resetValue()
@@ -551,17 +596,9 @@ FocusScope {
             tracks.forceActiveFocus()
         }
         implicitHeight: 25
-        topPadding: 2
-        bottomPadding: 2
         leftPadding: 6
         rightPadding: 6
-        font.pixelSize: Theme.secondaryFontSize
-        Layout.fillWidth: true
         Layout.preferredWidth: 56
-        Layout.minimumWidth: 0
-        color: root.panelColors.text.active
-        backgroundColor: root.panelColors.background.control
-        outlined: true
         inputMethodHints: Qt.ImhDigitsOnly
         validator: IntValidator { bottom: 1; top: integer.maximum; locale: "C" }
         horizontalAlignment: TextInput.AlignHCenter
@@ -569,7 +606,7 @@ FocusScope {
         function resetValue() { text = Qt.binding(() => modelText) }
         onModelTextChanged: resetValue()
     }
-    component RhythmField: AppTextField {
+    component RhythmField: NumberField {
         id: field
         property real modelValue
         property bool allowNegative: false
@@ -577,26 +614,19 @@ FocusScope {
         property int draftEpoch: -1
         signal committed(real value)
         signal submitted()
-        readonly property bool validValue: acceptableInput && (allowNegative || Number(text) > 0)
+        validValue: acceptableInput && Number.isFinite(Number(text)) && (allowNegative || Number(text) > 0)
+        errorHint: allowNegative ? qsTrId("visual.input_offset") : qsTrId("visual.input_bpm")
         Keys.onEscapePressed: {
             resetValue()
             tracks.forceActiveFocus()
         }
         implicitHeight: 26
-        topPadding: 2
-        bottomPadding: 2
         leftPadding: 8
         rightPadding: 8
-        font.pixelSize: Theme.secondaryFontSize
-        Layout.fillWidth: true
         Layout.preferredWidth: 72
-        Layout.minimumWidth: 0
         Layout.alignment: Qt.AlignVCenter
         enabled: root.canEdit
         onEnabledChanged: if (!enabled) resetValue()
-        color: root.panelColors.text.active
-        backgroundColor: root.panelColors.background.control
-        outlined: true
         validator: DoubleValidator {
             locale: "C"
             bottom: field.allowNegative ? -Infinity : 0
@@ -1119,7 +1149,7 @@ FocusScope {
                                         maximum: 384
                                         Layout.maximumWidth: 68
                                         function apply() {
-                                            if (acceptableInput) root.subdivision = Number(text)
+                                            if (validValue) root.subdivision = Number(text)
                                             resetValue()
                                         }
                                         onAccepted: { apply(); tracks.forceActiveFocus() }
@@ -1630,10 +1660,16 @@ FocusScope {
                                         draftNote = root.controller.selectedNote
                                         draftTool = root.controller.tool
                                     }
+                                    function submit() {
+                                        if (!denField.validValue) { denField.explain(); return }
+                                        if (!numField.validValue) { numField.explain(); return }
+                                        apply()
+                                        tracks.forceActiveFocus()
+                                    }
                                     function apply() {
                                         const valid = enabled && visible && draftEpoch === root.controller?.mapEpoch
                                             && draftNote === root.controller.selectedNote && draftTool === root.controller.tool
-                                            && denField.acceptableInput && numField.acceptableInput
+                                            && denField.validValue && numField.validValue
                                         draftEpoch = -1
                                         if (valid) {
                                             if (root.slideProperties) root.controller.setSlideDuration(Number(denField.text), Number(numField.text))
@@ -1664,7 +1700,7 @@ FocusScope {
                                                 onCanceled: fractionEditor.cancelDraft()
                                                 maximum: 384
                                                 onTextEdited: fractionEditor.markEdited()
-                                                onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
+                                                onAccepted: fractionEditor.submit()
                                             }
                                             PanelCaption { Layout.fillWidth: false; text: ":" }
                                             IntegerField {
@@ -1674,7 +1710,7 @@ FocusScope {
                                                 modelText: String(fractionEditor.pair[1] ?? "")
                                                 onCanceled: fractionEditor.cancelDraft()
                                                 onTextEdited: fractionEditor.markEdited()
-                                                onAccepted: { fractionEditor.apply(); tracks.forceActiveFocus() }
+                                                onAccepted: fractionEditor.submit()
                                             }
                                         }
                                     }

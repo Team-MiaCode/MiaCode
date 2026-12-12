@@ -4289,6 +4289,22 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Only this branch. Box-select to include all branches.</source>
         <translation>選択中の分岐のみ。範囲選択で全分岐を含めます。</translation>
     </message>
+    <message id="visual.input_integer">
+        <source>Enter an integer from 1 to %1</source>
+        <translation>1 から %1 までの整数を入力してください</translation>
+    </message>
+    <message id="visual.input_positive">
+        <source>Enter a positive integer</source>
+        <translation>正の整数を入力してください</translation>
+    </message>
+    <message id="visual.input_bpm">
+        <source>BPM must be greater than 0</source>
+        <translation>BPM は 0 より大きい数を入力してください</translation>
+    </message>
+    <message id="visual.input_offset">
+        <source>Enter seconds, for example -0.25</source>
+        <translation>オフセットを秒単位で入力してください（例 -0.25）</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

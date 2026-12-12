@@ -4289,6 +4289,22 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Only this branch. Box-select to include all branches.</source>
         <translation>只处理当前分支。框选可包含共头的全部分支。</translation>
     </message>
+    <message id="visual.input_integer">
+        <source>Enter an integer from 1 to %1</source>
+        <translation>请输入 1 到 %1 之间的整数</translation>
+    </message>
+    <message id="visual.input_positive">
+        <source>Enter a positive integer</source>
+        <translation>请输入正整数</translation>
+    </message>
+    <message id="visual.input_bpm">
+        <source>BPM must be greater than 0</source>
+        <translation>BPM 必须大于 0</translation>
+    </message>
+    <message id="visual.input_offset">
+        <source>Enter seconds, for example -0.25</source>
+        <translation>请用秒数填写偏移，例如 -0.25</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

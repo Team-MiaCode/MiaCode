@@ -4289,6 +4289,22 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Only this branch. Box-select to include all branches.</source>
         <translation>Only this branch. Box-select to include all branches.</translation>
     </message>
+    <message id="visual.input_integer">
+        <source>Enter an integer from 1 to %1</source>
+        <translation>Enter an integer from 1 to %1</translation>
+    </message>
+    <message id="visual.input_positive">
+        <source>Enter a positive integer</source>
+        <translation>Enter a positive integer</translation>
+    </message>
+    <message id="visual.input_bpm">
+        <source>BPM must be greater than 0</source>
+        <translation>BPM must be greater than 0</translation>
+    </message>
+    <message id="visual.input_offset">
+        <source>Enter seconds, for example -0.25</source>
+        <translation>Enter seconds, for example -0.25</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

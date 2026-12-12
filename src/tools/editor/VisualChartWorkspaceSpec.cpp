@@ -2235,6 +2235,60 @@ private slots:
         QTRY_COMPARE(document.chartText(), original);
     }
 
+    void invalidInspectorInputRetainsFocus_data()
+    {
+        QTest::addColumn<QString>("inputName");
+        QTest::addColumn<QString>("entry");
+        QTest::newRow("subdivision") << QString("visualSubdivisionInput") << QString("385");
+        QTest::newRow("start bpm") << QString("visualStartBpm") << QString("0");
+        QTest::newRow("current bpm") << QString("visualPointBpm") << QString("0");
+        QTest::newRow("unfinished offset") << QString("visualFirst") << QString("-");
+        QTest::newRow("duration denominator") << QString("visualDurationDen") << QString("0");
+        QTest::newRow("duration numerator") << QString("visualDurationNum") << QString("0");
+    }
+
+    void invalidInspectorInputRetainsFocus()
+    {
+        QFETCH(QString, inputName);
+        QFETCH(QString, entry);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1000}, {"height", 650}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1000, 650);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        controller.setTool("hold");
+        const auto revision = document.documentRevision();
+        const auto source = document.chartText();
+        auto* field = findItem(area.get(), inputName);
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(field && field->isVisible() && tracks);
+        const auto original = field->property("text").toString();
+        field->forceActiveFocus();
+        QTest::keySequence(window.get(), QKeySequence::SelectAll);
+        for (const auto ch : entry)
+            QTest::keyClick(window.get(), ch == '-' ? Qt::Key_Minus : Qt::Key(Qt::Key_0 + ch.digitValue()));
+        QCOMPARE(field->property("text").toString(), entry);
+        // Entering the numerator must not silently discard a bad denominator.
+        if (inputName == "visualDurationDen") findItem(area.get(), "visualDurationNum")->forceActiveFocus();
+        QTest::keyClick(window.get(), inputName == "visualFirst" ? Qt::Key_Enter : Qt::Key_Return);
+        QVERIFY(field->hasActiveFocus());
+        QCOMPARE(field->property("selectedText").toString(), entry);
+        QVERIFY(field->property("showError").toBool());
+        QVERIFY(!field->property("errorHint").toString().isEmpty());
+        QTest::keyClick(window.get(), Qt::Key_7);
+        QCOMPARE(field->property("text").toString(), "7");
+        QVERIFY(!field->property("showError").toBool());
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QCOMPARE(field->property("text").toString(), original);
+        QVERIFY(tracks->hasActiveFocus());
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), source);
+    }
+
     void rhythmControls()
     {
         timeline::view::State timeline;
