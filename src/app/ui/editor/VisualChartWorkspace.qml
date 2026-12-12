@@ -77,8 +77,11 @@ FocusScope {
     readonly property string slideShapePreview: shapePicker.preview
     readonly property int branchPreviewId: {
         const button = branchList.hoveredButton
-        return button?.visible && button.hovered && !button.selected && selected?.branchCount > 1
-            ? selected.groupFirst + button.index : -1
+        if (!(selected?.branchCount > 1)) return -1
+        if (button?.visible && button.hovered && !button.selected) return selected.groupFirst + button.index
+        const branch = tracks.hoveredBranch
+        return branch && branch.groupFirst === selected.groupFirst && branch.noteId !== selected.noteId
+            ? branch.noteId : -1
     }
     readonly property bool pasting: controller?.pastePending ?? false
     readonly property bool choosingEnd: (controller?.placementStartKey ?? 0) > 0
@@ -118,17 +121,23 @@ FocusScope {
         default: return kind ?? ""
         }
     }
+    readonly property var inspectedNote: branchPreviewId >= 0
+        ? controller?.notes.find(n => n.noteId === branchPreviewId) : tracks.hoveredBranch ?? selected
     readonly property string statusName: {
         if (activeDragCount >= 0) return tr1("visual.selection_count", activeDragCount)
         if (pasting) return qsTrId("visual.paste_preview")
         if (Number.isFinite(tracks.placementSecond))
             return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
-        if (selected) {
-            const address = selected.sensorId || (selected.slideShape
-                ? selected.key + " → " + selected.endKey : String(selected.key || ""))
-            return (selected.editable ? "" : qsTrId("editor.visual_chart.readonly") + " · ")
-                + noteName(selected.kind) + " " + address
+        const note = inspectedNote
+        if (note) {
+            const address = note.sensorId || (note.slideShape
+                ? note.key + " → " + note.endKey : String(note.key || ""))
+            const branch = note.branchCount > 1
+                ? " · " + tr1("visual.branch", note.noteId - note.groupFirst + 1) + "/" + note.branchCount : ""
+            return (branchPreviewId >= 0 ? qsTrId("preview.window.title") + " · " : "")
+                + (note.editable ? "" : qsTrId("editor.visual_chart.readonly") + " · ")
+                + noteName(note.kind) + " " + address + branch
         }
         if (controller?.playbackReadOnly) return qsTrId("editor.visual_chart.readonly")
         return tracks.boxTool ? qsTrId("visual.box_tool") : qsTrId("visual.place_mode") + " · " + noteName(controller?.tool)
@@ -141,7 +150,7 @@ FocusScope {
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
         if (Number.isFinite(tracks.placementSecond))
             return formatPosition(controller.positionAt(tracks.placementSecond)) + " · " + tracks.timeStamp(tracks.placementSecond)
-        if (selected) return formatPosition(controller.positionAt(selected.second))
+        if (inspectedNote) return formatPosition(controller.positionAt(inspectedNote.second))
         return qsTrId("visual.subdivision") + " " + subdivision + " · " + Math.round(zoom * 100) + "%"
     }
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"

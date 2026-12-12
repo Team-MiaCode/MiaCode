@@ -321,9 +321,19 @@ Item {
         return result
     }
     readonly property var markers: noteMarkers(rows)
+    // Keep every branch available to hit testing, but composite a shared star only once.
+    readonly property var heads: markers.filter(m => !m.slide || m.note.branchCount <= 1 || m.note.noteId === m.note.groupFirst)
     readonly property int selectedId: !pastePending && !controller?.playbackReadOnly ? controller?.selectedNote ?? -1 : -1
     readonly property int hoverNoteId: !pastePending && !pointer.boxing && !controller?.playbackReadOnly
         ? hoverMarker?.note.noteId ?? -1 : -1
+    readonly property var hoveredBranch: !pointer.pressed && hoverNoteId >= 0 && hoverMarker?.slide
+        && hoverMarker.note.branchCount > 1 && !pendingHold && !controller?.timelineSlidePending
+        ? hoverMarker.note : null
+    readonly property int tracedHead: {
+        const id = branchPreviewId >= 0 ? branchPreviewId : hoverNoteId >= 0 && hoverMarker?.slide ? hoverNoteId : selectedId
+        return id < 0 ? -1 : markers.find(m => m.slide && m.note.noteId === id)?.note.groupFirst ?? -1
+    }
+    onTracedHeadChanged: drawing.requestPaint()
     readonly property var pasteMarkers: {
         if (!visible || !pastePending || !pasteInfo.count || !(pixelsPerSecond > 0)) return []
         const margin = Math.max(headSize, 20) / pixelsPerSecond
@@ -604,7 +614,7 @@ Item {
         ctx.clip()
         drawWaveform(ctx)
         paintGuides(ctx)
-        drawSlideWaits(ctx, markers, muted)
+        drawSlideWaits(ctx, heads, muted, tracedHead)
         drawSlideWaits(ctx, pasteMarkers, accent)
         if (slideDraft) drawSlideWaits(ctx, [slideDraft], accent)
         ctx.globalAlpha = 1
@@ -618,15 +628,16 @@ Item {
         ctx.fill()
         ctx.restore()
     }
-    function drawSlideWaits(ctx, noteMarkers, color) {
-        ctx.globalAlpha = 0.42
-        ctx.fillStyle = color
+    function drawSlideWaits(ctx, noteMarkers, color, focused = -1) {
         for (const m of noteMarkers) {
             if (!m.slide || m.note.noteId !== m.note.groupFirst) continue
+            const emphasis = focused >= 0 && m.note.noteId === focused
+            ctx.globalAlpha = emphasis ? 0.95 : 0.42
+            ctx.fillStyle = emphasis ? "#8fdcff" : color
             const top = yAt(m.note.traceSecond)
             const bottom = Math.min(height, yAt(m.note.second))
             for (let y = top + Math.max(0, Math.floor((header - top) / 7)) * 7; y < bottom; y += 7)
-                ctx.fillRect(m.x - 0.5, y, 1, Math.min(3, bottom - y))
+                ctx.fillRect(drawing.align(m.x - (emphasis ? 1 : 0.5)), y, emphasis ? 2 : 1, Math.min(3, bottom - y))
         }
     }
     VisualChartCanvas {
@@ -782,8 +793,9 @@ Item {
                 delegate: SlidePath {
                     required property var modelData
                     m: modelData
-                    opacity: selected || boxed || hovered ? 1 : !m.note.editable ? 0.62
-                        : root.selectedId >= 0 || root.highlightedIds.size > 0 ? 0.78 : 1
+                    opacity: selected || boxed || hovered ? 1
+                        : root.tracedHead >= 0 ? (m.note.groupFirst === root.tracedHead ? 0.70 : 0.52)
+                        : !m.note.editable ? 0.62 : root.selectedId >= 0 || root.highlightedIds.size > 0 ? 0.78 : 1
                 }
             }
         }
@@ -881,12 +893,15 @@ Item {
             radius: 3
         }
         Repeater {
-            model: root.markers
+            model: root.heads
             delegate: Item {
                 id: head
                 required property var modelData
                 readonly property var note: modelData.note
                 readonly property string sprite: root.sprite(note.icon)
+                readonly property var notes: modelData.members ?? (modelData.slide && note.branchCount > 1
+                    ? modelData.row.notes.filter(n => n.groupFirst === note.groupFirst) : [note])
+                readonly property bool selected: root.selectedId >= 0 && notes.some(n => n.noteId === root.selectedId)
                 x: root.displayedX(modelData) - width / 2
                 y: root.yAt(note.second) - root.header - height / 2
                 width: modelData.size
@@ -915,8 +930,8 @@ Item {
                     y: -3
                     width: parent.width + 6
                     height: parent.height + 6
-                    visible: (head.modelData.members ?? [head.note]).some(n => n.noteId === root.selectedId
-                        || root.highlightedIds.has(n.noteId))
+                    objectName: "visualHeadFocus_" + head.note.noteId
+                    visible: head.selected || (root.highlightedIds.size > 0 && head.notes.some(n => root.highlightedIds.has(n.noteId)))
                     color: "#2271e1cf"
                     border.color: root.highlightedIds.size > 0 ? "#71e1cf" : "#8fdcff"
                     border.width: 2
@@ -924,7 +939,7 @@ Item {
                 }
                 TouchCount { marker: head.modelData }
                 Image {
-                    visible: head.note.kind !== "hold" && root.controller?.selectedNote === head.note.noteId && root.controller.dragKey > 0
+                    visible: head.note.kind !== "hold" && head.selected && root.controller.dragKey > 0
                     x: root.gutter + (root.controller.dragKey - 0.5) * root.laneWidth - head.modelData.x
                     width: head.width
                     height: width
