@@ -746,7 +746,12 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             cancelled = false
-            if (boxing && mouse.button === Qt.RightButton) { cancelPointer(); return }
+            // A second button cancels the active stroke. It must not retarget and delete the note underneath it.
+            if ((mouse.buttons & Qt.LeftButton) && (mouse.buttons & Qt.RightButton)) {
+                cancelPointer()
+                root.controller.cancelPlacement()
+                return
+            }
             if (root.pasting || (mouse.button === Qt.RightButton && root.controller.placementStartKey > 0)) {
                 cancelPointer()
                 root.controller.cancelPlacement()

@@ -1224,6 +1224,11 @@ Item {
                 event.accepted = true
                 return
             }
+            if (pressed && !boxing) {
+                wheelRemainder = 0
+                event.accepted = true
+                return
+            }
             if (root.pastePending) {
                 pasteY = event.y
                 root.updatePasteAt(pasteY)
@@ -1253,7 +1258,13 @@ Item {
         }
         onPressed: mouse => {
             root.forceActiveFocus()
-            if (boxing && mouse.button === Qt.RightButton) { cancelBox(); return }
+            wheelRemainder = 0
+            // A second button cancels the active stroke. It must not retarget and delete the note underneath it.
+            if ((mouse.buttons & Qt.LeftButton) && (mouse.buttons & Qt.RightButton)) {
+                cancelPointer()
+                root.controller.cancelPlacement()
+                return
+            }
             downId = -1
             startingSlide = false
             secondPoint = null
@@ -1373,7 +1384,12 @@ Item {
                 if (group?.members) root.showTouches(group, mouse.y, false)
                 else if (root.touchGroup && !root.touchPinned) closeTouchMenu.restart()
             }
-            if (!root.holding || !(pressedButtons & Qt.LeftButton)) return
+            if (!root.holding) return
+            if (pressedButtons & Qt.RightButton) {
+                dragged = dragged || Math.hypot(mouse.x - down.x, mouse.y - down.y) >= Qt.styleHints.startDragDistance
+                return
+            }
+            if (!(pressedButtons & Qt.LeftButton)) return
             if (!dragged && Math.hypot(mouse.x - down.x, mouse.y - down.y) <= root.dragThreshold) return
             dragged = true
             if (sharedHead && Math.abs(mouse.x - down.x) > root.dragThreshold
@@ -1416,7 +1432,7 @@ Item {
             }
             if (!root.holding) return
             if (mouse.button === Qt.RightButton) {
-                if (Math.hypot(mouse.x - down.x, mouse.y - down.y) < Qt.styleHints.startDragDistance)
+                if (!dragged && distance < Qt.styleHints.startDragDistance)
                     root.controller.releaseDelete()
                 else root.controller.cancelGesture()
             } else {

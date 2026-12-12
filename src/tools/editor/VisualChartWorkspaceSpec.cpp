@@ -1049,6 +1049,95 @@ private slots:
         QTRY_COMPARE(document.chartText(), chart);
     }
 
+    void secondButtonCancelsNoteDrag_data()
+    {
+        QTest::addColumn<bool>("onDisc");
+        QTest::addColumn<int>("gesture");
+        QTest::newRow("track move") << false << 0;
+        QTest::newRow("disc move") << true << 0;
+        QTest::newRow("track hold") << false << 1;
+        QTest::newRow("disc hold") << true << 1;
+        QTest::newRow("track right drag") << false << 2;
+        QTest::newRow("disc right drag") << true << 2;
+    }
+
+    void secondButtonCancelsNoteDrag()
+    {
+        QFETCH(bool, onDisc);
+        QFETCH(int, gesture);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1060}, {"height", 600}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 380}, {"height", 380}});
+        auto window = createWindow();
+        QVERIFY(area && disc && window);
+        window->resize(1060, 600);
+        area->setParentItem(window->contentItem());
+        disc->setParentItem(area.get());
+        disc->setX(680);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        controller.setTool(gesture == 1 ? "hold" : "tap");
+        const auto sourceText = document.chartText();
+        const auto revision = document.documentRevision();
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto field = controller.playfield({380, 380}, 1);
+        const auto target = [&](int lane) {
+            return onDisc ? disc->mapToScene(controller.targetCenter(field, lane, {})).toPoint()
+                : tracks->mapToScene(QPointF(laneX(tracks, lane), tracks->property("lockY").toDouble())).toPoint();
+        };
+        const auto from = target(gesture == 1 ? 5 : 1);
+        const auto to = target(2);
+        if (gesture == 2) {
+            QTest::mousePress(window.get(), Qt::RightButton, {}, from);
+            QTest::mouseMove(window.get(), to);
+            QTest::mouseMove(window.get(), from);
+            QTest::mouseRelease(window.get(), Qt::RightButton, {}, from);
+        } else {
+            QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+            QTest::mouseMove(window.get(), to);
+            QTest::mouseClick(window.get(), Qt::RightButton, {}, to);
+            QTest::mouseRelease(window.get(), Qt::LeftButton, {}, to);
+        }
+        QCOMPARE(document.chartText(), sourceText);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(controller.placementStartKey(), 0);
+        QVERIFY(!tracks->property("holding").toBool());
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, target(2));
+        QTRY_COMPARE(document.documentRevision(), revision + 1);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), sourceText);
+    }
+
+    void draggingDoesNotQueueWheelSteps()
+    {
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1060}, {"height", 600}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1060, 600);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto point = tracks->mapToScene(QPointF(laneX(tracks, 1), tracks->property("lockY").toDouble())).toPoint();
+        const auto revision = document.documentRevision();
+        const auto playhead = controller.playheadSecond();
+        const auto oneStep = controller.stepSecond(playhead, controller.division(), 1);
+        QVERIFY(oneStep > playhead);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, point);
+        QVERIFY(tracks->property("holding").toBool());
+        wheelAt(window.get(), point, {0, 360});
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, point);
+        QCOMPARE(controller.playheadSecond(), playhead);
+        wheelAt(window.get(), point, {0, 120});
+        QCOMPARE(controller.playheadSecond(), oneStep);
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
     void boxGestureProtectsPreviousSelection_data()
     {
         QTest::addColumn<bool>("onDisc");
