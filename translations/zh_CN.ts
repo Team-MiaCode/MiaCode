@@ -3926,8 +3926,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>时间轴视图</translation>
     </message>
     <message id="visual.position">
-        <source>Bar %1 · Beat %2 · %3 BPM</source>
-        <translation>第 %1 小节 · 第 %2 拍 · %3 BPM</translation>
+        <source>Bar %1, beat %2 at %3 BPM</source>
+        <translation>第 %1 小节第 %2 拍，%3 BPM</translation>
     </message>
     <message id="visual.previous">
         <source>Previous slot</source>
@@ -3949,13 +3949,9 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>In development</source>
         <translation>开发中</translation>
     </message>
-    <message id="visual.selected">
-        <source>Selected %1</source>
-        <translation>已选 %1</translation>
-    </message>
     <message id="visual.defaults">
-        <source>New note defaults</source>
-        <translation>新建音符的默认属性</translation>
+        <source>Defaults</source>
+        <translation>默认属性</translation>
     </message>
     <message id="visual.duration">
         <source>Duration</source>
@@ -4090,8 +4086,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>上下翻转</translation>
     </message>
     <message id="visual.transform">
-        <source>Transform selected notes</source>
-        <translation>变换选中音符</translation>
+        <source>Transform</source>
+        <translation>变换</translation>
     </message>
     <message id="visual.inspector">
         <source>Inspector</source>
@@ -4105,57 +4101,29 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Paste preview</source>
         <translation>粘贴预览</translation>
     </message>
-    <message id="visual.paste_hint">
-        <source>↑↓ Move · Click or Enter to paste · Esc Cancel</source>
-        <translation>↑↓ 微调 · 单击或 Enter 粘贴 · Esc 取消</translation>
-    </message>
     <message id="visual.box_hint">
-        <source>Drag to select · Scroll to extend</source>
-        <translation>拖动框选，滚轮延伸选区</translation>
-    </message>
-    <message id="visual.quick_box_hint">
-        <source>Shift + drag to select</source>
-        <translation>Shift + 拖动框选</translation>
-    </message>
-    <message id="visual.finish_hold">
-        <source>Choose a Hold end · Esc to cancel</source>
-        <translation>选择 Hold 终点 · Esc 取消</translation>
-    </message>
-    <message id="visual.finish_slide">
-        <source>Choose a Slide end · Esc to cancel</source>
-        <translation>选择 Slide 终点 · Esc 取消</translation>
+        <source>Drag to select</source>
+        <translation>拖动框选</translation>
     </message>
     <message id="visual.select_endpoint">
-        <source>Start on key %1</source>
-        <translation>起点为 %1 号键</translation>
+        <source>From %1 to…</source>
+        <translation>起点 %1 → 选择终点</translation>
     </message>
     <message id="visual.drag_tempo">
-        <source>Drag to pan · Double-click BPM to edit</source>
-        <translation>拖动平移 · 双击 BPM 修改</translation>
+        <source>Double-click BPM to edit</source>
+        <translation>双击修改 BPM</translation>
     </message>
     <message id="visual.touch_hint">
-        <source>Set the time on T, then click a sensor on the disc</source>
-        <translation>在 T 轨定位拍点，点击右侧圆盘的感应区放置音符</translation>
-    </message>
-    <message id="visual.place_tap">
-        <source>Click the grid or the disc to place a note</source>
-        <translation>点击键轨或圆盘放置音符</translation>
-    </message>
-    <message id="visual.place_hold">
-        <source>Drag along a lane, or click the start and end</source>
-        <translation>在键轨上拖动，或依次点击起点和终点</translation>
-    </message>
-    <message id="visual.place_slide">
-        <source>Drag between keys on the grid or disc</source>
-        <translation>在键轨或圆盘上从起点拖到终点</translation>
+        <source>Set the beat on T, then tap the disc.</source>
+        <translation>在 T 轨定位后点击圆盘</translation>
     </message>
     <message id="visual.show_source">
         <source>Reveal in simai code</source>
         <translation>在 simai 代码中定位</translation>
     </message>
     <message id="visual.readonly_hint">
-        <source>Use the code snippet above to edit this note in simai.</source>
-        <translation>点击上方代码片段，在 simai 中编辑这个音符。</translation>
+        <source>Edit in simai</source>
+        <translation>在 simai 中编辑</translation>
     </message>
     <message id="visual.guide_title">
         <source>Visual editor shortcuts</source>
@@ -4266,8 +4234,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>回到当前分支</translation>
     </message>
     <message id="visual.release_box">
-        <source>Release to select · Esc to cancel</source>
-        <translation>松开选中 · Esc 取消</translation>
+        <source>Release to select</source>
+        <translation>松开选中</translation>
     </message>
     <message id="visual.guide_nudge">
         <source>Adjust by one grid step</source>
@@ -4310,24 +4278,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>当前拍位只读</translation>
     </message>
     <message id="visual.confirm_lane">
-        <source>Enter to apply · Esc to cancel</source>
-        <translation>Enter 确认 · Esc 取消</translation>
+        <source>Enter to apply</source>
+        <translation>Enter 确认</translation>
     </message>
     <message id="visual.invalid_slide_head">
-        <source>Invalid start key · Release to cancel</source>
-        <translation>此起点不符合轨形 · 松开取消</translation>
+        <source>Invalid start key</source>
+        <translation>起点不适用</translation>
     </message>
     <message id="visual.zoom_keys">
-        <source>← → 5% · Double-click the value to type · Esc for tracks</source>
-        <translation>← → 微调 5% · 双击数值输入 · Esc 返回键轨</translation>
+        <source>← → 5%</source>
+        <translation>← → 微调 5%</translation>
     </message>
     <message id="visual.reset_zoom">
         <source>Reset track zoom to 100%</source>
         <translation>键轨缩放恢复到 100%</translation>
     </message>
     <message id="visual.resize_tail">
-        <source>Drag vertically to resize · End %1</source>
-        <translation>上下拖动调整时长 · 终点 %1</translation>
+        <source>End %1</source>
+        <translation>终点 %1</translation>
     </message>
     <message id="visual.align_paste">
         <source>Align to playhead</source>
@@ -4342,8 +4310,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>向前移一格</translation>
     </message>
     <message id="visual.paste_blocked">
-        <source>Read-only at %1 · Move the preview</source>
-        <translation>%1 为只读拍位，请移动粘贴预览</translation>
+        <source>Read-only at %1</source>
+        <translation>%1 为只读拍位</translation>
     </message>
     <message id="visual.note_head">
         <source>Start</source>

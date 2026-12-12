@@ -57,6 +57,8 @@ struct SimaiValidationReport {
 class SimaiParser
 {
 public:
+    // A cached, untimed copy for editor artwork and hit testing. Invalid shapes are empty.
+    static TimelineNoteMarker standardSlideGeometry(int start, const QString& shape, int end);
     static QVector<QVector<QPointF>> standardSlidePaths(int start, const QString& shape, int end);
     // Shares the hold parser's duration grammar without parsing a chart.
     static bool isValidHoldDurationSignature(const QString& signature);

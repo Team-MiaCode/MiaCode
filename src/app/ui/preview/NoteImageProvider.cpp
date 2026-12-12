@@ -1,9 +1,12 @@
 #include "app/ui/preview/NoteImageProvider.h"
 
 #include "timeline/scene/NoteAssets.h"
+#include "core/video/AssetPaths.h"
 #include "core/video/PreviewSkinConfig.h"
 
+#include <QDir>
 #include <QImage>
+#include <QRegularExpression>
 #include <cstring>
 #include <utility>
 #include <QQmlEngine>
@@ -80,7 +83,24 @@ public:
             icons_.clear();
         }
         const QString type = spriteTypeForKind(kind);
-        if (!icons_.contains(type)) {
+        if (!icons_.contains(type) && type.startsWith("disc/")) {
+            // The playback coordinates include the skin's transparent margins.
+            // Trimming or rotating these images would move the arrows off the path.
+            const QString name = type.mid(5);
+            static const QRegularExpression fan(QStringLiteral("^wifi(?:_each|_break|_mine)?_(10|[0-9])$"));
+            const auto match = fan.match(name);
+            QImage image;
+            if (match.hasMatch()) {
+                const QDir dir(skinDirectory.trimmed().isEmpty()
+                                   ? miacode::assets::assetPath(QStringLiteral("skin/skinSD")) : skinDirectory);
+                image.load(dir.filePath(name + ".png"));
+                if (image.isNull())
+                    image.load(dir.filePath(QStringLiteral("wifi_%1.png").arg(match.captured(1))));
+            } else if (name.startsWith("slide_track")) {
+                image = assets_.noteIcons.value(name).toImage();
+            }
+            icons_.insert(type, image);
+        } else if (!icons_.contains(type)) {
             const bool strip = type.startsWith("strip/");
             const bool upright = type.startsWith("track/");
             const QString icon = strip || upright ? type.mid(6) : type;

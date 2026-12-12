@@ -3926,8 +3926,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Timeline</translation>
     </message>
     <message id="visual.position">
-        <source>Bar %1 · Beat %2 · %3 BPM</source>
-        <translation>Bar %1 · Beat %2 · %3 BPM</translation>
+        <source>Bar %1, beat %2 at %3 BPM</source>
+        <translation>Bar %1, beat %2 at %3 BPM</translation>
     </message>
     <message id="visual.previous">
         <source>Previous slot</source>
@@ -3949,13 +3949,9 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>In development</source>
         <translation>In development</translation>
     </message>
-    <message id="visual.selected">
-        <source>Selected %1</source>
-        <translation>Selected %1</translation>
-    </message>
     <message id="visual.defaults">
-        <source>New note defaults</source>
-        <translation>New note defaults</translation>
+        <source>Defaults</source>
+        <translation>Defaults</translation>
     </message>
     <message id="visual.duration">
         <source>Duration</source>
@@ -4090,8 +4086,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Flip vertically</translation>
     </message>
     <message id="visual.transform">
-        <source>Transform selected notes</source>
-        <translation>Transform selected notes</translation>
+        <source>Transform</source>
+        <translation>Transform</translation>
     </message>
     <message id="visual.inspector">
         <source>Inspector</source>
@@ -4105,57 +4101,29 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Paste preview</source>
         <translation>Paste preview</translation>
     </message>
-    <message id="visual.paste_hint">
-        <source>↑↓ Move · Click or Enter to paste · Esc Cancel</source>
-        <translation>↑↓ Move · Click or Enter to paste · Esc Cancel</translation>
-    </message>
     <message id="visual.box_hint">
-        <source>Drag to select · Scroll to extend</source>
-        <translation>Drag to select · Scroll to extend</translation>
-    </message>
-    <message id="visual.quick_box_hint">
-        <source>Shift + drag to select</source>
-        <translation>Shift + drag to select</translation>
-    </message>
-    <message id="visual.finish_hold">
-        <source>Choose a Hold end · Esc to cancel</source>
-        <translation>Choose a Hold end · Esc to cancel</translation>
-    </message>
-    <message id="visual.finish_slide">
-        <source>Choose a Slide end · Esc to cancel</source>
-        <translation>Choose a Slide end · Esc to cancel</translation>
+        <source>Drag to select</source>
+        <translation>Drag to select</translation>
     </message>
     <message id="visual.select_endpoint">
-        <source>Start on key %1</source>
-        <translation>Start on key %1</translation>
+        <source>From %1 to…</source>
+        <translation>From %1 to…</translation>
     </message>
     <message id="visual.drag_tempo">
-        <source>Drag to pan · Double-click BPM to edit</source>
-        <translation>Drag to pan · Double-click BPM to edit</translation>
+        <source>Double-click BPM to edit</source>
+        <translation>Double-click BPM to edit</translation>
     </message>
     <message id="visual.touch_hint">
-        <source>Set the time on T, then click a sensor on the disc</source>
-        <translation>Set the time on T, then click a sensor on the disc</translation>
-    </message>
-    <message id="visual.place_tap">
-        <source>Click the grid or the disc to place a note</source>
-        <translation>Click the grid or the disc to place a note</translation>
-    </message>
-    <message id="visual.place_hold">
-        <source>Drag along a lane, or click the start and end</source>
-        <translation>Drag along a lane, or click the start and end</translation>
-    </message>
-    <message id="visual.place_slide">
-        <source>Drag between keys on the grid or disc</source>
-        <translation>Drag between keys on the grid or disc</translation>
+        <source>Set the beat on T, then tap the disc.</source>
+        <translation>Set the beat on T, then tap the disc.</translation>
     </message>
     <message id="visual.show_source">
         <source>Reveal in simai code</source>
         <translation>Reveal in simai code</translation>
     </message>
     <message id="visual.readonly_hint">
-        <source>Use the code snippet above to edit this note in simai.</source>
-        <translation>Use the code snippet above to edit this note in simai.</translation>
+        <source>Edit in simai</source>
+        <translation>Edit in simai</translation>
     </message>
     <message id="visual.guide_title">
         <source>Visual editor shortcuts</source>
@@ -4266,8 +4234,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Show current branch</translation>
     </message>
     <message id="visual.release_box">
-        <source>Release to select · Esc to cancel</source>
-        <translation>Release to select · Esc to cancel</translation>
+        <source>Release to select</source>
+        <translation>Release to select</translation>
     </message>
     <message id="visual.guide_nudge">
         <source>Adjust by one grid step</source>
@@ -4310,24 +4278,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Read-only beat</translation>
     </message>
     <message id="visual.confirm_lane">
-        <source>Enter to apply · Esc to cancel</source>
-        <translation>Enter to apply · Esc to cancel</translation>
+        <source>Enter to apply</source>
+        <translation>Enter to apply</translation>
     </message>
     <message id="visual.invalid_slide_head">
-        <source>Invalid start key · Release to cancel</source>
-        <translation>Invalid start key · Release to cancel</translation>
+        <source>Invalid start key</source>
+        <translation>Invalid start key</translation>
     </message>
     <message id="visual.zoom_keys">
-        <source>← → 5% · Double-click the value to type · Esc for tracks</source>
-        <translation>← → 5% · Double-click the value to type · Esc for tracks</translation>
+        <source>← → 5%</source>
+        <translation>← → 5%</translation>
     </message>
     <message id="visual.reset_zoom">
         <source>Reset track zoom to 100%</source>
         <translation>Reset track zoom to 100%</translation>
     </message>
     <message id="visual.resize_tail">
-        <source>Drag vertically to resize · End %1</source>
-        <translation>Drag vertically to resize · End %1</translation>
+        <source>End %1</source>
+        <translation>End %1</translation>
     </message>
     <message id="visual.align_paste">
         <source>Align to playhead</source>
@@ -4342,8 +4310,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Move one grid step earlier</translation>
     </message>
     <message id="visual.paste_blocked">
-        <source>Read-only at %1 · Move the preview</source>
-        <translation>Read-only at %1 · Move the preview</translation>
+        <source>Read-only at %1</source>
+        <translation>Read-only at %1</translation>
     </message>
     <message id="visual.note_head">
         <source>Start</source>

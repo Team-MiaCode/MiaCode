@@ -254,8 +254,8 @@ Item {
         readonly property bool hovered: !ghost && (root.hoverNoteId === note.noteId || previewed)
         readonly property bool previewed: !ghost && root.branchPreviewId === note.noteId
         z: ghost ? 0 : previewed ? 4 : root.sustainLayer(note.noteId)
-        readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
-            : m.row.notes.length > 1 ? "_each" : ""))
+        readonly property string texture: root.sprite("track/slide_track" + (note.slideMine ? "_mine"
+            : note.slideBreak ? "_break" : (note.slideEach ?? root.draftTrackEach) ? "_each" : ""))
         Repeater {
             model: path.m.legCount
             delegate: Item {
@@ -571,14 +571,34 @@ Item {
             + (controller?.defaultEx ? "_ex" : "")
         return (kind === "slide" && flags ? "star" : kind) + flags
     }
+    // The first beat can leave the viewport while the tail is being dragged.
+    // Resolve it once per placement, independently of the virtualized rows.
+    readonly property var draftHeads: {
+        if (!controller?.timelineSlidePending) return []
+        const at = controller.placementStartSecond
+        return controller.visibleRows(at - 1e-7, at + 1e-7)
+            .find(row => Math.abs(row.second - at) < 1e-7)?.notes ?? []
+    }
+    readonly property string draftStarIcon: {
+        const shared = n => n.slideShape && n.key === controller?.placementStartKey
+        const sprite = placementIcon("slide", draftHeads.some(n => !shared(n)))
+        return draftHeads.some(shared) ? (sprite === "slide" ? "star" : sprite) + "_double" : sprite
+    }
     readonly property var slideDraft: {
         if (!controller?.timelineSlidePending || hoverLane < 1 || hoverLane > 8) return null
         const defaults = controller.slidePreset + controller.defaultSlideBreak
         const target = placementAt(pointer.mouseY)
         const note = target && controller.timelineSlidePreview(target, hoverLane)
         if (!note?.segments) return null
-        const row = rows.find(r => Math.abs(r.second - note.second) < 1e-7)
-        return marker({notes: row ? [...row.notes, note] : [note]}, note, laneX(note.key), headSize)
+        return marker({notes: [...draftHeads, note]}, note, laneX(note.key), headSize)
+    }
+    // Mirror only a valid, snapped track draft. A tap at the start can change
+    // the head's color without making the slide itself an Each.
+    readonly property bool draftTrackEach: draftHeads.some(n => !!n.slideShape)
+    readonly property var discDraft: !slideDraft ? null : {
+        "start": slideDraft.note.key, "end": slideDraft.note.endKey,
+        "icon": draftStarIcon,
+        "each": draftTrackEach, "slideBreak": slideDraft.note.slideBreak
     }
     function alignPaste() {
         if (!pastePending) return
@@ -989,7 +1009,7 @@ Item {
             y: root.yAt(root.controller?.placementStartSecond ?? 0) - root.header - height / 2
             width: root.headSize
             height: width
-            source: visible ? root.sprite(root.placementIcon("slide", root.eachAt(root.controller.placementStartSecond))) : ""
+            source: visible ? root.sprite(root.draftStarIcon) : ""
             fillMode: Image.PreserveAspectFit
             opacity: 0.4
             mipmap: true

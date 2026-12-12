@@ -10,6 +10,7 @@ Rectangle {
     property bool visualWorkspace: false
     readonly property bool compactVisualPreview: visualWorkspace && height < 500
     property string slideShapePreview: ""
+    property var timelineSlidePreview: null
     property var endpointPreview: null
     property int branchPreviewId: -1
     property int discPointedNoteId: -1
@@ -278,6 +279,7 @@ Rectangle {
             outlineHasSensorLabels: root.previewSession.runtime?.outlineHasSensorLabels ?? false
             labelMaskSource: Theme.darkTheme || plate.active ? root.previewSession.runtime?.outlineSensorLabelMask ?? "" : ""
             slideShapePreview: root.slideShapePreview
+            timelineSlidePreview: root.timelineSlidePreview
             endpointPreview: root.endpointPreview
             branchPreviewId: root.branchPreviewId
         }

@@ -16,6 +16,7 @@ Item {
     property bool outlineHasSensorLabels: false
     property url labelMaskSource: ""
     property string slideShapePreview: ""
+    property var timelineSlidePreview: null
     property var endpointPreview: null
     property int branchPreviewId: -1
     readonly property int previewEndKey: branchPreviewId < 0 ? 0
@@ -320,6 +321,43 @@ Item {
 
     readonly property bool pendingSlide: controller?.tool === "slide" && controller.placementStartKey > 0 && !controller.timelineSlidePending
     readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
+    // Keep native-sized skin images for both canvases. One image serves every
+    // arrow of a track. Only a fan needs the eleven expanding Wi-Fi sprites.
+    component TrackImage: Image {
+        required property string sprite
+        objectName: "visualDiscSprite_" + sprite
+        visible: false
+        source: "image://noteicon/disc/" + sprite + "?skin=" + root.iconSkinRevision
+        onStatusChanged: {
+            if (status !== Image.Ready) return
+            slidePreview?.requestPaint()
+            branchLayer?.item?.requestPaint()
+        }
+    }
+    Repeater {
+        id: trackSkins
+        readonly property bool needed: root.iconSkinRevision !== null && (!!root.selectedSlide || slidePreview.drawing)
+        model: needed ? ["", "_each", "_break", "_mine"] : []
+        delegate: Item {
+            id: skin
+            required property string modelData
+            required property int index
+            visible: false
+            function frame(i) { return i < 0 ? arrowImage : fanImages.itemAt(i) }
+            TrackImage {
+                id: arrowImage
+                sprite: "slide_track" + skin.modelData
+            }
+            Repeater {
+                id: fanImages
+                model: slidePreview.fanStyles.has(skin.index) ? 11 : 0
+                delegate: TrackImage {
+                    required property int index
+                    sprite: "wifi" + skin.modelData + "_" + index
+                }
+            }
+        }
+    }
     // A hover may change just one foreground leg among many overlapping
     // curves. Keep the other branches intact until their geometry changes.
     Loader {
@@ -336,8 +374,8 @@ Item {
                 ctx.save()
                 ctx.lineJoin = "round"
                 ctx.lineCap = "round"
-                for (const path of routes)
-                    slidePreview.drawPath(ctx, path, "#a2cbe1", slidePreview.strokeWidth * 0.6, 0.55, false)
+                for (const leg of routes)
+                    slidePreview.drawLeg(ctx, leg, "#a2cbe1", 0.23, false)
                 ctx.restore()
             }
         }
@@ -348,65 +386,89 @@ Item {
         renderScale: root.renderScale
         objectName: "visualSlidePreview"
         anchors.fill: parent
-        readonly property bool drawing: root.pendingSlide || ((root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved)
+        readonly property bool fromTracks: !!root.timelineSlidePreview && !!root.controller?.timelineSlidePending
+        readonly property bool drawing: fromTracks || root.pendingSlide || ((root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved)
         readonly property var endpoint: !drawing && root.selectedSlide?.editable
             && root.endpointPreview?.noteId === root.selectedSlide.noteId ? root.endpointPreview : null
         function shownKey(note, node, original) {
             return endpoint?.keys[note.noteId]?.[node] ?? original
         }
-        readonly property int start: root.pendingSlide ? root.controller.placementStartKey
+        readonly property int start: fromTracks ? root.timelineSlidePreview.start : root.pendingSlide ? root.controller.placementStartKey
             : drawing ? root.controller.slideStrokeStart
             : root.selectedSlide ? shownKey(root.selectedSlide, 0, root.selectedSlide.key) : 0
-        readonly property int end: root.pendingSlide ? (pointer.containsMouse
+        readonly property int end: fromTracks ? root.timelineSlidePreview.end : root.pendingSlide ? (pointer.containsMouse
             ? root.controller.ringKey(root.field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0)
             : drawing ? root.controller.dragKey
             : root.selectedSlide ? shownKey(root.selectedSlide, root.selectedSlide.segments.length, root.selectedSlide.endKey) : 0
         readonly property string shape: drawing ? root.controller.inferredSlideShape(start, end)
             : (root.selectedSlide?.slideShape ?? "")
+        function styleFor(note) {
+            return note.slideMine ? 3 : note.slideBreak ? 2 : note.slideEach ? 1 : 0
+        }
+        function makeLeg(startKey, shape, endKey, style) {
+            // The star's centreline is for picking. The playback arrows have
+            // their own offsets, rotations and (for Wi-Fi) frame numbers.
+            const paths = root.controller.slidePaths(root.field, startKey, shape, endKey)
+                .map(line => line.map(p => ({x: p.x, y: p.y})))
+            const art = root.iconSkinRevision !== null && paths.length
+                ? root.controller.slideArtwork(root.field, startKey, shape, endKey) : null
+            return {startKey, endKey, style, paths, fan: shape === "w", art}
+        }
         readonly property var segments: {
             const result = []
-            if (root.selectedSlide) {
-                for (const note of root.slotNotes) {
-                    if (note.groupFirst !== root.selectedSlide.groupFirst) continue
-                    note.segments.forEach((s, index) => {
-                        const startKey = shownKey(note, index, s.start)
-                        const endKey = shownKey(note, index + 1, s.end)
-                        result.push({id: note.noteId, index, startKey, endKey,
-                            changed: startKey !== s.start || endKey !== s.end,
-                            // Read the QVariantList of QPointF values once per geometry
-                            // change. Painting and picking share plain numeric points.
-                            paths: root.controller.slidePaths(root.field, startKey, s.shape, endKey)
-                                .map(line => line.map(p => ({x: p.x, y: p.y})))})
-                    })
-                }
+            if (!root.selectedSlide) return result
+            for (const note of root.slotNotes) {
+                if (note.groupFirst !== root.selectedSlide.groupFirst) continue
+                note.segments.forEach((s, index) => {
+                    const leg = makeLeg(shownKey(note, index, s.start), s.shape,
+                                        shownKey(note, index + 1, s.end), styleFor(note))
+                    leg.id = note.noteId
+                    leg.index = index
+                    leg.changed = leg.startKey !== s.start || leg.endKey !== s.end
+                    result.push(leg)
+                })
             }
             return result
         }
-        function pathsFor(active) {
+        readonly property int timelineStyle: !fromTracks ? 0
+            : root.timelineSlidePreview.slideBreak ? 2 : root.timelineSlidePreview.each ? 1 : 0
+        readonly property bool extending: drawing && !fromTracks && !!root.selectedSlide
+            && root.selectedSlide.endKey === start && root.selectedSlide.key !== start
+        readonly property int headKey: extending ? root.selectedSlide.key : start
+        readonly property var draft: {
+            if (!drawing || !shape) return null
+            if (fromTracks) return makeLeg(start, shape, end, timelineStyle)
+            const selected = root.selectedSlide
+            const style = extending ? styleFor(selected) : selected ? 1
+                : root.controller.defaultSlideBreak ? 2 : root.slotNotes.some(n => n.slideShape) ? 1 : 0
+            return makeLeg(start, shape, end, style)
+        }
+        readonly property var activeLegs: drawing ? (draft ? [draft] : [])
+            : segments.filter(s => s.id === root.selectedSlide?.noteId)
+        readonly property var paths: {
             const result = []
-            for (const s of segments)
-                if ((s.id === root.selectedSlide?.noteId) === active) result.push(...s.paths)
+            for (const leg of activeLegs) result.push(...leg.paths)
             return result
         }
-        readonly property var paths: drawing ? (shape ? root.controller.slidePaths(root.field, start, shape, end) : []) : pathsFor(true)
-        readonly property var siblings: drawing ? pathsFor(false).concat(pathsFor(true)) : pathsFor(false)
-        readonly property var focusPaths: !drawing && ((root.selectedSlide?.segments.length ?? 0) > 1 || candidate.length)
-            ? segments.find(s => s.id === root.selectedSlide.noteId && s.index === root.controller.segmentIndex)?.paths ?? [] : []
+        readonly property var siblings: drawing ? segments : segments.filter(s => s.id !== root.selectedSlide?.noteId)
         // Preview only the selected leg. Pointer hit testing still uses the chart.
-        readonly property var candidate: {
+        readonly property var replacement: {
             const shape = root.slideShapePreview
-            if (!shape || drawing || endpoint || !root.selectedSlide?.editable) return []
+            if (!shape || drawing || endpoint || !root.selectedSlide?.editable) return null
             const leg = root.selectedSlide.segments[root.controller.segmentIndex]
             return leg && shape !== leg.shape && root.controller.slideShapeAllowed(leg.start, shape, leg.end)
-                ? root.controller.slidePaths(root.field, leg.start, shape, leg.end) : []
+                ? makeLeg(leg.start, shape, leg.end, styleFor(root.selectedSlide)) : null
         }
-        readonly property var branchPaths: {
-            if (drawing || root.branchPreviewId < 0 || root.branchPreviewId === root.selectedSlide?.noteId) return []
-            const result = []
-            for (const segment of segments)
-                if (segment.id === root.branchPreviewId) result.push(...segment.paths)
-            return result
+        readonly property var candidate: replacement?.paths ?? []
+        readonly property var fanStyles: {
+            const styles = new Set()
+            for (const leg of segments)
+                if (leg.fan) styles.add(leg.style)
+            if (replacement?.fan) styles.add(replacement.style)
+            return styles
         }
+        readonly property var branchPaths: drawing || root.branchPreviewId < 0 ? []
+            : siblings.filter(s => s.id === root.branchPreviewId)
         readonly property int pointedId: root.pointedLeg?.id ?? -1
         readonly property int pointedIndex: root.pointedLeg?.index ?? -1
         onPointedIdChanged: requestPaint()
@@ -437,10 +499,42 @@ Item {
             }
             return hit
         }
-        onFocusPathsChanged: requestPaint()
-        onPathsChanged: requestPaint()
+        onSegmentsChanged: requestPaint()
+        onActiveLegsChanged: requestPaint()
         onDrawingChanged: requestPaint()
-        // Use the same polylines for painting, direction marks and hit testing.
+        readonly property int focusIndex: root.controller?.segmentIndex ?? -1
+        onFocusIndexChanged: requestPaint()
+
+        function drawArtwork(ctx, leg, alpha) {
+            const skin = trackSkins.itemAt(leg.style)
+            const arrows = leg.art?.arrows
+            if (!skin || !arrows?.length) return false
+            // Never leave a partially painted fan if a custom skin lacks a row.
+            const frames = []
+            for (const a of arrows) {
+                if (frames[a.frame + 1]) continue
+                const image = skin.frame(a.frame)
+                if (!image || image.status !== Image.Ready || image.sourceSize.width <= 1) return false
+                frames[a.frame + 1] = {image, w: Math.max(1, Math.round(image.sourceSize.width * leg.art.scale)),
+                    h: Math.max(1, Math.round(image.sourceSize.height * leg.art.scale))}
+            }
+            ctx.globalAlpha = alpha
+            for (const a of arrows) {
+                const f = frames[a.frame + 1]
+                ctx.save()
+                ctx.translate(a.x, a.y)
+                ctx.rotate(a.rotation * Math.PI / 180)
+                ctx.drawImage(f.image, -f.w / 2, -f.h / 2, f.w, f.h)
+                ctx.restore()
+            }
+            return true
+        }
+        function drawLeg(ctx, leg, color, alpha, focused) {
+            if (leg.art && drawArtwork(ctx, leg, alpha)) return
+            for (const path of leg.paths)
+                drawPath(ctx, path, color, strokeWidth * (focused ? 1.15 : 0.78), alpha, focused)
+        }
+        // Standalone overlays and incomplete skins retain a vector fallback.
         function drawPath(ctx, path, stroke, weight, alpha, arrow) {
             if (path.length < 2) return
             let length = 0
@@ -491,41 +585,29 @@ Item {
             ctx.save()
             ctx.lineJoin = "round"
             ctx.lineCap = "round"
-            const weight = strokeWidth
             if (endpoint) {
                 for (const active of [false, true]) {
                     for (const leg of segments) {
                         if ((leg.id === endpoint.noteId) !== active) continue
-                        const stroke = leg.changed ? root.accent : "#8fdcff"
-                        for (const path of leg.paths)
-                            drawPath(ctx, path, stroke, active ? weight * 1.15 : weight * 0.7,
-                                     active ? 1 : 0.65, active && leg.changed)
+                        drawLeg(ctx, leg, leg.changed ? root.accent : "#8fdcff",
+                                active || leg.changed ? 1 : 0.42, active && leg.changed)
                     }
                 }
-                ctx.restore()
-                return
-            }
-            if (branchPaths.length) {
-                for (const path of paths) drawPath(ctx, path, "#8fdcff", weight, 0.6, false)
-                for (const path of branchPaths) drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
-            } else if (!focusPaths.length) {
-                for (const path of paths)
-                    drawPath(ctx, path, drawing ? root.accent : "#8fdcff", weight, 1, true)
             } else {
-                // Identify segments by chart indices. Paths may be rewrapped by QML.
-                for (const leg of segments) {
-                    if (leg.id !== root.selectedSlide?.noteId || leg.index === root.controller.segmentIndex) continue
-                    for (const path of leg.paths) drawPath(ctx, path, "#8fdcff", weight, 0.76, true)
+                const hover = !drawing && !replacement && !branchPaths.length ? root.pointedLeg : null
+                let current = null
+                for (const leg of activeLegs) {
+                    if (hover && leg.id === hover.id && leg.index === hover.index) continue
+                    if (!drawing && leg.index === focusIndex && replacement) continue
+                    if (!hover && !branchPaths.length && (drawing || leg.index === focusIndex)) current = leg
+                    else drawLeg(ctx, leg, "#8fdcff", 0.46, false)
                 }
-                if (!candidate.length) {
-                    for (const path of focusPaths)
-                        drawPath(ctx, path, root.endpointColor, weight * 1.15, 1, true)
-                }
-            }
-            for (const path of candidate)
-                drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
-            if (root.pointedLeg && !candidate.length) {
-                for (const path of root.pointedLeg.paths) drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
+                // Never let a later segment wash out the active one at a crossing.
+                if (current) drawLeg(ctx, current, drawing ? root.accent
+                    : activeLegs.length > 1 ? root.endpointColor : "#8fdcff", 1, true)
+                for (const leg of branchPaths) drawLeg(ctx, leg, root.accent, 1, true)
+                if (replacement) drawLeg(ctx, replacement, root.accent, 1, true)
+                if (hover) drawLeg(ctx, hover, root.accent, 1, true)
             }
             ctx.restore()
         }
@@ -616,7 +698,7 @@ Item {
             required property int index
             readonly property int keyNumber: index + 1
             readonly property point at: root.center(keyNumber, "")
-            readonly property bool coveredByAnchor: (root.pendingSlide && root.controller?.placementStartKey === keyNumber)
+            readonly property bool coveredByAnchor: (slidePreview.drawing && slidePreview.headKey === keyNumber)
                 || (!!root.selectedSlide && !slidePreview.drawing
                     && (slidePreview.start === keyNumber || slidePreview.end === keyNumber))
             readonly property bool coveredByNote: root.slotNotes.some(n => !n.touchPad && n.key === keyNumber
@@ -624,7 +706,7 @@ Item {
             x: at.x - width / 2
             y: at.y - height / 2
             readonly property bool targeted: (!root.lockedPlacement && root.pointedNoteId < 0 && root.hoverKey === keyNumber)
-                || root.previewEndKey === keyNumber
+                || root.previewEndKey === keyNumber || (slidePreview.drawing && slidePreview.end === keyNumber)
             width: root.badgeSize * (targeted ? 1.04 : 0.81)
             height: width
             radius: width / 2
@@ -667,7 +749,7 @@ Item {
             readonly property point at: root.noteCenter(modelData)
             readonly property bool selected: root.controller?.selectedNote === modelData.noteId
                 || root.highlighted.has(modelData.noteId)
-            readonly property bool representedBySlideAnchor: !!root.selectedSlide && !slidePreview.drawing
+            readonly property bool representedBySlideAnchor: !!root.selectedSlide
                 && modelData.groupFirst === root.selectedSlide.groupFirst
             x: at.x - width / 2
             y: at.y - height / 2
@@ -756,19 +838,41 @@ Item {
         }
     }
 
+    component SlideHead: Image {
+        required property string sprite
+        source: visible && root.iconSkinRevision !== null && sprite
+            ? "image://noteicon/" + sprite + "?skin=" + root.iconSkinRevision : ""
+        mipmap: true
+        fillMode: Image.PreserveAspectFit
+        StarIcon {
+            visible: parent.status !== Image.Ready || parent.sourceSize.width <= 1
+            anchors.fill: parent
+            strokeWidth: 1.5
+        }
+    }
+
     Item {
         objectName: "visualSlideStartAnchor"
-        visible: root.pendingSlide
-        readonly property point at: root.center(root.controller?.placementStartKey || 1, "")
+        visible: slidePreview.drawing
+        readonly property point at: root.center(slidePreview.headKey || 1, "")
         width: root.badgeSize * 1.32
         height: width
         x: at.x - width / 2
         y: at.y - height / 2
-        StarIcon {
+        SlideHead {
+            objectName: "visualDiscDraftStar"
             anchors.fill: parent
-            fillColor: root.accent
-            strokeColor: "#14333b"
-            strokeWidth: 2
+            sprite: {
+                if (slidePreview.fromTracks) return root.timelineSlidePreview.icon
+                if (root.selectedSlide) {
+                    const icon = root.selectedSlide.icon
+                    if (slidePreview.extending || icon.endsWith("_double") || icon === "star_mine") return icon
+                    return (icon === "slide" ? "star" : icon) + "_double"
+                }
+                const flags = (root.controller?.defaultBreak ? "_break" : root.slotNotes.length ? "_each" : "")
+                    + (root.controller?.defaultEx ? "_ex" : "")
+                return flags ? "star" + flags : "slide"
+            }
         }
     }
 
@@ -806,14 +910,13 @@ Item {
             border.width: 2
         }
 
-        StarIcon {
+        SlideHead {
+            objectName: anchor.tail ? "" : "visualDiscHeadSprite"
             visible: !anchor.tail
             anchors.centerIn: parent
-            width: parent.width * 0.72
+            width: parent.width * 0.82
             height: width
-            fillColor: root.accent
-            strokeColor: "#102826"
-            strokeWidth: 1.2
+            sprite: root.selectedSlide?.icon ?? ""
         }
 
         Text {

@@ -1783,11 +1783,16 @@ int inferSlideEndLane(const QString& token, int fallbackLane)
 #include "core/chart/parser/SimaiParser.TouchTap.cpp"
 #include "core/chart/parser/SimaiParser.Driver.cpp"
 
-QVector<QVector<QPointF>> SimaiParser::standardSlidePaths(int start, const QString& shape, int end)
+TimelineNoteMarker SimaiParser::standardSlideGeometry(int start, const QString& shape, int end)
 {
     if (!miacode::slide_reference::isStandardShape(start, shape, end)) return {};
     const auto key = QString::number(start) + shape + QString::number(end);
     const auto geometry = lookupSlideGeometry(key, shape == "w" ? "wifi" : "slide");
-    if (!geometry) return {};
-    return shape == "w" ? geometry->wifiLanePoints : geometry->slideSegmentPoints;
+    return geometry ? *geometry : TimelineNoteMarker{};
+}
+
+QVector<QVector<QPointF>> SimaiParser::standardSlidePaths(int start, const QString& shape, int end)
+{
+    const auto geometry = standardSlideGeometry(start, shape, end);
+    return shape == "w" ? geometry.wifiLanePoints : geometry.slideSegmentPoints;
 }

@@ -3926,8 +3926,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>タイムライン</translation>
     </message>
     <message id="visual.position">
-        <source>Bar %1 · Beat %2 · %3 BPM</source>
-        <translation>%1 小節 · %2 拍 · %3 BPM</translation>
+        <source>Bar %1, beat %2 at %3 BPM</source>
+        <translation>%1 小節 %2 拍目、%3 BPM</translation>
     </message>
     <message id="visual.previous">
         <source>Previous slot</source>
@@ -3949,13 +3949,9 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>In development</source>
         <translation>開発中</translation>
     </message>
-    <message id="visual.selected">
-        <source>Selected %1</source>
-        <translation>選択中の %1</translation>
-    </message>
     <message id="visual.defaults">
-        <source>New note defaults</source>
-        <translation>新規ノーツの既定値</translation>
+        <source>Defaults</source>
+        <translation>初期設定</translation>
     </message>
     <message id="visual.duration">
         <source>Duration</source>
@@ -4090,8 +4086,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>上下反転</translation>
     </message>
     <message id="visual.transform">
-        <source>Transform selected notes</source>
-        <translation>選択したノーツを変換</translation>
+        <source>Transform</source>
+        <translation>変形</translation>
     </message>
     <message id="visual.inspector">
         <source>Inspector</source>
@@ -4105,57 +4101,29 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Paste preview</source>
         <translation>貼り付けプレビュー</translation>
     </message>
-    <message id="visual.paste_hint">
-        <source>↑↓ Move · Click or Enter to paste · Esc Cancel</source>
-        <translation>↑↓ 移動 · クリック / Enter 確定 · Esc 取消</translation>
-    </message>
     <message id="visual.box_hint">
-        <source>Drag to select · Scroll to extend</source>
-        <translation>ドラッグで選択・ホイールで範囲を拡張</translation>
-    </message>
-    <message id="visual.quick_box_hint">
-        <source>Shift + drag to select</source>
-        <translation>Shift ＋ ドラッグで範囲選択</translation>
-    </message>
-    <message id="visual.finish_hold">
-        <source>Choose a Hold end · Esc to cancel</source>
-        <translation>ホールドの終点を選択 · Esc で取消</translation>
-    </message>
-    <message id="visual.finish_slide">
-        <source>Choose a Slide end · Esc to cancel</source>
-        <translation>スライドの終点を選択 · Esc で取消</translation>
+        <source>Drag to select</source>
+        <translation>ドラッグで選択</translation>
     </message>
     <message id="visual.select_endpoint">
-        <source>Start on key %1</source>
-        <translation>始点はキー %1</translation>
+        <source>From %1 to…</source>
+        <translation>始点 %1 → 終点を選択</translation>
     </message>
     <message id="visual.drag_tempo">
-        <source>Drag to pan · Double-click BPM to edit</source>
-        <translation>ドラッグで移動 · BPM をダブルクリックして編集</translation>
+        <source>Double-click BPM to edit</source>
+        <translation>ダブルクリックで BPM を編集</translation>
     </message>
     <message id="visual.touch_hint">
-        <source>Set the time on T, then click a sensor on the disc</source>
-        <translation>T レーンで位置を決め、右の円盤のセンサーをクリックして配置</translation>
-    </message>
-    <message id="visual.place_tap">
-        <source>Click the grid or the disc to place a note</source>
-        <translation>レーンか円盤をクリックして配置</translation>
-    </message>
-    <message id="visual.place_hold">
-        <source>Drag along a lane, or click the start and end</source>
-        <translation>レーンでドラッグ、または始点と終点をクリック</translation>
-    </message>
-    <message id="visual.place_slide">
-        <source>Drag between keys on the grid or disc</source>
-        <translation>レーンか円盤で始点から終点までドラッグ</translation>
+        <source>Set the beat on T, then tap the disc.</source>
+        <translation>T で拍を選び、円盤をクリック</translation>
     </message>
     <message id="visual.show_source">
         <source>Reveal in simai code</source>
         <translation>simai コードで表示</translation>
     </message>
     <message id="visual.readonly_hint">
-        <source>Use the code snippet above to edit this note in simai.</source>
-        <translation>上のコードをクリックして simai で編集できます。</translation>
+        <source>Edit in simai</source>
+        <translation>simai で編集</translation>
     </message>
     <message id="visual.guide_title">
         <source>Visual editor shortcuts</source>
@@ -4266,8 +4234,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>選択中の分岐に戻る</translation>
     </message>
     <message id="visual.release_box">
-        <source>Release to select · Esc to cancel</source>
-        <translation>離して選択・Esc でキャンセル</translation>
+        <source>Release to select</source>
+        <translation>離して選択</translation>
     </message>
     <message id="visual.guide_nudge">
         <source>Adjust by one grid step</source>
@@ -4310,24 +4278,24 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>この位置は読み取り専用</translation>
     </message>
     <message id="visual.confirm_lane">
-        <source>Enter to apply · Esc to cancel</source>
-        <translation>Enter で確定 · Esc でキャンセル</translation>
+        <source>Enter to apply</source>
+        <translation>Enter で確定</translation>
     </message>
     <message id="visual.invalid_slide_head">
-        <source>Invalid start key · Release to cancel</source>
-        <translation>この始点は使えません · 離してキャンセル</translation>
+        <source>Invalid start key</source>
+        <translation>この始点は使えません</translation>
     </message>
     <message id="visual.zoom_keys">
-        <source>← → 5% · Double-click the value to type · Esc for tracks</source>
-        <translation>← → で 5% 刻み · 数値をダブルクリックで入力 · Esc でレーンに戻る</translation>
+        <source>← → 5%</source>
+        <translation>← → 5% ずつ</translation>
     </message>
     <message id="visual.reset_zoom">
         <source>Reset track zoom to 100%</source>
         <translation>レーンの表示倍率を 100% に戻す</translation>
     </message>
     <message id="visual.resize_tail">
-        <source>Drag vertically to resize · End %1</source>
-        <translation>上下にドラッグして長さを変更 · 終点 %1</translation>
+        <source>End %1</source>
+        <translation>終点 %1</translation>
     </message>
     <message id="visual.align_paste">
         <source>Align to playhead</source>
@@ -4342,8 +4310,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>1 目盛り前へ</translation>
     </message>
     <message id="visual.paste_blocked">
-        <source>Read-only at %1 · Move the preview</source>
-        <translation>%1 は読み取り専用です。貼り付け位置を変更してください</translation>
+        <source>Read-only at %1</source>
+        <translation>%1 は読み取り専用</translation>
     </message>
     <message id="visual.note_head">
         <source>Start</source>

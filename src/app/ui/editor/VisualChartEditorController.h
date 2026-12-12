@@ -13,6 +13,13 @@ namespace miacode { class AnalysisService; class ChartWorkspace; }
 
 namespace miacode::ui {
 
+struct VisualSlideAppearance {
+    QStringList segmentKeys;
+    bool headEach = false;
+    bool doubleStar = false;
+    bool trackEach = false;
+};
+
 class VisualChartEditorController final : public QObject
 {
     Q_OBJECT
@@ -145,6 +152,7 @@ public:
     Q_INVOKABLE bool slideShapeAllowed(int start, const QString& shape, int end) const;
     Q_INVOKABLE QString inferredSlideShape(int start, int end) const;
     Q_INVOKABLE QVariantList slidePaths(QRectF field, int start, const QString& shape, int end) const;
+    Q_INVOKABLE QVariantMap slideArtwork(QRectF field, int start, const QString& shape, int end) const;
     Q_INVOKABLE void setSlideShape(const QString& shape);
     Q_INVOKABLE bool slideEndpointsAllowed(int start, int end, int segment = -1) const;
     Q_INVOKABLE void setSlideEndpoints(int start, int end);
@@ -223,7 +231,7 @@ private:
     ChartWorkspace& workspace_;
     AnalysisService& analysis_;
     simai::ChartEditMap map_;
-    QHash<int, QStringList> playbackSlidePaths_;
+    QHash<int, VisualSlideAppearance> playbackSlides_;
     double playhead_ = 0;
     int slot_ = -1;
     int selected_ = -1;
@@ -245,7 +253,7 @@ private:
         std::optional<double> blockedSecond;
         QString previewSource;
         simai::ChartEditMap previewMap;
-        QHash<int, QStringList> previewSlidePaths;
+        QHash<int, VisualSlideAppearance> previewSlides;
         struct Row {
             double second;
             double endSecond;

@@ -123,6 +123,7 @@ FocusScope {
         return projectEndpoints(node.segmentIndex, ends[0], ends[1])
     }
     readonly property string slideShapePreview: shapePicker.preview
+    readonly property var timelineSlidePreview: tracks.discDraft
     readonly property int branchPreviewId: {
         const button = branchList.hoveredButton
         if (!(selected?.branchCount > 1)) return -1
@@ -225,12 +226,12 @@ FocusScope {
         if (Number.isFinite(tracks.touchSeekSecond))
             return tr1("visual.locate_note", tracks.timeStamp(tracks.touchSeekSecond))
         if (Number.isFinite(tracks.placementSecond))
-            return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
+            return noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
         if (endpointPreview) {
             const path = endpointPreview.keys[endpointPreview.noteId]
             const label = path.length <= 5 ? path.join(" → ") : endpointPreview.start + " → " + endpointPreview.end
-            return qsTrId("preview.window.title") + " · " + noteName(selected.kind) + " " + label
+            return noteName(selected.kind) + " " + label
         }
         if (selected && !controller.slideStrokeStart) {
             const to = selected.touchPad ? focusedDisc?.moveSensor
@@ -242,13 +243,12 @@ FocusScope {
             const address = pointedToken || note.sensorId || (note.slideShape
                 ? note.key + " → " + note.endKey : String(note.key || ""))
             const branch = note.branchCount > 1
-                ? " · " + tr1("visual.branch", note.noteId - note.groupFirst + 1) + "/" + note.branchCount : ""
-            return (branchPreviewId >= 0 ? qsTrId("preview.window.title") + " · " : "")
-                + (note.editable ? "" : qsTrId("editor.visual_chart.readonly") + " · ")
+                ? "  " + (note.noteId - note.groupFirst + 1) + "/" + note.branchCount : ""
+            return (note.editable ? "" : qsTrId("editor.visual_chart.readonly") + "  ")
                 + noteName(note.kind) + " " + address + branch
         }
         if (controller?.playbackReadOnly) return qsTrId("editor.visual_chart.readonly")
-        return tracks.boxTool ? qsTrId("visual.box_tool") : qsTrId("visual.place_mode") + " · " + noteName(controller?.tool)
+        return tracks.boxTool ? qsTrId("visual.box_tool") : noteName(controller?.tool)
     }
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
@@ -258,19 +258,15 @@ FocusScope {
         if (tracks.resizeTarget) return tr1("visual.resize_tail", tracks.timeStamp(tracks.resizeTarget.endSecond))
         if (Number.isFinite(tracks.touchSeekSecond))
             return formatPosition(controller.positionAt(tracks.touchSeekSecond))
-        if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
-        if (activeDragCount >= 0) return qsTrId("visual.release_box")
-        if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")
-        if (Number.isFinite(tracks.draftSecond)) return positionText + " · " + tracks.timeStamp(tracks.draftSecond)
+        if (tracks.draggingBox) return tracks.timeStamp(tracks.boxTargetSecond)
+        if (pasting || activeDragCount >= 0) return ""
+        if (Number.isFinite(tracks.draftSecond)) return tracks.timeStamp(tracks.draftSecond)
         if (movingSlideHead && !endpointPreview) return qsTrId("visual.invalid_slide_head")
-        if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
-        if (Number.isFinite(tracks.placementSecond))
-            return formatPosition(controller.positionAt(tracks.placementSecond)) + " · " + tracks.timeStamp(tracks.placementSecond)
-        if (inspectedNote) {
-            const at = formatPosition(controller.positionAt(inspectedNote.second))
-            return pointedNote ? at + " · " + tracks.timeStamp(inspectedNote.second) : at
-        }
-        return qsTrId("visual.subdivision") + " " + subdivision + " · " + Math.round(zoom * 100) + "%"
+        if (choosingEnd) return ""
+        const second = Number.isFinite(tracks.placementSecond) ? tracks.placementSecond : pointedNote?.second
+        if (Number.isFinite(second))
+            return formatBeat(controller.positionAt(second)) + "  " + tracks.timeStamp(second)
+        return ""
     }
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
@@ -296,13 +292,20 @@ FocusScope {
     readonly property string positionText: formatPosition(position)
     readonly property string pastePositionText: pasting && tracks.pasteInfo.count
         ? formatPosition(controller.positionAt(tracks.pasteInfo.second)) : ""
+    function formatBeat(p) {
+        if (!p || p.measure === undefined) return ""
+        return `${p.measure}:${formatMetric(p.beat, 4)}`
+    }
     function formatPosition(p) {
+        return !p || p.measure === undefined ? "" : formatBeat(p) + "   " + formatMetric(p.bpm) + " BPM"
+    }
+    function describePosition(p) {
         if (!p || p.measure === undefined) return ""
         const tpl = qsTrId("visual.position")
         const m = String(p.measure)
         const b = formatMetric(p.beat, 4)
         const bpm = formatMetric(p.bpm, 2)
-        return tpl.includes("%1") ? tpl.arg(m).arg(b).arg(bpm) : `${m}:${b} · ${bpm} BPM`
+        return tpl.includes("%1") ? tpl.arg(m).arg(b).arg(bpm) : formatPosition(p)
     }
     onVisibleChanged: {
         blockedSource = null
@@ -924,7 +927,8 @@ FocusScope {
                             readonly property real maxBadgeWidth: Math.max(68,
                                 tracksHeader.width - tracksHeader.titleNaturalWidth - shortcutHelp.width - 32)
                             readonly property string fullLabel: root.controller?.playbackReadOnly
-                                ? qsTrId("visual.playback_readonly") : root.positionText
+                                ? qsTrId("visual.playback_readonly") : root.describePosition(root.position)
+                            readonly property string label: root.controller?.playbackReadOnly ? fullLabel : root.positionText
                             readonly property bool abbreviated: labelMetrics.advanceWidth + 14 > maxBadgeWidth
                             width: Math.min(maxBadgeWidth, positionLabel.implicitWidth + 14)
                             Accessible.role: Accessible.StaticText
@@ -933,11 +937,11 @@ FocusScope {
                                 id: labelMetrics
                                 font.family: Theme.uiFont
                                 font.pixelSize: Theme.compactFontSize
-                                text: positionBadge.fullLabel
+                                text: positionBadge.label
                             }
                             HoverHandler { id: positionHover }
                             Tooltip {
-                                visible: positionHover.hovered && positionBadge.abbreviated
+                                visible: positionHover.hovered && positionLabel.text !== positionBadge.fullLabel
                                 text: positionBadge.fullLabel
                             }
                             height: 22
@@ -952,9 +956,9 @@ FocusScope {
                                 anchors.fill: parent
                                 anchors.leftMargin: 7
                                 anchors.rightMargin: 7
-                                text: !positionBadge.abbreviated || !root.position ? positionBadge.fullLabel
+                                text: !positionBadge.abbreviated || !root.position ? positionBadge.label
                                     : root.controller?.playbackReadOnly ? qsTrId("editor.visual_chart.readonly")
-                                    : `${root.position.measure}:${root.formatMetric(root.position.beat, 4)} · ${root.formatMetric(root.position.bpm)} BPM`
+                                    : root.formatBeat(root.position)
                                 fontSizeMode: Text.HorizontalFit
                                 minimumPixelSize: 9
                                 color: root.controller?.playbackReadOnly
@@ -1111,7 +1115,7 @@ FocusScope {
                                     if (root.controller.defaultEx)
                                         active.push(index === 2 ? qsTrId("visual.slide_head_ex") : qsTrId("visual.ex"))
                                     if (breakTrack) active.push(qsTrId("visual.slide_break"))
-                                    return active.join(" · ")
+                                    return active.join("\n")
                                 }
                                 tooltip: (index === 3 ? qsTrId("visual.guide_toolkeys") : label) + " (" + (index + 1) + ")"
                                     + (modifiers ? "\n" + modifiers : "")
@@ -1310,10 +1314,8 @@ FocusScope {
                             }
                             HintText {
                                 color: root.panelColors.text.active
-                                visible: !root.blockedSource
-                                text: tracks.pasteBlocked ? root.tr1("visual.paste_blocked", tracks.timeStamp(tracks.pasteInfo.blockedSecond))
-                                    : root.pasting ? qsTrId("visual.paste_hint")
-                                    : root.controller?.tool === "hold" ? qsTrId("visual.finish_hold") : qsTrId("visual.finish_slide")
+                                visible: root.pasting && tracks.pasteBlocked
+                                text: visible ? root.tr1("visual.paste_blocked", tracks.timeStamp(tracks.pasteInfo.blockedSecond)) : ""
                             }
                         }
                     }
@@ -1351,10 +1353,6 @@ FocusScope {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 4
-                            HintText {
-                                visible: selectionActions.clipboardOnly
-                                text: qsTrId("visual.quick_box_hint")
-                            }
                             PanelButton {
                                 id: revealButton
                                 objectName: "visualShowSource"
@@ -1433,7 +1431,7 @@ FocusScope {
                                     visible: selectionActions.showBoxActions || (modelData === "paste" ? root.controller?.canPaste ?? false
                                         : selectionActions.single && !!root.selected?.editable && modelData !== "delete")
                                     enabled: modelData === "paste" ? root.canPasteNotes : root.canCopyNotes
-                                    Layout.fillWidth: selectionActions.showBoxActions
+                                    Layout.fillWidth: !selectionActions.single
                                     Layout.minimumWidth: 0
                                     // Leave room for the selected simai token, even at large UI scales.
                                     Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : selectionActions.single ? 30 : 1
@@ -1593,8 +1591,8 @@ FocusScope {
                                             : root.selected && !root.selected.editable ? qsTrId("editor.visual_chart.readonly")
                                             : root.slideProperties && root.selected ? (branchCounter.visible && toolsPane.width < 304
                                                 ? "Slide" : qsTrId("visual.slide_properties"))
-                                            : root.selected ? root.tr1("visual.selected", root.noteName(root.selected.kind))
-                                                + " · " + (root.selected.sensorId || root.selected.key)
+                                            : root.selected ? root.noteName(root.selected.kind)
+                                                + " " + (root.selected.sensorId || root.selected.key)
                                             : qsTrId("visual.defaults")
                                         fontSizeMode: Text.HorizontalFit
                                         minimumPixelSize: 10
@@ -1618,7 +1616,7 @@ FocusScope {
                                             text: digits + "/" + digits
                                         }
                                         text: (branchList.currentIndex + 1) + "/" + branchList.count
-                                        tooltip: qsTrId("visual.reveal_branch") + " · " + text
+                                        tooltip: qsTrId("visual.reveal_branch")
                                         Accessible.name: tooltip
                                         onClicked: branchList.revealCurrent()
                                     }
@@ -1795,7 +1793,7 @@ FocusScope {
                                                 readonly property string fullLabel: root.tr1("visual.branch", index + 1) + endpoint
                                                 text: branchList.cellWidth + 6 < branches.chipWidth
                                                     ? "#" + (index + 1) + endpoint : fullLabel
-                                                tooltip: fullLabel + (branch?.durationLabel ? " · " + branch.durationLabel : "")
+                                                tooltip: fullLabel + (branch?.durationLabel ? "\n" + branch.durationLabel : "")
                                                 Accessible.name: fullLabel
                                                 selected: branchList.currentIndex === index
                                                 Accessible.checkable: true
@@ -1825,7 +1823,7 @@ FocusScope {
                                             Layout.preferredWidth: 24
                                             text: "−"
                                             Accessible.name: tooltip
-                                            tooltip: qsTrId("visual.remove_branch") + " · " + (branchList.currentIndex + 1)
+                                        tooltip: qsTrId("visual.remove_branch") + " " + (branchList.currentIndex + 1)
                                             onClicked: root.controller.removeSelected()
                                         }
                                     }
@@ -2017,13 +2015,9 @@ FocusScope {
 
                                 HintText {
                                     objectName: "visualToolHint"
-                                    visible: !root.choosingEnd && !root.blockedSource && root.canEdit
-                                        && (!root.selected || !root.selected.editable)
-                                    text: root.activeDragCount >= 0 ? qsTrId("visual.release_box")
-                                        : root.selected ? qsTrId("visual.readonly_hint")
-                                        : root.touchTool ? qsTrId("visual.touch_hint")
-                                        : root.slideProperties ? qsTrId("visual.place_slide")
-                                        : root.controller?.tool === "hold" ? qsTrId("visual.place_hold") : qsTrId("visual.place_tap")
+                                    visible: !placementNotice.visible && root.canEdit && !root.showingBoxMode
+                                        && (root.selected ? !root.selected.editable : root.touchTool)
+                                    text: root.selected ? qsTrId("visual.readonly_hint") : qsTrId("visual.touch_hint")
                                 }
 
                                 ColumnLayout {

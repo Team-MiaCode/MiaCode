@@ -29,16 +29,19 @@ double lastNoteEnd(const simai::ChartEditMap& map, const simai::BeatSlot& slot)
     return end;
 }
 
-QHash<int, QStringList> customSlidePaths(const SimaiParseResult& parsed)
+QHash<int, VisualSlideAppearance> playbackSlides(const SimaiParseResult& parsed)
 {
-    QHash<int, QStringList> paths;
-    // Custom-timed chains can have a playback path without editable source segments.
+    QHash<int, VisualSlideAppearance> slides;
+    // A simultaneous tap can turn the star yellow without changing the track.
+    // Keep the parser's grouping, including chains with no editable segments.
     for (const auto& marker : parsed.noteMarkers) {
+        if (marker.type != "slide" && marker.type != "wifi") continue;
         const auto& keys = marker.slideSegmentKeys;
-        if (keys.size() > 1 || (keys.size() == 1 && keys.front().size() == 4 && keys.front()[1] == u'V'))
-            paths.insert(marker.parseOrder, keys);
+        const bool chain = keys.size() > 1 || (keys.size() == 1 && keys.front().size() == 4 && keys.front()[1] == u'V');
+        slides.insert(marker.parseOrder, {chain ? keys : QStringList{}, marker.headEach,
+                                         marker.sameHeadSlide, marker.slideEach});
     }
-    return paths;
+    return slides;
 }
 } // namespace
 
@@ -99,7 +102,7 @@ void VisualChartEditorController::refreshSnapshot()
     segment_ = 0;
     dragKey_ = 0;
     map_ = available ? parsed.editMap : simai::ChartEditMap{};
-    playbackSlidePaths_ = available ? customSlidePaths(parsed.parseResult) : QHash<int, QStringList>{};
+    playbackSlides_ = available ? playbackSlides(parsed.parseResult) : QHash<int, VisualSlideAppearance>{};
     // Headless syntax is preserved for text editing only, including every shared-head branch.
     for (int i = 0; i < map_.notes.size(); ++i)
         if (!map_.notes.at(i).headless.isNull()) map_.notes[i].editable = false;
@@ -624,21 +627,22 @@ QString durationText(const simai::ChartEditMap& map, const simai::ChartEditNote&
 }
 
 QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& slot,
-                       const QHash<int, QStringList>& paths, double offset = 0)
+                       const QHash<int, VisualSlideAppearance>& slides, double offset = 0)
 {
     QVariantList result;
     for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
         const auto& note = map.notes.at(i);
         const bool slide = note.kind == "slide" || note.kind == "wifi";
+        const auto appearance = slide ? slides.value(note.parseOrder) : VisualSlideAppearance{};
         const bool star = note.starTap || slide;
         QString icon = star ? QStringLiteral("star") : note.kind;
         const bool isBreak = slide ? note.headBreak : note.isBreak;
         if (slide ? note.headMine : note.isMine) icon += "_mine";
         else if (!icon.isEmpty()) {
             if (isBreak) icon += "_break";
-            else if (slot.noteCount > 1) icon += "_each";
-            if (note.isEx && (star || note.kind == "hold" || note.kind == "tap")) icon += "_ex";
-            if (note.doubleStarTap) icon += "_double";
+            else if (slide ? appearance.headEach : slot.noteCount > 1) icon += "_each";
+            if ((slide ? note.headEx : note.isEx) && (star || note.kind == "hold" || note.kind == "tap")) icon += "_ex";
+            if (slide ? appearance.doubleStar : note.doubleStarTap) icon += "_double";
         }
         if (icon == "star") icon = "slide";
         const bool sustain = note.kind == "hold" || note.kind == "touch_hold";
@@ -646,7 +650,7 @@ QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& sl
         for (const auto& segment : note.segments)
             segments.append(QVariantMap{{"start", segment.startKey}, {"end", segment.endKey}, {"shape", segment.shape}});
         if (slide && segments.isEmpty()) {
-            for (const QString& key : paths.value(note.parseOrder)) {
+            for (const QString& key : appearance.segmentKeys) {
                 segments.append(QVariantMap{{"start", key.front().digitValue()}, {"end", key.back().digitValue()},
                                             {"shape", key.mid(1, key.size() - 2)}});
             }
@@ -654,6 +658,7 @@ QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& sl
         result.append(QVariantMap{{"segments", segments}, {"groupFirst", note.groupFirst}, {"branchCount", note.branchCount},
             {"slideShape", note.slideShape}, {"endKey", note.endKey},
             {"headBreak", note.headBreak}, {"slideBreak", note.trackBreak},
+            {"slideEach", appearance.trackEach}, {"slideMine", note.trackMine},
             {"slideDuration", note.slideShape.isEmpty() ? QString() : QString("%1:%2").arg(note.slideDen).arg(note.slideNum)},
             {"holdFraction", sustain ? map.source.mid(note.duration.start, note.duration.end - note.duration.start) : QString()},
             {"traceSecond", note.traceSecond + offset}, {"durationLabel", sustain || !note.slideShape.isEmpty() ? durationText(map, note, slot) : QString()}, {"icon", icon}, {"noteId", i}, {"key", note.key}, {"kind", note.kind},
@@ -669,7 +674,7 @@ QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& sl
 
 QVariantList VisualChartEditorController::notesForSlot(int id) const
 {
-    return id < 0 ? QVariantList{} : slotNotes(map_, map_.beatSlots.at(id), playbackSlidePaths_);
+    return id < 0 ? QVariantList{} : slotNotes(map_, map_.beatSlots.at(id), playbackSlides_);
 }
 
 void VisualChartEditorController::press(int id, int key, const QString& sensor)
@@ -732,6 +737,32 @@ QVariantList VisualChartEditorController::slidePaths(QRectF field, int start, co
         paths.append(QVariant(points));
     }
     return paths;
+}
+
+QVariantMap VisualChartEditorController::slideArtwork(QRectF field, int start, const QString& shape, int end) const
+{
+    if (field.isEmpty()) return {};
+    const auto geometry = SimaiParser::standardSlideGeometry(start, shape, end);
+    const bool fan = shape == "w";
+    if (!fan && (geometry.slideTrackAreaPoints.isEmpty() || geometry.slideTrackAreaRotations.isEmpty())) return {};
+    const auto& areas = fan ? geometry.wifiTrackAreaPoints : geometry.slideTrackAreaPoints.first();
+    if (areas.isEmpty()) return {};
+    const auto& angles = fan ? geometry.wifiTrackAreaRotations : geometry.slideTrackAreaRotations.first();
+    const QPointF center(scene::kLogicalCanvasCenter, scene::kLogicalCanvasCenter);
+    QVariantList arrows;
+    // Match the playback layer's draw order, coordinate system and sprite sizes.
+    for (int i = int(areas.size()) - 1; i >= 0; --i) {
+        const auto& points = areas.at(i);
+        const auto rotations = angles.value(i);
+        const auto frames = geometry.wifiTrackAreaImageIndices.value(i);
+        for (int j = 0; j < points.size(); ++j) {
+            const auto at = scene::mapLogicalPointToRect(center + points.at(j), field);
+            arrows.append(QVariantMap{{"x", at.x()}, {"y", at.y()}, {"rotation", -rotations.value(j)},
+                                      {"frame", fan ? frames.value(j, j) : -1}});
+        }
+    }
+    return {{"scale", field.width() / scene::kLogicalCanvasSize * scene::kSlideTrackScale},
+            {"arrows", arrows}};
 }
 
 void VisualChartEditorController::beginSlideStroke(int key, int hitNote)
@@ -1012,7 +1043,7 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
         paste.previewMap = {};
         const auto parsed = SimaiParser::parseForTimeline(source, {}, paste.previewMap, 0);
         if (!parsed.ok) paste.previewMap = {};
-        paste.previewSlidePaths = customSlidePaths(parsed);
+        paste.previewSlides = playbackSlides(parsed);
     }
     // Index the full clip, but defer skin and segment data to the visible rows.
     // An early sustain can cross the viewport long after its head has left it.
@@ -1057,7 +1088,7 @@ QVariantList VisualChartEditorController::visiblePasteRows(double start, double 
         if (it->endSecond < start) continue;
         const auto& slot = paste_->previewMap.beatSlots.at(it - rows.cbegin());
         result.append(QVariantMap{{"second", it->second}, {"notes", slotNotes(
-            paste_->previewMap, slot, paste_->previewSlidePaths, it->second - slot.second)}});
+            paste_->previewMap, slot, paste_->previewSlides, it->second - slot.second)}});
     }
     return result;
 }

@@ -3431,8 +3431,11 @@ private slots:
         QTest::mouseClick(&window, Qt::LeftButton, {}, head);
         QVERIFY(anchor->isVisible());
         QCOMPARE(anchor->property("source").toUrl().path(), "/star_break_ex");
+        QTRY_VERIFY(!tracks->property("discDraft").toMap().isEmpty());
+        QCOMPARE(tracks->property("discDraft").toMap()["icon"].toString(), "star_break_ex");
         QTest::keyClick(&window, Qt::Key_Escape);
         QVERIFY(!anchor->isVisible());
+        QVERIFY(tracks->property("discDraft").toMap().isEmpty());
         controller.toggleModifier("b");
         controller.toggleModifier("x");
         QTest::mouseClick(&window, Qt::LeftButton, {}, head);
@@ -3448,6 +3451,14 @@ private slots:
         const auto end = at(endKey, endSecond);
         QTest::mouseMove(&window, end);
         QTRY_VERIFY(findItem(tracks.get(), "visualTrackSlideDraft"));
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400},
+            {"iconSkinRevision", "sd"}, {"timelineSlidePreview", tracks->property("discDraft")}});
+        QVERIFY(disc);
+        auto* draft = findItem(disc.get(), "visualSlidePreview");
+        QVERIFY(draft && draft->property("fromTracks").toBool());
+        QCOMPARE(draft->property("start").toInt(), 1);
+        QCOMPARE(draft->property("end").toInt(), endKey);
+        QVERIFY(!draft->property("paths").toList().isEmpty());
         const auto preview = controller.timelineSlidePreview(controller.guideAt(endSecond, 16), endKey);
         QCOMPARE(preview["traceSecond"].toDouble(), 1.875);
         QCOMPARE(preview["endSecond"].toDouble(), endSecond > 1.875 ? endSecond : 2.25);
@@ -3458,6 +3469,8 @@ private slots:
         QTest::mouseRelease(&window, Qt::LeftButton, {}, end);
         QTRY_VERIFY(controller.selectedNote() >= 0 && document.chartText().contains(spelling));
         QCOMPARE(edits.count(), 1);
+        QVERIFY(!draft->property("fromTracks").toBool());
+        QVERIFY(tracks->property("discDraft").toMap().isEmpty());
         QVERIFY(!anchor->isVisible());
         const auto note = controller.notes().first().toMap();
         QCOMPARE(note["noteId"].toInt(), controller.selectedNote());
@@ -3467,6 +3480,45 @@ private slots:
         controller.requestHistory(false);
         QTRY_VERIFY(controller.mapReady() && document.chartText() == original);
         controller.setSlideDuration(4, 1);
+    }
+
+    void timelineSlideKeepsSkinWhenHeadScrollsAway()
+    {
+        const QString chart = "(120){4}1-5[4:1],3,,,,,,,,,,,,,,,,,,,,,,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 1);
+        controller.setTool("slide");
+        if (controller.defaultBreak()) controller.toggleModifier("b");
+        if (controller.defaultEx()) controller.toggleModifier("x");
+        if (controller.defaultSlideBreak()) controller.toggleModifier("trackBreak");
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 240},
+            {"subdivision", 4}, {"transportEnd", 12}, {"width", 600}, {"height", 600}, {"ink", "white"},
+            {"muted", "gray"}, {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(600, 600);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto revision = document.documentRevision();
+        for (const double t : {1.25, 1.75}) {
+            controller.beginTimelineSlide(controller.guideAt(t, 4), 4);
+            tracks->setProperty("pannedSecond", 7.25);
+            QTest::mouseMove(window.get(), {laneX(tracks.get(), 7), 200});
+            QTRY_VERIFY(!tracks->property("discDraft").toMap().isEmpty());
+            const auto draft = tracks->property("discDraft").toMap();
+            QCOMPARE(draft["icon"].toString(), "star_each");
+            QCOMPARE(draft["each"].toBool(), t == 1.25);
+            QCOMPARE(draft["end"].toInt(), 7);
+            auto* strip = findItem(tracks.get(), "visualGhostSlideTrack_-2_0");
+            QVERIFY(strip);
+            QCOMPARE(strip->property("source").toUrl().path().endsWith("_each"), t == 1.25);
+            controller.cancelPlacement();
+            QVERIFY(tracks->property("discDraft").toMap().isEmpty());
+        }
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
     }
 
     void twoClickSlideBranchesAndChain()
@@ -3479,7 +3531,8 @@ private slots:
         if (controller.defaultBreak()) controller.toggleModifier("b");
         if (controller.defaultEx()) controller.toggleModifier("x");
         if (controller.defaultSlideBreak()) controller.toggleModifier("trackBreak");
-        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400},
+            {"iconSkinRevision", "sd"}});
         QVERIFY(disc);
         QQuickWindow window;
         window.resize(400, 400);
@@ -3507,6 +3560,10 @@ private slots:
             QTest::mouseMove(&window, key(to));
             QTRY_COMPARE(preview->property("end").toInt(), to);
             QVERIFY(!preview->property("paths").toList().isEmpty());
+            auto* star = findItem(disc.get(), "visualDiscDraftStar");
+            QVERIFY(star && star->isVisible());
+            QTRY_COMPARE(star->property("source").toUrl().path(), id == 0 ? "/slide" : "/star_double");
+            QCOMPARE(anchor->property("at").toPointF().toPoint(), key(1));
             QCOMPARE(edits.size(), before);
             click(to);
             QTRY_COMPARE(controller.selectedNote(), id);
@@ -3873,15 +3930,18 @@ private slots:
         auto* notch = findItem(area.get(), "visualSnapCursor");
         QVERIFY(tracks && notch);
         const auto initial = area->property("positionText");
+        QVERIFY(!initial.toString().contains(QChar(0x00b7)));
+        QVERIFY(area->property("statusDetail").toString().isEmpty());
         const auto revision = document.documentRevision();
         const auto lockY = tracks->property("lockY").toDouble();
         const auto pps = tracks->property("pixelsPerSecond").toDouble();
         const auto at = tracks->mapToScene(QPointF(laneX(tracks, 5), lockY - pps / 16)).toPoint();
         QTest::mouseMove(window.get(), at);
         QTRY_VERIFY(notch->isVisible());
-        QVERIFY(area->property("statusName").toString().contains("Tap 5"));
+        QCOMPARE(area->property("statusName").toString(), QString("Tap 5"));
         const auto detail = area->property("statusDetail").toString();
         QVERIFY2(detail.contains("1.125") && detail.contains("0:01.313"), qPrintable(detail));
+        QVERIFY(!detail.contains("BPM") && !detail.contains(QChar(0x00b7)));
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(area->property("positionText"), initial);
         controller.setBoxSelectionMode(true);
@@ -5169,6 +5229,94 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void slideSkinFollowsPlaybackGroups()
+    {
+        document.setChartText("(120){4}1x-5[4:1]/3,1b-5b[4:1]*p7[4:1],");
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        const auto paired = controller.notes().first().toMap();
+        QCOMPARE(paired["icon"].toString(), "star_each_ex");
+        QVERIFY(!paired["slideEach"].toBool());
+        controller.seekSlot(1);
+        QTRY_COMPARE(controller.notes().size(), 2);
+        const auto branches = controller.notes();
+        QCOMPARE(branches.first().toMap()["icon"].toString(), "star_break_double");
+        QVERIFY(branches.first().toMap()["slideBreak"].toBool());
+        QVERIFY(branches.last().toMap()["slideEach"].toBool());
+        QVERIFY(!branches.last().toMap()["slideBreak"].toBool());
+
+        const auto field = controller.playfield({480, 480}, 1);
+        QVERIFY(controller.slideArtwork(field, 1, "-", 2).isEmpty());
+        const auto fan = controller.slideArtwork(field, 1, "w", 5);
+        const auto arrows = fan["arrows"].toList();
+        QCOMPARE(arrows.size(), 11);
+        QSet<int> indices;
+        for (const auto& arrow : arrows) indices.insert(arrow.toMap()["frame"].toInt());
+        QCOMPARE(indices.size(), 11);
+        auto* provider = static_cast<QQuickImageProvider*>(engine.imageProvider("noteicon"));
+        for (int i = 0; i < 11; ++i) {
+            QVERIFY(indices.contains(i));
+            const auto asset = QStringLiteral("wifi_%1").arg(i);
+            const QImage actual = provider->requestImage("disc/" + asset, nullptr, {});
+            QVERIFY(actual.width() > 1);
+            QCOMPARE(actual, QImage(skinDirectory + "/" + asset + ".png"));
+        }
+    }
+
+    void discPaintsActiveSkinAndRefreshesWithoutEditing()
+    {
+        const QString chart = "(120){4}1-5[4:1],,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 1);
+        const auto revision = document.documentRevision();
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 480}, {"height", 480},
+            {"iconSkinRevision", "sd"}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        window->resize(480, 480);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* star = findItem(disc.get(), "visualDiscHeadSprite");
+        auto* sprite = findItem(disc.get(), "visualDiscSprite_slide_track");
+        QVERIFY(star && sprite);
+        QTRY_COMPARE(star->property("status").toInt(), 1);
+        QCOMPARE(star->property("source").toUrl().path(), "/slide");
+        const auto pixels = [&] {
+            const auto shot = window->grabWindow();
+            int matches = 0;
+            for (int y = 190; y < 290; ++y) {
+                for (int x = 190; x < 290; ++x) {
+                    const QColor c = framePixel(shot, *window, x, y);
+                    if (c.red() > 220 && c.blue() > 160 && c.green() < 60) ++matches;
+                }
+            }
+            return matches;
+        };
+        QCOMPARE(pixels(), 0);
+        // Verify actual canvas pixels, not just a new URL in the image provider.
+        QTemporaryDir custom;
+        QVERIFY(custom.isValid());
+        for (const auto* file : {"tap.png", "star.png"})
+            QVERIFY(QFile::copy(skinDirectory + "/" + file, custom.filePath(file)));
+        QImage arrow(skinDirectory + "/slide.png");
+        QVERIFY(!arrow.isNull());
+        arrow.fill(QColor("#fa19d1"));
+        QVERIFY(arrow.save(custom.filePath("slide.png")));
+        QScopedValueRollback<QString> skin(skinDirectory, custom.path());
+        disc->setProperty("iconSkinRevision", "custom-disc");
+        QTRY_COMPARE(sprite->property("source").toUrl().query(), "skin=custom-disc");
+        QTRY_VERIFY(pixels() > 120);
+        disc->setProperty("slideShapePreview", "w");
+        QTRY_VERIFY(findItem(disc.get(), "visualDiscSprite_wifi_10"));
+        QTRY_COMPARE(pixels(), 0);
+        disc->setProperty("slideShapePreview", "");
+        QTRY_VERIFY(pixels() > 120);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void discHoverReusesUnchangedBranches()
     {
         const QString chart = "(120){4}1-5[4:1]*p3[4:1]*q7[4:1],,";
@@ -5176,7 +5324,8 @@ private slots:
         QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 3);
         controller.pressSlot(0, 0, 1);
         controller.release(0);
-        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420},
+            {"iconSkinRevision", "sd"}});
         auto window = createWindow();
         QVERIFY(disc && window);
         auto* backdrop = findItem(disc.get(), "visualDiscBranchBackdrop");
