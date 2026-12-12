@@ -209,25 +209,65 @@ Item {
         }
     }
 
+    component FireworkTag: Rectangle {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: -Math.round(width * 0.4)
+        anchors.topMargin: -Math.round(height * 0.8)
+        width: Math.max(11, Math.round(root.badgeSize * 0.44))
+        height: width
+        radius: 3
+        color: root.endpointColor
+        border.color: "#432c14"
+        Text {
+            anchors.centerIn: parent
+            text: "F"
+            color: "#302316"
+            font.pixelSize: parent.height - 3
+            font.bold: true
+        }
+    }
+
     Rectangle {
         id: sensorName
         objectName: "visualHoveredSensor"
         readonly property point at: root.hoverPad ? root.center(9, root.hoverPad) : Qt.point(0, 0)
+        readonly property bool withIcon: root.iconSkinRevision !== null && root.badgeSize >= 19
         visible: !!root.hoverPad && !root.occupiedPad(root.hoverPad)
         x: at.x - width / 2
         y: at.y - height / 2
         height: Math.max(16, Math.round(root.badgeSize * 0.88))
-        width: Math.max(height, sensorText.implicitWidth + 8)
+        width: Math.max(height, sensorLabel.implicitWidth + 9)
         radius: height * 0.26
         color: "#103435"
         border.color: root.accent
-        Text {
-            id: sensorText
+        Row {
+            id: sensorLabel
             anchors.centerIn: parent
-            text: root.hoverPad
-            color: root.ink
-            font.bold: true
-            font.pixelSize: Math.max(10, Math.round(root.badgeSize * 0.46))
+            spacing: 3
+            Image {
+                objectName: "visualSensorGhost"
+                visible: sensorName.withIcon
+                anchors.verticalCenter: parent.verticalCenter
+                width: sensorName.height - 6
+                height: width
+                source: sensorName.visible && visible ? "image://noteicon/" + root.controller.tool
+                    + (root.slotNotes.length ? "_each" : "") + "?skin=" + root.iconSkinRevision : ""
+                fillMode: Image.PreserveAspectFit
+                mipmap: true
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                objectName: "visualSensorCode"
+                text: root.hoverPad
+                color: root.ink
+                font.bold: true
+                font.pixelSize: Math.max(10, Math.round(root.badgeSize * 0.46))
+            }
+        }
+        FireworkTag {
+            objectName: "visualSensorFirework"
+            visible: !!root.controller?.defaultFirework
         }
     }
 
@@ -522,6 +562,10 @@ Item {
                 styleColor: "#102226"
                 font.bold: true
                 font.pixelSize: Math.max(9, root.badgeSize * 0.42)
+            }
+            FireworkTag {
+                objectName: "visualFirework_" + badge.modelData.noteId
+                visible: !!badge.modelData.firework
             }
             Rectangle {
                 objectName: "visualDiscBranchCount_" + badge.modelData.noteId

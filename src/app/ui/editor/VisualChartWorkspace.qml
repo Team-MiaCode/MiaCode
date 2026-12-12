@@ -198,7 +198,7 @@ FocusScope {
             }
         }
     }
-    function selectToolShortcut(slot) {
+    function selectTool(slot) {
         controller.boxSelectionMode = false
         if (slot === 1) controller.tool = "tap"
         else if (slot === 2) controller.tool = "hold"
@@ -268,7 +268,7 @@ FocusScope {
         else if (action === "paste") beginPaste()
         else if (action === "select_all") controller.selectAllNotes()
         else if (action === "delete") controller.removeSelected()
-        else if (action.startsWith("tool_")) selectToolShortcut(Number(action.slice(5)))
+        else if (action.startsWith("tool_")) selectTool(Number(action.slice(5)))
         else if (action === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
         else if (action === "step_up" || action === "step_down") {
             const direction = action === "step_up" ? 1 : -1
@@ -843,19 +843,22 @@ FocusScope {
                                 objectName: "visualTool_" + modelData
                                 enabled: root.canEdit
                                 Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                Layout.minimumWidth: 0
+                                // Reserve the same space for Touch and Touch Hold to keep all hit targets fixed.
+                                Layout.preferredWidth: index === 3 ? 74 : 56
+                                Layout.minimumWidth: index === 3 ? 74 : 0
                                 implicitHeight: root.compactPanel ? 50 : 56
                                 padding: 0
                                 selected: !root.showingBoxMode && (index === 3 ? root.touchTool
                                     : modelData.toLowerCase() === root.controller?.tool)
-                                tooltip: modelData + " (" + (index + 1) + ")"
-                                Accessible.name: modelData
+                                readonly property string kind: index === 3 && root.controller?.tool === "touch_hold"
+                                    ? "touch_hold" : modelData.toLowerCase()
+                                readonly property string label: root.noteName(kind)
+                                tooltip: (index === 3 ? qsTrId("visual.guide_toolkeys") : label) + " (" + (index + 1) + ")"
+                                Accessible.name: label
                                 Accessible.checkable: true
                                 Accessible.checked: selected
                                 onClicked: {
-                                    root.controller.boxSelectionMode = false
-                                    root.controller.tool = modelData.toLowerCase()
+                                    root.selectTool(index + 1)
                                     tracks.forceActiveFocus()
                                 }
                                 contentItem: Item {
@@ -865,7 +868,7 @@ FocusScope {
                                         y: root.compactPanel ? 5 : 8
                                         width: tool.modelData === "Hold" ? 16 : 22
                                         height: 22
-                                        source: tracks.sprite(tool.modelData.toLowerCase())
+                                        source: tracks.sprite(tool.kind)
                                         sourceSize: Theme.iconSourceSize(width, height)
                                         fillMode: tool.modelData === "Hold" ? Image.Stretch : Image.PreserveAspectFit
                                         opacity: !tool.enabled ? 0.5 : tool.selected || tool.hovered ? 1 : 0.9
@@ -885,9 +888,15 @@ FocusScope {
                                         anchors.bottom: parent.bottom
                                         anchors.bottomMargin: root.compactPanel ? 4 : 6
                                         color: tool.foregroundColor
-                                        text: tool.modelData
+                                        width: parent.width - 4
+                                        horizontalAlignment: Text.AlignHCenter
+                                        objectName: "visualToolLabel_" + tool.modelData
+                                        text: tool.label
                                         font.family: Theme.uiFont
                                         font.pixelSize: Theme.secondaryFontSize
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 9
+                                        elide: Text.ElideRight
                                         font.weight: tool.selected ? Font.DemiBold : Font.Normal
                                     }
                                 }
