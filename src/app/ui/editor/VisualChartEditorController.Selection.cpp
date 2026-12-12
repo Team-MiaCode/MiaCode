@@ -48,6 +48,38 @@ void VisualChartEditorController::setBoxSelectionMode(bool boxSelect)
     emit boxSelectionModeChanged();
 }
 
+QList<int> VisualChartEditorController::noteHeadsBetween(
+    double first, double last, const QList<int>& lanes, bool leftTouch, bool rightTouch) const
+{
+    if (!enabled_ || playbackReadOnly() || !mapReady() || !(first <= last)) return {};
+    // Use the same row index as visibleRows, without materializing skins and
+    // path geometry for every note between the drag origin and the viewport.
+    const auto begin = std::lower_bound(latestEndSeconds_.cbegin(), latestEndSeconds_.cend(), first);
+    QList<int> result;
+    for (int row = int(begin - latestEndSeconds_.cbegin()); row < slotCount(); ++row) {
+        const auto& slot = map_.beatSlots.at(row);
+        if (slot.second > last) break;
+        if (rowEndSeconds_.at(row) < first) continue;
+        const int end = slot.firstNote + slot.noteCount;
+        // A pair of Touch heads shares the lane side by side. Other counts
+        // have a single target at the center of lane 9.
+        int pads = 0;
+        for (int i = slot.firstNote; i < end; ++i)
+            if (!map_.notes.at(i).touchPad.isEmpty()) ++pads;
+        int pad = 0;
+        for (int i = slot.firstNote; i < end; ++i) {
+            const auto& note = map_.notes.at(i);
+            const bool touch = !note.touchPad.isEmpty();
+            if (touch) ++pad;
+            if (!note.editable || note.second < first || note.second > last) continue;
+            const bool inside = touch && pads == 2 ? (pad == 1 ? leftTouch : rightTouch)
+                                                  : lanes.contains(touch ? 9 : note.key);
+            if (inside) result.append(i);
+        }
+    }
+    return result;
+}
+
 void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
 {
     if (!enabled_ || playbackReadOnly() || !mapReady() || mapEpoch_ != epoch || map_.version != liveVersion()) return;

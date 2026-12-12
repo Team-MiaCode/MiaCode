@@ -82,8 +82,14 @@ FocusScope {
     readonly property bool pasting: controller?.pastePending ?? false
     readonly property bool choosingEnd: (controller?.placementStartKey ?? 0) > 0
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
-    readonly property bool canCopyNotes: canEdit && !pasting && !choosingEnd && (hasBox || !!selected?.editable)
-    readonly property bool canPasteNotes: canEdit && !pasting && !choosingEnd && !!controller?.canPaste
+    readonly property int activeDragCount: {
+        if (tracks.draggingBox) return tracks.dragSelectionCount
+        const focus = root.Window.window?.activeFocusItem
+        return focus?.visualChartCanvas ? (focus.dragSelectionCount ?? -1) : -1
+    }
+    readonly property bool showingBoxMode: tracks.boxTool || activeDragCount >= 0
+    readonly property bool canCopyNotes: canEdit && activeDragCount < 0 && !pasting && !choosingEnd && (hasBox || !!selected?.editable)
+    readonly property bool canPasteNotes: canEdit && activeDragCount < 0 && !pasting && !choosingEnd && !!controller?.canPaste
     readonly property var selectedSource: {
         const epoch = controller?.mapEpoch
         return selected && controller.mapReady ? controller.selectedSource() : null
@@ -112,7 +118,7 @@ FocusScope {
         }
     }
     readonly property string statusName: {
-        if (tracks.draggingBox) return qsTrId("visual.box_tool")
+        if (activeDragCount >= 0) return tr1("visual.selection_count", activeDragCount)
         if (pasting) return qsTrId("visual.paste_preview")
         if (Number.isFinite(tracks.placementSecond))
             return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
@@ -129,6 +135,7 @@ FocusScope {
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
+        if (activeDragCount >= 0) return qsTrId("visual.release_box")
         if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
         if (Number.isFinite(tracks.placementSecond))
@@ -786,7 +793,8 @@ FocusScope {
                     PanelHeader {
                         id: inspectorHeader
                         Layout.fillWidth: true
-                        title: qsTrId("visual.inspector")
+                        title: root.activeDragCount >= 0 ? root.tr1("visual.selection_count", root.activeDragCount)
+                            : qsTrId("visual.inspector")
                         sidebarTitle: true
 
                         AppSegmentedControl {
@@ -802,7 +810,7 @@ FocusScope {
                                 {id: "place", label: qsTrId("visual.place_mode"), tooltip: qsTrId("visual.place_mode") + " (V)", objectName: "visualPlaceMode"},
                                 {id: "box", label: qsTrId("visual.box_tool"), tooltip: qsTrId("visual.box_tool") + " (V)", objectName: "visualBoxMode"}
                             ]
-                            selectedId: tracks.boxTool ? "box" : "place"
+                            selectedId: root.showingBoxMode ? "box" : "place"
                             activeBackground: root.actionFill
                             activeForeground: Theme.colors.text.onAccent
                             enabled: root.canEdit
@@ -838,7 +846,7 @@ FocusScope {
                                 Layout.minimumWidth: 0
                                 implicitHeight: root.compactPanel ? 50 : 56
                                 padding: 0
-                                selected: !tracks.boxTool && (index === 3 ? root.touchTool
+                                selected: !root.showingBoxMode && (index === 3 ? root.touchTool
                                     : modelData.toLowerCase() === root.controller?.tool)
                                 tooltip: modelData + " (" + (index + 1) + ")"
                                 Accessible.name: modelData
@@ -956,8 +964,9 @@ FocusScope {
                             Layout.fillWidth: true
                             PanelCaption {
                                 objectName: "visualSelectionSummary"
-                                text: root.hasBox ? root.tr1("visual.selection_count", root.controller.boxNotes.length)
-                                                   : qsTrId("visual.box_hint")
+                                text: root.activeDragCount >= 0 ? qsTrId("visual.release_box")
+                                    : root.hasBox ? root.tr1("visual.selection_count", root.controller.boxNotes.length)
+                                    : qsTrId("visual.box_hint")
                             }
                             PathButton {
                                 visible: root.hasBox
@@ -1017,7 +1026,7 @@ FocusScope {
                                     required property string modelData
                                     objectName: "visualBox_" + modelData
                                     symbol: modelData === "delete" ? "trash" : modelData === "copy" ? "copy" : "edit-" + modelData
-                                    iconOnly: selectionActions.single || (selectionActions.showBoxActions && availableWidth < 46)
+                                    iconOnly: selectionActions.single
                                     visible: selectionActions.showBoxActions || (modelData === "paste" ? root.controller?.canPaste ?? false
                                         : selectionActions.single && !!root.selected?.editable && modelData !== "delete")
                                     enabled: modelData === "paste" ? root.canPasteNotes : root.canCopyNotes
@@ -1571,7 +1580,8 @@ FocusScope {
                                 HintText {
                                     objectName: "visualToolHint"
                                     visible: !root.choosingEnd && root.canEdit && (!root.selected || !root.selected.editable)
-                                    text: root.selected ? qsTrId("visual.readonly_hint")
+                                    text: root.activeDragCount >= 0 ? qsTrId("visual.release_box")
+                                        : root.selected ? qsTrId("visual.readonly_hint")
                                         : root.touchTool ? qsTrId("visual.touch_hint")
                                         : root.slideProperties ? qsTrId("visual.place_slide")
                                         : root.controller?.tool === "hold" ? qsTrId("visual.place_hold") : qsTrId("visual.place_tap")

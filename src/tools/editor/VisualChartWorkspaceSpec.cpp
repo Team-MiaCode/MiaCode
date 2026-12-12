@@ -1088,11 +1088,13 @@ private slots:
         };
         begin();
         QVERIFY(selection->isVisible());
+        QTRY_VERIFY(area->property("activeDragCount").toInt() >= 0);
         QTest::keyClick(window.get(), Qt::Key_Delete);
         QTest::keySequence(window.get(), QKeySequence::Cut);
         QTest::keySequence(window.get(), QKeySequence::SelectAll);
         QTest::mouseClick(window.get(), Qt::RightButton, {}, to);
         QVERIFY(!selection->isVisible());
+        QCOMPARE(area->property("activeDragCount").toInt(), -1);
         QTest::mouseRelease(window.get(), Qt::LeftButton, {}, to);
         QCOMPARE(document.documentRevision(), revision);
         QCOMPARE(controller.boxNotes(), QList<int>{1});
@@ -1148,9 +1150,15 @@ private slots:
         for (int i = 0; i < 25 && first + i / 2.0 <= end + 1e-7; ++i)
             expected << 2 * i;
         QVERIFY(expected.size() > 4);
+        QCOMPARE(area->property("activeDragCount").toInt(), int(expected.size()));
+        auto* mode = findItem(area.get(), "visualBoxMode");
+        QVERIFY(mode && mode->property("selected").toBool());
+        QVERIFY(!controller.boxSelectionMode());
         QVERIFY(rect->y() >= head && rect->y() + rect->height() <= tracks->height() + 1);
         QTest::mouseRelease(window.get(), Qt::LeftButton, Qt::ShiftModifier, to);
         QCOMPARE(controller.boxNotes(), expected);
+        QCOMPARE(area->property("activeDragCount").toInt(), -1);
+        QVERIFY(!mode->property("selected").toBool());
         QCOMPARE(controller.playheadSecond(), first);
         QVERIFY(!controller.boxSelectionMode());
         QVERIFY(seeks.isEmpty());
@@ -1188,6 +1196,43 @@ private slots:
             expected << 2 * i + 1;
         QCOMPARE(controller.boxNotes(), expected);
         QCOMPARE(document.documentRevision(), restored);
+    }
+
+    void liveBoxCountMatchesSplitTouchesAndCollapsedGroups()
+    {
+        const auto chart = QStringLiteral("(120){4}A1/B2,1/C/D1/E3,1?-5[4:1],");
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        QCOMPARE(controller.noteHeadsBetween(1., 3., {}, true, false), QList<int>{0});
+        QCOMPARE(controller.noteHeadsBetween(1., 3., {}, false, true), QList<int>{1});
+        QCOMPARE(controller.noteHeadsBetween(1., 3., {9}, false, false), QList<int>({3, 4, 5}));
+        QCOMPARE(controller.noteHeadsBetween(1., 3., {1}, false, false), QList<int>{2});
+        QCOMPARE(controller.noteHeadsBetween(1., 3., {1, 9}, true, true), QList<int>({0, 1, 2, 3, 4, 5}));
+        QCOMPARE(controller.noteHeadsBetween(1.75, 1.75, {9}, false, false), QList<int>({3, 4, 5}));
+        QVERIFY(controller.noteHeadsBetween(1.76, 1.77, {1, 9}, true, true).isEmpty());
+
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1000}, {"height", 740}});
+        auto window = createWindow();
+        QVERIFY(window && area);
+        area->setParentItem(window->contentItem());
+        window->resize(1000, 740);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto t = tracks->property("touchLeft").toDouble();
+        const auto w = tracks->property("touchWidth").toDouble();
+        const auto y = tracks->property("lockY").toDouble();
+        const auto start = tracks->mapToScene(QPointF(t + 1, y + 5)).toPoint();
+        const auto end = tracks->mapToScene(QPointF(t + w * 0.60, y - 66)).toPoint();
+        QTest::mousePress(window.get(), Qt::LeftButton, Qt::ShiftModifier, start);
+        QTest::mouseMove(window.get(), end);
+        QCOMPARE(area->property("activeDragCount").toInt(), 4);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, Qt::ShiftModifier, end);
+        QCOMPARE(controller.boxNotes(), QList<int>({0, 3, 4, 5}));
+        QCOMPARE(document.chartText(), chart);
     }
 
     void boxClipboardAndHistory()

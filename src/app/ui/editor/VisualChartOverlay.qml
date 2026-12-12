@@ -414,6 +414,7 @@ Item {
     }
     readonly property var highlighted: new Set(pointer.boxing && pointer.moved
         ? boxedNotes(pointer.down, pointer.end) : pasting ? [] : (controller?.boxNotes ?? []))
+    readonly property int dragSelectionCount: pointer.boxing && pointer.moved ? highlighted.size : -1
 
     // Match the timeline's ghost to the active skin and default modifiers.
     readonly property string hoverIcon: {

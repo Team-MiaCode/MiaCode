@@ -683,7 +683,7 @@ Item {
         clip: true
         Rectangle {
             objectName: "visualLaneHighlight"
-            visible: root.hoverLane > 0 && !root.boxTool && !root.pastePending
+            visible: root.hoverLane > 0 && !root.boxTool && !root.pastePending && !root.controller?.playbackReadOnly
                 && (!!root.hoverGuide || !!root.hoverMarker || !!root.pendingTail || !!root.slideDraft)
             x: root.hoverLane === 9 ? root.touchLeft : root.gutter + (root.hoverLane - 1) * root.laneWidth
             width: root.hoverLane === 9 ? root.touchWidth : root.laneWidth
@@ -1075,26 +1075,22 @@ Item {
     readonly property bool boxGesture: pointer.boxing
     readonly property bool draggingBox: pointer.boxing && pointer.boxMoved
     readonly property real boxTargetSecond: pointer.secondAt(pointer.boxEnd.y)
-    function notesInBox(p, complete = false) {
-        const ids = []
+    function notesInBox(p) {
+        if (!controller?.mapReady || controller.mapEpoch !== pointer.boxEpoch) return []
         const start = pointer.boxStartSecond
         const end = pointer.secondAt(p.y)
-        const first = Math.min(start, end) - 1e-7
-        const last = Math.max(start, end) + 1e-7
         const left = Math.min(pointer.down.x, p.x)
         const right = Math.max(pointer.down.x, p.x)
-        // Highlight visible heads only while dragging. Materialize any rows
-        // that have left the viewport once, on release.
-        const heads = complete && (first < startSecond || last > endSecond)
-            ? noteMarkers(controller.visibleRows(first, last)) : markers
-        for (const m of heads) {
-            if (m.x < left || m.x > right || m.note.second < first || m.note.second > last) continue
-            for (const note of m.members ?? [m.note]) if (note.editable) ids.push(note.noteId)
-        }
-        return ids
+        const inside = x => x >= left && x <= right
+        const lanes = []
+        for (let i = 1; i <= 9; ++i)
+            if (inside(laneX(i))) lanes.push(i)
+        return controller.noteHeadsBetween(Math.min(start, end) - 1e-7, Math.max(start, end) + 1e-7, lanes,
+            inside(touchLeft + touchWidth * 0.25), inside(touchLeft + touchWidth * 0.75))
     }
     readonly property var highlightedIds: new Set(pointer.boxing ? notesInBox(pointer.boxEnd)
         : pastePending ? [] : (controller?.boxNotes ?? []))
+    readonly property int dragSelectionCount: draggingBox ? highlightedIds.size : -1
     Rectangle {
         id: marquee
         objectName: "visualBoxRectangle"
@@ -1191,7 +1187,7 @@ Item {
                 if (target) root.controller.seekGrid(target.second)
                 return
             }
-            root.controller.selectBox(boxEpoch, root.notesInBox(p, true))
+            root.controller.selectBox(boxEpoch, root.notesInBox(p))
         }
         property int downId: -1
         property point down

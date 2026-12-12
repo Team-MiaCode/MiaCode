@@ -4265,6 +4265,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Show current branch</source>
         <translation>回到当前分支</translation>
     </message>
+    <message id="visual.release_box">
+        <source>Release to select · Esc to cancel</source>
+        <translation>松开选中 · Esc 取消</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

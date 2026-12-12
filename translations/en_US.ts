@@ -4265,6 +4265,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Show current branch</source>
         <translation>Show current branch</translation>
     </message>
+    <message id="visual.release_box">
+        <source>Release to select · Esc to cancel</source>
+        <translation>Release to select · Esc to cancel</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>
