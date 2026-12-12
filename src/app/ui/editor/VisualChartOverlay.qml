@@ -306,13 +306,20 @@ Item {
             const weight = Math.max(3, root.badgeSize * 0.15)
             for (const path of siblings)
                 drawPath(ctx, path, "#a2cbe1", weight * 0.6, 0.55, false)
-            for (const path of paths) {
-                if (!focusPaths.includes(path))
-                    drawPath(ctx, path, drawing ? root.accent : "#8fdcff",
-                             weight, focusPaths.length ? 0.76 : 1, true)
+            if (!focusPaths.length) {
+                for (const path of paths)
+                    drawPath(ctx, path, drawing ? root.accent : "#8fdcff", weight, 1, true)
+            } else {
+                // Identify segments by chart indices. Paths may be rewrapped by QML.
+                for (const leg of segments) {
+                    if (leg.id !== root.selectedSlide?.noteId || leg.index === root.controller.segmentIndex) continue
+                    for (const path of leg.paths) drawPath(ctx, path, "#8fdcff", weight, 0.76, true)
+                }
+                if (!candidate.length) {
+                    for (const path of focusPaths)
+                        drawPath(ctx, path, root.endpointColor, weight * 1.15, 1, true)
+                }
             }
-            for (const path of focusPaths)
-                drawPath(ctx, path, root.endpointColor, weight * 1.15, candidate.length ? 0.18 : 1, !candidate.length)
             for (const path of candidate)
                 drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
             ctx.restore()

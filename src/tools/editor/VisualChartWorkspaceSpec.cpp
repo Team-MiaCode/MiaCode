@@ -2133,20 +2133,30 @@ private slots:
             QVERIFY(url.endsWith(branch ? "slide_track_break" : "slide_track_each"));
             QTest::mouseClick(&window, Qt::LeftButton, {}, ((begin + end) / 2).toPoint());
             QCOMPARE(controller.selectedNote(), branch);
+            QCOMPARE(controller.segmentIndex(), name.section('_', 1).toInt());
+            QVERIFY(arrow->parentItem()->parentItem()->property("focusedLeg").toBool());
             QCOMPARE(seeks.count(), 0);
             QCOMPARE(edits.count(), 0);
         };
         check("0_0", point(4, 0.5), point(6, 1.0), 0);
         check("0_1", point(6, 1.0), point(2, 1.5), 0);
         check("1_0", point(4, 0.5), point(8, 1.0), 1);
+        controller.setBoxSelectionMode(true);
+        check("0_1", point(6, 1.0), point(2, 1.5), 0);
+        controller.setBoxSelectionMode(false);
+        controller.selectBranch(1);
+        QVERIFY(!findItem(tracks.get(), "visualSlideLeg_0_1")->property("focusedLeg").toBool());
+        QVERIFY(findItem(tracks.get(), "visualSlideLeg_1_0")->property("focusedLeg").toBool());
         auto capture = tracks->grabToImage(QSize(610, 550));
         QVERIFY(capture);
         QTRY_VERIFY(!capture->image().isNull());
         const auto frame = capture->image();
         const auto hasArrow = [&](QPointF position) {
-            const auto center = position.toPoint();
-            for (int y = center.y() - 4; y <= center.y() + 4; ++y) {
-                for (int x = center.x() - 4; x <= center.x() + 4; ++x) {
+            const auto center = QPoint(qRound(position.x() * frame.width() / tracks->width()),
+                                       qRound(position.y() * frame.height() / tracks->height()));
+            const int radius = qCeil(4.0 * frame.width() / tracks->width());
+            for (int y = center.y() - radius; y <= center.y() + radius; ++y) {
+                for (int x = center.x() - radius; x <= center.x() + radius; ++x) {
                     const auto color = frame.pixelColor(x, y);
                     if (color.red() > 155 && color.red() - color.blue() > 60) return true;
                 }
@@ -2505,6 +2515,51 @@ private slots:
         QCOMPARE(controller.selectedNote(), 0);
         QCOMPARE(document.documentRevision(), revision);
         QCOMPARE(controller.tempos(), tempos);
+    }
+
+    void panReusesNotesAndTracksLongTails()
+    {
+        document.setChartText("(120){4}1h[1:6]/3-7[1:5],2,4,5,6,7,8,1,2,3,4,5,6,7,8,1,2,3,4,5,6,7,8,");
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() >= 23);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)},
+            {"pixelsPerSecond", 120}, {"width", 360}, {"height", 400}, {"ink", "white"},
+            {"muted", "gray"}, {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(360, 400);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto rev = document.documentRevision();
+        const auto prop = tracks->metaObject()->property(tracks->metaObject()->indexOfProperty("rows"));
+        QSignalSpy changes(tracks.get(), prop.notifySignal());
+        for (int i = 0; i <= 48; ++i) {
+            const double offset = i / 120.0;
+            tracks->setProperty("pannedSecond", 1.25 + offset);
+            auto* tap = findItem(tracks.get(), "visualNote_2");
+            QVERIFY(tap);
+            const auto center = tap->mapToItem(tracks.get(), tap->boundingRect().center());
+            QVERIFY(qAbs(center.y() - (tracks->property("lockY").toDouble() - 60 + i)) < 0.5);
+        }
+        QVERIFY2(changes.size() <= 1, "Panning a few pixels must not recreate every note delegate");
+        for (const auto second : {9.50, 2.05, 7.6, 1.25}) {
+            tracks->setProperty("pannedSecond", second);
+            QVERIFY(findItem(tracks.get(), "visualHoldBody_0"));
+            QVERIFY(findItem(tracks.get(), "visualSlideLeg_1_0"));
+            for (const auto& row : controller.visibleRows(tracks->property("startSecond").toDouble(),
+                                                          tracks->property("endSecond").toDouble())) {
+                for (const auto& note : row.toMap().value("notes").toList())
+                    QVERIFY(findItem(tracks.get(), "visualNote_" + note.toMap().value("noteId").toString()));
+            }
+        }
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(document.documentRevision(), rev);
+        document.setChartText("(120){4}8,");
+        QTRY_VERIFY(controller.mapReady() && !findItem(tracks.get(), "visualHoldBody_0"));
+        auto* changed = findItem(tracks.get(), "visualNote_0");
+        QVERIFY(changed);
+        QVERIFY(qAbs(changed->mapToItem(tracks.get(), changed->boundingRect().center()).x() - laneX(tracks.get(), 8)) < 1);
     }
 
     void shiftWheelPansView()

@@ -86,10 +86,17 @@ Item {
         pannedSecond = Math.max(Math.min(0, controller.firstSeconds), Math.min(end, second))
     }
 
+    // Move the current delegates at full pointer precision. Only rebuild
+    // their model when crossing a band or changing chart/zoom/geometry.
+    readonly property real bandHeight: Math.max(64, Math.min(128, (height - header) / 5))
+    readonly property int visibleBand: Math.floor(anchor * pixelsPerSecond / bandHeight)
     readonly property var rows: {
         const epoch = controller?.mapEpoch
-        const margin = headSize / pixelsPerSecond
-        return visible && controller?.mapReady ? controller.visibleRows(startSecond - margin, endSecond + margin) : []
+        if (!visible || !controller?.mapReady || !(pixelsPerSecond > 0)) return []
+        const base = visibleBand * bandHeight
+        const margin = Math.max(headSize, 20)
+        return controller.visibleRows((base - (height - lockY) - margin) / pixelsPerSecond,
+            (base + bandHeight + lockY - header + margin) / pixelsPerSecond)
     }
     function yAt(second) { return lockY - (second - anchor) * pixelsPerSecond }
     function laneAt(x) {
@@ -134,6 +141,10 @@ Item {
         required property var m
         property bool ghost: false
         readonly property var note: m.note
+        readonly property bool selected: !ghost && root.selectedId === note.noteId
+        readonly property bool boxed: !ghost && root.highlightedIds.has(note.noteId)
+        readonly property bool hovered: !ghost && root.hoverNoteId === note.noteId
+        z: selected ? 2 : hovered || boxed ? 1 : 0
         readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
             : m.row.notes.length > 1 ? "_each" : ""))
         Repeater {
@@ -145,11 +156,30 @@ Item {
                 readonly property point from: root.slidePoint(path.m, index, !path.ghost)
                 readonly property point to: root.slidePoint(path.m, index + 1, !path.ghost)
                 readonly property real length: Math.hypot(to.x - from.x, to.y - from.y)
+                readonly property bool focusedLeg: path.selected
+                    && path.m.route[index + 1].segment === root.controller?.segmentIndex
+                readonly property bool emphasized: focusedLeg || path.hovered || path.boxed
+                readonly property color traceColor: focusedLeg
+                    ? path.note.segments.length > 1 ? "#ffdc87" : "#8fdcff"
+                    : path.boxed ? "#71e1cf" : root.ink
+                z: focusedLeg ? 1 : 0
                 // Local +Y runs from the end back to the start, so the skin's upward arrow points forward.
                 x: to.x
                 y: to.y - root.header
                 transformOrigin: Item.TopLeft
                 rotation: Math.atan2(to.x - from.x, from.y - to.y) * 180 / Math.PI
+                Rectangle {
+                    // Lay a contrasting rail behind the skin, never over its arrows.
+                    visible: leg.emphasized && strip.height > 0
+                    x: strip.x - 2
+                    y: strip.y
+                    width: strip.width + 4
+                    height: strip.height
+                    color: "#dd10202b"
+                    border.width: leg.focusedLeg ? 1.5 : 1
+                    border.color: leg.traceColor
+                    radius: Math.min(height / 2, 3)
+                }
                 Item {
                     id: strip
                     width: path.m.bodyWidth
@@ -198,8 +228,8 @@ Item {
             const parts = note.segments
             for (let i = 0; i < parts.length; ++i) {
                 if (parts[i].shape.startsWith("V"))
-                    route.push({key: Number(parts[i].shape[1]), fraction: (i + 0.5) / parts.length})
-                route.push({key: parts[i].end, fraction: (i + 1) / parts.length})
+                    route.push({key: Number(parts[i].shape[1]), fraction: (i + 0.5) / parts.length, segment: i})
+                route.push({key: parts[i].end, fraction: (i + 1) / parts.length, segment: i})
             }
             // Read-only slides with custom timing still expose their parsed end lane.
             if (!parts.length) route.push({key: note.endKey, fraction: 1})
@@ -228,6 +258,9 @@ Item {
         return result
     }
     readonly property var markers: noteMarkers(rows, true)
+    readonly property int selectedId: !pastePending && !controller?.playbackReadOnly ? controller?.selectedNote ?? -1 : -1
+    readonly property int hoverNoteId: !pastePending && !pointer.boxing && !controller?.playbackReadOnly
+        ? hoverMarker?.note.noteId ?? -1 : -1
     readonly property var pasteMarkers: noteMarkers((controller?.pasteRows ?? []).filter(row =>
         row.second <= endSecond + headSize / pixelsPerSecond
         && row.notes.some(note => note.endSecond >= startSecond - headSize / pixelsPerSecond)), false)
@@ -283,27 +316,33 @@ Item {
             ? pointer.draftEnd : m.note.endSecond
         return Qt.point(laneX(node.key), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
     }
-    function slideDistance(m, x, y) {
-        let best = Infinity
+    function closestSlideLeg(m, x, y) {
+        let best = Infinity, segment = -1
         let a = slidePoint(m, 0)
         for (let i = 1; i < m.route.length; ++i) {
             const b = slidePoint(m, i)
             const dx = b.x - a.x, dy = b.y - a.y
             const length2 = dx * dx + dy * dy
             const u = length2 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / length2)) : 0
-            best = Math.min(best, Math.hypot(x - a.x - u * dx, y - a.y - u * dy))
+            const distance = Math.hypot(x - a.x - u * dx, y - a.y - u * dy)
+            if (distance < best) {
+                best = distance
+                segment = m.route[i].segment ?? -1
+            }
             a = b
         }
-        return best
+        return {distance: best, segment}
     }
     function bodyAt(x, y) {
         let nearest = null
         let distance = Infinity
         for (const m of markers) {
             if (!m.sustain || y < yAt(m.note.endSecond) - hitSlop || y > yAt(m.note.second) + hitSlop) continue
-            const d = m.slide ? slideDistance(m, x, y) : Math.abs(x - m.x)
-            if (d <= m.bodyWidth / 2 + hitSlop && d < distance) {
-                nearest = m
+            const leg = m.slide ? closestSlideLeg(m, x, y) : null
+            const d = leg ? leg.distance : Math.abs(x - m.x)
+            if (d <= m.bodyWidth / 2 + hitSlop && (d < distance
+                    || (d === distance && m.note.noteId === selectedId))) {
+                nearest = leg ? Object.assign({segment: leg.segment}, m) : m
                 distance = d
             }
         }
@@ -437,8 +476,10 @@ Item {
     function paintGuides(ctx) {
         ctx.fillStyle = "#64738b"
         ctx.globalAlpha = 0.16
-        for (const row of rows)
-            ctx.fillRect(gutter, Math.round(yAt(row.second)), width - gutter, 1)
+        for (const row of rows) {
+            if (row.notes.length)
+                ctx.fillRect(gutter, drawing.align(yAt(row.second)), width - gutter, drawing.align(1))
+        }
 
         // Keep a bright snap mark on each key above the quieter connecting rules.
         let lastLabelY = Infinity
@@ -625,12 +666,16 @@ Item {
                 opacity: modelData.note.editable ? 1 : 0.62
             }
         }
-        Repeater {
-            model: root.markers.filter(m => m.slide)
-            delegate: SlidePath {
-                required property var modelData
-                m: modelData
-                opacity: m.note.editable ? 1 : 0.62
+        Item {
+            anchors.fill: parent
+            Repeater {
+                model: root.markers.filter(m => m.slide)
+                delegate: SlidePath {
+                    required property var modelData
+                    m: modelData
+                    opacity: selected || boxed || hovered ? 1 : !m.note.editable ? 0.62
+                        : root.selectedId >= 0 || root.highlightedIds.size > 0 ? 0.78 : 1
+                }
             }
         }
         Repeater {
@@ -949,6 +994,12 @@ Item {
         property bool boxing: false
         property int boxEpoch: -1
         property point boxEnd
+        function pressExisting(hit) {
+            const note = hit.note
+            root.controller.pressSlot(hit.row.slotId, note.noteId, note.touchPad ? 9 : note.key)
+            if (hit.segment >= 0 && root.controller.selectedNote === note.noteId)
+                root.controller.selectSegment(hit.segment)
+        }
         function finishBox(p) {
             boxing = false
             if (boxEpoch !== root.controller.mapEpoch || root.controller.playbackReadOnly) return
@@ -957,7 +1008,7 @@ Item {
                 if (hit) {
                     if (hit.members) root.showTouches(hit, p.y, true)
                     else {
-                        root.controller.pressSlot(hit.row.slotId, hit.note.noteId, hit.note.touchPad ? 9 : hit.note.key)
+                        pressExisting(hit)
                         root.controller.release(0)
                     }
                     return
@@ -1119,7 +1170,7 @@ Item {
             downId = hit.note.noteId
             root.heldSecond = root.anchor
             root.holding = true
-            root.controller.pressSlot(hit.row.slotId, downId, hit.note.touchPad ? 9 : hit.note.key)
+            pressExisting(hit)
         }
         onPositionChanged: mouse => {
             if (root.pastePending) {
