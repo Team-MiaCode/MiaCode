@@ -1241,24 +1241,25 @@ void VisualChartEditorController::toggleModifier(const QString& modifier)
     else submit(edit.toggleTapModifier(selected_, modifier.front()), selected_);
 }
 
-void VisualChartEditorController::transformSelected(const QString& action)
+bool VisualChartEditorController::transformSelected(const QString& action)
 {
     using Op = chart_transform::ChartTransformOp;
     static const QHash<QString, Op> actions{{"mirror_lr", Op::MirrorLeftRight}, {"mirror_ud", Op::MirrorUpDown},
+                                           {"rotate_180", Op::Rotate180},
                                            {"rotate_cw_45", Op::Rotate45Clockwise}, {"rotate_ccw_45", Op::Rotate45CounterClockwise}};
     const auto op = actions.constFind(action);
-    if (!enabled_ || press_ || op == actions.cend()) return;
+    if (!enabled_ || playbackReadOnly() || press_ || pending_ || pastePending() || op == actions.cend()) return false;
     const bool box = !boxNotes_.isEmpty();
-    if (!box && (!inSlot(selected_) || !map_.notes.at(selected_).editable)) return;
+    if (!box && (!inSlot(selected_) || !map_.notes.at(selected_).editable)) return false;
     const auto ids = box ? boxNotes_ : QList<int>{selected_};
-    submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.transformSelection(ids, op.value()),
-           box ? -1 : selected_, {}, box ? 0 : segment_, box);
+    return submit(editor::VisualChartEdit{map_, map_.source, liveVersion()}.transformSelection(ids, op.value()),
+                  box ? -1 : selected_, {}, box ? 0 : segment_, box);
 }
 
-void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
+bool VisualChartEditorController::submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
                                           std::optional<simai::ChartBeat> appendedBeat, int nextSegment, bool restoreBox)
 {
-    if (playbackReadOnly() || !transaction.hasEdit) return;
+    if (playbackReadOnly() || !transaction.hasEdit) return false;
     // The bridge commits synchronously. The workspace change clears the old
     // gesture immediately, then parseReady may restore this one selected item.
     const auto version = map_.version;
@@ -1268,7 +1269,9 @@ void VisualChartEditorController::submit(const editor::SimaiTextEditTransaction&
         restore_ = Selection{next, slot_, nextSelection, appendedBeat, nextSegment < 0 ? segment_ : nextSegment,
                              restoreBox ? boxNotes_ : QList<int>{}, selectionPinned_ || appendedBeat.has_value()};
     emit transactionRequested(version, transaction);
-    if (liveVersion() != next) restore_.reset();
+    const bool committed = liveVersion() == next;
+    if (!committed) restore_.reset();
+    return committed;
 }
 
 void VisualChartEditorController::requestHistory(bool redo)

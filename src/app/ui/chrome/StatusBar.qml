@@ -13,6 +13,7 @@ Rectangle {
     property string selectionBeatText: ""
     property string selectionBeatTooltip: ""
     property bool visualWorkspaceActive: false
+    property string visualContextText: ""
     property bool metadataActive: false
     property bool difficultyActive: false
     property bool updateAvailable: false
@@ -82,7 +83,9 @@ Rectangle {
             Layout.preferredWidth: implicitWidth
         }
         StatusText {
-            text: qsTrId("qml.line_1_column_2").arg(root.cursorLine).arg(root.cursorColumn)
+            objectName: "statusBarCursorContext"
+            text: root.visualWorkspaceActive && root.visualContextText.length ? root.visualContextText
+                : qsTrId("qml.line_1_column_2").arg(root.cursorLine).arg(root.cursorColumn)
             visible: root.difficultyActive
             Layout.preferredWidth: implicitWidth
         }

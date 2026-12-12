@@ -85,6 +85,36 @@ FocusScope {
             sourceRequested(selectedSource.start, selectedSource.end)
     }
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
+    function noteName(kind) {
+        switch (kind) {
+        case "tap": return "Tap"
+        case "hold": return "Hold"
+        case "slide": return "Slide"
+        case "wifi": return "Wi-Fi"
+        case "touch": return "Touch"
+        case "touch_hold": return "Touch Hold"
+        default: return kind ?? ""
+        }
+    }
+    readonly property string statusName: {
+        if (pasting) return qsTrId("visual.paste_preview")
+        if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
+        if (selected) {
+            const address = selected.sensorId || (selected.slideShape
+                ? selected.key + " → " + selected.endKey : String(selected.key || ""))
+            return (selected.editable ? "" : qsTrId("editor.visual_chart.readonly") + " · ")
+                + noteName(selected.kind) + " " + address
+        }
+        if (controller?.playbackReadOnly) return qsTrId("editor.visual_chart.readonly")
+        return tracks.boxTool ? qsTrId("visual.box_tool") : qsTrId("visual.place_mode") + " · " + noteName(controller?.tool)
+    }
+    readonly property string statusDetail: {
+        if (!controller?.mapReady) return ""
+        if (pasting) return pastePositionText
+        if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
+        if (selected) return formatPosition(controller.positionAt(selected.second))
+        return qsTrId("visual.subdivision") + " " + subdivision + " · " + Math.round(zoom * 100) + "%"
+    }
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"
     readonly property bool touchProperties: selected ? !!selected.touchPad : touchTool
     readonly property bool visualChartCanvas: true
@@ -926,8 +956,10 @@ FocusScope {
                                         : selectionActions.single && !!root.selected?.editable && modelData !== "delete")
                                     enabled: modelData === "paste" ? root.canPasteNotes : root.canCopyNotes
                                     Layout.fillWidth: selectionActions.showBoxActions
+                                    Layout.minimumWidth: 0
+                                    // Long translations must not push the shape grid behind the preview.
                                     Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : selectionActions.single
-                                        ? Math.max(42, Math.ceil(contentItem.implicitWidth) + 10) : 1
+                                        ? Math.min(56, Math.max(42, Math.ceil(contentItem.implicitWidth) + 10)) : 1
                                     leftPadding: 2
                                     rightPadding: 2
                                     text: modelData === "copy" ? qsTrId("visual.box_copy")

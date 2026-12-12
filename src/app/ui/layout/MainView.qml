@@ -131,6 +131,7 @@ Item {
         canPaste: root.editingCommandsAllowed && (root.inputContext.textInput
             ? root.inputContext.canPaste : root.editorCommandsAvailable && splitView.canPaste)
         canTransform: root.editorCommandsAvailable && root.hostWindow.workbenchCommandsAllowed && splitView.canTransform
+        visualCommandTarget: splitView.visualCommandTarget
         canFind: root.editorCommandsAvailable && root.hostWindow.workbenchCommandsAllowed
         renderModeMenuAvailable: splitView.renderModeMenuAvailable
         onExitRequested: root.requestClose()
@@ -509,6 +510,7 @@ Item {
             documentName: root.documentSession.hasDocument
                 ? root.documentSession.currentFilePath : ""
             visualWorkspaceActive: splitView.visualWorkspaceActive
+            visualContextText: splitView.visualCommandTarget ? (splitView.activeVisualWorkspace?.statusName ?? "") : ""
             cursorLine: state.editorCursorLine
             cursorColumn: state.editorCursorColumn
             selectionBeatText: splitView.selectionBeatStatusText

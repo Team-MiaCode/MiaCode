@@ -128,9 +128,9 @@ Item {
     readonly property bool canCut: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCut
     readonly property bool canCopy: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCopy
     readonly property bool canPaste: visualCommandTarget ? visualArea.canPasteNotes : editorPane.canPaste
-    readonly property bool canTransform: editorPane.canTransform
-    readonly property string selectionBeatStatusText: editorPane.selectionBeatStatusText
-    readonly property string selectionBeatTooltipText: editorPane.selectionBeatTooltipText
+    readonly property bool canTransform: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canTransform
+    readonly property string selectionBeatStatusText: visualCommandTarget ? visualArea.statusDetail : editorPane.selectionBeatStatusText
+    readonly property string selectionBeatTooltipText: visualCommandTarget ? "" : editorPane.selectionBeatTooltipText
     // User preference AND backend chart-bottom-tabs mode (export/metadata
     // call setChartBottomTabsMode(false); latency/difficulty turn it back on).
     readonly property bool bottomPanelEffectivelyVisible:
@@ -289,6 +289,9 @@ Item {
     }
 
     function applyChartTransform(opId) {
+        if (visualCommandTarget)
+            return canTransform && opId.startsWith("transform.")
+                && visualChartEditor.transformSelected(opId.slice("transform.".length))
         return editorPane.applyChartTransform(opId)
     }
 

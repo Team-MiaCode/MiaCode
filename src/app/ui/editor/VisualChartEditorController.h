@@ -94,7 +94,7 @@ public:
     Q_INVOKABLE void seekSlot(int slot);
     Q_INVOKABLE void pressSlot(int slot, int noteId, int key);
     Q_INVOKABLE void releaseDelete();
-    Q_INVOKABLE void transformSelected(const QString& action);
+    Q_INVOKABLE bool transformSelected(const QString& action);
     const QList<int>& boxNotes() const { return boxNotes_; }
     bool canPaste() const;
     bool boxSelectionMode() const { return boxSelectionMode_; }
@@ -202,7 +202,7 @@ private:
     simai::ChartEditVersion liveVersion() const;
     bool inSlot(int id) const;
     void startSlidePress(int key, int noteId, int extensionNote);
-    void submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
+    bool submit(const editor::SimaiTextEditTransaction& transaction, int nextSelection,
                 std::optional<simai::ChartBeat> appendedBeat = {}, int nextSegment = -1, bool restoreBox = false);
 
     ChartWorkspace& workspace_;

@@ -564,7 +564,7 @@ Item {
                             : ""
                         shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
                         enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                 && root.commands.canTransform
+                                 && root.commands.canTransform && !root.commands.visualCommandTarget
                         onTriggered: root.commands.chartTransformRequested(
                                          transformItem.modelData.id)
                     }
@@ -584,7 +584,7 @@ Item {
                             : ""
                         shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
                         enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                 && root.commands.canTransform
+                                 && root.commands.canTransform && !root.commands.visualCommandTarget
                         onTriggered: root.commands.chartTransformRequested(
                                          transformItem.modelData.id)
                     }
@@ -596,7 +596,7 @@ Item {
                 id: adjustMoreMenu
                 objectName: "adjustMoreMenu"
                 enabled: root.commandsEnabled && root.chartCommandsEnabled
-                         && root.commands.canTransform
+                         && root.commands.canTransform && !root.commands.visualCommandTarget
                 title: qsTrId("action.transform.more")
                 Repeater {
                     model: adjustMenu.transformRows.filter(row => row.section === 3)
@@ -611,7 +611,7 @@ Item {
                                 : ""
                             shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
                             enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                     && root.commands.canTransform
+                                     && root.commands.canTransform && !root.commands.visualCommandTarget
                             onTriggered: root.commands.chartTransformRequested(
                                              transformItem.modelData.id)
                         }

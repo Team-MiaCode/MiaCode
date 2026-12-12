@@ -329,6 +329,7 @@ private slots:
         QTest::addColumn<QString>("spelling");
         QTest::newRow("horizontal") << "mirror_lr" << "87/3h[4:1]/2x";
         QTest::newRow("vertical") << "mirror_ud" << "43/3h[4:1]/6x";
+        QTest::newRow("half turn") << "rotate_180" << "56/3h[4:1]/3x";
         QTest::newRow("clockwise") << "rotate_cw_45" << "23/3h[4:1]/8x";
         QTest::newRow("counterclockwise") << "rotate_ccw_45" << "81/3h[4:1]/6x";
     }
@@ -340,11 +341,12 @@ private slots:
         const QString expected = QString(original).replace("12/3h[4:1]/7x", spelling);
         const auto revision = document.documentRevision();
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
-        controller.transformSelected(action);
+        QVERIFY(!controller.transformSelected(action));
         QCOMPARE(edits.size(), 0);
         QCOMPARE(document.chartText(), original);
         controller.selectBox(controller.mapEpoch(), {0, 1, 3});
-        controller.transformSelected(action);
+        QVERIFY(!controller.transformSelected("clear_complete_elements"));
+        QVERIFY(controller.transformSelected(action));
         QCOMPARE(document.chartText(), expected);
         QCOMPARE(source->editorText(), expected);
         QCOMPARE(edits.size(), 1);
@@ -354,6 +356,32 @@ private slots:
         QVERIFY(!source->canUndo());
         controller.requestHistory(true);
         QCOMPARE(document.chartText(), expected);
+    }
+
+    void rotateSharedArcKeepsTravelDirection()
+    {
+        const QString original = "(136){8}1b-5-3[8:2]*>7[8:2]/Cf/B2,2h[8:2]/6x,";
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 4
+                    && controller.notes()[1].toMap()["slideShape"].toString() == ">");
+        controller.pressSlot(0, 1, 1);
+        controller.release(0);
+        const QRectF field(0, 0, 500, 500);
+        const auto before = controller.slidePaths(field, 1, ">", 7).first().toList();
+        const auto revision = document.documentRevision();
+        QVERIFY(controller.transformSelected("rotate_180"));
+        QTRY_VERIFY(controller.mapReady() && controller.selectedNote() == 1);
+        QCOMPARE(document.chartText(), QString("(136){8}5b-1-7[8:2]*<3[8:2]/Cf/B2,2h[8:2]/6x,"));
+        QCOMPARE(document.documentRevision(), revision + 1);
+        const auto arc = controller.notes()[1].toMap();
+        const auto after = controller.slidePaths(field, arc["key"].toInt(), arc["slideShape"].toString(),
+                                                 arc["endKey"].toInt()).first().toList();
+        QVERIFY(before.size() > 2);
+        QCOMPARE(before.size(), after.size());
+        for (int i = 0; i < before.size(); ++i)
+            QVERIFY(QLineF(2 * field.center() - before[i].toPointF(), after[i].toPointF()).length() < 0.01);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), original);
     }
 
     void linkedMouseSurfaces()
@@ -2307,9 +2335,15 @@ private slots:
         auto* label = findItem(bar.get(), "statusBarEditorMode");
         QVERIFY(label && label->isVisible());
         QCOMPARE(label->property("text").toString(), "simai");
+        auto* context = findItem(bar.get(), "statusBarCursorContext");
+        QVERIFY(context && context->isVisible());
+        const auto cursorText = context->property("text").toString();
         bar->setProperty("visualWorkspaceActive", true);
+        bar->setProperty("visualContextText", "Slide 4 → 7");
+        QCOMPARE(context->property("text").toString(), "Slide 4 → 7");
         QCOMPARE(label->property("text").toString(), "Visual");
         bar->setProperty("visualWorkspaceActive", false);
+        QCOMPARE(context->property("text").toString(), cursorText);
         QCOMPARE(label->property("text").toString(), "simai");
     }
 
@@ -3416,6 +3450,10 @@ private slots:
         const QString chart = "(120){4}1-5[4:1],2,";
         document.setChartText(chart);
         QTRY_COMPARE(controller.notes().size(), 1);
+        // Exercise the widest clipboard row even when this case runs alone.
+        controller.selectBox(controller.mapEpoch(), {0});
+        controller.copyBox(false);
+        QVERIFY(controller.canPaste());
         controller.press(0, 1);
         controller.release(1);
         QCOMPARE(controller.selectedNote(), 0);
@@ -3437,8 +3475,16 @@ private slots:
         auto* curve = findItem(area.get(), "visualSlideShape_pp");
         auto* preview = findItem(disc.get(), "visualSlidePreview");
         QVERIFY(curve && preview);
-        const QPoint center = curve->mapToScene(curve->boundingRect().center()).toPoint();
-        QTest::mouseMove(window.get(), center);
+        const auto buttonCenter = [&] { return curve->mapToScene(curve->boundingRect().center()).toPoint(); };
+        QTest::mouseMove(window.get(), {20, 20});
+        const auto hoverCurve = [&] {
+            QTest::mouseMove(window.get(), buttonCenter());
+            return curve->property("hovered").toBool();
+        };
+        QTRY_VERIFY(hoverCurve());
+        auto* tools = findItem(area.get(), "visualToolsPane");
+        QVERIFY(tools);
+        QVERIFY(curve->mapRectToItem(tools, curve->boundingRect()).right() <= tools->width());
         QTRY_COMPARE(area->property("slideShapePreview").toString(), QString("pp"));
         disc->setProperty("slideShapePreview", area->property("slideShapePreview"));
         QTRY_VERIFY(preview->property("candidate").toList().size() > 0);
@@ -3448,7 +3494,7 @@ private slots:
         QCOMPARE(controller.selectedNote(), 0);
         QCOMPARE(document.chartText(), chart);
         QCOMPARE(document.documentRevision(), revision);
-        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, buttonCenter());
         QTRY_COMPARE(document.chartText(), QString("(120){4}1pp5[4:1],2,"));
         controller.requestHistory(false);
         QTRY_COMPARE(document.chartText(), chart);
