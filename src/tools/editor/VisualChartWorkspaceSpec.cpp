@@ -5206,6 +5206,65 @@ private slots:
         QTRY_COMPARE(document.chartText(), original);
     }
 
+    void pasteHighlightsReadOnlyDestinations_data()
+    {
+        QTest::addColumn<QString>("sourceText");
+        QTest::addColumn<bool>("blocked");
+        QTest::newRow("second head lands on broken hold") << QString("(120){4}1,2,") << true;
+        QTest::newRow("sustain crosses but writes only its head") << QString("(120){4}1h[2:1],") << false;
+        QTest::newRow("empty gap between copied heads") << QString("(120){4}1,,2,") << false;
+    }
+
+    void pasteHighlightsReadOnlyDestinations()
+    {
+        QFETCH(QString, sourceText);
+        QFETCH(bool, blocked);
+        document.setChartText(sourceText);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == sourceText);
+        controller.selectAllNotes();
+        controller.copyBox(false);
+        const QString original = "(120){4}4,3h[,5,,6,,";
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == original);
+        controller.seekSlot(0);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 760}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(1080, 760);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* button = findItem(area.get(), "visualConfirmPaste");
+        QVERIFY(tracks && button);
+        const auto rev = document.documentRevision();
+        tracks->forceActiveFocus();
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(controller.pastePending());
+        if (blocked) {
+            QTest::keyClick(window.get(), Qt::Key_Return);
+            QCOMPARE(document.chartText(), original);
+            QCOMPARE(document.documentRevision(), rev);
+            QVERIFY(controller.pastePending());
+            QVERIFY(!button->isEnabled());
+            auto* warning = findItem(tracks, "visualPasteBlockedRow");
+            QVERIFY(warning && warning->isVisible());
+            QCOMPARE(controller.pasteInfo()["blockedSecond"].toDouble(), 1.75);
+            QTest::keyClick(window.get(), Qt::Key_Up);
+            QTest::keyClick(window.get(), Qt::Key_Up);
+            QVERIFY(!warning->isVisible());
+        }
+        QVERIFY(button->isEnabled() && !controller.pasteInfo().contains("blockedSecond"));
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_VERIFY(!controller.pastePending() && controller.mapReady());
+        QCOMPARE(document.documentRevision(), rev + 1);
+        QVERIFY(document.chartText().contains(",3h[,"));
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
     void pasteButtonsReturnToExactOffGridBeat()
     {
         const QString chart = "(120){16}1,2,,3,,,,,";

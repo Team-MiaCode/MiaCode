@@ -4341,6 +4341,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move one grid step earlier</source>
         <translation>Move one grid step earlier</translation>
     </message>
+    <message id="visual.paste_blocked">
+        <source>Read-only at %1 · Move the preview</source>
+        <translation>Read-only at %1 · Move the preview</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

@@ -4341,6 +4341,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move one grid step earlier</source>
         <translation>向前移一格</translation>
     </message>
+    <message id="visual.paste_blocked">
+        <source>Read-only at %1 · Move the preview</source>
+        <translation>%1 为只读拍位，请移动粘贴预览</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

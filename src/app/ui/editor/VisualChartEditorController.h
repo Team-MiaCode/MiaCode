@@ -240,6 +240,8 @@ private:
         simai::ChartEditVersion version;
         editor::ChartClip clip;
         simai::ChartBeat beat{0, 0};
+        bool checkReadOnly = false;
+        std::optional<double> blockedSecond;
         QString previewSource;
         simai::ChartEditMap previewMap;
         QHash<int, QStringList> previewSlidePaths;

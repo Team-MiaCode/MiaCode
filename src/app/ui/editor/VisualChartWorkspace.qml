@@ -1188,7 +1188,8 @@ FocusScope {
                         implicitHeight: noticeContent.implicitHeight + 12
                         color: root.selectionFill
                         radius: Theme.controlRadius
-                        border.color: root.blockedSource ? root.panelColors.syntax.warning : root.selectionInk
+                        border.color: root.blockedSource || tracks.pasteBlocked
+                            ? root.panelColors.syntax.warning : root.selectionInk
 
                         ColumnLayout {
                             id: noticeContent
@@ -1276,6 +1277,7 @@ FocusScope {
                                 }
                                 PanelButton {
                                     objectName: "visualConfirmPaste"
+                                    enabled: !tracks.pasteBlocked
                                     Layout.minimumWidth: 48
                                     text: qsTrId("visual.box_paste")
                                     emphasized: true
@@ -1289,7 +1291,8 @@ FocusScope {
                             HintText {
                                 color: root.panelColors.text.active
                                 visible: !root.blockedSource
-                                text: root.pasting ? qsTrId("visual.paste_hint")
+                                text: tracks.pasteBlocked ? root.tr1("visual.paste_blocked", tracks.timeStamp(tracks.pasteInfo.blockedSecond))
+                                    : root.pasting ? qsTrId("visual.paste_hint")
                                     : root.controller?.tool === "hold" ? qsTrId("visual.finish_hold") : qsTrId("visual.finish_slide")
                             }
                         }

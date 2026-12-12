@@ -4341,6 +4341,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move one grid step earlier</source>
         <translation>1 目盛り前へ</translation>
     </message>
+    <message id="visual.paste_blocked">
+        <source>Read-only at %1 · Move the preview</source>
+        <translation>%1 は読み取り専用です。貼り付け位置を変更してください</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

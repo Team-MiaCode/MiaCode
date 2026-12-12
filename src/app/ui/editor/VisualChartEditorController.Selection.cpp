@@ -169,6 +169,9 @@ void VisualChartEditorController::pasteBox()
     paste_.emplace();
     paste_->version = version;
     paste_->clip = std::move(clip);
+    // A valid document needs no per-head interval checks during pointer motion.
+    paste_->checkReadOnly = !map_.tailEditable || std::any_of(map_.beatSlots.cbegin(), map_.beatSlots.cend(),
+        [](const auto& slot) { return !slot.editable; });
     rebuildPastePreview(beat);
     if (paste_ && paste_->rows.isEmpty()) cancelPaste();
 }
@@ -192,7 +195,7 @@ void VisualChartEditorController::alignPasteToPlayhead()
 
 void VisualChartEditorController::confirmPaste()
 {
-    if (!paste_ || paste_->rows.isEmpty() || !enabled_ || playbackReadOnly()
+    if (!paste_ || paste_->blockedSecond || paste_->rows.isEmpty() || !enabled_ || playbackReadOnly()
         || paste_->version != map_.version || paste_->version != liveVersion()) return;
     editor::PasteError error;
     const auto tx = editor::VisualChartEdit{map_, map_.source, paste_->version}

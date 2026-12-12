@@ -985,6 +985,7 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
 {
     auto& paste = *paste_;
     paste.beat = beat;
+    paste.blockedSecond.reset();
     QString source = QStringLiteral("{4}");
     QVector<double> positions;
     double previousBpm = 0;
@@ -998,6 +999,10 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
         }
         source += moment.notes + u',';
         positions.append(secondAtBeat(map_, position));
+        // The writer touches only the intervals receiving new heads, never
+        // a gap in the clip or a slot merely crossed by a sustain.
+        if (paste.checkReadOnly && !paste.blockedSecond && readOnlyInterval(position))
+            paste.blockedSecond = positions.constLast();
     }
 
     // Only the clipboard chords need parsing, and their durations change only
@@ -1029,8 +1034,10 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
 QVariantMap VisualChartEditorController::pasteInfo() const
 {
     if (!paste_ || paste_->rows.isEmpty()) return {};
-    return {{"second", paste_->rows.first().second}, {"endSecond", paste_->rows.last().latestEnd},
-            {"count", int(paste_->previewMap.notes.size())}};
+    QVariantMap info{{"second", paste_->rows.first().second}, {"endSecond", paste_->rows.last().latestEnd},
+                     {"count", int(paste_->previewMap.notes.size())}};
+    if (paste_->blockedSecond) info.insert("blockedSecond", *paste_->blockedSecond);
+    return info;
 }
 
 QVariantList VisualChartEditorController::pasteRows() const

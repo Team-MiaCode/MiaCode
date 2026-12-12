@@ -26,6 +26,7 @@ Item {
         closeTouches()
     }
     readonly property var pasteInfo: controller?.pasteInfo ?? ({})
+    readonly property bool pasteBlocked: pastePending && Number.isFinite(pasteInfo.blockedSecond)
     property var viewBeforePaste: null
     property bool committingPaste: false
     function commitPaste() {
@@ -1254,7 +1255,7 @@ Item {
             visible: root.pastePending
             opacity: 0.68
             anchors.fill: parent
-            readonly property color tint: "#7bf4d3"
+            readonly property color tint: root.pasteBlocked ? "#ffbd63" : "#7bf4d3"
             readonly property real firstY: root.yAt(root.pasteInfo.second ?? 0) - root.header
             readonly property real lastY: root.yAt(root.pasteInfo.endSecond ?? 0) - root.header
             Rectangle {
@@ -1335,6 +1336,36 @@ Item {
                             sourceComponent: PadLabel { marker: pastedNote.modelData; ghost: true }
                         }
                     }
+                }
+            }
+        }
+        Item {
+            objectName: "visualPasteBlockedRow"
+            visible: root.pasteBlocked
+            y: visible ? root.yAt(root.pasteInfo.blockedSecond) - root.header : 0
+            width: root.width
+            Rectangle {
+                x: root.gutter
+                width: root.width - x
+                y: -1
+                height: 2
+                color: "#ccffbd63"
+            }
+            Rectangle {
+                x: root.gutter - 21
+                y: -height / 2
+                width: 20
+                height: 19
+                radius: 4
+                color: "#362917"
+                border.color: "#ffcf80"
+                ControlsImpl.IconImage {
+                    anchors.centerIn: parent
+                    width: 15
+                    height: width
+                    color: parent.border.color
+                    source: Theme.iconUrl("lock.svg")
+                    sourceSize: Theme.iconSourceSize(width, height)
                 }
             }
         }
@@ -1429,7 +1460,7 @@ Item {
         id: pointer
         hoverEnabled: true
         cursorShape: mouseY < root.header || root.controller?.playbackReadOnly ? Qt.ArrowCursor
-            : root.blockedTarget || root.invalidHeadDrop ? Qt.ForbiddenCursor
+            : root.blockedTarget || root.invalidHeadDrop || root.pasteBlocked ? Qt.ForbiddenCursor
             : root.pastePending || root.boxTool || boxing || root.pendingHold || root.controller?.timelineSlidePending ? Qt.CrossCursor
             : root.hoverPick?.resize || stretching ? Qt.SizeVerCursor
             : root.hoverMarker && !root.hoverMarker.note.editable ? Qt.PointingHandCursor
