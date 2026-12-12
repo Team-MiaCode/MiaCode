@@ -180,6 +180,16 @@ void VisualChartEditorController::updatePastePreview(const QVariantMap& guide)
     if (beat.d && beat != paste_->beat) rebuildPastePreview(beat);
 }
 
+void VisualChartEditorController::alignPasteToPlayhead()
+{
+    if (!paste_ || !enabled_ || playbackReadOnly() || !mapReady()
+        || paste_->version != map_.version || paste_->version != liveVersion()) return;
+    // The cursor can be on a real slot between grid lines. Reuse the
+    // captured clip, even if another application has changed the clipboard.
+    const auto beat = currentBeat();
+    if (beat.d && beat != paste_->beat) rebuildPastePreview(beat);
+}
+
 void VisualChartEditorController::confirmPaste()
 {
     if (!paste_ || paste_->rows.isEmpty() || !enabled_ || playbackReadOnly()

@@ -5198,6 +5198,66 @@ private slots:
         QTRY_COMPARE(document.chartText(), original);
     }
 
+    void pasteButtonsReturnToExactOffGridBeat()
+    {
+        const QString chart = "(120){16}1,2,,3,,,,,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1100}, {"height", 720}, {"subdivision", 4}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(1100, 720);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto rev = document.documentRevision();
+        controller.selectBox(controller.mapEpoch(), {0});
+        controller.copyBox(false);
+        controller.selectBox(controller.mapEpoch(), {});
+        controller.seekSlot(1);
+        QCOMPARE(controller.playheadSecond(), 1.375);
+        tracks->forceActiveFocus();
+        const auto at = [&]() { return controller.pasteInfo()["second"].toDouble(); };
+        auto* notice = findItem(area.get(), "visualPlacementNotice");
+        QVERIFY(notice);
+        auto press = [&](const QString& name) {
+            auto* button = findItem(area.get(), name);
+            QVERIFY(button && button->isEnabled() && button->isVisible());
+            QTRY_VERIFY(button->width() > 0 && button->height() > 0
+                        && notice->boundingRect().contains(button->mapRectToItem(notice, button->boundingRect())));
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, button->mapToScene(button->boundingRect().center()).toPoint());
+        };
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(controller.pastePending());
+        QCOMPARE(at(), 1.375);
+        // Returning to the red line must keep the captured clip and exact slot.
+        QGuiApplication::clipboard()->setText("The clipboard has changed");
+        press("visualPasteLater");
+        const auto later = at();
+        QVERIFY(later > 1.375 && tracks->hasActiveFocus());
+        press("visualPasteEarlier");
+        QVERIFY(at() < later);
+        tracks->setProperty("pannedSecond", 12.);
+        press("visualAlignPaste");
+        QCOMPARE(at(), 1.375);
+        QCOMPARE(tracks->property("anchor").toDouble(), 1.375);
+        QCOMPARE(controller.playheadSecond(), 1.375);
+        QCOMPARE(document.documentRevision(), rev);
+        press("visualConfirmPaste");
+        QTRY_VERIFY(!controller.pastePending() && controller.mapReady());
+        QVERIFY(tracks->hasActiveFocus());
+        QCOMPARE(document.documentRevision(), rev + 1);
+        const auto& slotsAfter = analysis.parsedSnapshot().editMap.beatSlots;
+        QVERIFY(slotsAfter.size() > 1);
+        QCOMPARE(slotsAfter.at(1).noteCount, 2);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
     void keyboardPasteDoesNotEditUntilConfirmed()
     {
         const QString original = "(120){4}1,2,3,4,";
@@ -5241,7 +5301,10 @@ private slots:
         QCOMPARE(target(), 1.75);
         QCOMPARE(document.documentRevision(), revision);
         QCOMPARE(edits.size(), 0);
-        QTRY_VERIFY(cancel->width() > 0 && cancel->isVisible());
+        // A hidden button can retain its implicit size before the notice has
+        // been laid out. Wait for its visible hit area, not a fixed delay.
+        QTRY_VERIFY(cancel->isVisible() && cancel->width() > 0 && cancel->height() > 0
+                    && notice->boundingRect().contains(cancel->mapRectToItem(notice, cancel->boundingRect())));
         QTest::mouseClick(window.get(), Qt::LeftButton, {}, cancel->mapToScene(cancel->boundingRect().center()).toPoint());
         QTRY_VERIFY(!controller.pastePending() && !notice->isVisible());
         QCOMPARE(controller.boxNotes(), QList<int>{0});

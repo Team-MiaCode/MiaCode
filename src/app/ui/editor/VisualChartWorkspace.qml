@@ -1224,6 +1224,60 @@ FocusScope {
                                 font.pixelSize: Theme.secondaryFontSize
                             }
                             HintText {
+                                objectName: "visualPasteTime"
+                                visible: root.pasting && !!tracks.pasteInfo.count
+                                text: !visible ? "" : tracks.timeStamp(tracks.pasteInfo.second)
+                                    + (tracks.pasteInfo.endSecond > tracks.pasteInfo.second + 0.0005
+                                        ? " → " + tracks.timeStamp(tracks.pasteInfo.endSecond) : "")
+                                color: root.panelColors.text.active
+                            }
+                            RowLayout {
+                                visible: root.pasting
+                                enabled: root.canEdit && !!tracks.pasteInfo.count
+                                Layout.fillWidth: true
+                                Layout.topMargin: 3
+                                Layout.bottomMargin: 2
+                                spacing: 4
+                                Repeater {
+                                    model: [1, -1]
+                                    delegate: GlyphCommand {
+                                        required property int modelData
+                                        objectName: modelData > 0 ? "visualPasteLater" : "visualPasteEarlier"
+                                        Layout.preferredWidth: 28
+                                        symbol: modelData > 0 ? "arrow-up" : "arrow-down"
+                                        iconOnly: true
+                                        text: qsTrId(modelData > 0 ? "visual.nudge_later" : "visual.nudge_earlier")
+                                        tooltip: text + (modelData > 0 ? " (↑)" : " (↓)")
+                                        Accessible.name: text
+                                        onClicked: {
+                                            tracks.nudgePaste(modelData)
+                                            tracks.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                                GlyphCommand {
+                                    objectName: "visualAlignPaste"
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    symbol: "locate-note"
+                                    text: qsTrId("visual.align_paste")
+                                    tooltip: text
+                                    Accessible.name: text
+                                    onClicked: tracks.alignPaste()
+                                }
+                                PanelButton {
+                                    objectName: "visualConfirmPaste"
+                                    Layout.minimumWidth: 48
+                                    text: qsTrId("visual.box_paste")
+                                    emphasized: true
+                                    tooltip: text + " (Enter)"
+                                    onClicked: {
+                                        tracks.commitPaste()
+                                        tracks.forceActiveFocus()
+                                    }
+                                }
+                            }
+                            HintText {
                                 color: root.panelColors.text.active
                                 visible: !root.blockedSource
                                 text: root.pasting ? qsTrId("visual.paste_hint")

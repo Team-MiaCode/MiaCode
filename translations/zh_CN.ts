@@ -4329,6 +4329,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag vertically to resize · End %1</source>
         <translation>上下拖动调整时长 · 终点 %1</translation>
     </message>
+    <message id="visual.align_paste">
+        <source>Align to playhead</source>
+        <translation>对齐红线</translation>
+    </message>
+    <message id="visual.nudge_later">
+        <source>Move one grid step later</source>
+        <translation>向后移一格</translation>
+    </message>
+    <message id="visual.nudge_earlier">
+        <source>Move one grid step earlier</source>
+        <translation>向前移一格</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

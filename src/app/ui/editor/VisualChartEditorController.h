@@ -117,6 +117,7 @@ public:
     Q_INVOKABLE void copyBox(bool cut);
     Q_INVOKABLE void pasteBox();
     Q_INVOKABLE void updatePastePreview(const QVariantMap& guide);
+    Q_INVOKABLE void alignPasteToPlayhead();
     Q_INVOKABLE void confirmPaste();
     Q_INVOKABLE void selectBranch(int id);
     Q_INVOKABLE void selectSegment(int index);

@@ -4329,6 +4329,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag vertically to resize · End %1</source>
         <translation>Drag vertically to resize · End %1</translation>
     </message>
+    <message id="visual.align_paste">
+        <source>Align to playhead</source>
+        <translation>Align to playhead</translation>
+    </message>
+    <message id="visual.nudge_later">
+        <source>Move one grid step later</source>
+        <translation>Move one grid step later</translation>
+    </message>
+    <message id="visual.nudge_earlier">
+        <source>Move one grid step earlier</source>
+        <translation>Move one grid step earlier</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

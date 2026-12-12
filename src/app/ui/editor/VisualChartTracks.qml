@@ -565,6 +565,16 @@ Item {
         const row = rows.find(r => Math.abs(r.second - note.second) < 1e-7)
         return marker({notes: row ? [...row.notes, note] : [note]}, note, laneX(note.key), headSize)
     }
+    function alignPaste() {
+        if (!pastePending) return
+        pointer.pasteY = NaN
+        controller.alignPasteToPlayhead()
+        pannedSecond = NaN
+        const target = controller.pasteInfo.second
+        const y = yAt(target)
+        if (y < header + headSize || y > height - headSize) panTo(target)
+        forceActiveFocus()
+    }
     function nudgePaste(steps) {
         if (!pastePending || !pasteInfo.count) return
         pointer.pasteY = NaN

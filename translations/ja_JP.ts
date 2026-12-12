@@ -4329,6 +4329,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Drag vertically to resize · End %1</source>
         <translation>上下にドラッグして長さを変更 · 終点 %1</translation>
     </message>
+    <message id="visual.align_paste">
+        <source>Align to playhead</source>
+        <translation>赤線に合わせる</translation>
+    </message>
+    <message id="visual.nudge_later">
+        <source>Move one grid step later</source>
+        <translation>1 目盛り後へ</translation>
+    </message>
+    <message id="visual.nudge_earlier">
+        <source>Move one grid step earlier</source>
+        <translation>1 目盛り前へ</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>
