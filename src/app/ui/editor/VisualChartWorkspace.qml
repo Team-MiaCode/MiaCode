@@ -74,6 +74,15 @@ FocusScope {
         tracks.forceActiveFocus()
     }
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
+    property Item activeLanePicker: null
+    readonly property var endpointPreview: {
+        const node = activeLanePicker
+        if (!canEdit || !node?.popup.visible || !selected?.editable || node.noteId !== selected.noteId) return null
+        const key = node.choices[node.highlightedIndex]
+        if (!key || key === node.lane) return null
+        const ends = node.pair(key)
+        return {noteId: node.noteId, segment: node.segmentIndex, start: ends[0], end: ends[1]}
+    }
     readonly property string slideShapePreview: shapePicker.preview
     readonly property int branchPreviewId: {
         const button = branchList.hoveredButton
@@ -587,6 +596,57 @@ FocusScope {
                 const ends = pair(key)
                 root.controller.selectSegment(segmentIndex)
                 root.controller.setSlideEndpoints(ends[0], ends[1])
+            }
+        }
+        Connections {
+            target: node.popup
+            function onAboutToShow() { root.activeLanePicker = node }
+            function onAboutToHide() { if (root.activeLanePicker === node) root.activeLanePicker = null }
+        }
+        delegate: ChromeRow {
+            id: choice
+            required property int index
+            readonly property int key: node.choices[index] ?? 0
+            readonly property var pair: node.part ? node.pair(key) : [0, 0]
+            objectName: "visualLaneOption_" + node.nodeIndex + "_" + key
+            width: ListView.view ? ListView.view.width : node.width
+            height: 28
+            highlighted: node.highlightedIndex === index
+            stateColors: Theme.colors.popupState
+            text: node.textAt(index)
+            Accessible.name: text
+            contentItem: RowLayout {
+                spacing: 2
+                Repeater {
+                    model: node.oppositePair ? 3 : 1
+                    delegate: Rectangle {
+                        required property int index
+                        readonly property bool activeKey: !node.oppositePair || index === (node.startKey ? 0 : 2)
+                        implicitWidth: index === 1 ? 14 : 20
+                        implicitHeight: 20
+                        radius: Theme.compactControlRadius
+                        color: activeKey && choice.highlighted ? root.actionFill : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: !node.oppositePair ? String(choice.key) : parent.index === 1 ? "→"
+                                : String(choice.pair[parent.index / 2])
+                            font.family: Theme.uiFont
+                            font.pixelSize: parent.activeKey ? Theme.uiFontSize : Theme.secondaryFontSize
+                            font.weight: parent.activeKey ? Font.DemiBold : Font.Normal
+                            color: parent.activeKey ? choice.highlighted ? root.panelColors.text.onAccent : root.panelColors.text.active
+                                : root.panelColors.text.secondary
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                ControlsImpl.IconImage {
+                    Layout.preferredWidth: 13
+                    Layout.preferredHeight: 13
+                    visible: choice.index === node.currentIndex
+                    source: Theme.iconUrl("check.svg")
+                    sourceSize: Theme.iconSourceSize(13, 13)
+                    color: root.panelColors.text.active
+                }
             }
         }
         onActivated: i => applyLane(choices[i])

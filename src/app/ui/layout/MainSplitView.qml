@@ -382,6 +382,7 @@ Item {
         surfaceActive: detached === root.previewDetached
         visualWorkspace: root.visualWorkspaceActive
         slideShapePreview: root.activeVisualWorkspace?.slideShapePreview ?? ""
+        endpointPreview: root.activeVisualWorkspace?.endpointPreview ?? null
         branchPreviewId: root.activeVisualWorkspace?.branchPreviewId ?? -1
         selectedNoteTime: root.activeVisualWorkspace?.selectedNoteTime ?? ""
         onLocateSelectedNote: root.activeVisualWorkspace?.locateSelectedNote()

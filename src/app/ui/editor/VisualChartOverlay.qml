@@ -15,6 +15,7 @@ Item {
     property bool outlineHasSensorLabels: false
     property url labelMaskSource: ""
     property string slideShapePreview: ""
+    property var endpointPreview: null
     property int branchPreviewId: -1
     readonly property int previewEndKey: branchPreviewId < 0 ? 0
         : slotNotes.find(n => n.noteId === branchPreviewId)?.endKey ?? 0
@@ -281,9 +282,25 @@ Item {
         objectName: "visualSlidePreview"
         anchors.fill: parent
         readonly property bool drawing: root.pendingSlide || ((root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved)
-        readonly property int start: root.pendingSlide ? root.controller.placementStartKey : drawing ? root.controller.slideStrokeStart : (root.selectedSlide?.key ?? 0)
+        readonly property var endpoint: !drawing && root.selectedSlide?.editable
+            && root.endpointPreview?.noteId === root.selectedSlide.noteId ? root.endpointPreview : null
+        // The head belongs to every branch. Each intermediate key belongs
+        // to both adjacent legs of one branch.
+        function shownKey(note, node, original) {
+            if (!endpoint) return original
+            if (node === 0 && endpoint.segment === 0) return endpoint.start
+            if (note.noteId !== endpoint.noteId) return original
+            if (node === endpoint.segment) return endpoint.start
+            if (node === endpoint.segment + 1) return endpoint.end
+            return original
+        }
+        readonly property int start: root.pendingSlide ? root.controller.placementStartKey
+            : drawing ? root.controller.slideStrokeStart
+            : root.selectedSlide ? shownKey(root.selectedSlide, 0, root.selectedSlide.key) : 0
         readonly property int end: root.pendingSlide ? (pointer.containsMouse
-            ? root.controller.ringKey(root.field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0) : drawing ? root.controller.dragKey : (root.selectedSlide?.endKey ?? 0)
+            ? root.controller.ringKey(root.field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0)
+            : drawing ? root.controller.dragKey
+            : root.selectedSlide ? shownKey(root.selectedSlide, root.selectedSlide.segments.length, root.selectedSlide.endKey) : 0
         readonly property string shape: drawing ? root.controller.inferredSlideShape(start, end)
             : (root.selectedSlide?.slideShape ?? "")
         readonly property var segments: {
@@ -291,8 +308,13 @@ Item {
             if (root.selectedSlide) {
                 for (const note of root.slotNotes) {
                     if (note.groupFirst !== root.selectedSlide.groupFirst) continue
-                    note.segments.forEach((s, index) => result.push({id: note.noteId, index,
-                        paths: root.controller.slidePaths(root.field, s.start, s.shape, s.end)}))
+                    note.segments.forEach((s, index) => {
+                        const startKey = shownKey(note, index, s.start)
+                        const endKey = shownKey(note, index + 1, s.end)
+                        result.push({id: note.noteId, index, startKey, endKey,
+                            changed: startKey !== s.start || endKey !== s.end,
+                            paths: root.controller.slidePaths(root.field, startKey, s.shape, endKey)})
+                    })
                 }
             }
             return result
@@ -310,7 +332,7 @@ Item {
         // Preview only the selected leg. Pointer hit testing still uses the chart.
         readonly property var candidate: {
             const shape = root.slideShapePreview
-            if (!shape || drawing || !root.selectedSlide?.editable) return []
+            if (!shape || drawing || endpoint || !root.selectedSlide?.editable) return []
             const leg = root.selectedSlide.segments[root.controller.segmentIndex]
             return leg && shape !== leg.shape && root.controller.slideShapeAllowed(leg.start, shape, leg.end)
                 ? root.controller.slidePaths(root.field, leg.start, shape, leg.end) : []
@@ -325,6 +347,7 @@ Item {
         onBranchPathsChanged: requestPaint()
         onCandidateChanged: requestPaint()
         function hitSegment(p) {
+            if (endpoint) return null
             let hit = null
             let best = Math.pow(Math.max(7, root.badgeSize * 0.35), 2)
             for (const segment of segments) {
@@ -399,6 +422,19 @@ Item {
             ctx.lineJoin = "round"
             ctx.lineCap = "round"
             const weight = Math.max(3, root.badgeSize * 0.15)
+            if (endpoint) {
+                for (const active of [false, true]) {
+                    for (const leg of segments) {
+                        if ((leg.id === endpoint.noteId) !== active) continue
+                        const stroke = leg.changed ? root.accent : "#8fdcff"
+                        for (const path of leg.paths)
+                            drawPath(ctx, path, stroke, active ? weight * 1.15 : weight * 0.7,
+                                     active ? 1 : 0.65, active && leg.changed)
+                    }
+                }
+                ctx.restore()
+                return
+            }
             for (const path of siblings)
                 drawPath(ctx, path, "#a2cbe1", weight * 0.6, 0.55, false)
             if (branchPaths.length) {
@@ -480,8 +516,7 @@ Item {
             readonly property point at: root.center(keyNumber, "")
             readonly property bool coveredByAnchor: (root.pendingSlide && root.controller?.placementStartKey === keyNumber)
                 || (!!root.selectedSlide && !slidePreview.drawing
-                    && (root.selectedSlide.key === keyNumber
-                        || (root.selectedSlide.endKey === keyNumber && root.selectedSlide.key !== root.selectedSlide.endKey)))
+                    && (slidePreview.start === keyNumber || slidePreview.end === keyNumber))
             readonly property bool coveredByNote: root.slotNotes.some(n => !n.touchPad && n.key === keyNumber
                 && !(root.selectedSlide && !slidePreview.drawing && n.groupFirst === root.selectedSlide.groupFirst))
             x: at.x - width / 2
@@ -629,14 +664,14 @@ Item {
         readonly property point at: {
             const note = root.selectedSlide
             if (!note) return Qt.point(0, 0)
-            const p = root.center(tail ? note.endKey : note.key, "")
-            if (!tail || note.key !== note.endKey) return p
+            const p = root.center(tail ? slidePreview.end : slidePreview.start, "")
+            if (!tail || slidePreview.start !== slidePreview.end) return p
             // Separate the two handles on a loop that returns to its head.
             const dx = root.field.x + root.field.width / 2 - p.x, dy = root.field.y + root.field.height / 2 - p.y
             const offset = width * 1.15 / (Math.hypot(dx, dy) || 1)
             return Qt.point(p.x + dx * offset, p.y + dy * offset)
         }
-        readonly property bool draggable: !root.boxTool && !!root.selectedSlide?.editable
+        readonly property bool draggable: !root.boxTool && !slidePreview.endpoint && !!root.selectedSlide?.editable
             && (!tail || root.selectedSlide.kind !== "wifi")
         readonly property bool hovered: pointer.containsMouse && contains(mapFromItem(pointer, pointer.mouseX, pointer.mouseY))
         visible: !!root.selectedSlide && !slidePreview.drawing
@@ -670,7 +705,7 @@ Item {
         Text {
             visible: anchor.tail
             anchors.centerIn: parent
-            text: String(root.selectedSlide?.endKey ?? "")
+            text: String(slidePreview.end)
             color: root.endpointColor
             font.bold: true
             font.pixelSize: root.badgeSize * 0.52

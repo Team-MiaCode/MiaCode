@@ -2333,6 +2333,68 @@ private slots:
         QVERIFY(!controller.enabled());
     }
 
+    void endpointPreviewIsTransient_data()
+    {
+        QTest::addColumn<QString>("chart");
+        QTest::addColumn<int>("node");
+        QTest::addColumn<int>("choice");
+        QTest::addColumn<QString>("projected");
+        QTest::newRow("paired end") << QString("(120){4}1w5[4:1],") << 1 << 3 << QString("73");
+        QTest::newRow("shared head") << QString("(120){4}1-5[4:1]*-7[4:1],") << 0 << 2 << QString("2527");
+        QTest::newRow("middle key") << QString("(120){4}1-4-8[4:1],") << 1 << 5 << QString("1558");
+    }
+
+    void endpointPreviewIsTransient()
+    {
+        QFETCH(QString, chart);
+        QFETCH(int, node);
+        QFETCH(int, choice);
+        QFETCH(QString, projected);
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1210}, {"height", 800}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 410}, {"height", 410}});
+        auto window = createWindow();
+        QVERIFY(area && disc && window);
+        window->resize(1210, 800);
+        area->setParentItem(window->contentItem());
+        disc->setParentItem(area->property("previewHost").value<QQuickItem*>());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto revision = document.documentRevision();
+        auto* picker = findItem(area.get(), "visualLaneNode_" + QString::number(node));
+        auto* preview = findItem(disc.get(), "visualSlidePreview");
+        QVERIFY(picker && picker->isVisible() && preview);
+        const auto center = [](QQuickItem* item) { return item->mapToScene(item->boundingRect().center()).toPoint(); };
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center(picker));
+        QQuickItem* option = nullptr;
+        const auto name = QString("visualLaneOption_%1_%2").arg(node).arg(choice);
+        QTRY_VERIFY_WITH_TIMEOUT((option = findItem(window->contentItem(), name)) && option->width() > 0, 1200);
+        QTest::mouseMove(window.get(), center(option));
+        QTRY_COMPARE_WITH_TIMEOUT(area->property("activeLanePicker").value<QQuickItem*>(), picker, 1200);
+        disc->setProperty("endpointPreview", area->property("endpointPreview"));
+        QString ends;
+        for (const auto& leg : preview->property("segments").toList()) {
+            const auto values = leg.toMap();
+            ends += values["startKey"].toString() + values["endKey"].toString();
+        }
+        QCOMPARE(ends, projected);
+        QCOMPARE(preview->property("start").toInt(), projected[0].digitValue());
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!area->property("activeLanePicker").value<QQuickItem*>(), 1200);
+        disc->setProperty("endpointPreview", area->property("endpointPreview"));
+        QCOMPARE(preview->property("start").toInt(), 1);
+        QCOMPARE(controller.selectedNote(), 0);
+        QCOMPARE(controller.segmentIndex(), 0);
+        QCOMPARE(document.chartText(), chart);
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
     void inspectorControlsOwnKeys_data()
     {
         QTest::addColumn<QString>("control");
