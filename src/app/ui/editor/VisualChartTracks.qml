@@ -355,6 +355,10 @@ Item {
     readonly property var hoverTail: pointer.containsMouse && !controller?.playbackReadOnly
         ? tailAt(pointer.mouseX, pointer.mouseY) : null
     function tailX(m) { return m.slide ? laneX(m.note.endKey) : displayedX(m) }
+    function sustainEnd(m) {
+        return holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
+            ? pointer.draftEnd : m.note.endSecond
+    }
     function slidePoint(m, index, draggable = true) {
         const node = m.route[index]
         const end = draggable && holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
@@ -696,6 +700,30 @@ Item {
             }
         }
         Repeater {
+            model: root.tails.filter(m => !m.slide)
+            delegate: Rectangle {
+                required property var modelData
+                readonly property var m: modelData
+                readonly property bool selected: root.selectedId === m.note.noteId
+                readonly property bool boxed: m.members ? m.members.some(n => root.highlightedIds.has(n.noteId))
+                                                       : root.highlightedIds.has(m.note.noteId)
+                readonly property bool hovered: root.hoverNoteId === m.note.noteId
+                readonly property bool ring: m.note.kind === "hold"
+                readonly property real endY: root.yAt(root.sustainEnd(m)) - root.header
+                readonly property real startY: root.yAt(m.note.second) - root.header
+                objectName: "visualSustainFocus_" + m.note.noteId
+                visible: (selected || boxed || hovered) && !root.controller?.playbackReadOnly
+                width: m.bodyWidth + 6
+                x: root.tailX(m) - width / 2
+                y: Math.max(-width, endY - (ring ? width / 2 : 3))
+                height: Math.max(0, Math.min(root.height, startY + (ring ? width / 2 : 3)) - y)
+                radius: ring ? width * 0.37 : 5
+                border.color: boxed ? "#71e1cf" : selected ? "#8fdcff" : "#c1e5f6"
+                border.width: selected || boxed ? 1.5 : 1
+                color: Qt.alpha(border.color, selected || boxed ? 0.15 : 0.08)
+            }
+        }
+        Repeater {
             model: root.markers.filter(m => m.note.kind === "hold")
             delegate: HoldStrip {
                 required property var modelData
@@ -704,8 +732,7 @@ Item {
                 icon: modelData.note.icon
                 width: modelData.size
                 centerX: root.displayedX(modelData)
-                tailY: root.yAt(pointer.downId === noteId && root.holding && Number.isFinite(pointer.draftEnd)
-                    ? pointer.draftEnd : modelData.note.endSecond) - root.header
+                tailY: root.yAt(root.sustainEnd(modelData)) - root.header
                 headY: root.yAt(modelData.note.second) - root.header
                 opacity: modelData.note.editable ? 1 : 0.62
             }
@@ -853,7 +880,7 @@ Item {
                     visible: (head.modelData.members ?? [head.note]).some(n => n.noteId === root.selectedId
                         || root.highlightedIds.has(n.noteId))
                     color: "#2271e1cf"
-                    border.color: root.accent
+                    border.color: root.highlightedIds.size > 0 ? "#71e1cf" : "#8fdcff"
                     border.width: 2
                     radius: width / 2
                 }
@@ -874,13 +901,11 @@ Item {
             delegate: Rectangle {
                 required property var modelData
                 objectName: "visualHoldTail_" + modelData.note.noteId
-                readonly property bool highlighted: modelData.note.editable && !root.controller?.playbackReadOnly
-                    && (root.controller?.selectedNote === modelData.note.noteId
-                        || root.hoverMarker?.note.noteId === modelData.note.noteId)
+                readonly property bool highlighted: modelData.note.editable
+                    && (root.selectedId === modelData.note.noteId || root.hoverNoteId === modelData.note.noteId)
                 x: root.tailX(modelData) - width / 2
                 readonly property bool ring: modelData.note.kind === "hold"
-                y: root.yAt((ring || modelData.slide) && root.holding && pointer.downId === modelData.note.noteId && Number.isFinite(pointer.draftEnd)
-                    ? pointer.draftEnd : modelData.note.endSecond) - root.header - (ring || modelData.slide ? height / 2 : 0)
+                y: root.yAt(root.sustainEnd(modelData)) - root.header - (ring || modelData.slide ? height / 2 : 0)
                 width: modelData.bodyWidth
                 height: ring ? Math.max(8, width * 0.6) : Math.min(6, width / 2)
                 radius: height / 2

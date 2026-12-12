@@ -181,6 +181,7 @@ Rectangle {
             iconSkinRevision: root.previewSession?.iconSkinRevision ?? ""
             layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
             outlineHasSensorLabels: root.previewSession.runtime?.outlineHasSensorLabels ?? false
+            labelMaskSource: Theme.darkTheme ? root.previewSession.runtime?.outlineSensorLabelMask ?? "" : ""
             slideShapePreview: root.slideShapePreview
             branchPreviewId: root.branchPreviewId
         }

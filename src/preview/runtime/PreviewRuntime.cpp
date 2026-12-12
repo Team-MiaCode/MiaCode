@@ -6,6 +6,7 @@
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 #include "common/Mmcss.h"
+#include "core/video/AssetPaths.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/video/PreviewVideoGeometryConfig.h"
 #include "preview/quick_scene/PreviewTextureRepository.h"
@@ -790,6 +791,13 @@ void PreviewRuntime::setOutlineVariant(PreviewOutlineVariant variant)
     if (assets_ != nullptr) {
         assets_->setOutlineVariant(variant);
     }
+}
+
+QUrl PreviewRuntime::outlineSensorLabelMask() const
+{
+    const auto path = miacode::assets::outlineRegionLabelsOverlayPath();
+    if (!QFileInfo::exists(path)) return {};
+    return path.startsWith(":/") ? QUrl("qrc" + path) : QUrl::fromLocalFile(path);
 }
 
 void PreviewRuntime::setOutlineImagePath(const QString& path)

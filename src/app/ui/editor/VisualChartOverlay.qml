@@ -13,6 +13,7 @@ Item {
     property var iconSkinRevision: null
     visible: !controller?.playbackReadOnly
     property bool outlineHasSensorLabels: false
+    property url labelMaskSource: ""
     property string slideShapePreview: ""
     property int branchPreviewId: -1
     readonly property int previewEndKey: branchPreviewId < 0 ? 0
@@ -86,6 +87,21 @@ Item {
         for (const ring of ["A", "B", "D", "E"])
             for (let lane = 1; lane <= 8; ++lane) pads.push(ring + lane)
         return pads
+    }
+
+    // Match the exact glyphs and texture rect used by the paused judge area.
+    // This lightens the existing labels without drawing a second set of names.
+    Image {
+        objectName: "visualSensorLabelMask"
+        source: root.outlineHasSensorLabels ? root.labelMaskSource : ""
+        visible: status === Image.Ready
+        x: root.field.x
+        y: root.field.y
+        width: root.field.width
+        height: root.field.height
+        smooth: true
+        opacity: root.touchTool && !root.boxTool ? 0.55 : 0.18
+        Behavior on opacity { NumberAnimation { duration: 100 } }
     }
 
     // Subtle concentric radar guide rings for the 33-sensor touch layout

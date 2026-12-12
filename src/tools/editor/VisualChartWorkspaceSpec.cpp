@@ -1534,10 +1534,23 @@ private slots:
         const auto end = cap->mapToScene(cap->boundingRect().center()).toPoint();
         QTest::mouseMove(&window, end);
         QTRY_VERIFY(cap->property("highlighted").toBool());
+        auto* focus = findItem(tracks.get(), "visualSustainFocus_2");
+        QVERIFY(focus && focus->isVisible());
+        // Zoom can replace the entire visible delegate band.
+        bar = findItem(tracks.get(), "visualHoldBody_2");
+        QVERIFY(bar);
+        const auto bounds = focus->mapRectToItem(tracks.get(), focus->boundingRect());
+        const auto bodyBounds = bar->mapRectToItem(tracks.get(), bar->boundingRect());
+        QVERIFY(bounds.contains(bodyBounds));
         QTest::mouseClick(&window, Qt::LeftButton, {}, end);
         QTest::mouseMove(&window, {1,1});
         QCOMPARE(controller.selectedNote(), 2);
         QVERIFY(cap->property("highlighted").toBool());
+        QVERIFY(focus->isVisible());
+        controller.selectBox(controller.mapEpoch(), {0});
+        auto* oldFocus = findItem(tracks.get(), "visualSustainFocus_2");
+        auto* newFocus = findItem(tracks.get(), "visualSustainFocus_0");
+        QVERIFY(oldFocus && !oldFocus->isVisible() && newFocus && newFocus->isVisible());
     }
 
     void skinHoldSlices()
@@ -1607,6 +1620,8 @@ private slots:
         QCOMPARE(controller.selectedNote(), 3);
         auto* shorter = item("visualHoldTail_3");
         QVERIFY(shorter && shorter->property("highlighted").toBool() && !item("visualHoldBody_3"));
+        auto* focus = item("visualSustainFocus_3");
+        QVERIFY(focus && focus->isVisible() && focus->height() < longest->height());
         QVERIFY(qAbs(shorter->mapToScene({0,0}).y() - (start.y() - 40)) < 1);
         QTest::mouseClick(&window, Qt::LeftButton, {}, start);
         QTRY_VERIFY(list->isVisible());
@@ -3822,10 +3837,21 @@ private slots:
 
         controller.setTool("touch");
         QTRY_VERIFY(findItem(disc.get(), "visualPadLabel_A3"));
+        auto* mask = findItem(disc.get(), "visualSensorLabelMask");
+        QVERIFY(mask && !mask->isVisible());
+        disc->setProperty("labelMaskSource", QUrl::fromLocalFile(
+            QStringLiteral(MIACODE_SOURCE_ROOT "/assets/background/region_labels_overlay_transparent_v3.png")));
         disc->setProperty("outlineHasSensorLabels", true);
-        QTRY_VERIFY(!findItem(disc.get(), "visualPadLabel_A3"));
+        QTRY_VERIFY(!findItem(disc.get(), "visualPadLabel_A3") && mask->isVisible());
+        QTRY_VERIFY(mask->opacity() > 0.50);
+        disc->setWidth(366);
+        disc->setProperty("layoutScale", 0.85);
+        QTRY_COMPARE(mask->mapRectToItem(disc.get(), mask->boundingRect()), controller.playfield({366, 400}, 0.85));
+        controller.setTool("tap");
+        QTRY_VERIFY(mask->opacity() < 0.25);
+        controller.setTool("touch");
         disc->setProperty("outlineHasSensorLabels", false);
-        QTRY_VERIFY(findItem(disc.get(), "visualPadLabel_A3"));
+        QTRY_VERIFY(!mask->isVisible() && findItem(disc.get(), "visualPadLabel_A3"));
     }
 
     void multilingualAndScaleMatrixLayout()
