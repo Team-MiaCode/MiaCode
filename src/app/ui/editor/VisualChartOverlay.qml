@@ -368,6 +368,9 @@ Item {
             objectName: "visualDiscBranchBackdrop"
             renderScale: root.renderScale
             readonly property var routes: slidePreview.siblings
+            // Fade the finished canvas once. Per-arrow alpha would accumulate
+            // at intersections and make inactive branches look selected.
+            opacity: routes.length > 4 ? 0.16 : 0.23
             onRoutesChanged: requestPaint()
             onPaint: {
                 const ctx = beginFrame()
@@ -375,7 +378,7 @@ Item {
                 ctx.lineJoin = "round"
                 ctx.lineCap = "round"
                 for (const leg of routes)
-                    slidePreview.drawLeg(ctx, leg, "#a2cbe1", 0.23, false)
+                    slidePreview.drawLeg(ctx, leg, "#a2cbe1", 1, false)
                 ctx.restore()
             }
         }
