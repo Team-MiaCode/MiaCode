@@ -1598,6 +1598,39 @@ private slots:
         QVERIFY(!document.dirty());
     }
 
+    void movingAcrossLanesKeepsGridCached()
+    {
+        document.setChartText("(120){4}1-7[4:1]/4h[2:1],,4,");
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 180},
+            {"width", 480}, {"height", 470}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        auto* background = findItem(tracks.get(), "visualTrackBackground");
+        QVERIFY(background);
+        QSignalSpy draws(background, SIGNAL(paint()));
+        QVERIFY(draws.isValid());
+        window->resize(480, 470);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        QTRY_VERIFY(!draws.isEmpty());
+        const auto y = qRound(tracks->property("lockY").toReal()) - 135;
+        QVERIFY(!window->grabWindow().isNull());
+        draws.clear();
+        for (int lane = 1; lane <= 8; ++lane) {
+            QTest::mouseMove(window.get(), {laneX(tracks.get(), lane), y});
+            auto* label = findItem(tracks.get(), "visualLaneHeader_" + QString::number(lane));
+            QVERIFY(label && label->property("hot").toBool());
+            QVERIFY(!window->grabWindow().isNull());
+        }
+        QCOMPARE(draws.size(), 0);
+        tracks->setProperty("subdivision", 16);
+        QTRY_VERIFY(!draws.isEmpty());
+    }
+
     void sharedEndpointMatchesHover_data()
     {
         QTest::addColumn<int>("dx");

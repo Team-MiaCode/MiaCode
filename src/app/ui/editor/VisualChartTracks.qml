@@ -341,10 +341,9 @@ Item {
     readonly property var hoveredBranch: !pointer.pressed && hoverNoteId >= 0 && hoverMarker?.slide
         && hoverMarker.note.branchCount > 1 && !pendingHold && !controller?.timelineSlidePending
         ? hoverMarker.note : null
-    readonly property int tracedHead: {
-        const id = branchPreviewId >= 0 ? branchPreviewId : hoverNoteId >= 0 && hoverMarker?.slide ? hoverNoteId : selectedId
-        return id < 0 ? -1 : markers.find(m => m.slide && m.note.noteId === id)?.note.groupFirst ?? -1
-    }
+    // Fade unrelated routes only for a persistent selection, not on every crossing.
+    readonly property int tracedHead: selectedId < 0 ? -1
+        : markers.find(m => m.slide && m.note.noteId === selectedId)?.note.groupFirst ?? -1
     onTracedHeadChanged: drawing.requestPaint()
     readonly property var pasteMarkers: {
         if (!visible || !pastePending || !pasteInfo.count || !(pixelsPerSecond > 0)) return []
@@ -577,21 +576,6 @@ Item {
         ctx.fillStyle = muted
         ctx.fillText("BPM", (measureWidth + gutter) / 2, header / 2)
         ctx.fillText("#", measureWidth / 2, header / 2)
-        ctx.font = canvasFont(12, true)
-        for (let lane = 1; lane <= 9; ++lane) {
-            const hot = hoverLane === lane && !controller?.playbackReadOnly
-            if (hot) {
-                const span = lane === 9 ? touchWidth : laneWidth
-                const left = Math.round(laneX(lane) - span / 2)
-                ctx.fillStyle = accent
-                ctx.globalAlpha = 0.22
-                ctx.fillRect(left, 0, span, header - 1)
-                ctx.globalAlpha = 1
-                ctx.fillRect(left, header - 2, span, 2)
-            }
-            ctx.fillStyle = hot ? Qt.lighter(accent, 1.6) : lane === 9 ? "#82d8e6" : ink
-            ctx.fillText(lane === 9 ? "T" : String(lane), laneX(lane), header / 2)
-        }
     }
     function paintGuides(ctx) {
         ctx.fillStyle = "#64738b"
@@ -677,6 +661,7 @@ Item {
     }
     VisualChartCanvas {
         id: drawing
+        objectName: "visualTrackBackground"
         renderScale: Theme.uiScale
         anchors.fill: parent
         onPaint: root.paintChart(beginFrame())
@@ -695,7 +680,9 @@ Item {
         if (!holding) closeTouches()
     }
     onPasteMarkersChanged: drawing.requestPaint()
-    onSlideDraftChanged: drawing.requestPaint()
+    // The wait line starts at the fixed head, independently of the moving endpoint.
+    readonly property int draftHead: slideDraft?.note.key ?? 0
+    onDraftHeadChanged: drawing.requestPaint()
     onCursorChanged: drawing.requestPaint()
     onGuidesChanged: drawing.requestPaint()
     onInkChanged: drawing.requestPaint()
@@ -703,8 +690,39 @@ Item {
     onPanelColorChanged: drawing.requestPaint()
     onMutedChanged: drawing.requestPaint()
     onFontFamilyChanged: drawing.requestPaint()
-    onHoverLaneChanged: drawing.requestPaint()
     onAccentChanged: drawing.requestPaint()
+    // Hover only changes the small header cells. The waveform and grid cache
+    // stay intact while the pointer crosses lanes.
+    Repeater {
+        model: 9
+        delegate: Rectangle {
+            id: labelCell
+            required property int index
+            readonly property int lane: index + 1
+            readonly property bool hot: root.hoverLane === lane && !root.controller?.playbackReadOnly
+            objectName: "visualLaneHeader_" + lane
+            x: Math.round(root.laneX(lane) - width / 2)
+            width: lane === 9 ? root.touchWidth : root.laneWidth
+            height: root.header
+            color: hot ? Qt.alpha(root.accent, 0.20) : "transparent"
+            Rectangle {
+                visible: labelCell.hot
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 2
+                color: root.accent
+            }
+            Text {
+                anchors.centerIn: parent
+                text: labelCell.lane === 9 ? "T" : String(labelCell.lane)
+                color: labelCell.hot ? Qt.tint(root.ink, Qt.alpha(root.accent, 0.30))
+                    : labelCell.lane === 9 ? "#82d8e6" : root.ink
+                font.family: root.fontFamily
+                font.pixelSize: 12
+                font.bold: true
+            }
+        }
+    }
     Item {
         width: root.gutter
         height: root.header
