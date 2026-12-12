@@ -300,9 +300,4 @@ jobs:
         env:
           CI_EVENT: ${{ github.event_name }}
           CI_TRIGGERED_AT: ${{ github.event.head_commit.timestamp }}
-        run: |
-          if [ "${{ startsWith(matrix.platform, 'linux') }}" = "true" ]; then
-            echo "Linux build completed" >> $GITHUB_STEP_SUMMARY
-          else
-            python scripts/build/package.py report
-          fi
+        run: python scripts/build/package.py report
