@@ -107,47 +107,74 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 100 } }
     }
 
-    // Subtle concentric radar guide rings for the 33-sensor touch layout
+    // Cache normalized profiles by ring. The eight sensors in a ring use the
+    // same native hit region, rotated in 45-degree steps.
+    readonly property var contours: ({})
+    function sensorContour(pad) {
+        if (!pad || !controller) return []
+        if (contours[pad]) return contours[pad]
+        const reference = pad === "C" ? pad : pad[0] + "1"
+        if (reference !== pad) {
+            const angle = (Number(pad[1]) - 1) * Math.PI / 4
+            const c = Math.cos(angle), s = Math.sin(angle)
+            contours[pad] = sensorContour(reference).map(p => Qt.point(c * p.x - s * p.y, s * p.x + c * p.y))
+            return contours[pad]
+        }
+        const unit = Qt.rect(0, 0, 1, 1)
+        const origin = controller.targetCenter(unit, 9, pad)
+        const radius = controller.sensorRadius(unit, pad)
+        const path = []
+        for (let i = 0; i < 48; ++i) {
+            const angle = i * Math.PI / 24
+            const dx = Math.cos(angle), dy = Math.sin(angle)
+            let lo = 0, hi = 1
+            for (let j = 0; j < 7; ++j) {
+                const r = (lo + hi) / 2
+                const p = Qt.point(origin.x + r * dx * radius, origin.y + r * dy * radius)
+                if (controller.sensorAt(unit, p) === pad) lo = r
+                else hi = r
+            }
+            path.push(Qt.point(lo * dx, lo * dy))
+        }
+        contours[pad] = path
+        return path
+    }
+    function traceSensor(ctx, pad, x, y, radius) {
+        const path = sensorContour(pad)
+        ctx.beginPath()
+        for (let i = 0; i < path.length; ++i) {
+            const p = path[i]
+            if (i) ctx.lineTo(x + p.x * radius, y + p.y * radius)
+            else ctx.moveTo(x + p.x * radius, y + p.y * radius)
+        }
+        ctx.closePath()
+    }
+
+    // Skins with their own judge-area artwork keep their original outlines.
     VisualChartCanvas {
         id: touchRadarGuides
+        objectName: "visualSensorMap"
         renderScale: root.renderScale
         anchors.fill: parent
         visible: root.touchTool && !root.outlineHasSensorLabels && root.field.width > 0
         readonly property rect field: root.field
-        onFieldChanged: requestPaint()
+        onFieldChanged: if (visible) requestPaint()
         onVisibleChanged: if (visible) requestPaint()
         onPaint: {
+            if (!visible || !root.controller || field.width <= 0) return
             const ctx = beginFrame()
-            if (field.width <= 0) return
-            const cx = field.x + field.width / 2
-            const cy = field.y + field.height / 2
-            const b1 = root.center(9, "B1")
-            const e1 = root.center(9, "E1")
-            const a1 = root.center(9, "A1")
-            const rB = Math.hypot(b1.x - cx, b1.y - cy)
-            const rE = Math.hypot(e1.x - cx, e1.y - cy)
-            const rOuter = Math.hypot(a1.x - cx, a1.y - cy) * 1.06
-
-            ctx.save()
-            ctx.strokeStyle = "#2d4c5c"
             ctx.lineWidth = 1
-            ctx.globalAlpha = 0.42
-            for (const r of [rB, rE]) {
-                if (r > 4) {
-                    ctx.beginPath()
-                    ctx.arc(cx, cy, r, 0, Math.PI * 2)
-                    ctx.stroke()
-                }
-            }
-            ctx.globalAlpha = 0.24
-            for (let i = 0; i < 8; ++i) {
-                const angle = i * Math.PI / 4
-                ctx.beginPath()
-                ctx.moveTo(cx + rB * 0.58 * Math.cos(angle), cy + rB * 0.58 * Math.sin(angle))
-                ctx.lineTo(cx + rOuter * Math.cos(angle), cy + rOuter * Math.sin(angle))
+            for (const pad of root.sensors) {
+                const at = root.center(9, pad)
+                const radius = root.controller.sensorRadius(field, pad)
+                const color = pad === "C" ? root.endpointColor : pad[0] === "A" ? "#a1dfff"
+                    : pad[0] === "B" ? root.accent : "#a5bbd5"
+                root.traceSensor(ctx, pad, at.x, at.y, Math.max(1, radius - 1.5))
+                ctx.fillStyle = Qt.alpha(color, pad === "C" ? 0.12 : 0.05)
+                ctx.strokeStyle = Qt.alpha(color, pad === "C" ? 0.5 : 0.26)
+                ctx.fill()
                 ctx.stroke()
             }
-            ctx.restore()
         }
     }
 
@@ -177,33 +204,22 @@ Item {
 
     VisualChartCanvas {
         id: sensorHighlight
+        objectName: "visualSensorHighlight"
         renderScale: root.renderScale
-        anchors.fill: parent
-        visible: !!root.hoverPad
         readonly property string pad: root.hoverPad
-        readonly property rect field: root.field
+        readonly property point at: pad ? root.center(9, pad) : Qt.point(0, 0)
+        readonly property real radius: pad && root.controller ? root.controller.sensorRadius(root.field, pad) : 0
+        visible: radius > 0
+        width: Math.ceil(2 * radius) + 6
+        height: width
+        x: at.x - width / 2
+        y: at.y - height / 2
         onPadChanged: requestPaint()
-        onFieldChanged: requestPaint()
+        onRadiusChanged: requestPaint()
         onPaint: {
+            if (!pad || radius <= 0) return
             const ctx = beginFrame()
-            if (!pad) return
-            const center = root.center(9, pad)
-            const radius = root.controller.sensorRadius(field, pad)
-            ctx.beginPath()
-            for (let i = 0; i < 48; ++i) {
-                const angle = i * 2 * Math.PI / 48
-                const dx = Math.cos(angle), dy = Math.sin(angle)
-                // Clip the outline at the native nearest-pad boundary.
-                let lo = 0, hi = radius
-                for (let j = 0; j < 7; ++j) {
-                    const r = (lo + hi) / 2
-                    if (root.controller.sensorAt(field, Qt.point(center.x + r * dx, center.y + r * dy)) === pad) lo = r
-                    else hi = r
-                }
-                if (i) ctx.lineTo(center.x + lo * dx, center.y + lo * dy)
-                else ctx.moveTo(center.x + lo * dx, center.y + lo * dy)
-            }
-            ctx.closePath()
+            root.traceSensor(ctx, pad, width / 2, height / 2, radius)
             ctx.fillStyle = "#4871e1cf"
             ctx.strokeStyle = root.accent
             ctx.lineWidth = 2

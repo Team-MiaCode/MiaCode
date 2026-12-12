@@ -4527,6 +4527,48 @@ private slots:
         QCOMPARE(area->property("subdivision").toInt(), 2);
     }
 
+    void allSensorOutlinesMatchNativeHitRegions()
+    {
+        controller.setTool("touch");
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 512}, {"height", 512}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        window->resize(512, 512);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* highlight = findItem(disc.get(), "visualSensorHighlight");
+        auto* guides = findItem(disc.get(), "visualSensorMap");
+        QVERIFY(highlight && guides && guides->isVisible());
+        const auto field = controller.playfield({512, 512}, 1);
+        const auto revision = document.documentRevision();
+        const auto pads = disc->property("sensors").toList();
+        QCOMPARE(pads.size(), 33);
+        for (const auto& value : pads) {
+            const auto pad = value.toString();
+            const auto center = controller.targetCenter(field, 9, pad);
+            const auto radius = controller.sensorRadius(field, pad);
+            QTest::mouseMove(window.get(), center.toPoint());
+            QCOMPARE(disc->property("hoverPad").toString(), pad);
+            QVERIFY(highlight->isVisible());
+            QVERIFY(highlight->width() < field.width() * 0.3);
+            QVERIFY(QLineF(highlight->mapToScene(highlight->boundingRect().center()), center).length() < 1);
+            QVariant result;
+            QVERIFY(QMetaObject::invokeMethod(disc.get(), "sensorContour", Q_RETURN_ARG(QVariant, result),
+                                              Q_ARG(QVariant, value)));
+            const auto points = result.toList();
+            QCOMPARE(points.size(), 48);
+            for (const auto& p : points) {
+                const QPointF ray = p.toPointF() * radius;
+                QVERIFY2(controller.sensorAt(field, center + 0.999 * ray) == pad, qPrintable(pad));
+                QVERIFY2(controller.sensorAt(field, center + 1.025 * ray) != pad, qPrintable(pad));
+            }
+        }
+        disc->setProperty("outlineHasSensorLabels", true);
+        QVERIFY(!guides->isVisible());
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
     void discHoverReflectsToolWithoutEditing()
     {
         auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420},
