@@ -3950,8 +3950,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>In development</translation>
     </message>
     <message id="visual.selected">
-        <source>Selected note</source>
-        <translation>Selected note</translation>
+        <source>Selected %1</source>
+        <translation>Selected %1</translation>
     </message>
     <message id="visual.defaults">
         <source>New note defaults</source>

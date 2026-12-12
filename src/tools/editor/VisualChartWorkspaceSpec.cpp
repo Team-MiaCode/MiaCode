@@ -978,6 +978,14 @@ private slots:
         QTest::keySequence(window.get(), QKeySequence::Copy);
         QCOMPARE(QGuiApplication::clipboard()->text(), spelling);
         QVERIFY(controller.canPaste());
+        for (const auto& action : {QString("copy"), QString("cut"), QString("paste")}) {
+            auto* button = findItem(area.get(), "visualBox_" + action);
+            auto* icon = findItem(area.get(), "visualBox_" + action + "_icon");
+            QVERIFY(button && icon && button->property("iconOnly").toBool());
+            QTRY_VERIFY(button->isVisible() && icon->property("status").toInt() == 1);
+            QVERIFY(!button->property("tooltip").toString().isEmpty());
+        }
+        QTRY_VERIFY(reveal->width() >= 114);
         QCOMPARE(document.documentRevision(), revision);
         QTest::keySequence(window.get(), QKeySequence::Cut);
         QTRY_COMPARE(document.chartText(), prefix + remaining + ",7,,");
@@ -1988,6 +1996,9 @@ private slots:
         auto* up = findItem(area.get(), "visualTransform_mirror_ud");
         auto* counter = findItem(area.get(), "visualTransform_rotate_ccw_45");
         QVERIFY(rotate && left && up && counter);
+        QCOMPARE(up->property("turn").toInt(), 90);
+        QCOMPARE(left->property("turn").toInt(), 0);
+        QVERIFY(!rotate->property("reverse").toBool() && counter->property("reverse").toBool());
         auto* tracks = area->findChild<QQuickItem*>("visualChartTracks");
         QVERIFY(tracks);
         const int slotCount = controller.slotCount();
@@ -2606,6 +2617,8 @@ private slots:
         controller.release(0);
         QCOMPARE(controller.selectedNote(), 1);
         QCOMPARE(label(), "0:01.750");
+        auto* caption = findItem(area.get(), "visualPropertyHeading");
+        QVERIFY(caption && caption->property("text").toString().contains("Hold"));
         QCOMPARE(controller.playheadSecond(), 1.25);
         QCOMPARE(seeks.size(), 0);
         controller.copyBox(false);

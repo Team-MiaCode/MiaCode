@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.impl as ControlsImpl
 import QtQuick.Layouts
 import QtQuick.Window
 import MiaCode.UI
@@ -330,6 +331,47 @@ FocusScope {
             hovered: command.hovered
             pressed: command.down
             focused: command.visualFocus
+        }
+    }
+    component GlyphCommand: PanelButton {
+        id: command
+        required property string symbol
+        property bool iconOnly: false
+        property int turn: 0
+        property bool reverse: false
+        contentItem: Item {
+            id: box
+            implicitWidth: glyph.width + (command.iconOnly ? 0 : 4 + label.implicitWidth)
+            implicitHeight: Math.max(glyph.height, label.implicitHeight)
+            Row {
+                anchors.centerIn: parent
+                spacing: 4
+                ControlsImpl.IconImage {
+                    id: glyph
+                    objectName: command.objectName + "_icon"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 15
+                    height: width
+                    rotation: command.turn
+                    mirror: command.reverse
+                    source: Theme.iconUrl(command.symbol + ".svg")
+                    sourceSize: Theme.iconSourceSize(15, 15)
+                    color: command.foregroundColor
+                }
+                Text {
+                    id: label
+                    visible: !command.iconOnly
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, Math.min(implicitWidth, box.width - glyph.width - 4))
+                    horizontalAlignment: Text.AlignHCenter
+                    font: command.font
+                    color: command.foregroundColor
+                    text: command.text
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 10
+                    elide: Text.ElideRight
+                }
+            }
         }
     }
     component CompactButton: PanelButton {
@@ -967,17 +1009,18 @@ FocusScope {
                             }
                             Repeater {
                                 model: ["copy", "cut", "paste", "delete"]
-                                delegate: PanelButton {
+                                delegate: GlyphCommand {
                                     required property string modelData
                                     objectName: "visualBox_" + modelData
+                                    symbol: modelData === "delete" ? "trash" : modelData === "copy" ? "copy" : "edit-" + modelData
+                                    iconOnly: selectionActions.single || (selectionActions.showBoxActions && availableWidth < 46)
                                     visible: selectionActions.showBoxActions || (modelData === "paste" ? root.controller?.canPaste ?? false
                                         : selectionActions.single && !!root.selected?.editable && modelData !== "delete")
                                     enabled: modelData === "paste" ? root.canPasteNotes : root.canCopyNotes
                                     Layout.fillWidth: selectionActions.showBoxActions
                                     Layout.minimumWidth: 0
-                                    // Long translations must not push the shape grid behind the preview.
-                                    Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : selectionActions.single
-                                        ? Math.min(56, Math.max(42, Math.ceil(contentItem.implicitWidth) + 10)) : 1
+                                    // Leave room for the selected simai token, even at large UI scales.
+                                    Layout.preferredWidth: selectionActions.clipboardOnly ? 76 : selectionActions.single ? 30 : 1
                                     leftPadding: 2
                                     rightPadding: 2
                                     text: modelData === "copy" ? qsTrId("visual.box_copy")
@@ -1098,13 +1141,26 @@ FocusScope {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 3
+                                    Image {
+                                        visible: root.canEdit && !!root.selected?.editable && !root.slideProperties
+                                            && !!root.selected?.icon
+                                        Layout.preferredWidth: 16
+                                        Layout.preferredHeight: 16
+                                        Layout.rightMargin: 2
+                                        source: visible ? tracks.sprite(root.selected.icon) : ""
+                                        fillMode: Image.PreserveAspectFit
+                                        mipmap: true
+                                    }
                                     PanelCaption {
+                                        objectName: "visualPropertyHeading"
                                         text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                             : root.selected && !root.selected.editable ? qsTrId("editor.visual_chart.readonly")
                                             : root.slideProperties && root.selected ? qsTrId("visual.slide_properties")
-                                            : root.selected ? qsTrId("visual.selected")
-                                                + (root.selected.durationLabel ? " · " + root.selected.durationLabel : "")
+                                            : root.selected ? root.tr1("visual.selected", root.noteName(root.selected.kind))
+                                                + " · " + (root.selected.sensorId || root.selected.key)
                                             : qsTrId("visual.defaults")
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 10
                                         elide: Text.ElideRight
                                         wrapMode: Text.NoWrap
                                     }
@@ -1578,8 +1634,12 @@ FocusScope {
                                     Layout.fillWidth: true
                                     Repeater {
                                         model: ["mirror_lr", "mirror_ud", "rotate_cw_45", "rotate_ccw_45"]
-                                        delegate: PanelButton {
+                                        delegate: GlyphCommand {
                                             required property string modelData
+                                            symbol: modelData.startsWith("mirror_") ? "mirror-axis" : "rotate-step"
+                                            turn: modelData === "mirror_ud" ? 90 : 0
+                                            reverse: modelData === "rotate_ccw_45"
+                                            tooltip: text
                                             implicitHeight: 25
                                             Layout.fillWidth: true
                                             Layout.preferredWidth: 1

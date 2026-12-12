@@ -3950,8 +3950,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>開発中</translation>
     </message>
     <message id="visual.selected">
-        <source>Selected note</source>
-        <translation>選択したノーツの属性</translation>
+        <source>Selected %1</source>
+        <translation>選択中の %1</translation>
     </message>
     <message id="visual.defaults">
         <source>New note defaults</source>

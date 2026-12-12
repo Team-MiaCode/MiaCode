@@ -3950,8 +3950,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>开发中</translation>
     </message>
     <message id="visual.selected">
-        <source>Selected note</source>
-        <translation>选中音符的属性</translation>
+        <source>Selected %1</source>
+        <translation>已选 %1</translation>
     </message>
     <message id="visual.defaults">
         <source>New note defaults</source>
