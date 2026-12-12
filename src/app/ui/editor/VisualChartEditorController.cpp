@@ -756,7 +756,8 @@ void VisualChartEditorController::selectBranch(int id)
 {
     if (press_ || !inSlot(selected_) || !inSlot(id)) return;
     const auto& n = map_.notes.at(id);
-    if (!n.editable || n.groupFirst < 0 || n.groupFirst != map_.notes[selected_].groupFirst) return;
+    // Inspecting sibling paths is also useful for read-only Slide syntax.
+    if (playbackReadOnly() || n.groupFirst < 0 || n.groupFirst != map_.notes[selected_].groupFirst) return;
     if (id != selected_) cancelPlacement();
     selected_ = id;
     segment_ = 0;

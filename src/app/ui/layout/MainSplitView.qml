@@ -382,6 +382,7 @@ Item {
         surfaceActive: detached === root.previewDetached
         visualWorkspace: root.visualWorkspaceActive
         slideShapePreview: root.activeVisualWorkspace?.slideShapePreview ?? ""
+        branchPreviewId: root.activeVisualWorkspace?.branchPreviewId ?? -1
         transportMirrored: !root.visualWorkspaceActive && root.previewOnLeft
         previewSession: root.previewSession
         preferences: root.preferences

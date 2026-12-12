@@ -6,6 +6,7 @@ Item {
     id: root
     objectName: "visualChartTracks"
     readonly property bool visualChartCanvas: true
+    property int branchPreviewId: -1
     readonly property bool boxTool: controller?.boxSelectionMode ?? false
     readonly property bool pastePending: controller?.pastePending ?? false
     onBoxToolChanged: {
@@ -143,8 +144,9 @@ Item {
         readonly property var note: m.note
         readonly property bool selected: !ghost && root.selectedId === note.noteId
         readonly property bool boxed: !ghost && root.highlightedIds.has(note.noteId)
-        readonly property bool hovered: !ghost && root.hoverNoteId === note.noteId
-        z: selected ? 2 : hovered || boxed ? 1 : 0
+        readonly property bool hovered: !ghost && (root.hoverNoteId === note.noteId || previewed)
+        readonly property bool previewed: !ghost && root.branchPreviewId === note.noteId
+        z: previewed ? 3 : selected ? 2 : hovered || boxed ? 1 : 0
         readonly property string texture: root.sprite("track/slide_track" + (note.slideBreak ? "_break"
             : m.row.notes.length > 1 ? "_each" : ""))
         Repeater {
@@ -161,7 +163,7 @@ Item {
                 readonly property bool emphasized: focusedLeg || path.hovered || path.boxed
                 readonly property color traceColor: focusedLeg
                     ? path.note.segments.length > 1 ? "#ffdc87" : "#8fdcff"
-                    : path.boxed ? "#71e1cf" : root.ink
+                    : path.boxed || path.previewed ? "#71e1cf" : root.ink
                 z: focusedLeg ? 1 : 0
                 // Local +Y runs from the end back to the start, so the skin's upward arrow points forward.
                 x: to.x

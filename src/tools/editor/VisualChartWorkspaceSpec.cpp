@@ -1003,6 +1003,11 @@ private slots:
         controller.release(0);
         QVERIFY(!area->property("canCopyNotes").toBool());
         QVERIFY(hint->isVisible() && reveal->isVisible());
+        QVERIFY(!findItem(area.get(), "visualDurationDen")->isVisible());
+        controller.selectBranch(0);
+        QCOMPARE(controller.selectedNote(), 0);
+        controller.removeSelected();
+        QCOMPARE(document.chartText(), chart);
         QSignalSpy requests(area.get(), SIGNAL(sourceRequested(int,int)));
         QVERIFY(QMetaObject::invokeMethod(reveal, "click"));
         controller.setTool("tap"); // Selection changed before the drawer was laid out.
@@ -2517,6 +2522,65 @@ private slots:
         controller.press(-1, 1);
         controller.release(1);
         QTRY_VERIFY(document.chartText().contains("h[53:9]"));
+    }
+
+    void sharedHeadsStayOnDiscAndPreviewOneBranch()
+    {
+        const QString chart = "(120){4}8/1-3[4:1]" + QString("*-5[8:1]").repeated(11) + "/2,";
+        document.setChartText(chart);
+        QTRY_COMPARE(controller.notes().size(), 14);
+        const auto revision = document.documentRevision();
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1240}, {"height", 820}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420}});
+        auto window = createWindow();
+        QVERIFY(area && disc && window);
+        window->resize(1240, 820);
+        area->setParentItem(window->contentItem());
+        disc->setParentItem(area->property("previewHost").value<QQuickItem*>());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* count = findItem(disc.get(), "visualDiscBranchCount_1");
+        QVERIFY(count && count->isVisible());
+        QVERIFY(!findItem(disc.get(), "visualDiscBadge_2"));
+        for (const int id : {0, 1, 13}) {
+            auto* head = findItem(disc.get(), "visualDiscBadge_" + QString::number(id));
+            QVERIFY(head && head->isVisible());
+            QVERIFY(disc->boundingRect().contains(head->mapRectToItem(disc.get(), head->boundingRect())));
+        }
+        QVERIFY(disc->boundingRect().contains(count->mapRectToItem(disc.get(), count->boundingRect())));
+        const auto key = controller.targetCenter(controller.playfield({420, 420}, 1), 1, {});
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, disc->mapToScene(key).toPoint());
+        QCOMPARE(controller.selectedNote(), 1);
+        QVERIFY(!count->isVisible());
+        QTRY_VERIFY(findItem(area.get(), "visualBranch_1"));
+        auto* branch = findItem(area.get(), "visualBranch_1");
+        QVERIFY(branch->property("text").toString().endsWith("→ 5"));
+        const auto hover = [&] {
+            QTest::mouseMove(window.get(), branch->mapToScene(branch->boundingRect().center()).toPoint());
+            return area->property("branchPreviewId").toInt() == 2;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(hover(), 1200);
+        disc->setProperty("branchPreviewId", area->property("branchPreviewId"));
+        auto* preview = findItem(disc.get(), "visualSlidePreview");
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(preview && tracks);
+        QVERIFY(!preview->property("branchPaths").toList().isEmpty());
+        QCOMPARE(disc->property("previewEndKey").toInt(), 5);
+        QCOMPARE(tracks->property("branchPreviewId").toInt(), 2);
+        QCOMPARE(controller.selectedNote(), 1);
+        QTest::mouseMove(window.get(), {15, 15});
+        QTRY_COMPARE(area->property("branchPreviewId").toInt(), -1);
+        QCOMPARE(controller.selectedNote(), 1);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, branch->mapToScene(branch->boundingRect().center()).toPoint());
+        QCOMPARE(controller.selectedNote(), 2);
+        controller.selectBranch(12);
+        QCOMPARE(controller.selectedNote(), 12);
+        controller.selectBox(controller.mapEpoch(), {});
+        QTRY_VERIFY(count->isVisible());
+        QCOMPARE(document.chartText(), chart);
+        QCOMPARE(document.documentRevision(), revision);
     }
 
     void manyBranchesStayWithinPanel()

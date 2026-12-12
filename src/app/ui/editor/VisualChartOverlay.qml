@@ -14,6 +14,9 @@ Item {
     visible: !controller?.playbackReadOnly
     property bool outlineHasSensorLabels: false
     property string slideShapePreview: ""
+    property int branchPreviewId: -1
+    readonly property int previewEndKey: branchPreviewId < 0 ? 0
+        : slotNotes.find(n => n.noteId === branchPreviewId)?.endKey ?? 0
     readonly property rect field: controller?.playfield(Qt.size(width, height), layoutScale) ?? Qt.rect(0, 0, 0, 0)
     readonly property var slotNotes: visible ? controller?.notes ?? [] : []
     readonly property real badgeSize: Math.max(14, Math.min(34, field.width * 0.066))
@@ -254,6 +257,14 @@ Item {
             return leg && shape !== leg.shape && root.controller.slideShapeAllowed(leg.start, shape, leg.end)
                 ? root.controller.slidePaths(root.field, leg.start, shape, leg.end) : []
         }
+        readonly property var branchPaths: {
+            if (drawing || root.branchPreviewId < 0 || root.branchPreviewId === root.selectedSlide?.noteId) return []
+            const result = []
+            for (const segment of segments)
+                if (segment.id === root.branchPreviewId) result.push(...segment.paths)
+            return result
+        }
+        onBranchPathsChanged: requestPaint()
         onCandidateChanged: requestPaint()
         function hitSegment(p) {
             let hit = null
@@ -332,7 +343,10 @@ Item {
             const weight = Math.max(3, root.badgeSize * 0.15)
             for (const path of siblings)
                 drawPath(ctx, path, "#a2cbe1", weight * 0.6, 0.55, false)
-            if (!focusPaths.length) {
+            if (branchPaths.length) {
+                for (const path of paths) drawPath(ctx, path, "#8fdcff", weight, 0.6, false)
+                for (const path of branchPaths) drawPath(ctx, path, root.accent, weight * 1.15, 1, true)
+            } else if (!focusPaths.length) {
                 for (const path of paths)
                     drawPath(ctx, path, drawing ? root.accent : "#8fdcff", weight, 1, true)
             } else {
@@ -352,13 +366,15 @@ Item {
         }
     }
 
-    // Keep stacked taps and shared slide heads individually selectable.
-    function noteCenter(index) {
-        const n = slotNotes[index]
+    // Each musical head gets one target. Unrelated stacked notes keep
+    // separate targets, and the branches of one Slide share a position.
+    readonly property var heads: slotNotes.filter(n => n.branchCount <= 1 || n.groupFirst === n.noteId)
+    function noteCenter(n) {
         if (!n) return Qt.point(0, 0)
         const p = center(n.key, n.touchPad)
-        const siblings = slotNotes.filter(s => s.key === n.key && s.touchPad === n.touchPad)
-        const offset = (siblings.findIndex(s => s.noteId === n.noteId) - (siblings.length - 1) / 2) * badgeSize
+        const siblings = heads.filter(s => s.key === n.key && s.touchPad === n.touchPad)
+        const id = n.branchCount > 1 ? n.groupFirst : n.noteId
+        const offset = (siblings.findIndex(s => s.noteId === id) - (siblings.length - 1) / 2) * badgeSize
         const dx = p.x - field.x - field.width / 2
         const dy = p.y - field.y - field.height / 2
         const radius = Math.hypot(dx, dy)
@@ -374,7 +390,7 @@ Item {
             const note = slotNotes[i]
             if (!note.editable) continue
             const p = selectedSlide && note.groupFirst === selectedSlide.groupFirst
-                ? center(note.key, "") : noteCenter(i)
+                ? center(note.key, "") : noteCenter(note)
             if (p.x >= left && p.x <= right && p.y >= top && p.y <= bottom)
                 ids.push(note.noteId)
         }
@@ -410,7 +426,7 @@ Item {
                 && !(root.selectedSlide && !slidePreview.drawing && n.groupFirst === root.selectedSlide.groupFirst))
             x: at.x - width / 2
             y: at.y - height / 2
-            readonly property bool targeted: root.hoverKey === keyNumber
+            readonly property bool targeted: root.hoverKey === keyNumber || root.previewEndKey === keyNumber
             width: root.badgeSize * (targeted ? 1.04 : 0.81)
             height: width
             radius: width / 2
@@ -424,7 +440,7 @@ Item {
                 anchors.centerIn: parent
                 width: parent.width * 1.36
                 height: width
-                visible: parent.targeted && !!root.hoverIcon
+                visible: root.hoverKey === parent.keyNumber && !!root.hoverIcon
                 source: visible ? root.hoverIcon : ""
                 fillMode: Image.PreserveAspectFit
                 opacity: 0.72
@@ -445,12 +461,12 @@ Item {
     // Active slot note halo badges: translucent center lets native preview sprites show through
     Repeater {
         id: markers
-        model: root.slotNotes
+        model: root.heads
         delegate: Rectangle {
             id: badge
-            required property int index
             required property var modelData
-            readonly property point at: root.noteCenter(index)
+            objectName: "visualDiscBadge_" + modelData.noteId
+            readonly property point at: root.noteCenter(modelData)
             readonly property bool selected: root.controller?.selectedNote === modelData.noteId
                 || root.highlighted.has(modelData.noteId)
             readonly property bool representedBySlideAnchor: !!root.selectedSlide && !slidePreview.drawing
@@ -489,6 +505,26 @@ Item {
                 styleColor: "#102226"
                 font.bold: true
                 font.pixelSize: Math.max(9, root.badgeSize * 0.42)
+            }
+            Rectangle {
+                objectName: "visualDiscBranchCount_" + badge.modelData.noteId
+                visible: badge.modelData.branchCount > 1
+                // Keep the count on the inside of the rim even in a compact pane.
+                x: badge.at.x > root.field.x + root.field.width / 2 ? badge.width * 0.28 - width : badge.width * 0.72
+                y: badge.at.y > root.field.y + root.field.height / 2 ? badge.height * 0.32 - height : badge.height * 0.68
+                width: countLabel.implicitWidth + 7
+                height: countLabel.implicitHeight + 3
+                color: "#152935"
+                border.color: badge.rim
+                radius: 4
+                Text {
+                    id: countLabel
+                    anchors.centerIn: parent
+                    text: "×" + badge.modelData.branchCount
+                    font.pixelSize: Math.max(9, Math.round(root.badgeSize * 0.33))
+                    font.weight: Font.DemiBold
+                    color: root.ink
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ Rectangle {
     property bool visualWorkspace: false
     readonly property bool compactVisualPreview: visualWorkspace && height < 500
     property string slideShapePreview: ""
+    property int branchPreviewId: -1
 
     required property var previewSession
     required property var preferences
@@ -181,6 +182,7 @@ Rectangle {
             layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
             outlineHasSensorLabels: root.previewSession.runtime?.outlineHasSensorLabels ?? false
             slideShapePreview: root.slideShapePreview
+            branchPreviewId: root.branchPreviewId
         }
     }
 

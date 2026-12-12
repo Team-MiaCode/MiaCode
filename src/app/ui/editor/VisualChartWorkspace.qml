@@ -64,6 +64,11 @@ FocusScope {
     readonly property var selected: controller?.notes.find(n => n.noteId === controller.selectedNote)
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
     readonly property string slideShapePreview: shapePicker.preview
+    readonly property int branchPreviewId: {
+        const button = branchList.hoveredButton
+        return button?.visible && button.hovered && !button.selected && selected?.branchCount > 1
+            ? selected.groupFirst + button.index : -1
+    }
     readonly property bool pasting: controller?.pastePending ?? false
     readonly property bool choosingEnd: (controller?.placementStartKey ?? 0) > 0
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
@@ -672,6 +677,7 @@ FocusScope {
 
                     VisualChartTracks {
                         id: tracks
+                        branchPreviewId: root.branchPreviewId
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         controller: root.controller
@@ -1155,18 +1161,19 @@ FocusScope {
                                 }
 
                                 ColumnLayout {
-                                    visible: root.slideProperties && !!root.selected?.editable && !!root.segment
+                                    visible: root.slideProperties && ((!!root.selected?.editable && !!root.segment) || (root.selected?.branchCount ?? 0) > 1)
                                     enabled: root.canEdit
                                     Layout.fillWidth: true
                                     spacing: 4
 
                                     RowLayout {
-                                        visible: !!root.selected?.editable && (root.selected?.branchCount ?? 0) > 1
+                                        visible: (root.selected?.branchCount ?? 0) > 1
                                         Layout.fillWidth: true
                                         spacing: 3
                                         ListView {
                                             id: branchList
                                             objectName: "visualBranchPicker"
+                                            property Item hoveredButton: null
                                             orientation: ListView.Horizontal
                                             boundsBehavior: Flickable.StopAtBounds
                                             clip: true
@@ -1182,16 +1189,24 @@ FocusScope {
                                                 if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
                                             }
                                             delegate: PathButton {
+                                                id: branchButton
                                                 required property int index
                                                 objectName: "visualBranch_" + index
-                                                text: root.tr1("visual.branch", index + 1)
+                                                readonly property var branch: root.controller?.notes.find(n =>
+                                                    n.noteId === (root.selected?.groupFirst ?? -1) + index)
+                                                text: root.tr1("visual.branch", index + 1) + (branch?.endKey ? " → " + branch.endKey : "")
+                                                tooltip: text + (branch?.durationLabel ? " · " + branch.durationLabel : "")
                                                 selected: branchList.currentIndex === index
-                                                onClicked: root.controller.selectBranch(root.selected.groupFirst + index)
+                                                Accessible.checkable: true
+                                                Accessible.checked: selected
+                                                onHoveredChanged: if (hovered) branchList.hoveredButton = branchButton
+                                                onClicked: if (branch) root.controller.selectBranch(branch.noteId)
                                             }
                                             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                                         }
                                         PathButton {
                                             objectName: "visualRemoveBranch"
+                                            visible: !!root.selected?.editable
                                             text: "−"
                                             Accessible.name: qsTrId("visual.remove_branch")
                                             tooltip: qsTrId("visual.remove_branch")
@@ -1384,7 +1399,7 @@ FocusScope {
                                     spacing: 3
                                     readonly property bool sustain: root.selected ? ["hold", "touch_hold"].includes(root.selected.kind)
                                         : ["hold", "touch_hold"].includes(root.controller?.tool)
-                                    visible: (root.slideProperties || sustain) && pair.length === 2
+                                    visible: (root.slideProperties || sustain) && pair.length === 2 && (!root.selected || root.selected.editable)
                                     enabled: root.canEdit && (!root.selected || root.selected.editable)
                                     Layout.fillWidth: true
                                     readonly property var pair: {
@@ -1488,7 +1503,8 @@ FocusScope {
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    enabled: root.canEdit && (!root.selected || root.selected.editable)
+                                    visible: !root.selected || root.selected.editable
+                                    enabled: root.canEdit
                                     spacing: 4
                                     Repeater {
                                         model: root.slideProperties ? ["b", "x", "trackBreak"]
