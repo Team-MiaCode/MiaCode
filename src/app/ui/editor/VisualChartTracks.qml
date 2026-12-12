@@ -535,11 +535,14 @@ Item {
     readonly property var hoverGuide: blockedTarget ? null : hoverPlacement
     readonly property real placementSecond: hoverLane > 0 && hoverLane <= 8 && hoverGuide
         ? hoverGuide.second : NaN
-    function slideHeadIcon(second) {
-        const each = rows.some(r => Math.abs(r.second - second) < 1e-7 && r.notes.length > 0)
-        const flags = (controller.defaultBreak ? "_break" : each ? "_each" : "")
-            + (controller.defaultEx ? "_ex" : "")
-        return flags ? "star" + flags : "slide"
+    function eachAt(second) {
+        return rows.some(r => Math.abs(r.second - second) < 1e-7 && r.notes.length > 0)
+    }
+    function placementIcon(kind, each = false) {
+        if (kind.startsWith("touch")) return kind + (each ? "_each" : "")
+        const flags = (controller?.defaultBreak ? "_break" : each ? "_each" : "")
+            + (controller?.defaultEx ? "_ex" : "")
+        return (kind === "slide" && flags ? "star" : kind) + flags
     }
     readonly property var slideDraft: {
         if (!controller?.timelineSlidePending || hoverLane < 1 || hoverLane > 8) return null
@@ -808,8 +811,7 @@ Item {
         }
         HoldStrip {
             visible: !!root.hoverGuide && root.hoverLane < 9 && root.controller?.tool === "hold"
-            icon: "hold" + (root.controller?.defaultBreak ? "_break" : root.hoverGuide?.notes?.length ? "_each" : "")
-                + (root.controller?.defaultEx ? "_ex" : "")
+            icon: root.placementIcon("hold", visible && root.eachAt(root.hoverGuide?.second))
             centerX: root.laneX(root.hoverLane)
             headY: root.yAt(root.hoverGuide?.second ?? 0) - root.header
             tailY: headY
@@ -825,10 +827,7 @@ Item {
             y: root.yAt(root.hoverGuide?.second ?? 0) - root.header - height / 2
             source: {
                 if (!visible) return ""
-                if (root.controller.tool === "slide") return root.sprite(root.slideHeadIcon(root.hoverGuide.second))
-                const each = root.rows.some(r => Math.abs(r.second - root.hoverGuide.second) < 1e-7 && r.notes.length > 0)
-                return root.sprite(root.controller.tool + (root.controller.defaultBreak ? "_break" : each ? "_each" : "")
-                    + (root.controller.defaultEx ? "_ex" : ""))
+                return root.sprite(root.placementIcon(root.controller.tool, root.eachAt(root.hoverGuide.second)))
             }
             fillMode: Image.PreserveAspectFit
             opacity: 0.4
@@ -943,7 +942,7 @@ Item {
             y: root.yAt(root.controller?.placementStartSecond ?? 0) - root.header - height / 2
             width: root.headSize
             height: width
-            source: visible ? root.sprite(root.slideHeadIcon(root.controller.placementStartSecond)) : ""
+            source: visible ? root.sprite(root.placementIcon("slide", root.eachAt(root.controller.placementStartSecond))) : ""
             fillMode: Image.PreserveAspectFit
             opacity: 0.4
             mipmap: true
@@ -958,7 +957,7 @@ Item {
             readonly property real start: root.controller?.placementStartSecond ?? 0
             headY: root.yAt(start) - root.header
             tailY: root.yAt(Math.max(start, root.pendingTail?.second ?? start)) - root.header
-            icon: "hold" + (root.controller?.defaultBreak ? "_break" : "") + (root.controller?.defaultEx ? "_ex" : "")
+            icon: root.placementIcon("hold", visible && root.eachAt(start))
         }
         Rectangle {
             objectName: "visualHoldStartAnchor"
@@ -974,8 +973,7 @@ Item {
         }
         HoldStrip {
             visible: root.holding && pointer.drawLength && pointer.ringHold && Number.isFinite(pointer.draftEnd)
-            icon: "hold" + (root.controller?.defaultBreak ? "_break" : pointer.draftEach ? "_each" : "")
-                + (root.controller?.defaultEx ? "_ex" : "")
+            icon: root.placementIcon("hold", pointer.draftEach)
             width: root.headSize
             headY: root.yAt(pointer.headTime) - root.header
             tailY: root.yAt(Number.isFinite(pointer.draftEnd) ? pointer.draftEnd : pointer.headTime) - root.header
@@ -1566,7 +1564,7 @@ Item {
                     root.controller.seekGrid(target.second)
                 else if (root.acceptsLane(key)) {
                     ringHold = key < 9 && root.controller.tool === "hold"
-                    draftEach = (target.notes?.length ?? 0) > 0
+                    draftEach = root.eachAt(target.second)
                     headTime = target.second
                     draftX = root.laneX(key)
                     drawLength = ringHold

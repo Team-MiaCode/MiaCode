@@ -2548,6 +2548,69 @@ private slots:
         QVERIFY(!controller.enabled());
     }
 
+    void placementToolsReflectDefaults()
+    {
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1100}, {"height", 720}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(1100, 720);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto item = [&](const QString& name) { return findItem(area.get(), name); };
+        auto* tracks = item("visualChartTracks");
+        auto* tap = item("visualToolIcon_Tap");
+        auto* hold = item("visualToolIcon_Hold");
+        auto* star = item("visualToolIcon_Slide");
+        auto* fire = item("visualToolFirework_Touch");
+        auto* path = item("visualToolTrack_Slide");
+        QVERIFY(tracks && tap && hold && star && fire && path);
+        tracks->forceActiveFocus();
+        const auto rev = document.documentRevision();
+        const auto flag = [&](Qt::Key k) { QTest::keyClick(window.get(), k); };
+        auto sprite = [](QQuickItem* icon) { return icon->property("source").toUrl().path(); };
+        if (!controller.defaultBreak()) flag(Qt::Key_B);
+        if (!controller.defaultEx()) flag(Qt::Key_X);
+        QCOMPARE(sprite(tap), "/tap_break_ex");
+        QTRY_COMPARE(tap->property("status").toInt(), 1);
+        flag(Qt::Key_2);
+        QCOMPARE(sprite(tap), "/tap");
+        QCOMPARE(sprite(hold), "/hold_break_ex");
+        QTRY_COMPARE(hold->property("status").toInt(), 1);
+        flag(Qt::Key_3);
+        QCOMPARE(sprite(star), "/star_break_ex");
+        QTRY_COMPARE(star->property("status").toInt(), 1);
+        if (!controller.defaultSlideBreak()) controller.toggleModifier("trackBreak");
+        QVERIFY(path->isVisible());
+        QCOMPARE(sprite(path), "/track/slide_track_break");
+        QTRY_COMPARE(path->property("status").toInt(), 1);
+        controller.press(0, 1);
+        controller.release(0);
+        QCOMPARE(sprite(star), "/slide");
+        QVERIFY(!path->isVisible());
+        flag(Qt::Key_Escape);
+        QVERIFY(path->isVisible());
+        controller.toggleModifier("trackBreak");
+        flag(Qt::Key_B);
+        flag(Qt::Key_X);
+        QCOMPARE(sprite(star), "/slide");
+        flag(Qt::Key_4);
+        if (!controller.defaultFirework()) flag(Qt::Key_F);
+        QVERIFY(fire->isVisible());
+        flag(Qt::Key_4);
+        QCOMPARE(controller.tool(), "touch_hold");
+        QVERIFY(fire->isVisible());
+        flag(Qt::Key_V);
+        QVERIFY(!fire->isVisible());
+        flag(Qt::Key_V);
+        QVERIFY(fire->isVisible());
+        flag(Qt::Key_F);
+        QVERIFY(!fire->isVisible());
+        QCOMPARE(document.documentRevision(), rev);
+    }
+
     void dragSlideHeadProjection_data()
     {
         QTest::addColumn<QString>("chord");

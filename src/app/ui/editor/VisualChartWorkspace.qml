@@ -1053,8 +1053,24 @@ FocusScope {
                                 readonly property string kind: index === 3 && root.controller?.tool === "touch_hold"
                                     ? "touch_hold" : modelData.toLowerCase()
                                 readonly property string label: root.noteName(kind)
+                                readonly property bool placing: selected && enabled && !root.selected && !root.hasBox && !root.pasting
+                                readonly property bool firework: placing && index === 3 && root.controller.defaultFirework
+                                readonly property bool breakTrack: placing && index === 2 && root.controller.defaultSlideBreak
+                                readonly property string modifiers: {
+                                    if (!placing) return ""
+                                    if (index === 3) return firework ? qsTrId("visual.firework") : ""
+                                    const active = []
+                                    if (root.controller.defaultBreak)
+                                        active.push(index === 2 ? qsTrId("visual.slide_head_break") : qsTrId("visual.break"))
+                                    if (root.controller.defaultEx)
+                                        active.push(index === 2 ? qsTrId("visual.slide_head_ex") : qsTrId("visual.ex"))
+                                    if (breakTrack) active.push(qsTrId("visual.slide_break"))
+                                    return active.join(" · ")
+                                }
                                 tooltip: (index === 3 ? qsTrId("visual.guide_toolkeys") : label) + " (" + (index + 1) + ")"
+                                    + (modifiers ? "\n" + modifiers : "")
                                 Accessible.name: label
+                                Accessible.description: modifiers
                                 Accessible.checkable: true
                                 Accessible.checked: selected
                                 onClicked: {
@@ -1068,10 +1084,40 @@ FocusScope {
                                         y: root.compactPanel ? 5 : 8
                                         width: tool.modelData === "Hold" ? 16 : 22
                                         height: 22
-                                        source: tracks.sprite(tool.kind)
+                                        source: tracks.sprite(tool.placing ? tracks.placementIcon(tool.kind) : tool.kind)
                                         sourceSize: Theme.iconSourceSize(width, height)
                                         fillMode: tool.modelData === "Hold" ? Image.Stretch : Image.PreserveAspectFit
                                         opacity: !tool.enabled ? 0.5 : tool.selected || tool.hovered ? 1 : 0.9
+                                    }
+                                    Rectangle {
+                                        objectName: "visualToolFirework_" + tool.modelData
+                                        visible: tool.firework
+                                        x: 5
+                                        y: 5
+                                        width: 13
+                                        height: 13
+                                        radius: 3
+                                        color: "#ffdc87"
+                                        border.color: "#896126"
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "F"
+                                            color: "#302316"
+                                            font.pixelSize: 10
+                                            font.bold: true
+                                        }
+                                    }
+                                    Image {
+                                        objectName: "visualToolTrack_" + tool.modelData
+                                        visible: tool.breakTrack
+                                        width: Math.max(6, Math.min(10, (parent.width - 26) / 2 - 3))
+                                        x: 3
+                                        y: root.compactPanel ? 6 : 9
+                                        height: 19
+                                        source: visible ? tracks.sprite("track/slide_track_break") : ""
+                                        fillMode: Image.TileVertically
+                                        sourceSize: Theme.iconSourceSize(width, height)
+                                        mipmap: true
                                     }
                                     Text {
                                         anchors.right: parent.right
