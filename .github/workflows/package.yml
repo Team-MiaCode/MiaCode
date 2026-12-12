@@ -142,7 +142,7 @@ jobs:
           restore-keys: platform-v1-qt-${{ matrix.platform }}-
 
       - name: Restore FFmpeg
-        if: steps.package-cache.outputs.cache-hit != 'true' && startsWith(matrix.platform, 'linux') == false
+        if: steps.package-cache.outputs.cache-hit != 'true'
         id: media-cache
         uses: actions/cache/restore@v6
         with:
@@ -186,8 +186,10 @@ jobs:
         id: deps
         run: python scripts/build/package.py deps
 
-      # Linux system dependencies, Qt, linuxdeploy/appimagetool and the export
-      # FFmpeg are all provisioned by package-linux-appimage-ubuntu.sh itself.
+      # Linux system dependencies, Qt, linuxdeploy/appimagetool and both FFmpeg
+      # profiles (LGPL preview SDK + GPL export binary) are provisioned by
+      # package-linux-appimage-ubuntu.sh itself; the media cache above only
+      # short-circuits the FFmpeg source builds.
 
       - name: Save Qt
         if: startsWith(matrix.platform, 'linux') == false && steps.deps.outcome == 'success' && steps.qt-cache.outputs.cache-hit != 'true'
@@ -217,6 +219,15 @@ jobs:
         run: |
           chmod +x scripts/build/package-linux-appimage-ubuntu.sh
           bash scripts/build/package-linux-appimage-ubuntu.sh
+
+      # The Linux step provisions both the preview SDK and the export binary;
+      # cache them so subsequent commits reuse the build.
+      - name: Save Linux FFmpeg
+        if: startsWith(matrix.platform, 'linux') == true && steps.build-linux.outcome == 'success' && steps.media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: third_party/ffmpeg/linux
+          key: ${{ steps.media-cache.outputs.cache-primary-key }}
 
       - name: Flush compiler
         if: steps.build.outcome == 'success' || steps.build-linux.outcome == 'success'

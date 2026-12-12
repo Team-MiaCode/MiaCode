@@ -93,6 +93,25 @@ macOS 的 QtAVPlayer 预览解码还需要 FFmpeg dev SDK，位于仓库本地�
 生成（已存在且校验通过时直接复用）；打包仅复制其中必需的六个 dylib，
 不会查找或复制 Homebrew 依赖。也可用 `MIACODE_FFMPEG_DEV_DIR` 显式指定兼容 SDK。
 
+Linux:
+
+```bash
+bash scripts/build/package-linux-appimage-ubuntu.sh
+```
+
+该入口先按 `ffmpeg/linux-ffmpeg-config.sh` 的组件清单源码构建两套裁剪 FFmpeg：
+`ensure-linux-ffmpeg-dev.sh` 生成 LGPL 的预览解码 SDK
+（`third_party/ffmpeg/linux/dev/`），`ensure-linux-ffmpeg.sh` 生成 GPL 的导出
+`ffmpeg`（`third_party/ffmpeg/linux/ffmpeg`）。构建依赖 `nasm`、`pkg-config`、
+`libdav1d-dev`、`libva-dev`、`libx264-dev`、`libmp3lame-dev`、`libvorbis-dev`；
+已有产物且配置指纹一致时直接复用。缺少预览 SDK 时 CMake 回退到系统 FFmpeg
+（功能可用，但会带上发行版的完整编解码依赖链，包体大很多）。
+
+AppImage 的 squashfs 负载不压缩，由外层 `7z -mx=9` 统一做 LZMA2：appimagetool
+自带的 mksquashfs 不支持 xz，先 zstd 压缩再包 7z 无法二次压缩。打包结束前还会
+去掉 qrc 已内嵌的 `assets/fonts`、`assets/reference`，Qt 未使用的控件样式、
+翻译和 qmltypes，并用系统 `strip` 处理主程序。
+
 ## 开发者工具
 
 `MIACODE_BUILD_DEV_TOOLS=ON` 启用命令行诊断工具和 Spec。
@@ -113,8 +132,9 @@ Spec 按领域登记于 `cmake/devtools/specs/`。
 - `debug/Start_MiaCode_Debug.bat`：发布包内唯一 Windows 调试启动入口。
 - `debug/Start_MiaCode_Debug.command`：发布包根目录内的 macOS 调试启动入口；双击后以 `--debug` 启动 `MiaCode.app`，并将日志写入发布包根目录的 `logs/`。
 - `debug/Start_MiaCode_SoftwareVideoDecode.bat`、`debug/Start_MiaCode_QtPluginDiag.bat`：公开保留的支持诊断入口，不随 Windows 发布包分发。
-- `ffmpeg/ensure-windows-ffmpeg.ps1`、`ffmpeg/ensure-macos-ffmpeg.sh`、`ffmpeg/ensure-linux-ffmpeg.sh`：获取导出用独立 `ffmpeg`。
+- `ffmpeg/ensure-windows-ffmpeg.ps1`、`ffmpeg/ensure-macos-ffmpeg.sh`、`ffmpeg/ensure-linux-ffmpeg.sh`：获取或构建导出用独立 `ffmpeg`。
 - `ffmpeg/ensure-macos-ffmpeg-dev.sh`：构建 macOS QtAVPlayer 预览解码用的 FFmpeg 8.1.2 SDK。
+- `ffmpeg/ensure-linux-ffmpeg-dev.sh`：构建 Linux QtAVPlayer 预览解码用的 FFmpeg 7.1.1 LGPL SDK。
 - `ffmpeg/ensure-windows-ffmpeg-dev.ps1`：获取 Windows QtAVPlayer 预览解码开发 SDK。
 - `ffmpeg/trim/`：构建 Windows decode-only FFmpeg dev SDK 的裁剪工具链。
 - `assets/subset_hud_font.py`：HUD 字体子集生成，详见 `assets/README_font_subset.md`。

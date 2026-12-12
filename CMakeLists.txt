@@ -271,9 +271,10 @@ endif()
 # Decodes PV/BG video inside PreviewStageMediaHost; see
 # docs/ops/DEBUG_INDEX.md. QtAVPlayer is the
 # MIT-licensed source vendored under third_party/QtAVPlayer, compiled into
-# miacode_stage_media. Windows and macOS use the project-selected FFmpeg SDK through
-# MIACODE_FFMPEG_DEV_DIR. Linux resolves FFmpeg and VA-API from the host
-# toolchain through pkg-config.
+# miacode_stage_media. Every desktop platform uses a project-provisioned FFmpeg
+# SDK through MIACODE_FFMPEG_DEV_DIR. Linux still accepts the host pkg-config
+# FFmpeg when that SDK is absent, but a package built that way drags in the
+# distribution's codec stack (roughly 180 MB uncompressed).
 #
 # All desktop platforms use QtAVPlayer. Windows selects D3D11VA, macOS selects
 # VideoToolbox/Metal, and Linux selects VA-API through DRM/EGL.
@@ -289,10 +290,15 @@ endif()
     elseif (APPLE)
         set(MIACODE_FFMPEG_DEV_DIR_DEFAULT
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/macos/dev")
+    elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(MIACODE_FFMPEG_DEV_DIR_DEFAULT
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/linux/dev")
     endif()
-    if (WIN32 OR APPLE)
+    if (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(MIACODE_FFMPEG_DEV_DIR "${MIACODE_FFMPEG_DEV_DIR_DEFAULT}"
             CACHE PATH "FFmpeg shared dev SDK root (include/ + lib/) for the QtAVPlayer preview backend")
+    endif()
+    if (WIN32 OR APPLE)
         if (NOT EXISTS "${MIACODE_FFMPEG_DEV_DIR}/include" OR NOT EXISTS "${MIACODE_FFMPEG_DEV_DIR}/lib")
             if (APPLE)
                 set(MIACODE_FFMPEG_PROVISION_COMMAND
@@ -315,23 +321,33 @@ endif()
         # find_library() in QtAVPlayer.cmake resolves the FFmpeg import libs from
         # <prefix>/lib; prepending the dev root makes our SDK win over any system one.
         list(PREPEND CMAKE_PREFIX_PATH "${MIACODE_FFMPEG_DEV_DIR}")
+        set(MIACODE_FFMPEG_INCLUDE_DIRS "${MIACODE_FFMPEG_DEV_DIR}/include")
     else()
         find_package(PkgConfig REQUIRED)
-        pkg_check_modules(MIACODE_FFMPEG REQUIRED IMPORTED_TARGET
-            libavfilter libavcodec libavformat libavutil libswresample libswscale)
         pkg_check_modules(MIACODE_VAAPI REQUIRED IMPORTED_TARGET libva libva-drm libdrm)
-        find_library(AVFILTER_LIBRARY NAMES avfilter
-            HINTS ${MIACODE_FFMPEG_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED NO_CACHE)
-        find_library(AVCODEC_LIBRARY NAMES avcodec
-            HINTS ${MIACODE_FFMPEG_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED NO_CACHE)
-        find_library(AVFORMAT_LIBRARY NAMES avformat
-            HINTS ${MIACODE_FFMPEG_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED NO_CACHE)
-        find_library(AVUTIL_LIBRARY NAMES avutil
-            HINTS ${MIACODE_FFMPEG_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED NO_CACHE)
-        find_library(SWRESAMPLE_LIBRARY NAMES swresample
-            HINTS ${MIACODE_FFMPEG_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED NO_CACHE)
-        find_library(SWSCALE_LIBRARY NAMES swscale
-            HINTS ${MIACODE_FFMPEG_LIBRARY_DIRS} NO_DEFAULT_PATH REQUIRED NO_CACHE)
+        if (EXISTS "${MIACODE_FFMPEG_DEV_DIR}/include" AND EXISTS "${MIACODE_FFMPEG_DEV_DIR}/lib")
+            set(MIACODE_FFMPEG_FROM_DEV_DIR ON)
+            set(MIACODE_FFMPEG_INCLUDE_DIRS "${MIACODE_FFMPEG_DEV_DIR}/include")
+            # Same precedence rule as Windows/macOS: the project SDK must win
+            # over any distribution FFmpeg that find_library() could reach.
+            list(PREPEND CMAKE_PREFIX_PATH "${MIACODE_FFMPEG_DEV_DIR}")
+            set(_miacode_ffmpeg_library_hints "${MIACODE_FFMPEG_DEV_DIR}/lib")
+        else()
+            set(MIACODE_FFMPEG_FROM_DEV_DIR OFF)
+            message(WARNING
+                "Linux FFmpeg dev SDK not found at '${MIACODE_FFMPEG_DEV_DIR}'. "
+                "Falling back to the host FFmpeg; packages built this way are much larger. "
+                "Run 'bash scripts/ffmpeg/ensure-linux-ffmpeg-dev.sh' for the trimmed SDK.")
+            pkg_check_modules(MIACODE_FFMPEG REQUIRED IMPORTED_TARGET
+                libavfilter libavcodec libavformat libavutil libswresample libswscale)
+            set(MIACODE_FFMPEG_INCLUDE_DIRS ${MIACODE_FFMPEG_INCLUDE_DIRS})
+            set(_miacode_ffmpeg_library_hints ${MIACODE_FFMPEG_LIBRARY_DIRS})
+        endif()
+        foreach(_miacode_ffmpeg_library avfilter avcodec avformat avutil swresample swscale)
+            string(TOUPPER "${_miacode_ffmpeg_library}" _miacode_ffmpeg_variable)
+            find_library(${_miacode_ffmpeg_variable}_LIBRARY NAMES ${_miacode_ffmpeg_library}
+                HINTS ${_miacode_ffmpeg_library_hints} NO_DEFAULT_PATH REQUIRED NO_CACHE)
+        endforeach()
         set(QT_AVPLAYER_VA_DRM ON CACHE BOOL "" FORCE)
     endif()
 
@@ -1055,8 +1071,14 @@ elseif (APPLE)
         VERBATIM
     )
 elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_miacode_linux_build_rpath "$ORIGIN")
+    if (MIACODE_FFMPEG_FROM_DEV_DIR)
+        # linuxdeploy resolves dependencies with ldd before it assembles the
+        # AppImage, so the build tree must be able to find the project SDK.
+        list(APPEND _miacode_linux_build_rpath "${MIACODE_FFMPEG_DEV_DIR}/lib")
+    endif()
     set_target_properties(MiaCode PROPERTIES
-        BUILD_RPATH "$ORIGIN"
+        BUILD_RPATH "${_miacode_linux_build_rpath}"
         INSTALL_RPATH "$ORIGIN"
     )
     add_custom_command(TARGET MiaCode POST_BUILD
