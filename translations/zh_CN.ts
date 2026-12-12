@@ -4305,6 +4305,10 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Enter seconds, for example -0.25</source>
         <translation>请用秒数填写偏移，例如 -0.25</translation>
     </message>
+    <message id="visual.locked_beat">
+        <source>Read-only beat</source>
+        <translation>当前拍位只读</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

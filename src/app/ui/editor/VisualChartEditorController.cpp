@@ -204,7 +204,7 @@ QVariantList VisualChartEditorController::rows(int first, int count) const
     const int end = int(std::clamp<qint64>(qint64(first) + count, 0, slotCount()));
     for (int id = qMax(0, first); id < end; ++id) {
         result.append(QVariantMap{{"epoch", mapEpoch_}, {"slotId", id}, {"second", map_.beatSlots.at(id).second},
-                                  {"notes", notesForSlot(id)}});
+                                  {"editable", map_.beatSlots.at(id).editable}, {"notes", notesForSlot(id)}});
     }
     return result;
 }
@@ -217,7 +217,8 @@ QVariantList VisualChartEditorController::visibleRows(double start, double end) 
         const auto& slot = map_.beatSlots.at(i);
         if (slot.second > end) break;
         if (rowEndSeconds_.at(i) >= start)
-            result.append(QVariantMap{{"epoch", mapEpoch_}, {"slotId", i}, {"second", slot.second}, {"notes", notesForSlot(i)}});
+            result.append(QVariantMap{{"epoch", mapEpoch_}, {"slotId", i}, {"second", slot.second},
+                                      {"editable", slot.editable}, {"notes", notesForSlot(i)}});
     }
     return result;
 }
@@ -364,9 +365,40 @@ QVariantMap VisualChartEditorController::guideData(GridIndex index, int div) con
             {"division", div}, {"epoch", mapEpoch_}, {"level", level}, {"label", label}};
 }
 
+std::optional<simai::ChartSourceRange> VisualChartEditorController::readOnlyInterval(simai::ChartBeat beat) const
+{
+    if (!beat.d || !map_.endBeat.d) return {};
+    const auto& slotsInSource = map_.beatSlots;
+    if (!(beat < map_.endBeat)) {
+        if (map_.tailEditable) return {};
+        const int start = slotsInSource.isEmpty() ? 0 : slotsInSource.last().range.end + 1;
+        return simai::ChartSourceRange{start, int(map_.source.size())};
+    }
+    // A finer subdivision belongs to the interval after the preceding real comma.
+    const auto next = std::upper_bound(slotsInSource.cbegin(), slotsInSource.cend(), beat,
+        [](auto value, const auto& slot) { return value < slot.beat; });
+    if (next == slotsInSource.cbegin() || (next - 1)->editable) return {};
+    const auto& slot = *(next - 1);
+    auto range = slot.range;
+    if (slot.noteCount)
+        range.start = std::clamp(map_.notes.at(slot.firstNote).token.start, range.start, range.end);
+    return range;
+}
+
+bool VisualChartEditorController::reportBlockedPlacement(simai::ChartBeat beat)
+{
+    const auto range = readOnlyInterval(beat);
+    if (!range) return false;
+    emit placementBlocked(range->start, range->end);
+    return true;
+}
+
 QVariantMap VisualChartEditorController::guideAt(double second, int div) const
 {
-    return guideData(nearestGrid(second, div), div);
+    const auto index = nearestGrid(second, div);
+    auto guide = guideData(index, div);
+    if (index.section >= 0 && readOnlyInterval(beatOf(index, div))) guide.insert("editable", false);
+    return guide;
 }
 
 QVariantList VisualChartEditorController::gridLines(double start, double end, int div, double minSpacing) const
@@ -422,6 +454,7 @@ void VisualChartEditorController::beginGridPress(simai::ChartBeat beat, double s
     seekGrid(second);
     if (playbackReadOnly() || version != map_.version || version != liveVersion()) return;
     if (slot_ >= 0) { press(-1, key, sensor); return; }
+    if (reportBlockedPlacement(beat)) return;
     press_ = Press{version, -1, -1, key, beat, division_, sensor};
     selected_ = -1;
     emit selectionChanged();
@@ -668,6 +701,7 @@ void VisualChartEditorController::press(int id, int key, const QString& sensor)
     }
     selected_ = id;
     if (id >= 0 || slot.editable) press_ = Press{map_.version, slot_, id, key, slot.beat, division_, sensor};
+    else reportBlockedPlacement(slot.beat);
     emit selectionChanged();
 }
 
@@ -1050,7 +1084,7 @@ void VisualChartEditorController::beginTimelineSlide(const QVariantMap& target, 
     if (tool_ != "slide" || !enabled_ || playbackReadOnly() || !mapReady() || key < 1 || key > 8
         || map_.version != liveVersion()) return;
     const auto beat = placementBeat(target);
-    if (!beat.d) return;
+    if (!beat.d || reportBlockedPlacement(beat)) return;
     cancelGesture();
     pending_ = Press{map_.version, target.value("slotId", -1).toInt(), -1, key, beat, division_, {}};
     selected_ = -1;

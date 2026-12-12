@@ -469,12 +469,14 @@ Item {
     readonly property int hoverLane: pointer.containsMouse ? laneAt(pointer.mouseX) : 0
     readonly property var hoverMarker: pointer.containsMouse && pointer.mouseY >= header
         ? hitAt(pointer.mouseX, pointer.mouseY) || hoverTail || bodyAt(pointer.mouseX, pointer.mouseY) : null
-    readonly property var hoverGuide: {
+    readonly property var hoverPlacement: {
         if (pendingHold || controller?.timelineSlidePending || pastePending || boxTool
                 || controller?.playbackReadOnly || !visible || !hoverLane || pointer.pressed || holding
                 || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
     }
+    readonly property bool blockedTarget: hoverPlacement?.editable === false
+    readonly property var hoverGuide: blockedTarget ? null : hoverPlacement
     readonly property real placementSecond: hoverLane > 0 && hoverLane <= 8 && hoverGuide
         ? hoverGuide.second : NaN
     function slideHeadIcon(second) {
@@ -1186,6 +1188,7 @@ Item {
         id: pointer
         hoverEnabled: true
         cursorShape: mouseY < root.header || root.controller?.playbackReadOnly ? Qt.ArrowCursor
+            : root.blockedTarget ? Qt.ForbiddenCursor
             : root.pastePending || root.boxTool || boxing ? Qt.CrossCursor
             : root.hoverTail ? Qt.SizeVerCursor
             : root.hoverMarker ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
@@ -1699,6 +1702,7 @@ Item {
     }
     Connections {
         target: root.controller
+        function onPlacementBlocked() { pointer.cancelPointer() }
         function onPlaybackReadOnlyChanged() {
             if (root.controller.playbackReadOnly) {
                 root.closeTouches()

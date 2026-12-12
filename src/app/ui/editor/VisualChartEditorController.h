@@ -178,6 +178,7 @@ signals:
     void transactionRequested(const miacode::simai::ChartEditVersion& version,
                               const miacode::editor::SimaiTextEditTransaction& transaction);
     void historyRequested(bool redo);
+    void placementBlocked(int start, int end);
 private:
     struct GridIndex { int section = -1; qint64 tick = 0; };
     GridIndex adjacent(double second, int div, bool forward) const;
@@ -187,6 +188,8 @@ private:
     simai::ChartBeat beatOf(GridIndex index, int div) const;
     simai::ChartBeat currentBeat() const;
     simai::ChartBeat placementBeat(const QVariantMap& target) const;
+    std::optional<simai::ChartSourceRange> readOnlyInterval(simai::ChartBeat beat) const;
+    bool reportBlockedPlacement(simai::ChartBeat beat);
     std::pair<int, int> timelineSlideDuration(simai::ChartBeat end) const;
     void rebuildPastePreview(simai::ChartBeat beat);
     void cancelPaste();

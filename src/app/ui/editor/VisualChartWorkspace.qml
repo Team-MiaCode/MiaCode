@@ -98,6 +98,32 @@ FocusScope {
         const epoch = controller?.mapEpoch
         return selected && controller.mapReady ? controller.selectedSource() : null
     }
+    property var blockedSource: null
+    Connections {
+        target: root.controller
+        function onPlacementBlocked(start, end) {
+            root.blockedSource = {start, end, epoch: root.controller.mapEpoch}
+        }
+        function onMapChanged() { root.blockedSource = null }
+        function onToolChanged() { root.blockedSource = null }
+        function onPlayheadChanged() { root.blockedSource = null }
+        function onBoxSelectionModeChanged() { root.blockedSource = null }
+    }
+    onCanEditChanged: if (!canEdit) blockedSource = null
+    onSelectedChanged: if (selected) blockedSource = null
+    onHasBoxChanged: if (hasBox) blockedSource = null
+    onPastingChanged: if (pasting) blockedSource = null
+    onChoosingEndChanged: if (choosingEnd) blockedSource = null
+    function openBlockedSource() {
+        const span = blockedSource
+        blockedSource = null
+        if (!span) return
+        codeOpen = true
+        Qt.callLater(() => {
+            if (visible && codeOpen && controller?.mapEpoch === span.epoch)
+                sourceRequested(span.start, span.end)
+        })
+    }
     function openSource() {
         const source = selectedSource
         if (!source?.text) return
@@ -126,6 +152,7 @@ FocusScope {
     readonly property string statusName: {
         if (activeDragCount >= 0) return tr1("visual.selection_count", activeDragCount)
         if (pasting) return qsTrId("visual.paste_preview")
+        if (tracks.blockedTarget) return qsTrId("visual.locked_beat")
         if (Number.isFinite(tracks.placementSecond))
             return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
@@ -144,6 +171,7 @@ FocusScope {
     }
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
+        if (tracks.blockedTarget) return qsTrId("visual.show_source")
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
         if (activeDragCount >= 0) return qsTrId("visual.release_box")
         if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")
@@ -187,6 +215,7 @@ FocusScope {
         return tpl.includes("%1") ? tpl.arg(m).arg(b).arg(bpm) : `${m}:${b} · ${bpm} BPM`
     }
     onVisibleChanged: {
+        blockedSource = null
         codeOpen = false
         if (visible) tracks.forceActiveFocus()
         else if (shortcutSheet.item) shortcutSheet.item.close()
@@ -227,6 +256,7 @@ FocusScope {
                 || (event.key === Qt.Key_Slash && event.modifiers === Qt.ShiftModifier)) return "shortcuts"
         if (!canEdit) return ""
         if (event.key === Qt.Key_Escape) {
+            if (blockedSource) return "close_blocked"
             if (choosingEnd || pasting) return "cancel"
             if (hasBox || selected) return "deselect"
         }
@@ -275,6 +305,7 @@ FocusScope {
         if (e.isAutoRepeat && !repeatable) return
         if (action === "ignore" || tracks.boxGesture) return
         if (action === "shortcuts") showShortcuts()
+        else if (action === "close_blocked") blockedSource = null
         else if (action === "cancel") controller.cancelPlacement()
         else if (action === "deselect") clearSelection()
         else if (action === "confirm_paste") tracks.commitPaste()
@@ -953,7 +984,7 @@ FocusScope {
                     Rectangle {
                         id: placementNotice
                         objectName: "visualPlacementNotice"
-                        visible: root.pasting || root.choosingEnd
+                        visible: root.pasting || root.choosingEnd || !!root.blockedSource
                         Layout.fillWidth: true
                         Layout.leftMargin: root.panelInset
                         Layout.rightMargin: root.panelInset
@@ -961,7 +992,7 @@ FocusScope {
                         implicitHeight: noticeContent.implicitHeight + 12
                         color: root.selectionFill
                         radius: Theme.controlRadius
-                        border.color: root.selectionInk
+                        border.color: root.blockedSource ? root.panelColors.syntax.warning : root.selectionInk
 
                         ColumnLayout {
                             id: noticeContent
@@ -972,17 +1003,28 @@ FocusScope {
                             RowLayout {
                                 Layout.fillWidth: true
                                 PanelCaption {
-                                    text: root.pasting ? qsTrId("visual.paste_preview") + "  ×" + (tracks.pasteInfo.count ?? 0)
+                                    text: root.blockedSource ? qsTrId("visual.locked_beat")
+                                        : root.pasting ? qsTrId("visual.paste_preview") + "  ×" + (tracks.pasteInfo.count ?? 0)
                                         : root.tr1("visual.select_endpoint", root.controller?.placementStartKey ?? 0)
+                                }
+                                CompactButton {
+                                    objectName: "visualRevealBlocked"
+                                    visible: !!root.blockedSource
+                                    text: "</> simai"
+                                    tooltip: qsTrId("visual.show_source")
+                                    Accessible.name: tooltip
+                                    onClicked: root.openBlockedSource()
                                 }
                                 CompactButton {
                                     objectName: "visualCancelPlacement"
                                     Layout.preferredWidth: implicitWidth + 2
                                     Layout.maximumWidth: 92
-                                    text: qsTrId("action.cancel")
-                                    tooltip: text + " (Esc)"
+                                    text: root.blockedSource ? "×" : qsTrId("action.cancel")
+                                    Accessible.name: root.blockedSource ? qsTrId("action.close") : text
+                                    tooltip: Accessible.name + " (Esc)"
                                     onClicked: {
-                                        root.controller.cancelPlacement()
+                                        if (root.blockedSource) root.blockedSource = null
+                                        else root.controller.cancelPlacement()
                                         tracks.forceActiveFocus()
                                     }
                                 }
@@ -996,6 +1038,7 @@ FocusScope {
                             }
                             HintText {
                                 color: root.panelColors.text.active
+                                visible: !root.blockedSource
                                 text: root.pasting ? qsTrId("visual.paste_hint")
                                     : root.controller?.tool === "hold" ? qsTrId("visual.finish_hold") : qsTrId("visual.finish_slide")
                             }

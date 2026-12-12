@@ -2428,6 +2428,63 @@ private slots:
         QCOMPARE(controller.tempos().last().toMap().value("bpm").toDouble(), 180.0);
     }
 
+    void readOnlyBeatLeadsToSource_data()
+    {
+        QTest::addColumn<QString>("chart");
+        QTest::addColumn<double>("second");
+        QTest::addColumn<QString>("tool");
+        QTest::newRow("bad hold") << QString("(120){4}3h[,E") << 1.25 << QString("tap");
+        QTest::newRow("finer grid") << QString("(120){4}3h[,E") << 1.5 << QString("hold");
+        QTest::newRow("slide head") << QString("(120){4}3h[,E") << 1.25 << QString("slide");
+        QTest::newRow("trailing note") << QString("(120){4}1,3") << 1.75 << QString("tap");
+    }
+
+    void readOnlyBeatLeadsToSource()
+    {
+        QFETCH(QString, chart);
+        QFETCH(double, second);
+        QFETCH(QString, tool);
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 660}, {"subdivision", 8}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 660);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* reveal = findItem(area.get(), "visualRevealBlocked");
+        QVERIFY(tracks && reveal && !reveal->isVisible());
+        QSignalSpy requests(area.get(), SIGNAL(sourceRequested(int,int)));
+        const auto revision = document.documentRevision();
+        controller.setTool(tool);
+        controller.seekGrid(second);
+        const auto target = tracks->mapToScene({qreal(laneX(tracks, 6)), tracks->property("lockY").toReal()}).toPoint();
+        QTest::mouseMove(window.get(), target);
+        QVERIFY(tracks->property("blockedTarget").toBool());
+        QVERIFY(!findItem(tracks, "visualHoverGhost")->isVisible());
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, target);
+        QVERIFY(reveal->isVisible());
+        QVERIFY(!tracks->property("holding").toBool());
+        QVERIFY(!controller.timelineSlidePending());
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QVERIFY(!reveal->isVisible());
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, target);
+        QTRY_VERIFY(reveal->isVisible() && reveal->width() > 0);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, reveal->mapToScene(reveal->boundingRect().center()).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(requests.size(), 1, 1500);
+        QVERIFY(area->property("codeOpen").toBool());
+        const int start = requests.first().at(0).toInt();
+        const int end = requests.first().at(1).toInt();
+        QVERIFY(start >= 0 && start < end && end <= chart.size());
+        QVERIFY(chart.mid(start, end - start).contains('3'));
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void selectFirstNoteAtNewBeat_data()
     {
         QTest::addColumn<QString>("tool");
