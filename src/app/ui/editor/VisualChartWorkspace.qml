@@ -1679,7 +1679,8 @@ FocusScope {
 
                                 HintText {
                                     objectName: "visualToolHint"
-                                    visible: !root.choosingEnd && root.canEdit && (!root.selected || !root.selected.editable)
+                                    visible: !root.choosingEnd && !root.blockedSource && root.canEdit
+                                        && (!root.selected || !root.selected.editable)
                                     text: root.activeDragCount >= 0 ? qsTrId("visual.release_box")
                                         : root.selected ? qsTrId("visual.readonly_hint")
                                         : root.touchTool ? qsTrId("visual.touch_hint")

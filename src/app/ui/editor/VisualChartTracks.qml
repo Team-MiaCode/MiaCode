@@ -306,7 +306,7 @@ Item {
             const touches = []
             for (const note of row.notes) {
                 if (note.touchPad) touches.push(note)
-                else result.push(marker(row, note, laneX(note.key), headSize))
+                else if (note.key >= 1 && note.key <= 8) result.push(marker(row, note, laneX(note.key), headSize))
             }
             if (touches.length > 2) {
                 const longest = touches.reduce((a, b) => b.kind === "touch_hold"
@@ -625,6 +625,14 @@ Item {
         ctx.clip()
         drawWaveform(ctx)
         paintGuides(ctx)
+        for (const row of rows) {
+            if (row.editable !== false) continue
+            const y = drawing.align(yAt(row.second))
+            ctx.fillStyle = "#2bffbf66"
+            ctx.fillRect(gutter, y - 4, width - gutter, 9)
+            ctx.fillStyle = "#ffd58e"
+            ctx.fillRect(gutter, y - 4, 3, 9)
+        }
         drawSlideWaits(ctx, heads, muted, tracedHead)
         drawSlideWaits(ctx, pasteMarkers, accent)
         if (slideDraft) drawSlideWaits(ctx, [slideDraft], accent)
@@ -976,6 +984,25 @@ Item {
                 color: highlighted && !ring ? root.accent : "transparent"
                 border.color: root.ink
                 border.width: highlighted ? 1 : 0
+            }
+        }
+        Rectangle {
+            objectName: "visualBlockedCell"
+            visible: root.blockedTarget
+            x: root.laneX(root.hoverLane) - width / 2
+            y: visible ? root.yAt(root.hoverPlacement.second) - root.header - height / 2 : 0
+            width: Math.max(12, Math.min(22, root.laneWidth - 1))
+            height: width
+            radius: 4
+            color: "#362917"
+            border.color: "#ffcf80"
+            ControlsImpl.IconImage {
+                anchors.centerIn: parent
+                width: parent.width - 3
+                height: width
+                color: parent.border.color
+                source: Theme.iconUrl("lock.svg")
+                sourceSize: Theme.iconSourceSize(width, height)
             }
         }
         // Short notches above the skins keep the exact snap visible, even if

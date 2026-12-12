@@ -2462,12 +2462,35 @@ private slots:
         const auto revision = document.documentRevision();
         controller.setTool(tool);
         controller.seekGrid(second);
+        QVERIFY(controller.playheadBlocked());
+        if (chart.startsWith("(120){4}3h[") && second == 1.25) {
+            auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 320}, {"height", 320},
+                {"iconSkinRevision", "sd"}});
+            QVERIFY(disc);
+            disc->setParentItem(area->property("previewHost").value<QQuickItem*>());
+            auto pos = controller.targetCenter(controller.playfield({320, 320}, 1), 6, {});
+            QTest::mouseMove(window.get(), disc->mapToScene(pos).toPoint());
+            QTRY_VERIFY(disc->property("lockedPlacement").toBool());
+            QVERIFY(disc->property("hoverIcon").toString().isEmpty());
+            QVERIFY(!findItem(disc.get(), "visualDiscBadge_0"));
+            QVERIFY(!findItem(tracks, "visualNote_0"));
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, disc->mapToScene(pos).toPoint());
+            QTRY_VERIFY(reveal->isVisible());
+            controller.seekGrid(2.0);
+            QVERIFY(!controller.playheadBlocked());
+            QVERIFY(!reveal->isVisible());
+            controller.seekGrid(second);
+        }
         const auto target = tracks->mapToScene({qreal(laneX(tracks, 6)), tracks->property("lockY").toReal()}).toPoint();
         QTest::mouseMove(window.get(), target);
         QVERIFY(tracks->property("blockedTarget").toBool());
+        auto* lock = findItem(tracks, "visualBlockedCell");
+        QVERIFY(lock && lock->isVisible());
+        QVERIFY(lock->boundingRect().contains(lock->mapFromScene(target)));
         QVERIFY(!findItem(tracks, "visualHoverGhost")->isVisible());
         QTest::mouseClick(window.get(), Qt::LeftButton, {}, target);
         QVERIFY(reveal->isVisible());
+        QVERIFY(!findItem(area.get(), "visualToolHint")->isVisible());
         QVERIFY(!tracks->property("holding").toBool());
         QVERIFY(!controller.timelineSlidePending());
         QTest::keyClick(window.get(), Qt::Key_Escape);

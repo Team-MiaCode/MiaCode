@@ -28,6 +28,8 @@ Item {
     readonly property bool boxTool: controller?.boxSelectionMode ?? false
     readonly property bool pasting: controller?.pastePending ?? false
     readonly property bool pointing: visible && pointer.enabled && pointer.containsMouse && !pasting && !pointer.boxing
+    readonly property bool lockedPlacement: pointing && !boxTool && !controller?.placementStartKey
+        && !!controller?.playheadBlocked
     readonly property int hoverKey: !touchTool && pointing
         ? controller.ringKey(field, Qt.point(pointer.mouseX, pointer.mouseY)) : 0
 
@@ -74,7 +76,7 @@ Item {
     }
 
     readonly property bool touchTool: controller?.tool.startsWith("touch") ?? false
-    readonly property string hoverPad: touchTool && pointing && !boxTool
+    readonly property string hoverPad: touchTool && pointing && !boxTool && !lockedPlacement
         ? controller.sensorAt(field, Qt.point(pointer.mouseX, pointer.mouseY)) : ""
     function occupiedPad(pad) {
         return slotNotes.some(n => {
@@ -424,7 +426,8 @@ Item {
 
     // Each musical head gets one target. Unrelated stacked notes keep
     // separate targets, and the branches of one Slide share a position.
-    readonly property var heads: slotNotes.filter(n => n.branchCount <= 1 || n.groupFirst === n.noteId)
+    readonly property var heads: slotNotes.filter(n => (n.touchPad || (n.key >= 1 && n.key <= 8))
+        && (n.branchCount <= 1 || n.groupFirst === n.noteId))
     function noteCenter(n) {
         if (!n) return Qt.point(0, 0)
         const p = center(n.key, n.touchPad)
@@ -458,7 +461,7 @@ Item {
 
     // Match the timeline's ghost to the active skin and default modifiers.
     readonly property string hoverIcon: {
-        if (!hoverKey || iconSkinRevision === null || !controller?.mapReady || boxTool
+        if (!hoverKey || iconSkinRevision === null || !controller?.mapReady || boxTool || lockedPlacement
                 || pointer.pressed || controller.placementStartKey > 0 || controller.dragKey > 0) return ""
         if (slotNotes.some(n => !n.touchPad && n.key === hoverKey)) return ""
         if (selectedSlide && slidePreview.hitSegment(Qt.point(pointer.mouseX, pointer.mouseY))) return ""
@@ -483,7 +486,8 @@ Item {
                 && !(root.selectedSlide && !slidePreview.drawing && n.groupFirst === root.selectedSlide.groupFirst))
             x: at.x - width / 2
             y: at.y - height / 2
-            readonly property bool targeted: root.hoverKey === keyNumber || root.previewEndKey === keyNumber
+            readonly property bool targeted: (!root.lockedPlacement && root.hoverKey === keyNumber)
+                || root.previewEndKey === keyNumber
             width: root.badgeSize * (targeted ? 1.04 : 0.81)
             height: width
             radius: width / 2
@@ -700,6 +704,9 @@ Item {
             : (headAnchor.visible && headAnchor.draggable && headAnchor.hovered)
                      || (tailAnchor.visible && tailAnchor.draggable && tailAnchor.hovered)
             ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+            : root.lockedPlacement && !markerAt(Qt.point(mouseX, mouseY))
+                && (root.hoverKey || (root.touchTool && root.controller.sensorAt(root.field, Qt.point(mouseX, mouseY))))
+            ? Qt.ForbiddenCursor
             : root.hoverKey || root.hoverPad ? Qt.CrossCursor : Qt.ArrowCursor
         property point down
         property point end

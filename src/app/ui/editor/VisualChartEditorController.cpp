@@ -50,6 +50,9 @@ VisualChartEditorController::VisualChartEditorController(ChartWorkspace& workspa
 {
     if (auto* clipboard = QGuiApplication::clipboard())
         connect(clipboard, &QClipboard::dataChanged, this, &VisualChartEditorController::clipboardChanged);
+    for (const auto signal : {&VisualChartEditorController::mapChanged, &VisualChartEditorController::playheadChanged,
+                              &VisualChartEditorController::divisionChanged, &VisualChartEditorController::slotChanged})
+        connect(this, signal, this, &VisualChartEditorController::placementAvailabilityChanged);
     connect(&workspace_, &ChartWorkspace::changed, this, &VisualChartEditorController::refreshSnapshot);
     connect(&workspace_, &ChartWorkspace::playbackReadOnlyChanged, this, [this] {
         if (playbackReadOnly()) {

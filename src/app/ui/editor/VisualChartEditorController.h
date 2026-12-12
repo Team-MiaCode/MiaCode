@@ -19,6 +19,7 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool playbackReadOnly READ playbackReadOnly NOTIFY playbackReadOnlyChanged)
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(bool mapReady READ mapReady NOTIFY mapChanged)
+    Q_PROPERTY(bool playheadBlocked READ playheadBlocked NOTIFY placementAvailabilityChanged)
     Q_PROPERTY(int mapEpoch READ mapEpoch NOTIFY mapChanged)
     Q_PROPERTY(double initialBpm READ initialBpm NOTIFY mapChanged)
     Q_PROPERTY(double firstSeconds READ firstSeconds NOTIFY mapChanged)
@@ -58,6 +59,7 @@ public:
     void setPlayhead(double second);
     double playheadSecond() const { return playhead_; }
     bool mapReady() const { return !map_.sections.isEmpty(); }
+    bool playheadBlocked() const { return mapReady() && readOnlyInterval(currentBeat()).has_value(); }
     int mapEpoch() const { return mapEpoch_; }
     int division() const { return division_; }
     void setDivision(int value);
@@ -179,6 +181,7 @@ signals:
                               const miacode::editor::SimaiTextEditTransaction& transaction);
     void historyRequested(bool redo);
     void placementBlocked(int start, int end);
+    void placementAvailabilityChanged();
 private:
     struct GridIndex { int section = -1; qint64 tick = 0; };
     GridIndex adjacent(double second, int div, bool forward) const;
