@@ -1944,6 +1944,70 @@ private slots:
         }
     }
 
+    void touchPadIdsStayReadable_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::newRow("compact") << 225;
+        QTest::newRow("normal") << 384;
+        QTest::newRow("wide") << 674;
+    }
+
+    void touchPadIdsStayReadable()
+    {
+        QFETCH(int, width);
+        const QString chart = "(120){4}D2/E6,B4h[4:1],,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 160},
+            {"width", width}, {"height", 420}, {"ink", "white"}, {"muted", "gray"}, {"lineColor", "gray"},
+            {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(width, 420);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto revision = document.documentRevision();
+        const auto left = tracks->property("touchLeft").toDouble();
+        const QStringList names{"D2", "E6", "B4"};
+        QList<QRectF> heads;
+        for (int i = 0; i < names.size(); ++i) {
+            auto* pad = findItem(tracks.get(), "visualPad_" + QString::number(i));
+            QVERIFY(pad && pad->isVisible());
+            auto* text = findItem(pad, "visualPadCode");
+            QVERIFY(text && text->isVisible() && text->property("text").toString() == names[i]);
+            QTRY_VERIFY(text->width() > 0 && !text->property("truncated").toBool());
+            const auto box = pad->mapRectToScene(pad->boundingRect());
+            QVERIFY(box.left() >= left && box.right() <= width);
+            for (const auto& other : heads) QVERIFY(!other.intersects(box));
+            heads.append(box);
+        }
+        for (int i = 0; i < heads.size(); ++i) {
+            const auto& box = heads[i];
+            for (const auto x : {box.left() + 1.5, box.right() - 1.5}) {
+                QTest::mouseClick(window.get(), Qt::LeftButton, {}, QPointF(x, box.center().y()).toPoint());
+                QCOMPARE(controller.selectedNote(), i);
+            }
+        }
+        controller.setPlayhead(1.25);
+        controller.selectAllNotes();
+        controller.copyBox(false);
+        controller.pasteBox();
+        QTRY_VERIFY(controller.pastePending());
+        for (int i = 0; i < names.size(); ++i) {
+            auto* pad = findItem(tracks.get(), "visualPastePad_" + QString::number(i));
+            QVERIFY(pad && pad->isVisible());
+            auto* text = findItem(pad, "visualPadCode");
+            QVERIFY(text && text->property("text").toString() == names[i]);
+            QCOMPARE(pad->width(), heads[i].width());
+        }
+        controller.cancelPlacement();
+        QVERIFY(!controller.pastePending());
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void groupedTouchTargets()
     {
         const QString chart = "(120){4}B1h[4:1]/C/B4f/D5hf[8:1]/E2,,A1/B2h[4:1],";

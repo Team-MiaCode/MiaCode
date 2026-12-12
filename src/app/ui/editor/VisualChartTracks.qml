@@ -159,24 +159,43 @@ Item {
     // the adjacent lane. Full-size tracks retain the original proportions.
     readonly property real headSize: Math.min(0.76 * laneWidth, Math.max(14, laneWidth * 0.54))
     function sprite(icon) { return "image://noteicon/" + icon + "?skin=" + iconSkinRevision }
-    component TouchCount: Rectangle {
+    // Give the pad ID an opaque surface. Adjacent touches keep separate
+    // labels; a single touch also has room for its skin next to the text.
+    component PadLabel: Rectangle {
+        id: pad
         required property var marker
         property bool ghost: false
-        visible: !!marker.members
-        objectName: !visible ? "" : ghost ? "visualPasteTouchCount_" + marker.note.noteId
-            : "visualTouchCount_" + marker.row.slotId
-        x: Math.min(parent.width - 3, root.width - parent.x - width - 1)
-        width: countLabel.implicitWidth + 5
-        height: countLabel.implicitHeight + 1
-        radius: 3
-        color: "#264f58"
+        objectName: marker.members ? (ghost ? "visualPasteTouchCount_" + marker.note.noteId
+            : "visualTouchCount_" + marker.row.slotId) : (ghost ? "visualPastePad_" : "visualPad_") + marker.note.noteId
+        readonly property bool each: !marker.members && marker.note.icon.includes("_each")
+        radius: 4
+        color: each ? "#342c19" : "#102a32"
+        border.color: each ? "#e5c775" : "#71d0e9"
+        opacity: ghost || marker.note.editable ? 1 : 0.68
         Text {
-            id: countLabel
-            anchors.centerIn: parent
-            text: "×" + (parent.marker.members?.length ?? 0)
-            font.pixelSize: 10
-            font.bold: true
-            color: "#ffffff"
+            objectName: "visualPadCode"
+            anchors.verticalCenter: parent.verticalCenter
+            x: glyph.visible ? glyph.x + glyph.width + 1 : 1
+            width: Math.max(1, pad.width - x - 1)
+            horizontalAlignment: Text.AlignHCenter
+            text: pad.marker.members ? "×" + pad.marker.members.length : (pad.marker.note.sensorId || "?")
+            color: pad.each ? "#fff0c8" : "#e3faff"
+            font.family: root.fontFamily
+            font.pixelSize: Math.min(12, Math.floor(pad.height * 0.65))
+            font.weight: Font.DemiBold
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 8
+        }
+        Image {
+            id: glyph
+            visible: pad.width >= 38
+            x: 3
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(16, pad.height - 5)
+            height: width
+            source: visible ? root.sprite(pad.marker.note.icon) : ""
+            fillMode: Image.PreserveAspectFit
+            mipmap: true
         }
     }
     component HoldStrip: Item {
@@ -324,11 +343,17 @@ Item {
             if (touches.length > 2) {
                 const longest = touches.reduce((a, b) => b.kind === "touch_hold"
                     && (a.kind !== "touch_hold" || b.endSecond - b.second > a.endSecond - a.second) ? b : a)
-                result.push(marker(row, longest, laneX(9), Math.max(20, headSize), touches))
+                const group = marker(row, longest, laneX(9), Math.max(20, Math.min(headSize, 22)), touches)
+                group.padWidth = 41
+                result.push(group)
             } else {
                 const cell = touchWidth / Math.max(1, touches.length)
-                const size = Math.max(18, Math.min(headSize, cell - 4))
-                touches.forEach((n, i) => result.push(marker(row, n, touchLeft + (i + 0.5) * cell, size)))
+                const size = Math.max(18, Math.min(headSize, cell - 4, 22))
+                touches.forEach((n, i) => {
+                    const m = marker(row, n, touchLeft + (i + 0.5) * cell, size)
+                    m.padWidth = Math.floor(Math.min(cell - 3, cell >= 41 ? 41 : 25))
+                    result.push(m)
+                })
             }
         }
         return result
@@ -381,7 +406,7 @@ Item {
             const dy = Math.abs(yAt(m.note.second) - y)
             const halfWidth = m.members ? touchWidth / 2 : m.size / 2
             const dx = Math.abs(m.x - x)
-            if (dx > halfWidth + hitSlop || dy > m.size / 2 + hitSlop) continue
+            if (dx > Math.max(halfWidth + hitSlop, (m.padWidth ?? 0) / 2) || dy > m.size / 2 + hitSlop) continue
             if (dy > 3 && snap < 0) snap = snapDistance(y)
             if (snap >= 0 && dy > snap) continue
             const distance = Math.hypot(dx, dy)
@@ -981,21 +1006,26 @@ Item {
                     && !root.controller?.timelineSlidePending && notes.some(n => n.noteId === root.hoverNoteId)
                 x: root.displayedX(modelData) - width / 2
                 y: root.yAt(note.second) - root.header - height / 2
-                width: modelData.size
-                height: width
+                width: modelData.padWidth ?? modelData.size
+                height: modelData.size
                 Image {
                     objectName: "visualNote_" + head.note.noteId
                     anchors.fill: parent
                     visible: head.note.kind !== "hold"
-                    source: visible && head.note.icon ? head.sprite : ""
+                    source: visible && !head.modelData.padWidth && head.note.icon ? head.sprite : ""
                     fillMode: Image.PreserveAspectFit
                     opacity: head.note.editable ? 1 : 0.62
                     mipmap: true
                 }
+                Loader {
+                    anchors.fill: parent
+                    active: !!head.modelData.padWidth
+                    sourceComponent: PadLabel { marker: head.modelData }
+                }
                 Text {
                     anchors.centerIn: parent
-                    visible: !head.modelData.members && (!!head.note.touchPad || !head.note.icon)
-                    text: head.note.sensorId || "?"
+                    visible: !head.modelData.members && !head.note.touchPad && !head.note.icon
+                    text: "?"
                     font.pixelSize: Math.max(8, Math.min(12, head.width * 0.6))
                     font.bold: true
                     style: Text.Outline
@@ -1003,19 +1033,19 @@ Item {
                     color: root.muted
                 }
                 Rectangle {
-                    x: -3
-                    y: -3
-                    width: parent.width + 6
-                    height: parent.height + 6
+                    readonly property int outset: head.modelData.padWidth ? 1 : 3
+                    x: -outset
+                    y: -outset
+                    width: parent.width + 2 * outset
+                    height: parent.height + 2 * outset
                     objectName: "visualHeadFocus_" + head.note.noteId
                     readonly property bool boxed: root.highlightedIds.size > 0 && head.notes.some(n => root.highlightedIds.has(n.noteId))
                     visible: head.selected || boxed || head.hovered
                     color: head.selected || boxed ? "#2271e1cf" : "transparent"
                     border.color: boxed ? "#71e1cf" : head.selected ? "#8fdcff" : "#f4fcff"
                     border.width: head.selected || boxed ? 2 : 1
-                    radius: width / 2
+                    radius: head.modelData.padWidth ? 5 : width / 2
                 }
-                TouchCount { marker: head.modelData }
                 Image {
                     visible: head.note.kind !== "hold" && head.selected && root.controller.dragKey > 0
                         && !root.endpointPreview && !root.invalidHeadDrop && !root.controller.slideStrokeStart
@@ -1184,23 +1214,17 @@ Item {
                         objectName: "visualPasteGhost_" + pastedNote.note.noteId
                         visible: pastedNote.note.kind !== "hold"
                             && (!pastedNote.modelData.slide || pastedNote.note.noteId === pastedNote.note.groupFirst)
-                        width: pastedNote.modelData.size
-                        height: width
+                        width: pastedNote.modelData.padWidth ?? pastedNote.modelData.size
+                        height: pastedNote.modelData.size
                         x: pastedNote.modelData.x - width / 2
                         y: pastedNote.head - height / 2
-                        TouchCount { marker: pastedNote.modelData; ghost: true }
-                        source: visible ? root.sprite(pastedNote.note.icon) : ""
+                        source: visible && !pastedNote.modelData.padWidth ? root.sprite(pastedNote.note.icon) : ""
                         fillMode: Image.PreserveAspectFit
                         mipmap: true
-                        Text {
-                            anchors.centerIn: parent
-                            visible: !pastedNote.modelData.members && !!pastedNote.note.touchPad
-                            text: pastedNote.note.sensorId
-                            font.pixelSize: Math.max(8, Math.min(12, parent.width * 0.6))
-                            font.bold: true
-                            style: Text.Outline
-                            styleColor: "#17202a"
-                            color: root.ink
+                        Loader {
+                            anchors.fill: parent
+                            active: !!pastedNote.modelData.padWidth
+                            sourceComponent: PadLabel { marker: pastedNote.modelData; ghost: true }
                         }
                     }
                 }
