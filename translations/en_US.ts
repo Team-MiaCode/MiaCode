@@ -4253,6 +4253,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move the playhead to the selected note at %1</source>
         <translation>Move the playhead to the selected note at %1</translation>
     </message>
+    <message id="visual.branches_before">
+        <source>Show previous branches</source>
+        <translation>Show previous branches</translation>
+    </message>
+    <message id="visual.branches_after">
+        <source>Show more branches</source>
+        <translation>Show more branches</translation>
+    </message>
+    <message id="visual.reveal_branch">
+        <source>Show current branch</source>
+        <translation>Show current branch</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

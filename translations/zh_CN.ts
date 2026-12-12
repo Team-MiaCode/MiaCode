@@ -4253,6 +4253,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move the playhead to the selected note at %1</source>
         <translation>将红线移到选中音符（%1）</translation>
     </message>
+    <message id="visual.branches_before">
+        <source>Show previous branches</source>
+        <translation>查看前面的分支</translation>
+    </message>
+    <message id="visual.branches_after">
+        <source>Show more branches</source>
+        <translation>查看后面的分支</translation>
+    </message>
+    <message id="visual.reveal_branch">
+        <source>Show current branch</source>
+        <translation>回到当前分支</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

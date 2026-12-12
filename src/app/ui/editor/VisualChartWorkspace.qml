@@ -1155,7 +1155,8 @@ FocusScope {
                                         objectName: "visualPropertyHeading"
                                         text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                             : root.selected && !root.selected.editable ? qsTrId("editor.visual_chart.readonly")
-                                            : root.slideProperties && root.selected ? qsTrId("visual.slide_properties")
+                                            : root.slideProperties && root.selected ? (branchCounter.visible && toolsPane.width < 304
+                                                ? "Slide" : qsTrId("visual.slide_properties"))
                                             : root.selected ? root.tr1("visual.selected", root.noteName(root.selected.kind))
                                                 + " · " + (root.selected.sensorId || root.selected.key)
                                             : qsTrId("visual.defaults")
@@ -1163,6 +1164,27 @@ FocusScope {
                                         minimumPixelSize: 10
                                         elide: Text.ElideRight
                                         wrapMode: Text.NoWrap
+                                    }
+                                    PathButton {
+                                        id: branchCounter
+                                        objectName: "visualRevealBranch"
+                                        visible: (root.selected?.branchCount ?? 0) > 2 && branches.overflow && root.canEdit
+                                        selected: !branchList.currentInView
+                                        leftPadding: 5
+                                        rightPadding: 5
+                                        font.family: Theme.codeFont.family
+                                        font.pixelSize: Theme.compactFontSize
+                                        implicitWidth: Math.ceil(counterMetrics.advanceWidth) + leftPadding + rightPadding
+                                        TextMetrics {
+                                            id: counterMetrics
+                                            font: branchCounter.font
+                                            readonly property string digits: String(Math.max(99, branchList.count))
+                                            text: digits + "/" + digits
+                                        }
+                                        text: (branchList.currentIndex + 1) + "/" + branchList.count
+                                        tooltip: qsTrId("visual.reveal_branch") + " · " + text
+                                        Accessible.name: tooltip
+                                        onClicked: branchList.revealCurrent()
                                     }
                                     PathButton {
                                         objectName: "visualAddBranch"
@@ -1235,9 +1257,31 @@ FocusScope {
                                     spacing: 4
 
                                     RowLayout {
+                                        id: branches
                                         visible: (root.selected?.branchCount ?? 0) > 1
                                         Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
                                         spacing: 3
+                                        readonly property real chipWidth: Math.ceil(branchMetrics.advanceWidth) + 15
+                                        readonly property bool overflow: branchList.count > 2
+                                            && (chipWidth + spacing) * branchList.count > width - (removeBranch.visible ? 25 : 0)
+                                        TextMetrics {
+                                            id: branchMetrics
+                                            font.family: Theme.uiFont
+                                            font.pixelSize: Theme.secondaryFontSize
+                                            text: root.tr1("visual.branch", Math.max(1, branchList.count)) + " → 8"
+                                        }
+                                        IconButton {
+                                            objectName: "visualPreviousBranches"
+                                            visible: branches.overflow
+                                            enabled: !branchList.atXBeginning
+                                            Layout.preferredWidth: 23
+                                            Layout.preferredHeight: 25
+                                            compact: true
+                                            iconSource: Theme.iconUrl("chevron-left.svg")
+                                            tooltip: qsTrId("visual.branches_before")
+                                            onClicked: branchList.shiftView(-branchList.pageSize)
+                                        }
                                         ListView {
                                             id: branchList
                                             objectName: "visualBranchPicker"
@@ -1249,21 +1293,74 @@ FocusScope {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
                                             Layout.preferredHeight: 26
+                                            Layout.preferredWidth: 1
                                             model: root.selected?.branchCount ?? 0
+                                            snapMode: ListView.SnapToItem
+                                            readonly property int pageSize: !branches.overflow ? Math.max(1, count)
+                                                : Math.max(2, Math.floor((width + spacing) / (branches.chipWidth + spacing)))
+                                            readonly property real cellWidth: {
+                                                const fitted = Math.max(1, (width - (pageSize - 1) * spacing) / pageSize)
+                                                return branches.overflow ? fitted : Math.min(fitted, branches.chipWidth)
+                                            }
+                                            readonly property bool currentInView: !!currentItem
+                                                && currentItem.x >= contentX - 0.5
+                                                && currentItem.x + currentItem.width <= contentX + width + 0.5
+                                            function shiftView(steps) {
+                                                if (!branches.overflow || !count) return
+                                                cancelFlick()
+                                                const first = Math.round((contentX - originX) / (cellWidth + spacing))
+                                                const target = Math.max(0, Math.min(count - pageSize, first + steps))
+                                                positionViewAtIndex(target, ListView.Beginning)
+                                            }
+                                            // A mouse wheel scrolls one branch per notch. Native horizontal
+                                            // gestures still go to ListView and finish on a whole chip.
+                                            WheelHandler {
+                                                enabled: branches.overflow
+                                                target: null
+                                                acceptedDevices: PointerDevice.Mouse
+                                                orientation: Qt.Vertical
+                                                property real remainder: 0
+                                                onActiveChanged: if (!active) remainder = 0
+                                                onWheel: event => {
+                                                    const delta = event.angleDelta.y
+                                                    if (!delta || event.pixelDelta.x || event.angleDelta.x) {
+                                                        event.accepted = false
+                                                        return
+                                                    }
+                                                    remainder += delta
+                                                    const steps = Math.trunc(remainder / 120)
+                                                    if (steps) {
+                                                        remainder -= steps * 120
+                                                        branchList.shiftView(-steps)
+                                                    }
+                                                    event.accepted = true
+                                                }
+                                            }
+                                            onWidthChanged: Qt.callLater(revealCurrent)
                                             currentIndex: root.selected ? root.selected.noteId - root.selected.groupFirst : -1
                                             onCountChanged: Qt.callLater(revealCurrent)
                                             onCurrentIndexChanged: Qt.callLater(revealCurrent)
                                             function revealCurrent() {
-                                                if (currentIndex >= 0 && currentIndex < count) positionViewAtIndex(currentIndex, ListView.Contain)
+                                                if (currentIndex >= 0 && currentIndex < count) {
+                                                    cancelFlick()
+                                                    positionViewAtIndex(currentIndex, ListView.Contain)
+                                                }
                                             }
                                             delegate: PathButton {
                                                 id: branchButton
                                                 required property int index
+                                                width: branchList.cellWidth
+                                                leftPadding: 3
+                                                rightPadding: 3
                                                 objectName: "visualBranch_" + index
                                                 readonly property var branch: root.controller?.notes.find(n =>
                                                     n.noteId === (root.selected?.groupFirst ?? -1) + index)
-                                                text: root.tr1("visual.branch", index + 1) + (branch?.endKey ? " → " + branch.endKey : "")
-                                                tooltip: text + (branch?.durationLabel ? " · " + branch.durationLabel : "")
+                                                readonly property string endpoint: branch?.endKey ? " → " + branch.endKey : ""
+                                                readonly property string fullLabel: root.tr1("visual.branch", index + 1) + endpoint
+                                                text: branchList.cellWidth + 6 < branches.chipWidth
+                                                    ? "#" + (index + 1) + endpoint : fullLabel
+                                                tooltip: fullLabel + (branch?.durationLabel ? " · " + branch.durationLabel : "")
+                                                Accessible.name: fullLabel
                                                 selected: branchList.currentIndex === index
                                                 Accessible.checkable: true
                                                 Accessible.checked: selected
@@ -1272,12 +1369,26 @@ FocusScope {
                                             }
                                             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                                         }
+                                        IconButton {
+                                            objectName: "visualNextBranches"
+                                            visible: branches.overflow
+                                            enabled: !branchList.atXEnd
+                                            Layout.preferredWidth: 23
+                                            Layout.preferredHeight: 25
+                                            compact: true
+                                            iconSource: Theme.iconUrl("chevron-right.svg")
+                                            tooltip: qsTrId("visual.branches_after")
+                                            onClicked: branchList.shiftView(branchList.pageSize)
+                                        }
                                         PathButton {
+                                            id: removeBranch
                                             objectName: "visualRemoveBranch"
                                             visible: !!root.selected?.editable
+                                            enabled: !branches.overflow || branchList.currentInView
+                                            Layout.preferredWidth: 24
                                             text: "−"
-                                            Accessible.name: qsTrId("visual.remove_branch")
-                                            tooltip: qsTrId("visual.remove_branch")
+                                            Accessible.name: tooltip
+                                            tooltip: qsTrId("visual.remove_branch") + " · " + (branchList.currentIndex + 1)
                                             onClicked: root.controller.removeSelected()
                                         }
                                     }

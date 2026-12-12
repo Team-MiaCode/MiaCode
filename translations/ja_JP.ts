@@ -4253,6 +4253,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move the playhead to the selected note at %1</source>
         <translation>選択したノーツの位置（%1）に再生ヘッドを移動</translation>
     </message>
+    <message id="visual.branches_before">
+        <source>Show previous branches</source>
+        <translation>前の分岐を表示</translation>
+    </message>
+    <message id="visual.branches_after">
+        <source>Show more branches</source>
+        <translation>次の分岐を表示</translation>
+    </message>
+    <message id="visual.reveal_branch">
+        <source>Show current branch</source>
+        <translation>選択中の分岐に戻る</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>
