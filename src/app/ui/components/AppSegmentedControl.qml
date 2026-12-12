@@ -27,16 +27,20 @@ Item {
     function suppressThumbAnimation() {
         animationsReady = false
         animateThumb = false
-        Qt.callLater(() => root.animationsReady = true)
+        Qt.callLater(allowThumbAnimation)
     }
-    Component.onCompleted: Qt.callLater(() => root.animationsReady = true)
+    function allowThumbAnimation() { animationsReady = true }
+    function clearIdleAnimation() {
+        if (thumbMotion && !thumbMotion.running) animateThumb = false
+    }
+    Component.onCompleted: Qt.callLater(allowThumbAnimation)
     onWidthChanged: suppressThumbAnimation()
     onSegmentWidthChanged: suppressThumbAnimation()
     onRightToLeftChanged: suppressThumbAnimation()
 
     onCurrentIndexChanged: {
         animateThumb = animationsReady && visible && thumb.width > 0 && Theme.animationsEnabled
-        Qt.callLater(() => { if (!thumbMotion.running) root.animateThumb = false })
+        Qt.callLater(clearIdleAnimation)
     }
 
     readonly property int currentIndex: {
