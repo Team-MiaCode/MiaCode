@@ -2333,6 +2333,88 @@ private slots:
         QVERIFY(!controller.enabled());
     }
 
+    void inspectorControlsOwnKeys_data()
+    {
+        QTest::addColumn<QString>("control");
+        QTest::addColumn<int>("key");
+        QTest::newRow("zoom and Delete") << QString("zoom") << int(Qt::Key_Delete);
+        QTest::newRow("zoom and Break") << QString("zoom") << int(Qt::Key_B);
+        QTest::newRow("zoom and tool") << QString("zoom") << int(Qt::Key_3);
+        QTest::newRow("zoom and subdivision") << QString("zoom") << int(Qt::Key_BracketRight);
+        QTest::newRow("lane and Delete") << QString("lane") << int(Qt::Key_Delete);
+        QTest::newRow("lane and mode") << QString("lane") << int(Qt::Key_V);
+        QTest::newRow("lane and Ex") << QString("lane") << int(Qt::Key_X);
+        QTest::newRow("choose wifi end lane") << QString("lane") << int(Qt::Key_3);
+        QTest::newRow("open wifi end lane") << QString("popup") << int(Qt::Key_3);
+        QTest::newRow("keypad end lane") << QString("keypad") << int(Qt::Key_3);
+    }
+
+    void inspectorControlsOwnKeys()
+    {
+        QFETCH(QString, control);
+        QFETCH(int, key);
+        const QString chart = "(120){4}1w5[4:1],";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 1);
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1040}, {"height", 780}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(1040, 780);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* node = findItem(area.get(), "visualLaneNode_1");
+        auto* zoom = findItem(area.get(), "visualZoom");
+        QVERIFY(node && node->isVisible() && zoom);
+        const auto revision = document.documentRevision();
+        const int division = controller.division();
+        if (control == "zoom") {
+            QQuickItem* knob = nullptr;
+            for (auto* child : zoom->childItems())
+                if (child->property("visualPosition").isValid() && child->property("stepSize").isValid()) knob = child;
+            QVERIFY(knob);
+            knob->forceActiveFocus();
+            QTest::keyClick(window.get(), Qt::Key_Right);
+            QCOMPARE(area->property("zoom").toDouble(), 1.05);
+            QVERIFY(knob->hasActiveFocus());
+        } else {
+            node->forceActiveFocus();
+            QVERIFY(node->hasActiveFocus());
+        }
+        if (control == "popup") {
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, node->mapToScene(node->boundingRect().center()).toPoint());
+            auto* popup = node->property("popup").value<QObject*>();
+            QVERIFY(popup);
+            QTRY_VERIFY(popup->property("visible").toBool());
+        }
+        QTest::keyClick(window.get(), Qt::Key(key), control == "keypad" ? Qt::KeypadModifier : Qt::NoModifier);
+        if (control != "zoom" && key == Qt::Key_3) {
+            QCOMPARE(document.chartText(), "(120){4}7w3[4:1],");
+            QCOMPARE(document.documentRevision(), revision + 1);
+            controller.requestHistory(false);
+            QTRY_COMPARE(document.chartText(), chart);
+            return;
+        }
+        QCOMPARE(document.chartText(), chart);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(controller.tool(), "tap");
+        QCOMPARE(controller.selectedNote(), 0);
+        QCOMPARE(controller.division(), division);
+        QVERIFY(!controller.boxSelectionMode());
+        QTest::keySequence(window.get(), QKeySequence::Cut);
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks && tracks->hasActiveFocus());
+        QCOMPARE(controller.selectedNote(), 0);
+        QTest::keyClick(window.get(), Qt::Key_3);
+        QCOMPARE(controller.tool(), "slide");
+    }
+
     void inspectorFocusAndDrafts()
     {
         timeline::view::State timeline;

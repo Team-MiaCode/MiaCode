@@ -252,6 +252,13 @@ FocusScope {
     function shortcut(event) {
         const focusItem = root.Window.window?.activeFocusItem
         if (code.activeFocus || !visible || shortcutsVisible || focusItem instanceof TextInput) return ""
+        if (focusItem instanceof ComboBox || focusItem instanceof Slider) {
+            if (event.key === Qt.Key_Escape && !(focusItem instanceof ComboBox && focusItem.popup.visible))
+                return "focus_tracks"
+            if (event.matches(StandardKey.Cut) || event.matches(StandardKey.Copy)
+                    || event.matches(StandardKey.Paste) || event.matches(StandardKey.SelectAll)) return "ignore"
+            if (!event.matches(StandardKey.Undo) && !event.matches(StandardKey.Redo)) return ""
+        }
         if ((event.key === Qt.Key_Question && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
                 || (event.key === Qt.Key_Slash && event.modifiers === Qt.ShiftModifier)) return "shortcuts"
         if (!canEdit) return ""
@@ -275,9 +282,6 @@ FocusScope {
         if (event.matches(StandardKey.Undo)) return "undo"
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
-        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down)
-                && (focusItem instanceof ComboBox || focusItem instanceof Slider))
-            return ""
         switch (event.key) {
         case Qt.Key_Delete: case Qt.Key_Backspace: return "delete"
         case Qt.Key_1: return "tool_1"
@@ -304,7 +308,8 @@ FocusScope {
         const repeatable = action === "step_up" || action === "step_down"
         if (e.isAutoRepeat && !repeatable) return
         if (action === "ignore" || tracks.boxGesture) return
-        if (action === "shortcuts") showShortcuts()
+        if (action === "focus_tracks") tracks.forceActiveFocus()
+        else if (action === "shortcuts") showShortcuts()
         else if (action === "close_blocked") blockedSource = null
         else if (action === "cancel") controller.cancelPlacement()
         else if (action === "deselect") clearSelection()
@@ -577,13 +582,28 @@ FocusScope {
         model: oppositePair ? choices.map(key => pair(key).join(" → ")) : choices
         currentIndex: choices.indexOf(lane)
         displayText: lane ? String(lane) : ""
-        onActivated: i => {
-            const key = choices[i]
+        function applyLane(key) {
             if (part && key && key !== lane) {
                 const ends = pair(key)
                 root.controller.selectSegment(segmentIndex)
                 root.controller.setSlideEndpoints(ends[0], ends[1])
             }
+        }
+        onActivated: i => applyLane(choices[i])
+        // A paired entry like “7 → 3” must be picked by its end digit when
+        // editing the last node. ComboBox's prefix search looks at the start.
+        function laneDigit(event) {
+            return !(event.modifiers & ~Qt.KeypadModifier)
+                && event.key >= Qt.Key_1 && event.key <= Qt.Key_8 ? event.key - Qt.Key_0 : 0
+        }
+        Keys.onShortcutOverride: event => { if (laneDigit(event)) event.accepted = true }
+        Keys.onPressed: event => {
+            const key = laneDigit(event)
+            if (!key) return
+            event.accepted = true
+            if (event.isAutoRepeat || !choices.includes(key)) return
+            if (popup.visible) popup.close()
+            applyLane(key)
         }
     }
     component NumberField: AppTextField {
