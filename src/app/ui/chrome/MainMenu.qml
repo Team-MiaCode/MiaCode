@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQml.Models
 import QtQuick.Controls
 import QtQuick.Controls.impl as ControlsImpl
 import MiaCode.UI
@@ -59,7 +58,7 @@ Item {
     }
 
     function topMenus() {
-        return [fileMenu, editMenu, adjustMenu, toolsMenu, previewMenu, majnetMenu, extrasMenu]
+        return [fileMenu, editMenu, adjustButton.menu, toolsMenu, previewMenu, majnetMenu, extrasMenu]
     }
 
     function nativeMenus() {
@@ -150,7 +149,7 @@ Item {
             menus[i].parent = menuHost
     }
 
-    function reflow() {
+    function reflow(refreshMenus = false) {
         if (!root.layoutReady)
             return
 
@@ -172,7 +171,7 @@ Item {
 
         // 尺寸变化当下更新折叠状态，原生窗口动画期间也使用当前宽度。
         // 跨过折叠阈值时才迁移菜单，保留同一布局内的活动菜单。
-        if (root.visibleCount === n)
+        if (root.visibleCount === n && !refreshMenus)
             return
         root.closeActiveMenu()
         root.detachAllOverflowMenus()
@@ -248,8 +247,9 @@ Item {
         }
         TopLevelItem {
             id: adjustButton
-            menu: adjustMenu
+            menu: root.visualAdjust ? visualAdjustMenu : adjustMenu
             menuIndex: 2
+            onMenuChanged: if (root.layoutReady && root.visibleCount <= menuIndex) root.reflow(true)
         }
         TopLevelItem {
             id: toolsButton
@@ -294,6 +294,25 @@ Item {
     }
 
     // Host for top-level menus while their button is visible.
+    component TransformRow: AppMenuItem {
+        id: transformItem
+        required property var modelData
+        objectName: "adjustTransform_" + modelData.id
+        action: AppMenuAction {
+            text: qsTrId(transformItem.modelData.labelKey)
+            shortcut: root.nativeMenuMode && root.shortcuts.revision >= 0
+                ? root.shortcuts.sequence(transformItem.modelData.id) : ""
+            shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
+            enabled: root.commandsEnabled && root.chartCommandsEnabled && root.commands.canTransform
+                && (transformItem.modelData.section === 0 || !root.commands.visualCommandTarget)
+            onTriggered: root.commands.chartTransformRequested(transformItem.modelData.id)
+        }
+    }
+
+    // Keep the native menu tree stable. The embedded bar can swap the
+    // entire popup, including the separators and the text-only submenu.
+    readonly property bool visualAdjust: !nativeMenuMode && commands.visualCommandTarget
+
     Item {
         id: menuHost
         width: 0
@@ -521,76 +540,39 @@ Item {
         }
 
         AppMenu {
+            id: visualAdjustMenu
+            objectName: "visualAdjustMenu"
+            retainBackdrop: true
+            title: adjustMenu.title
+            Repeater {
+                model: root.visualAdjust ? adjustMenu.geometryRows : []
+                delegate: TransformRow {}
+            }
+        }
+
+        AppMenu {
             retainBackdrop: true
             id: adjustMenu
             objectName: "adjustMenu"
             title: root.menuTitle(qsTrId("menu.transform"))
 
-            // Rows, labels and grouping come from the shared transform table,
-            // so this menu cannot drift from the shortcut editor or the
-            // editor's context menu.
+            // Section zero is the shared list of mirrors and rotations.
             readonly property var transformRows: root.documentSession.chartTransformMenu()
-
+            readonly property var geometryRows: transformRows.filter(row => row.section === 0)
             Repeater {
-                model: adjustMenu.transformRows.filter(row => row.section === 0)
-                delegate: AppMenuItem {
-                    id: transformItem
-                    required property var modelData
-                    objectName: "adjustTransform_" + modelData.id
-                    action: AppMenuAction {
-                        text: qsTrId(transformItem.modelData.labelKey)
-                        shortcut: root.nativeMenuMode && root.shortcuts.revision >= 0
-                            ? root.shortcuts.sequence(transformItem.modelData.id)
-                            : ""
-                        shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
-                        enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                 && root.commands.canTransform
-                        onTriggered: root.commands.chartTransformRequested(
-                                         transformItem.modelData.id)
-                    }
-                }
+                model: adjustMenu.geometryRows
+                delegate: TransformRow {}
             }
             AppMenuSeparator {}
             Repeater {
                 model: adjustMenu.transformRows.filter(row => row.section === 1)
-                delegate: AppMenuItem {
-                    id: transformItem
-                    required property var modelData
-                    objectName: "adjustTransform_" + modelData.id
-                    action: AppMenuAction {
-                        text: qsTrId(transformItem.modelData.labelKey)
-                        shortcut: root.nativeMenuMode && root.shortcuts.revision >= 0
-                            ? root.shortcuts.sequence(transformItem.modelData.id)
-                            : ""
-                        shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
-                        enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                 && root.commands.canTransform && !root.commands.visualCommandTarget
-                        onTriggered: root.commands.chartTransformRequested(
-                                         transformItem.modelData.id)
-                    }
-                }
+                delegate: TransformRow {}
             }
             AppMenuSeparator {}
             Repeater {
                 model: adjustMenu.transformRows.filter(row => row.section === 2)
-                delegate: AppMenuItem {
-                    id: transformItem
-                    required property var modelData
-                    objectName: "adjustTransform_" + modelData.id
-                    action: AppMenuAction {
-                        text: qsTrId(transformItem.modelData.labelKey)
-                        shortcut: root.nativeMenuMode && root.shortcuts.revision >= 0
-                            ? root.shortcuts.sequence(transformItem.modelData.id)
-                            : ""
-                        shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
-                        enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                 && root.commands.canTransform && !root.commands.visualCommandTarget
-                        onTriggered: root.commands.chartTransformRequested(
-                                         transformItem.modelData.id)
-                    }
-                }
+                delegate: TransformRow {}
             }
-
             AppMenu {
                 retainBackdrop: true
                 id: adjustMoreMenu
@@ -600,25 +582,9 @@ Item {
                 title: qsTrId("action.transform.more")
                 Repeater {
                     model: adjustMenu.transformRows.filter(row => row.section === 3)
-                    delegate: AppMenuItem {
-                        id: transformItem
-                        required property var modelData
-                        objectName: "adjustTransform_" + modelData.id
-                        action: AppMenuAction {
-                            text: qsTrId(transformItem.modelData.labelKey)
-                            shortcut: root.nativeMenuMode && root.shortcuts.revision >= 0
-                                ? root.shortcuts.sequence(transformItem.modelData.id)
-                                : ""
-                            shortcutText: root.shortcuts.displayText(transformItem.modelData.id)
-                            enabled: root.commandsEnabled && root.chartCommandsEnabled
-                                     && root.commands.canTransform && !root.commands.visualCommandTarget
-                            onTriggered: root.commands.chartTransformRequested(
-                                             transformItem.modelData.id)
-                        }
-                    }
+                    delegate: TransformRow {}
                 }
             }
-
         }
 
         AppMenu {
