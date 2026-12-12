@@ -320,7 +320,16 @@ Item {
         }
         return result
     }
-    readonly property var markers: noteMarkers(rows)
+    // When dragging beyond its original end, a sustain may leave the buffered
+    // rows even though the new tail is still on screen.
+    property var resizingMarker: null
+    onHoldingChanged: if (!holding) resizingMarker = null
+    readonly property var markers: {
+        const visibleNotes = noteMarkers(rows)
+        const pinned = resizingMarker
+        if (pinned && !rows.some(row => row.slotId === pinned.row.slotId)) visibleNotes.push(pinned)
+        return visibleNotes
+    }
     // Keep every branch available to hit testing, but composite a shared star only once.
     readonly property var heads: markers.filter(m => !m.slide || m.note.branchCount <= 1 || m.note.noteId === m.note.groupFirst)
     readonly property int selectedId: !pastePending && !controller?.playbackReadOnly ? controller?.selectedNote ?? -1 : -1
@@ -1130,6 +1139,45 @@ Item {
             border.color: "#28584c"
         }
     }
+    readonly property real draftSecond: pointer.stretching ? pointer.draftEnd : NaN
+    Item {
+        id: endGuide
+        visible: Number.isFinite(root.draftSecond)
+        readonly property real lineY: visible ? root.yAt(root.draftSecond) : 0
+        anchors.fill: parent
+        z: 3
+        Rectangle {
+            visible: endGuide.lineY >= root.header && endGuide.lineY < root.height
+            x: root.gutter
+            y: Math.round(endGuide.lineY)
+            width: root.width - x
+            height: 1
+            color: "#9971e1cf"
+        }
+        Rectangle {
+            objectName: "visualDraftStamp"
+            x: 2
+            y: Math.max(root.header + 1, Math.min(root.height - height - 1, endGuide.lineY - height / 2))
+            width: root.gutter - 4
+            height: 20
+            radius: 4
+            color: "#133638"
+            border.color: "#71e1cf"
+            Text {
+                anchors.fill: parent
+                anchors.margins: 2
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: endGuide.visible ? root.timeStamp(root.draftSecond) : ""
+                font.family: root.fontFamily
+                font.pixelSize: 11
+                font.bold: true
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 8
+                color: "#defff9"
+            }
+        }
+    }
     MouseArea {
         id: pointer
         hoverEnabled: true
@@ -1152,12 +1200,16 @@ Item {
         function secondAt(y) {
             return root.anchor + (root.lockY - Math.max(root.header, Math.min(root.height, y))) / root.pixelsPerSecond
         }
-        function panBox(distance) {
-            if (!distance) return
-            boxMoved = true
-            const next = Math.max(Math.min(0, root.controller.firstSeconds),
-                Math.min(boxLimit, root.anchor + distance / root.pixelsPerSecond))
-            if (root.anchor !== next) root.pannedSecond = next
+        function panDrag(distance) {
+            if (!distance || (!boxing && !stretching)) return
+            const next = Math.max(panMin, Math.min(panMax, root.anchor + distance / root.pixelsPerSecond))
+            if (boxing) {
+                boxMoved = true
+                if (root.anchor !== next) root.pannedSecond = next
+            } else if (root.heldSecond !== next) {
+                root.heldSecond = next
+                snapDraft(secondAt(mouseY))
+            }
         }
         function cancelBox() {
             if (!boxing) return
@@ -1165,19 +1217,33 @@ Item {
             if (boxEpoch === root.controller?.mapEpoch && !root.controller?.playbackReadOnly)
                 root.pannedSecond = boxPan
         }
+        readonly property bool stretching: root.holding && (drawLength || tailHandle) && Number.isFinite(draftEnd)
+        readonly property real initialAnchor: Number.isFinite(root.pannedSecond) ? root.pannedSecond : root.cursor
+        readonly property real panMin: stretching ? Math.min(initialAnchor, headTime) : Math.min(0, root.controller?.firstSeconds ?? 0)
+        readonly property real panMax: !stretching ? boxLimit : root.transportEnd > 0
+            ? Math.max(root.transportEnd, initialAnchor, root.controller?.contentEndSecond ?? 0) : Infinity
         readonly property real edgeSpeed: {
-            if (!root.draggingBox || !pressed || !root.visible || !root.activeFocus || !root.controller?.mapReady
-                    || root.controller.playbackReadOnly || boxEpoch !== root.controller.mapEpoch) return 0
+            if ((!root.draggingBox && !stretching) || !pressed || !root.visible || !root.activeFocus
+                    || !root.controller?.mapReady || root.controller.playbackReadOnly
+                    || (boxing && boxEpoch !== root.controller.mapEpoch)) return 0
             const margin = Math.max(20, Math.min(42, (height - root.header) * 0.08))
-            const top = (root.header + margin - boxEnd.y) / margin
-            const bottom = (boxEnd.y - height + margin) / margin
-            if (top > 0 && root.anchor < boxLimit) return Math.min(1, top)
-            if (bottom > 0 && root.anchor > Math.min(0, root.controller.firstSeconds)) return -Math.min(1, bottom)
+            const y = boxing ? boxEnd.y : mouseY
+            const top = (root.header + margin - y) / margin
+            const bottom = (y - height + margin) / margin
+            if (top > 0 && root.anchor < panMax) return Math.min(1, top)
+            if (bottom > 0 && root.anchor > panMin) return -Math.min(1, bottom)
             return 0
         }
         FrameAnimation {
             running: pointer.edgeSpeed !== 0
-            onTriggered: pointer.panBox(pointer.edgeSpeed * (pointer.height - root.header) * Math.min(frameTime, 0.05))
+            property real elapsedAtEdge: 0
+            onRunningChanged: elapsedAtEdge = 0
+            onTriggered: {
+                elapsedAtEdge += frameTime
+                // Give a short drag near the boundary time to settle before moving the view.
+                if (pointer.stretching && elapsedAtEdge < 0.18) return
+                pointer.panDrag(pointer.edgeSpeed * (pointer.height - root.header) * Math.min(frameTime, 0.05))
+            }
         }
         function pressExisting(hit) {
             const note = hit.note
@@ -1224,7 +1290,7 @@ Item {
         property bool pasteClick: false
         function updateDraft(y) {
             if (!(tailHandle || drawLength) || Math.abs(y - down.y) <= root.dragThreshold && !Number.isFinite(draftEnd)) return
-            snapDraft(root.anchor + (root.lockY - y) / root.pixelsPerSecond)
+            snapDraft(secondAt(y))
         }
         function snapDraft(second) {
             const target = root.controller.guideAt(second, root.subdivision)
@@ -1239,7 +1305,7 @@ Item {
                 event.accepted = true
                 return
             }
-            if (pressed && !boxing) {
+            if (pressed && !boxing && !stretching) {
                 wheelRemainder = 0
                 event.accepted = true
                 return
@@ -1249,13 +1315,13 @@ Item {
                 root.updatePasteAt(pasteY)
             }
             const zoom = (event.modifiers & Qt.ControlModifier) !== 0
-            if (boxing || (!zoom && (event.modifiers & Qt.ShiftModifier))) {
+            if (boxing || stretching || (!zoom && (event.modifiers & Qt.ShiftModifier))) {
                 wheelRemainder = 0
                 // Shift-wheel can arrive on the horizontal axis. Trackpads supply pixels directly.
                 const pixels = event.pixelDelta.y || event.pixelDelta.x
                 const angle = event.angleDelta.y || event.angleDelta.x
                 const distance = pixels || angle / 120 * (root.height - root.header) / 4
-                if (boxing) panBox(distance)
+                if (boxing || stretching) panDrag(distance)
                 else if (!pressed && distance) root.panTo(root.anchor + distance / root.pixelsPerSecond)
                 event.accepted = true
                 return
@@ -1370,6 +1436,7 @@ Item {
                 }
                 return
             }
+            if (tailHandle) root.resizingMarker = hit
             slideTail = hit.slide && tailHandle
             ringHold = hit.note.kind === "hold"
             headTime = hit.slide ? hit.note.traceSecond : hit.note.second

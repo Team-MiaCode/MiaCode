@@ -2428,6 +2428,82 @@ private slots:
         QCOMPARE(controller.tempos().last().toMap().value("bpm").toDouble(), 180.0);
     }
 
+    void crossScreenDuration_data()
+    {
+        QTest::addColumn<QString>("token");
+        QTest::newRow("new hold") << QString();
+        QTest::newRow("hold") << QString("4h[4:1]");
+        QTest::newRow("touch hold") << QString("B3hf[4:1]");
+        QTest::newRow("slide") << QString("4-8[4:1]");
+    }
+
+    void crossScreenDuration()
+    {
+        QFETCH(QString, token);
+        const QString chart = "(120){16}" + token + ",,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == (token.isEmpty() ? 0 : 1));
+        controller.setTool(token.isEmpty() ? "hold" : "tap");
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 200},
+            {"subdivision", 16}, {"transportEnd", 20}, {"width", 480}, {"height", 425}, {"ink", "white"},
+            {"muted", "gray"}, {"lineColor", "gray"}, {"accent", "cyan"}, {"panelColor", "black"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(480, 425);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto revision = document.documentRevision();
+        const auto cursor = controller.playheadSecond();
+        const auto header = tracks->property("header").toInt();
+        const auto lock = qRound(tracks->property("lockY").toReal());
+        QPoint from(laneX(tracks.get(), 4), lock);
+        if (!token.isEmpty()) {
+            auto* handle = findItem(tracks.get(), "visualHoldTail_0");
+            QVERIFY(handle && handle->isVisible());
+            from = handle->mapToScene(handle->boundingRect().center()).toPoint();
+        }
+        const QPoint edge(from.x(), header + 2);
+        const QPoint end(from.x(), header + 57);
+        const auto anchor = [&] { return tracks->property("anchor").toDouble(); };
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(window.get(), edge);
+        QTRY_VERIFY_WITH_TIMEOUT(anchor() > cursor + 0.08, 1200);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, edge);
+        QCOMPARE(anchor(), cursor);
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(edits.isEmpty());
+
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(window.get(), end);
+        wheelAt(window.get(), end, {0, 960});
+        QVERIFY(anchor() > cursor + 3);
+        QCOMPARE(controller.playheadSecond(), cursor);
+        auto* stamp = findItem(tracks.get(), "visualDraftStamp");
+        QVERIFY(stamp && stamp->isVisible());
+        QVERIFY(tracks->boundingRect().contains(stamp->mapRectToItem(tracks.get(), stamp->boundingRect())));
+        if (!token.isEmpty()) {
+            auto* handle = findItem(tracks.get(), "visualHoldTail_0");
+            QVERIFY(handle && handle->isVisible());
+            QVERIFY(qAbs(handle->mapToScene(handle->boundingRect().center()).y() - end.y()) < 16);
+        }
+        const double snapped = tracks->property("draftSecond").toDouble();
+        QVERIFY(snapped > cursor + 4);
+        QCOMPARE(document.chartText(), chart);
+        QVERIFY(edits.isEmpty());
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, end);
+        QTRY_COMPARE(edits.size(), 1);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 1);
+        QCOMPARE(controller.notes().first().toMap()["endSecond"].toDouble(), snapped);
+        QVERIFY(!stamp->isVisible());
+        QCOMPARE(controller.playheadSecond(), cursor);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), chart);
+    }
+
     void twoClickHoldAcrossPages()
     {
         document.setChartText("(120){4},,");
