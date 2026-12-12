@@ -4157,6 +4157,90 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Use the code snippet above to edit this note in simai.</source>
         <translation>点击上方代码片段，在 simai 中编辑这个音符。</translation>
     </message>
+    <message id="visual.guide_title">
+        <source>Visual editor shortcuts</source>
+        <translation>可视化制谱快捷操作</translation>
+    </message>
+    <message id="visual.guide_tools">
+        <source>Place and select</source>
+        <translation>放置与选择</translation>
+    </message>
+    <message id="visual.guide_grid">
+        <source>Timeline</source>
+        <translation>时间轴</translation>
+    </message>
+    <message id="visual.guide_clip">
+        <source>Edit notes</source>
+        <translation>音符编辑</translation>
+    </message>
+    <message id="visual.guide_toolkeys">
+        <source>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</source>
+        <translation>依次选 Tap、Hold、Slide、Touch。再按 4 切换到 Touch Hold。</translation>
+    </message>
+    <message id="visual.guide_switch">
+        <source>Switch between placing and box selection</source>
+        <translation>切换放置与框选</translation>
+    </message>
+    <message id="visual.guide_box">
+        <source>Box-select while in Place mode</source>
+        <translation>放置模式下临时框选</translation>
+    </message>
+    <message id="visual.guide_step">
+        <source>Move one grid step</source>
+        <translation>沿分音网格移动一格</translation>
+    </message>
+    <message id="visual.guide_div">
+        <source>Decrease or increase subdivision</source>
+        <translation>减小或增大分音</translation>
+    </message>
+    <message id="visual.guide_zoom">
+        <source>Zoom the timeline</source>
+        <translation>缩放时间轴</translation>
+    </message>
+    <message id="visual.guide_pan">
+        <source>Scroll without moving the playhead</source>
+        <translation>平移视图，红线拍位不变</translation>
+    </message>
+    <message id="visual.guide_home">
+        <source>Return to the playhead</source>
+        <translation>回到红线位置</translation>
+    </message>
+    <message id="visual.guide_flags">
+        <source>Break, Ex, fireworks</source>
+        <translation>绝赞、保护、烟花</translation>
+    </message>
+    <message id="visual.guide_all">
+        <source>Select all editable notes</source>
+        <translation>全选可编辑音符</translation>
+    </message>
+    <message id="visual.guide_copy">
+        <source>Copy or cut. Box-select to include all branches.</source>
+        <translation>复制或剪切。框选会包含共头的全部分支。</translation>
+    </message>
+    <message id="visual.guide_paste">
+        <source>Preview, adjust with ↑ ↓, then click or press Enter</source>
+        <translation>预览粘贴，用 ↑ ↓ 微调，单击或按 Enter 确认</translation>
+    </message>
+    <message id="visual.guide_delete">
+        <source>Delete a note. Right-click cancels pending placement.</source>
+        <translation>删除音符。等待落点时右键只取消操作。</translation>
+    </message>
+    <message id="visual.guide_cancel">
+        <source>Cancel or deselect</source>
+        <translation>取消操作或清除选中</translation>
+    </message>
+    <message id="visual.guide_drag">
+        <source>Drag</source>
+        <translation>拖动</translation>
+    </message>
+    <message id="visual.guide_wheel">
+        <source>Wheel</source>
+        <translation>滚轮</translation>
+    </message>
+    <message id="visual.guide_right">
+        <source>Right-click</source>
+        <translation>右键</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

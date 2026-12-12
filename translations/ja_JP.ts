@@ -4157,6 +4157,90 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Use the code snippet above to edit this note in simai.</source>
         <translation>上のコードをクリックして simai で編集できます。</translation>
     </message>
+    <message id="visual.guide_title">
+        <source>Visual editor shortcuts</source>
+        <translation>ビジュアル編集の操作</translation>
+    </message>
+    <message id="visual.guide_tools">
+        <source>Place and select</source>
+        <translation>配置と選択</translation>
+    </message>
+    <message id="visual.guide_grid">
+        <source>Timeline</source>
+        <translation>タイムライン</translation>
+    </message>
+    <message id="visual.guide_clip">
+        <source>Edit notes</source>
+        <translation>ノーツ編集</translation>
+    </message>
+    <message id="visual.guide_toolkeys">
+        <source>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</source>
+        <translation>Tap・Hold・Slide・Touch を選択。もう一度 4 で Touch Hold に切り替え。</translation>
+    </message>
+    <message id="visual.guide_switch">
+        <source>Switch between placing and box selection</source>
+        <translation>配置と範囲選択を切り替え</translation>
+    </message>
+    <message id="visual.guide_box">
+        <source>Box-select while in Place mode</source>
+        <translation>配置中に一時的に範囲選択</translation>
+    </message>
+    <message id="visual.guide_step">
+        <source>Move one grid step</source>
+        <translation>グリッドを 1 つ移動</translation>
+    </message>
+    <message id="visual.guide_div">
+        <source>Decrease or increase subdivision</source>
+        <translation>分割数を減らす・増やす</translation>
+    </message>
+    <message id="visual.guide_zoom">
+        <source>Zoom the timeline</source>
+        <translation>タイムラインの拡大・縮小</translation>
+    </message>
+    <message id="visual.guide_pan">
+        <source>Scroll without moving the playhead</source>
+        <translation>再生位置を変えずにスクロール</translation>
+    </message>
+    <message id="visual.guide_home">
+        <source>Return to the playhead</source>
+        <translation>再生位置に戻る</translation>
+    </message>
+    <message id="visual.guide_flags">
+        <source>Break, Ex, fireworks</source>
+        <translation>ブレイク・EX・花火</translation>
+    </message>
+    <message id="visual.guide_all">
+        <source>Select all editable notes</source>
+        <translation>編集可能なノーツをすべて選択</translation>
+    </message>
+    <message id="visual.guide_copy">
+        <source>Copy or cut. Box-select to include all branches.</source>
+        <translation>コピー・切り取り。範囲選択では同じ始点の全分岐が対象です。</translation>
+    </message>
+    <message id="visual.guide_paste">
+        <source>Preview, adjust with ↑ ↓, then click or press Enter</source>
+        <translation>貼り付け位置を ↑ ↓ で調整し、クリックか Enter で確定</translation>
+    </message>
+    <message id="visual.guide_delete">
+        <source>Delete a note. Right-click cancels pending placement.</source>
+        <translation>ノーツを削除。配置中の右クリックはキャンセル。</translation>
+    </message>
+    <message id="visual.guide_cancel">
+        <source>Cancel or deselect</source>
+        <translation>操作を取り消す・選択解除</translation>
+    </message>
+    <message id="visual.guide_drag">
+        <source>Drag</source>
+        <translation>ドラッグ</translation>
+    </message>
+    <message id="visual.guide_wheel">
+        <source>Wheel</source>
+        <translation>ホイール</translation>
+    </message>
+    <message id="visual.guide_right">
+        <source>Right-click</source>
+        <translation>右クリック</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

@@ -13,11 +13,24 @@ FocusScope {
     signal navigationGesture()
     signal sourceRequested(int start, int end)
     readonly property bool editingCode: codeOpen && (code.activeFocus || code.focus)
+    readonly property bool shortcutsVisible: !!shortcutSheet.item?.visible
+    function showShortcuts() {
+        if (visible && !shortcutSheet.active) shortcutSheet.active = true
+    }
+    Loader {
+        id: shortcutSheet
+        active: false
+        sourceComponent: VisualChartShortcuts {
+            onClosed: shortcutSheet.active = false
+        }
+        onLoaded: item.open()
+    }
     onCodeOpenChanged: if (visible && !codeOpen) tracks.forceActiveFocus()
     readonly property alias previewHost: preview
     readonly property alias codeHost: code
     readonly property bool canEdit: !!controller?.mapReady && !controller.playbackReadOnly
     property bool codeOpen: false
+    property real codeControlsHeight: 0
     property real zoom: 1
     property string iconSkinRevision: ""
     property real transportEnd: 0
@@ -99,6 +112,7 @@ FocusScope {
     onVisibleChanged: {
         codeOpen = false
         if (visible) tracks.forceActiveFocus()
+        else if (shortcutSheet.item) shortcutSheet.item.close()
     }
     function clearSelection() {
         controller.selectBox(controller.mapEpoch, [])
@@ -131,7 +145,10 @@ FocusScope {
     }
     function shortcut(event) {
         const focusItem = root.Window.window?.activeFocusItem
-        if (!canEdit || code.activeFocus || !visible || focusItem instanceof TextInput) return ""
+        if (code.activeFocus || !visible || shortcutsVisible || focusItem instanceof TextInput) return ""
+        if ((event.key === Qt.Key_Question && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
+                || (event.key === Qt.Key_Slash && event.modifiers === Qt.ShiftModifier)) return "shortcuts"
+        if (!canEdit) return ""
         if (event.key === Qt.Key_Escape) {
             if (choosingEnd || pasting) return "cancel"
             if (hasBox || selected) return "deselect"
@@ -180,7 +197,8 @@ FocusScope {
         const repeatable = action === "step_up" || action === "step_down"
         if (e.isAutoRepeat && !repeatable) return
         if (action === "ignore") return
-        if (action === "cancel") controller.cancelPlacement()
+        if (action === "shortcuts") showShortcuts()
+        else if (action === "cancel") controller.cancelPlacement()
         else if (action === "deselect") clearSelection()
         else if (action === "confirm_paste") controller.confirmPaste()
         else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
@@ -549,14 +567,15 @@ FocusScope {
                     PanelHeader {
                         id: tracksHeader
                         Layout.fillWidth: true
-                        title: qsTrId("visual.tracks")
+                        title: width < 284 ? qsTrId("visual.guide_grid") : qsTrId("visual.tracks")
                         sidebarTitle: true
 
                         Rectangle {
                             id: positionBadge
                             objectName: "visualPositionBadge"
                             visible: root.positionText.length > 0
-                            readonly property real maxBadgeWidth: Math.max(72, tracksHeader.width - tracksHeader.titleNaturalWidth - 27)
+                            readonly property real maxBadgeWidth: Math.max(68,
+                                tracksHeader.width - tracksHeader.titleNaturalWidth - shortcutHelp.width - 32)
                             readonly property string fullLabel: root.controller?.playbackReadOnly
                                 ? qsTrId("visual.playback_readonly") : root.positionText
                             readonly property bool abbreviated: labelMetrics.advanceWidth + 14 > maxBadgeWidth
@@ -586,9 +605,9 @@ FocusScope {
                                 anchors.fill: parent
                                 anchors.leftMargin: 7
                                 anchors.rightMargin: 7
-                                text: positionBadge.abbreviated && root.position && !root.controller?.playbackReadOnly
-                                    ? `${root.position.measure}:${root.formatMetric(root.position.beat)} · ${root.formatMetric(root.position.bpm)} BPM`
-                                    : positionBadge.fullLabel
+                                text: !positionBadge.abbreviated || !root.position ? positionBadge.fullLabel
+                                    : root.controller?.playbackReadOnly ? qsTrId("editor.visual_chart.readonly")
+                                    : `${root.position.measure}:${root.formatMetric(root.position.beat)} · ${root.formatMetric(root.position.bpm)} BPM`
                                 fontSizeMode: Text.HorizontalFit
                                 minimumPixelSize: 9
                                 color: root.controller?.playbackReadOnly
@@ -599,6 +618,17 @@ FocusScope {
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                             }
+                        }
+                        IconButton {
+                            id: shortcutHelp
+                            objectName: "visualShortcutHelp"
+                            compact: true
+                            implicitWidth: 22
+                            implicitHeight: 22
+                            glyph: "?"
+                            tooltip: qsTrId("visual.guide_title") + " (?)"
+                            active: root.shortcutsVisible
+                            onClicked: root.showShortcuts()
                         }
                     }
 
@@ -1591,9 +1621,10 @@ FocusScope {
             objectName: "visualCodeHost"
             visible: root.codeOpen
             SplitView.fillWidth: true
-            SplitView.minimumHeight: 120
+            // Leave readable source lines under the difficulty fields and search bar.
+            SplitView.minimumHeight: Math.max(120, Math.ceil(root.codeControlsHeight) + 52)
             SplitView.preferredHeight: Math.round(Math.max(120, Math.min(270, mainVerticalSplit.height * 0.36, mainVerticalSplit.height - 390)))
-            SplitView.maximumHeight: Math.round(Math.max(180, mainVerticalSplit.height * 0.65))
+            SplitView.maximumHeight: Math.round(Math.max(code.SplitView.minimumHeight, mainVerticalSplit.height * 0.65))
             clip: true
         }
     }

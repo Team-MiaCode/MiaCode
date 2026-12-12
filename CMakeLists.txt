@@ -719,6 +719,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/editor/EditorTabBar.qml
     src/app/ui/editor/SourceEditor.qml
     src/app/ui/editor/VisualChartCanvas.qml
+    src/app/ui/editor/VisualChartShortcuts.qml
     src/app/ui/editor/VisualChartOverlay.qml
     src/app/ui/editor/VisualChartWorkspace.qml
     src/app/ui/editor/VisualChartTracks.qml

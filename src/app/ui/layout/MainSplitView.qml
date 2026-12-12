@@ -577,6 +577,8 @@ Item {
 
     VisualChartWorkspace {
         id: visualArea
+        codeControlsHeight: codeOpen && editorPane?.sourceEditorItem?.inputItem
+            ? editorPane.sourceEditorItem.y + editorPane.sourceEditorItem.inputItem.y : 0
         onNavigationGesture: root.previewSession.pauseForNavigation()
         onSourceRequested: (start, end) => {
             if (root.visualWorkspaceActive)

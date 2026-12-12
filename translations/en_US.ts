@@ -4157,6 +4157,90 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Use the code snippet above to edit this note in simai.</source>
         <translation>Use the code snippet above to edit this note in simai.</translation>
     </message>
+    <message id="visual.guide_title">
+        <source>Visual editor shortcuts</source>
+        <translation>Visual editor shortcuts</translation>
+    </message>
+    <message id="visual.guide_tools">
+        <source>Place and select</source>
+        <translation>Place and select</translation>
+    </message>
+    <message id="visual.guide_grid">
+        <source>Timeline</source>
+        <translation>Timeline</translation>
+    </message>
+    <message id="visual.guide_clip">
+        <source>Edit notes</source>
+        <translation>Edit notes</translation>
+    </message>
+    <message id="visual.guide_toolkeys">
+        <source>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</source>
+        <translation>Tap, Hold, Slide, Touch. Press 4 again for Touch Hold.</translation>
+    </message>
+    <message id="visual.guide_switch">
+        <source>Switch between placing and box selection</source>
+        <translation>Switch between placing and box selection</translation>
+    </message>
+    <message id="visual.guide_box">
+        <source>Box-select while in Place mode</source>
+        <translation>Box-select while in Place mode</translation>
+    </message>
+    <message id="visual.guide_step">
+        <source>Move one grid step</source>
+        <translation>Move one grid step</translation>
+    </message>
+    <message id="visual.guide_div">
+        <source>Decrease or increase subdivision</source>
+        <translation>Decrease or increase subdivision</translation>
+    </message>
+    <message id="visual.guide_zoom">
+        <source>Zoom the timeline</source>
+        <translation>Zoom the timeline</translation>
+    </message>
+    <message id="visual.guide_pan">
+        <source>Scroll without moving the playhead</source>
+        <translation>Scroll without moving the playhead</translation>
+    </message>
+    <message id="visual.guide_home">
+        <source>Return to the playhead</source>
+        <translation>Return to the playhead</translation>
+    </message>
+    <message id="visual.guide_flags">
+        <source>Break, Ex, fireworks</source>
+        <translation>Break, Ex, fireworks</translation>
+    </message>
+    <message id="visual.guide_all">
+        <source>Select all editable notes</source>
+        <translation>Select all editable notes</translation>
+    </message>
+    <message id="visual.guide_copy">
+        <source>Copy or cut. Box-select to include all branches.</source>
+        <translation>Copy or cut. Box-select to include all branches.</translation>
+    </message>
+    <message id="visual.guide_paste">
+        <source>Preview, adjust with ↑ ↓, then click or press Enter</source>
+        <translation>Preview, adjust with ↑ ↓, then click or press Enter</translation>
+    </message>
+    <message id="visual.guide_delete">
+        <source>Delete a note. Right-click cancels pending placement.</source>
+        <translation>Delete a note. Right-click cancels pending placement.</translation>
+    </message>
+    <message id="visual.guide_cancel">
+        <source>Cancel or deselect</source>
+        <translation>Cancel or deselect</translation>
+    </message>
+    <message id="visual.guide_drag">
+        <source>Drag</source>
+        <translation>Drag</translation>
+    </message>
+    <message id="visual.guide_wheel">
+        <source>Wheel</source>
+        <translation>Wheel</translation>
+    </message>
+    <message id="visual.guide_right">
+        <source>Right-click</source>
+        <translation>Right-click</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

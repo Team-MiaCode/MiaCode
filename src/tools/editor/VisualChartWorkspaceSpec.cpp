@@ -3063,6 +3063,44 @@ private slots:
         QCOMPARE(visibleCenterSensorLabels, 0);
     }
 
+    void shortcutGuidePreservesFocusAndSelection()
+    {
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 980}, {"height", 630}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(980, 630);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* help = findItem(area.get(), "visualShortcutHelp");
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* input = findItem(area.get(), "visualSubdivisionInput");
+        QVERIFY(help && tracks && input);
+        const auto revision = document.documentRevision();
+        controller.pressSlot(0, 2, 3);
+        controller.release(0);
+        QCOMPARE(controller.selectedNote(), 2);
+        tracks->forceActiveFocus();
+        QTest::keyClick(window.get(), Qt::Key_Slash, Qt::ShiftModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(area->property("shortcutsVisible").toBool(), 1000);
+        QTest::keyClick(window.get(), Qt::Key_Delete);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!area->property("shortcutsVisible").toBool(), 1000);
+        QCOMPARE(controller.selectedNote(), 2);
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, help->mapToScene(help->boundingRect().center()).toPoint());
+        QTRY_VERIFY_WITH_TIMEOUT(area->property("shortcutsVisible").toBool(), 1000);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTRY_VERIFY_WITH_TIMEOUT(!area->property("shortcutsVisible").toBool(), 1000);
+        input->forceActiveFocus();
+        QTest::keyClick(window.get(), Qt::Key_Slash, Qt::ShiftModifier);
+        QVERIFY(!area->property("shortcutsVisible").toBool());
+        QVERIFY(input->hasActiveFocus());
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
     void keyboardAuthoringShortcuts()
     {
         document.setChartText("(120){4}1,2,3,4,");
