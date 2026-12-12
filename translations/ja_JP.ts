@@ -4317,6 +4317,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Invalid start key · Release to cancel</source>
         <translation>この始点は使えません · 離してキャンセル</translation>
     </message>
+    <message id="visual.zoom_keys">
+        <source>← → 5% · Double-click the value to type · Esc for tracks</source>
+        <translation>← → で 5% 刻み · 数値をダブルクリックで入力 · Esc でレーンに戻る</translation>
+    </message>
+    <message id="visual.reset_zoom">
+        <source>Reset track zoom to 100%</source>
+        <translation>レーンの表示倍率を 100% に戻す</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>判定線へ戻る</translation>

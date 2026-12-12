@@ -187,7 +187,12 @@ FocusScope {
     }
     readonly property var inspectedNote: branchPreviewId >= 0
         ? controller?.notes.find(n => n.noteId === branchPreviewId) : tracks.hoveredBranch ?? selected
+    readonly property bool adjustingZoom: {
+        const focus = root.Window.window?.activeFocusItem
+        return focus instanceof Slider && focus.parent === zoomControl
+    }
     readonly property string statusName: {
+        if (adjustingZoom) return qsTrId("visual.zoom") + " " + Math.round(zoom * 100) + "%"
         if (activeDragCount >= 0) return tr1("visual.selection_count", activeDragCount)
         if (pasting) return qsTrId("visual.paste_preview")
         if (tracks.blockedTarget) return qsTrId("visual.locked_beat")
@@ -219,6 +224,7 @@ FocusScope {
     }
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
+        if (adjustingZoom) return qsTrId("visual.zoom_keys")
         if (tracks.blockedTarget) return qsTrId("visual.show_source")
         if (activeLanePicker?.popup.visible) return qsTrId("visual.confirm_lane")
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
@@ -1413,14 +1419,32 @@ FocusScope {
                                         }
                                     }
                                 }
-                                LabeledSlider {
-                                    colorScheme: root.panelColors
-                                    label: qsTrId("visual.zoom")
-                                    labelWidth: 48
-                                    objectName: "visualZoom"
-                                    from: 50; to: 500; stepSize: 5
-                                    value: root.zoom * 100
-                                    onMoved: value => root.zoom = value / 100
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    LabeledSlider {
+                                        id: zoomControl
+                                        colorScheme: root.panelColors
+                                        label: qsTrId("visual.zoom")
+                                        labelWidth: 48
+                                        objectName: "visualZoom"
+                                        from: 50; to: 500; stepSize: 5
+                                        value: root.zoom * 100
+                                        onMoved: value => root.zoom = value / 100
+                                    }
+                                    IconButton {
+                                        objectName: "visualResetZoom"
+                                        compact: true
+                                        glyph: "1:1"
+                                        Layout.preferredWidth: 32
+                                        Layout.preferredHeight: 22
+                                        tooltip: qsTrId("visual.reset_zoom")
+                                        enabled: Math.abs(root.zoom - 1) > 0.0001
+                                        onClicked: {
+                                            root.zoom = 1
+                                            tracks.forceActiveFocus()
+                                        }
+                                    }
                                 }
                             }
 

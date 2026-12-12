@@ -2359,6 +2359,14 @@ private slots:
         wheelAt(window.get(), tap, {0, 120}, {}, Qt::ControlModifier);
         QCOMPARE(pause.size(), 4);
         QVERIFY(area->property("zoom").toDouble() > 1.0);
+        auto* reset = findItem(area.get(), "visualResetZoom");
+        QVERIFY(reset && reset->isEnabled() && reset->isVisible());
+        const auto anchor = tracks->property("anchor").toDouble();
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, reset->mapToScene(reset->boundingRect().center()).toPoint());
+        QCOMPARE(area->property("zoom").toDouble(), 1.);
+        QCOMPARE(tracks->property("anchor").toDouble(), anchor);
+        QCOMPARE(controller.playheadSecond(), 1.75);
+        QVERIFY(!reset->isEnabled() && tracks->hasActiveFocus());
 
         // Pausing on a lane drag must not turn its release into a chart edit.
         tracks->setProperty("pannedSecond", qQNaN());
@@ -2789,6 +2797,8 @@ private slots:
             QTest::keyClick(window.get(), Qt::Key_Right);
             QCOMPARE(area->property("zoom").toDouble(), 1.05);
             QVERIFY(knob->hasActiveFocus());
+            QVERIFY(area->property("adjustingZoom").toBool());
+            QVERIFY(area->property("statusName").toString().endsWith("105%"));
         } else {
             node->forceActiveFocus();
             QVERIFY(node->hasActiveFocus());

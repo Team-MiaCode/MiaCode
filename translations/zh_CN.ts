@@ -4317,6 +4317,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Invalid start key · Release to cancel</source>
         <translation>此起点不符合轨形 · 松开取消</translation>
     </message>
+    <message id="visual.zoom_keys">
+        <source>← → 5% · Double-click the value to type · Esc for tracks</source>
+        <translation>← → 微调 5% · 双击数值输入 · Esc 返回键轨</translation>
+    </message>
+    <message id="visual.reset_zoom">
+        <source>Reset track zoom to 100%</source>
+        <translation>键轨缩放恢复到 100%</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

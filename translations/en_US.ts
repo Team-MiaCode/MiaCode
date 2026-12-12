@@ -4317,6 +4317,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Invalid start key · Release to cancel</source>
         <translation>Invalid start key · Release to cancel</translation>
     </message>
+    <message id="visual.zoom_keys">
+        <source>← → 5% · Double-click the value to type · Esc for tracks</source>
+        <translation>← → 5% · Double-click the value to type · Esc for tracks</translation>
+    </message>
+    <message id="visual.reset_zoom">
+        <source>Reset track zoom to 100%</source>
+        <translation>Reset track zoom to 100%</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>
