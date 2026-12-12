@@ -41,13 +41,19 @@ for tool in nasm pkg-config gcc make file ldd; do
         exit 1
     fi
 done
-for module in x264 vorbisenc lame dav1d; do
+for module in x264 vorbis dav1d; do
     if ! pkg-config --exists "$module"; then
         echo "Missing development package: pkg-config $module" >&2
-        echo "Install libx264-dev, libmp3lame-dev, libvorbis-dev and libdav1d-dev." >&2
+        echo "Install libx264-dev, libvorbis-dev and libdav1d-dev." >&2
         exit 1
     fi
 done
+# FFmpeg checks lame by header + library (libmp3lame >= 3.98.3), not by
+# pkg-config, and Debian/Ubuntu's libmp3lame-dev ships no lame.pc.
+if ! pkg-config --exists lame && [[ ! -f /usr/include/lame/lame.h ]]; then
+    echo "Missing development package: libmp3lame-dev (lame/lame.h)" >&2
+    exit 1
+fi
 
 SOURCE_DIR="$(ffmpeg_linux_source_dir "$ROOT_DIR")"
 
