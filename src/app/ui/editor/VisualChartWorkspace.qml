@@ -194,8 +194,19 @@ FocusScope {
         default: return kind ?? ""
         }
     }
+    // Hover can refer to any visible beat. Keep the pinned inspector and
+    // its clipboard target independent of this temporary status readout.
+    readonly property var pointedNote: canEdit && !pasting && !choosingEnd && !hasBox && !tracks.boxTool
+        && !tracks.pointerEditing && tracks.hoverNoteId >= 0 && !tracks.hoverMarker?.members
+        ? tracks.hoverMarker?.note : null
+    readonly property string pointedToken: {
+        if (!pointedNote) return ""
+        const raw = (controller.noteSource(tracks.hoverMarker?.row.epoch ?? -1, pointedNote.noteId).text ?? "")
+            .replace(/\s+/g, " ").trim()
+        return raw.length > 24 ? raw.slice(0, 13) + "…" + raw.slice(-10) : raw
+    }
     readonly property var inspectedNote: branchPreviewId >= 0
-        ? controller?.notes.find(n => n.noteId === branchPreviewId) : tracks.resizeTarget ?? tracks.hoveredBranch ?? selected
+        ? controller?.notes.find(n => n.noteId === branchPreviewId) : tracks.resizeTarget ?? pointedNote ?? tracks.hoveredBranch ?? selected
     readonly property bool adjustingZoom: {
         const focus = root.Window.window?.activeFocusItem
         return focus instanceof Slider && focus.parent === zoomControl
@@ -222,7 +233,7 @@ FocusScope {
         }
         const note = inspectedNote
         if (note) {
-            const address = note.sensorId || (note.slideShape
+            const address = pointedToken || note.sensorId || (note.slideShape
                 ? note.key + " → " + note.endKey : String(note.key || ""))
             const branch = note.branchCount > 1
                 ? " · " + tr1("visual.branch", note.noteId - note.groupFirst + 1) + "/" + note.branchCount : ""
@@ -249,7 +260,10 @@ FocusScope {
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
         if (Number.isFinite(tracks.placementSecond))
             return formatPosition(controller.positionAt(tracks.placementSecond)) + " · " + tracks.timeStamp(tracks.placementSecond)
-        if (inspectedNote) return formatPosition(controller.positionAt(inspectedNote.second))
+        if (inspectedNote) {
+            const at = formatPosition(controller.positionAt(inspectedNote.second))
+            return pointedNote ? at + " · " + tracks.timeStamp(inspectedNote.second) : at
+        }
         return qsTrId("visual.subdivision") + " " + subdivision + " · " + Math.round(zoom * 100) + "%"
     }
     readonly property bool slideProperties: selected ? ["slide", "wifi"].includes(selected.kind) : controller?.tool === "slide"

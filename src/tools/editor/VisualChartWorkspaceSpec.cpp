@@ -3798,6 +3798,65 @@ private slots:
         QCOMPARE(document.chartText(), chart);
     }
 
+    void hoverShowsPointedNote_data()
+    {
+        QTest::addColumn<QString>("note");
+        QTest::addColumn<QString>("label");
+        QTest::newRow("tap flags") << QString("4bx") << QString("Tap 4bx");
+        QTest::newRow("hold") << QString("3h[4:1]") << QString("Hold 3h[4:1]");
+        QTest::newRow("touch firework") << QString("Cf") << QString("Touch Cf");
+        QTest::newRow("touch hold") << QString("B3hf[4:1]") << QString("Touch Hold B3hf[4:1]");
+        QTest::newRow("wifi") << QString("7w3[4:1]") << QString("Wi-Fi 7w3[4:1]");
+        QTest::newRow("branch") << QString("1bx-3b[4:1]*>6[8:1]") << QString("Slide 1bx>6[8:1]");
+    }
+
+    void hoverShowsPointedNote()
+    {
+        QFETCH(QString, note);
+        QFETCH(QString, label);
+        const QString chart = "(120){4}2," + note + ",,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1090}, {"height", 700}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1090, 700);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto revision = document.documentRevision();
+        controller.pressSlot(0, 0, 2);
+        controller.release(0);
+        const bool branch = note.contains('*');
+        auto* target = findItem(tracks, branch ? "visualSlideLeg_2_0" : "visualNote_1");
+        QVERIFY(target);
+        const auto point = branch ? QPointF(0, target->property("length").toReal() * 0.45)
+                                  : target->boundingRect().center();
+        QTest::mouseMove(window.get(), {6, 6});
+        QTest::mouseMove(window.get(), target->mapToScene(point).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(tracks->property("hoverNoteId").toInt(), branch ? 2 : 1, 1200);
+        const auto name = area->property("statusName").toString();
+        QVERIFY2(name.contains(label), qPrintable(name));
+        if (branch) QVERIFY(name.endsWith("2/2"));
+        const auto detail = area->property("statusDetail").toString();
+        QVERIFY2(detail.contains("0:01.750"), qPrintable(detail));
+        QCOMPARE(controller.selectedSource()["text"].toString(), QString("2"));
+        QVERIFY(controller.noteSource(controller.mapEpoch() - 1, 1).isEmpty());
+        QVERIFY(controller.noteSource(controller.mapEpoch(), -1).isEmpty());
+        QVERIFY(controller.noteSource(controller.mapEpoch(), 99).isEmpty());
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(controller.selectedNote(), 0);
+        QTest::mouseMove(window.get(), {5, 5});
+        QTRY_COMPARE(area->property("statusName").toString(), QString("Tap 2"));
+        QVERIFY(!area->property("statusDetail").toString().contains("0:01.750"));
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void hoverStatusDistinguishesFineBeatFromPlayhead()
     {
         timeline::view::State timeline;

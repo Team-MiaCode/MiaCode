@@ -110,6 +110,7 @@ public:
     Q_INVOKABLE QVariantList visiblePasteRows(double start, double end) const;
     int segmentIndex() const { return segment_; }
     Q_INVOKABLE QVariantMap selectedSource() const;
+    Q_INVOKABLE QVariantMap noteSource(int epoch, int noteId) const;
     Q_INVOKABLE void selectBox(int epoch, const QList<int>& ids);
     Q_INVOKABLE QList<int> noteHeadsBetween(double first, double last, const QList<int>& lanes,
                                            bool leftTouch, bool rightTouch) const;

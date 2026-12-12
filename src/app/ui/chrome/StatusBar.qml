@@ -84,6 +84,7 @@ Rectangle {
         }
         StatusText {
             objectName: "statusBarCursorContext"
+            textFormat: Text.PlainText
             text: root.visualWorkspaceActive && root.visualContextText.length ? root.visualContextText
                 : qsTrId("qml.line_1_column_2").arg(root.cursorLine).arg(root.cursorColumn)
             visible: root.difficultyActive

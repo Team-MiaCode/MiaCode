@@ -101,14 +101,20 @@ void VisualChartEditorController::selectBox(int epoch, const QList<int>& ids)
 
 QVariantMap VisualChartEditorController::selectedSource() const
 {
-    if (!enabled_ || !mapReady() || !inSlot(selected_) || map_.version != liveVersion()) return {};
-    const auto& note = map_.notes.at(selected_);
+    return inSlot(selected_) ? noteSource(mapEpoch_, selected_) : QVariantMap{};
+}
+
+QVariantMap VisualChartEditorController::noteSource(int epoch, int noteId) const
+{
+    if (!enabled_ || !mapReady() || epoch != mapEpoch_ || map_.version != liveVersion()
+        || noteId < 0 || noteId >= map_.notes.size()) return {};
+    const auto& note = map_.notes.at(noteId);
     const auto [start, end] = note.range;
     if (start < 0 || start >= end || end > map_.source.size()) return {};
     auto text = map_.source.mid(start, end - start);
-    // In the source, a later branch starts after '*'. On the clipboard
-    // it needs the original key and head modifiers to stand on its own.
-    if (note.branchCount > 1 && selected_ != note.groupFirst)
+    // After '*', show and copy a self-contained branch with the original
+    // head. Source navigation still selects only the literal range.
+    if (note.branchCount > 1 && noteId != note.groupFirst)
         text.prepend(map_.source.mid(note.slideHead.start, note.slideHead.end - note.slideHead.start));
     return {{"text", text}, {"start", start}, {"end", end}};
 }
