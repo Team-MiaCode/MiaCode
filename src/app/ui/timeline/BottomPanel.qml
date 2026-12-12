@@ -48,7 +48,6 @@ Item {
     readonly property Item timelineGuideItem: timelineItem
     readonly property Item timelineSettingsGuideItem: settingsMenu.contentItem
     signal analysisRowActivated(int difficultyId, var revision, int line, int column, int endColumn, double second)
-    signal closeRequested()
 
     onGuideSettingsAvailableChanged: {
         // Let the menu's focus and close-policy bindings settle before opening.
@@ -355,7 +354,6 @@ Item {
                 ? root.analysisSession.pending
                 : root.analysisSession.validationPending
             onSeverityFilterToggled: severity => root.toggleActiveSeverityFilter(severity)
-            onCloseRequested: root.closeRequested()
         }
 
         TimelineView {

@@ -31,7 +31,6 @@ Item {
         : root.validationShowWarnings
 
     signal severityFilterToggled(string severity)
-    signal closeRequested()
 
     readonly property int edgePadding: 6
     readonly property real outlineWidth: 1 / Screen.devicePixelRatio
@@ -467,31 +466,6 @@ Item {
                 ? qsTrId("validation.muri.alert.warning")
                 : qsTrId("validation.severity.warning")
             onClicked: root.severityFilterToggled("warning")
-        }
-
-        Item {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.analysisTabActive
-            width: 5
-            height: 14
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: root.outlineWidth
-                height: parent.height
-                color: Theme.separatorColor
-            }
-        }
-
-        IconButton {
-            anchors.verticalCenter: parent.verticalCenter
-            compact: true
-            iconSource: Qt.resolvedUrl("icons/close-bold.svg")
-            iconWidth: 14
-            iconHeight: 14
-            tooltip: qsTrId("qml.close_bottom_panel")
-            Accessible.name: qsTrId("qml.close_bottom_panel")
-            onClicked: root.closeRequested()
         }
     }
 }
