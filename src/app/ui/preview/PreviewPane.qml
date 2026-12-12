@@ -168,6 +168,36 @@ Rectangle {
         anchors.bottom: transport.top
         clip: true
 
+        // The empty editing field needs a stable contrast behind the white rim.
+        // Keep this underneath the actual stage, outside playback and media rendering.
+        Loader {
+            id: plate
+            active: root.visualWorkspace && !root.exportPageActive && !!root.visualChartEditor?.enabled
+                && !root.visualChartEditor.playbackReadOnly && previewSurfaceLoader.presenting
+                && !!previewSurfaceLoader.item && !previewSurfaceLoader.item.stageMediaVisible
+                && !root.previewSession?.runtime?.introHidesChart
+            readonly property rect field: active ? root.visualChartEditor.playfield(
+                Qt.size(previewSurfaceLoader.width, previewSurfaceLoader.height),
+                root.previewSession.runtime?.layoutSquareScale ?? 1) : Qt.rect(0, 0, 0, 0)
+            x: previewSurfaceLoader.x + field.x
+            y: previewSurfaceLoader.y + field.y
+            width: field.width
+            height: field.height
+            sourceComponent: Rectangle {
+                id: discBase
+                objectName: "visualDiscBackdrop"
+                readonly property var tones: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
+                readonly property color tint: Theme.colors.accent.primary
+                radius: width / 2
+                antialiasing: true
+                border.color: Qt.alpha(discBase.tint, Theme.darkTheme ? 0.22 : 0.42)
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.tint(discBase.tones.background.panel, Qt.alpha(discBase.tint, Theme.darkTheme ? 0.10 : 0.24)) }
+                    GradientStop { position: 1; color: Qt.tint(discBase.tones.background.surface, Qt.alpha(discBase.tint, 0.04)) }
+                }
+            }
+        }
+
         Loader {
             id: previewSurfaceLoader
             anchors.centerIn: parent
@@ -216,7 +246,7 @@ Rectangle {
             iconSkinRevision: root.previewSession?.iconSkinRevision ?? ""
             layoutScale: root.previewSession.runtime?.layoutSquareScale ?? 1
             outlineHasSensorLabels: root.previewSession.runtime?.outlineHasSensorLabels ?? false
-            labelMaskSource: Theme.darkTheme ? root.previewSession.runtime?.outlineSensorLabelMask ?? "" : ""
+            labelMaskSource: Theme.darkTheme || plate.active ? root.previewSession.runtime?.outlineSensorLabelMask ?? "" : ""
             slideShapePreview: root.slideShapePreview
             branchPreviewId: root.branchPreviewId
         }
