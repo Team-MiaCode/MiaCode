@@ -14,18 +14,25 @@ FocusScope {
     signal navigationGesture()
     signal sourceRequested(int start, int end)
     readonly property bool editingCode: codeOpen && (code.activeFocus || code.focus)
-    readonly property bool shortcutsVisible: !!shortcutSheet.item?.visible
+    readonly property bool shortcutsVisible: !!shortcutSheet.dialog?.visible
+    // The preview can load its overlay from a different QML module instance.
+    // Use the canvas interface, independent of the component URL.
+    readonly property var focusedDisc: {
+        const item = root.Window.window?.activeFocusItem
+        return item?.visualChartCanvas && item !== root && item !== tracks ? item : null
+    }
     function showShortcuts() {
         if (visible && !shortcutSheet.active) shortcutSheet.active = true
     }
     Loader {
         id: shortcutSheet
+        readonly property VisualChartShortcuts dialog: item as VisualChartShortcuts
         active: false
         sourceComponent: VisualChartShortcuts {
             iconSkinRevision: root.iconSkinRevision
             onClosed: shortcutSheet.active = false
         }
-        onLoaded: item.open()
+        onLoaded: dialog.open()
     }
     onCodeOpenChanged: if (visible && !codeOpen) tracks.forceActiveFocus()
     readonly property alias previewHost: preview
@@ -74,7 +81,7 @@ FocusScope {
         tracks.forceActiveFocus()
     }
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
-    property Item activeLanePicker: null
+    property LaneNode activeLanePicker: null
     // A first key belongs to every branch. An intermediate key belongs
     // to both adjacent segments. Project those keys once for both views.
     function projectEndpoints(index, start, end) {
@@ -120,8 +127,7 @@ FocusScope {
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
     readonly property int activeDragCount: {
         if (tracks.draggingBox) return tracks.dragSelectionCount
-        const focus = root.Window.window?.activeFocusItem
-        return focus?.visualChartCanvas ? (focus.dragSelectionCount ?? -1) : -1
+        return focusedDisc?.dragSelectionCount ?? -1
     }
     readonly property bool showingBoxMode: tracks.boxTool || activeDragCount >= 0
     readonly property bool canCopyNotes: canEdit && activeDragCount < 0 && !pasting && !choosingEnd && (hasBox || !!selected?.editable)
@@ -194,7 +200,7 @@ FocusScope {
             return qsTrId("preview.window.title") + " · " + noteName(selected.kind) + " " + label
         }
         if (selected && !controller.slideStrokeStart) {
-            const to = selected.touchPad ? root.Window.window?.activeFocusItem?.moveSensor
+            const to = selected.touchPad ? focusedDisc?.moveSensor
                 : !selected.slideShape ? controller.dragKey : 0
             if (to) return noteName(selected.kind) + " " + (selected.sensorId || selected.key) + " → " + to
         }
@@ -262,7 +268,7 @@ FocusScope {
         blockedSource = null
         codeOpen = false
         if (visible) tracks.forceActiveFocus()
-        else if (shortcutSheet.item) shortcutSheet.item.close()
+        else shortcutSheet.dialog?.close()
     }
     function clearSelection() {
         controller.selectBox(controller.mapEpoch, [])
@@ -358,7 +364,7 @@ FocusScope {
             if (action === "undo" || action === "cancel") tracks.cancelPointerEdit()
             return
         }
-        if (root.Window.window?.activeFocusItem?.pointerEditing) return
+        if (focusedDisc?.pointerEditing) return
         if (action === "focus_tracks") tracks.forceActiveFocus()
         else if (action === "shortcuts") showShortcuts()
         else if (action === "close_blocked") blockedSource = null
@@ -1568,7 +1574,7 @@ FocusScope {
                                         ListView {
                                             id: branchList
                                             objectName: "visualBranchPicker"
-                                            property Item hoveredButton: null
+                                            property BranchChip hoveredButton: null
                                             orientation: ListView.Horizontal
                                             boundsBehavior: Flickable.StopAtBounds
                                             clip: true
@@ -1629,7 +1635,7 @@ FocusScope {
                                                     positionViewAtIndex(currentIndex, ListView.Contain)
                                                 }
                                             }
-                                            delegate: PathButton {
+                                            component BranchChip: PathButton {
                                                 id: branchButton
                                                 required property int index
                                                 width: branchList.cellWidth
@@ -1650,6 +1656,7 @@ FocusScope {
                                                 onHoveredChanged: if (hovered) branchList.hoveredButton = branchButton
                                                 onClicked: if (branch) root.controller.selectBranch(branch.noteId)
                                             }
+                                            delegate: BranchChip {}
                                             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                                         }
                                         IconButton {

@@ -1,5 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Window
 import MiaCode.UI
 import "qrc:/preview/runtime/qml" as Preview
@@ -175,7 +175,7 @@ Rectangle {
             id: plate
             active: root.visualWorkspace && !root.exportPageActive && !!root.visualChartEditor?.enabled
                 && !root.visualChartEditor.playbackReadOnly && previewSurfaceLoader.presenting
-                && !!previewSurfaceLoader.item && !previewSurfaceLoader.item.stageMediaVisible
+                && !!previewSurfaceLoader.surface && !previewSurfaceLoader.surface.stageMediaVisible
                 && !root.previewSession?.runtime?.introHidesChart
             readonly property rect field: active ? root.visualChartEditor.playfield(
                 Qt.size(previewSurfaceLoader.width, previewSurfaceLoader.height),
@@ -201,6 +201,7 @@ Rectangle {
 
         Loader {
             id: previewSurfaceLoader
+            readonly property Preview.PreviewSurface surface: item as Preview.PreviewSurface
             anchors.centerIn: parent
             width: root.freeAspectActive
                    ? parent.width

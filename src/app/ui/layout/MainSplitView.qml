@@ -10,7 +10,7 @@ Item {
     property var visualChartEditor: null
     readonly property bool visualChartAvailable: viewState.difficultyEditorActive && documentSession.hasDocument
                                                 && !pages.overlayActive && !exportVideoActive
-    readonly property Item activeVisualWorkspace: visualWorkspaceActive ? visualArea : null
+    readonly property VisualChartWorkspace activeVisualWorkspace: visualWorkspaceActive ? visualArea : null
     readonly property bool visualWorkspaceActive: visualChartAvailable && !!visualChartEditor?.enabled
     property int previousDetachedVisibility: Window.Hidden
     onVisualWorkspaceActiveChanged: {
@@ -430,7 +430,7 @@ Item {
         title: captionTitle.replace(/ — /g, " - ") + (root.documentTitle.length > 0
             ? " - " + qsTrId("preview.window.title") : "")
         transientParent: null
-        visible: false
+        visibility: Window.Hidden
         width: 560
         height: 680
         minimumWidth: Math.min(Screen.desktopAvailableWidth, Math.ceil(preview.minimumWidth * Theme.uiScale))
@@ -584,8 +584,10 @@ Item {
 
     VisualChartWorkspace {
         id: visualArea
-        codeControlsHeight: codeOpen && editorPane?.sourceEditorItem?.inputItem
-            ? editorPane.sourceEditorItem.y + editorPane.sourceEditorItem.inputItem.y : 0
+        codeControlsHeight: {
+            const editor = editorPane?.sourceEditorItem as SourceEditor
+            return codeOpen && editor?.inputItem ? editor.y + editor.inputItem.y : 0
+        }
         onNavigationGesture: root.previewSession.pauseForNavigation()
         onSourceRequested: (start, end) => {
             if (root.visualWorkspaceActive)
