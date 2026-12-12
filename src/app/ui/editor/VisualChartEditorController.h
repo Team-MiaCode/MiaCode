@@ -64,7 +64,7 @@ public:
     QVariantList tempos() const;
     Q_INVOKABLE QVariantMap guideAt(double second, int division) const;
     Q_INVOKABLE QVariantMap positionAt(double second) const;
-    Q_INVOKABLE QVariantList gridLines(double start, double end, int division) const;
+    Q_INVOKABLE QVariantList gridLines(double start, double end, int division, double minSpacing = 0.0) const;
     Q_INVOKABLE double stepSecond(double second, int division, int steps) const;
     Q_INVOKABLE void pressGuide(const QVariantMap& guide, int key);
     Q_INVOKABLE void setStartBpm(double value);

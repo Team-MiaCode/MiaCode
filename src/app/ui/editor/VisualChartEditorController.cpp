@@ -363,18 +363,35 @@ QVariantMap VisualChartEditorController::guideAt(double second, int div) const
     return guideData(nearestGrid(second, div), div);
 }
 
-QVariantList VisualChartEditorController::gridLines(double start, double end, int div) const
+QVariantList VisualChartEditorController::gridLines(double start, double end, int div, double minSpacing) const
 {
+    // Only sample the painted guides. Snapping, keyboard steps and edits use the full grid.
     QVariantList result;
-    double previous = start - 2e-7;
-    for (;;) {
-        const auto index = adjacent(previous, div, true);
-        if (index.section < 0) break;
-        const double time = timeOf(index, div);
-        if (!(time > previous && time < end)) break;
-        result.append(guideData(index, div));
-        // More lines than screen pixels are indistinguishable at this zoom.
-        previous = time + (end - start) / 4096.0;
+    if (!std::isfinite(start) || !std::isfinite(end) || end <= start) return result;
+    auto index = adjacent(start - 2e-7, div, true);
+    if (index.section < 0) return result;
+    const double gap = std::max((end - start) / 4096.0, minSpacing);
+    const auto& sections = map_.sections;
+    for (; index.section < sections.size(); ++index.section, index.tick = 0) {
+        const auto& section = sections.at(index.section);
+        if (section.second >= end) break;
+        const double cell = section.gridStep(div).wholeNotes() * 240.0 / section.bpm;
+        if (!(cell > 1e-7)) break;
+        // Prefer a divisor of the bar. For prime grids keep a regular stride
+        // within each bar rather than letting the ticks drift as the view pans.
+        int stride = int(std::clamp(std::ceil(gap / cell), 1.0, double(div)));
+        for (int n = stride; n <= std::min(div, 2 * stride); ++n) {
+            if (div % n == 0) { stride = n; break; }
+        }
+        const double limit = index.section + 1 < sections.size()
+            ? std::min(end, sections.at(index.section + 1).second - 1e-7) : end;
+        while (timeOf(index, div) < limit) {
+            const int inBar = int(index.tick % div);
+            if (inBar % stride == 0) result.append(guideData(index, div));
+            const int advance = std::min(stride - inBar % stride, div - inBar);
+            if (result.size() >= 4096 || index.tick > std::numeric_limits<qint64>::max() - advance) return result;
+            index.tick += advance;
+        }
     }
     return result;
 }
