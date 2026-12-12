@@ -114,6 +114,8 @@ FocusScope {
     readonly property string statusName: {
         if (tracks.draggingBox) return qsTrId("visual.box_tool")
         if (pasting) return qsTrId("visual.paste_preview")
+        if (Number.isFinite(tracks.placementSecond))
+            return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
         if (selected) {
             const address = selected.sensorId || (selected.slideShape
@@ -127,8 +129,10 @@ FocusScope {
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
-        if (pasting) return pastePositionText
+        if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
+        if (Number.isFinite(tracks.placementSecond))
+            return formatPosition(controller.positionAt(tracks.placementSecond)) + " · " + tracks.timeStamp(tracks.placementSecond)
         if (selected) return formatPosition(controller.positionAt(selected.second))
         return qsTrId("visual.subdivision") + " " + subdivision + " · " + Math.round(zoom * 100) + "%"
     }
@@ -155,7 +159,7 @@ FocusScope {
         if (!p || p.measure === undefined) return ""
         const tpl = qsTrId("visual.position")
         const m = String(p.measure)
-        const b = formatMetric(p.beat, 2)
+        const b = formatMetric(p.beat, 4)
         const bpm = formatMetric(p.bpm, 2)
         return tpl.includes("%1") ? tpl.arg(m).arg(b).arg(bpm) : `${m}:${b} · ${bpm} BPM`
     }
@@ -698,7 +702,7 @@ FocusScope {
                                 anchors.rightMargin: 7
                                 text: !positionBadge.abbreviated || !root.position ? positionBadge.fullLabel
                                     : root.controller?.playbackReadOnly ? qsTrId("editor.visual_chart.readonly")
-                                    : `${root.position.measure}:${root.formatMetric(root.position.beat)} · ${root.formatMetric(root.position.bpm)} BPM`
+                                    : `${root.position.measure}:${root.formatMetric(root.position.beat, 4)} · ${root.formatMetric(root.position.bpm)} BPM`
                                 fontSizeMode: Text.HorizontalFit
                                 minimumPixelSize: 9
                                 color: root.controller?.playbackReadOnly

@@ -146,7 +146,9 @@ Item {
     function laneX(key) { return key === 9 ? touchLeft + touchWidth / 2 : gutter + (key - 0.5) * laneWidth }
     function acceptsLane(key) { return controller?.tool.startsWith("touch") ? key === 9 : key >= 1 && key <= 8 }
     // The provider caches the alpha-tight crop of each composed skin sprite.
-    readonly property real headSize: laneWidth * 0.54
+    // Keep the sprite recognizable in a compressed pane without entering
+    // the adjacent lane. Full-size tracks retain the original proportions.
+    readonly property real headSize: Math.min(0.76 * laneWidth, Math.max(14, laneWidth * 0.54))
     function sprite(icon) { return "image://noteicon/" + icon + "?skin=" + iconSkinRevision }
     component TouchCount: Rectangle {
         required property var marker
@@ -454,6 +456,8 @@ Item {
                 || !acceptsLane(hoverLane) || hoverMarker) return null
         return placementAt(pointer.mouseY)
     }
+    readonly property real placementSecond: hoverLane > 0 && hoverLane <= 8 && hoverGuide
+        ? hoverGuide.second : NaN
     function slideHeadIcon(second) {
         const each = rows.some(r => Math.abs(r.second - second) < 1e-7 && r.notes.length > 0)
         const flags = (controller.defaultBreak ? "_break" : each ? "_each" : "")
@@ -946,6 +950,29 @@ Item {
                 color: highlighted && !ring ? root.accent : "transparent"
                 border.color: root.ink
                 border.width: highlighted ? 1 : 0
+            }
+        }
+        // Short notches above the skins keep the exact snap visible, even if
+        // a dense chord partly covers the translucent note.
+        Item {
+            id: snapNotches
+            objectName: "visualSnapCursor"
+            visible: Number.isFinite(root.placementSecond)
+            width: root.laneWidth - 2
+            height: 4
+            x: root.laneX(root.hoverLane) - width / 2
+            y: visible ? root.yAt(root.placementSecond) - root.header - height / 2 : 0
+            Repeater {
+                model: 2
+                delegate: Rectangle {
+                    required property int index
+                    width: Math.max(3, Math.min(10, (snapNotches.width - root.headSize) / 2))
+                    height: 4
+                    radius: 1.5
+                    x: index ? snapNotches.width - width : 0
+                    color: "#b5fff0"
+                    border.color: "#162933"
+                }
             }
         }
         Item {

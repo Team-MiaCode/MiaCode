@@ -2640,6 +2640,38 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void hoverStatusDistinguishesFineBeatFromPlayhead()
+    {
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1070}, {"height", 720}, {"subdivision", 32}});
+        auto window = createWindow();
+        QVERIFY(window && area);
+        window->resize(1070, 720);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* notch = findItem(area.get(), "visualSnapCursor");
+        QVERIFY(tracks && notch);
+        const auto initial = area->property("positionText");
+        const auto revision = document.documentRevision();
+        const auto lockY = tracks->property("lockY").toDouble();
+        const auto pps = tracks->property("pixelsPerSecond").toDouble();
+        const auto at = tracks->mapToScene(QPointF(laneX(tracks, 5), lockY - pps / 16)).toPoint();
+        QTest::mouseMove(window.get(), at);
+        QTRY_VERIFY(notch->isVisible());
+        QVERIFY(area->property("statusName").toString().contains("Tap 5"));
+        const auto detail = area->property("statusDetail").toString();
+        QVERIFY2(detail.contains("1.125") && detail.contains("0:01.313"), qPrintable(detail));
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(area->property("positionText"), initial);
+        controller.setBoxSelectionMode(true);
+        QTRY_VERIFY(!notch->isVisible());
+        QVERIFY(!area->property("statusDetail").toString().contains("1.125"));
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
     void denseAdjacentCellPlacement_data()
     {
         QTest::addColumn<int>("division");
@@ -2684,6 +2716,12 @@ private slots:
         auto* ghost = findItem(tracks.get(), "visualHoverGhost");
         QVERIFY(ghost);
         const bool previewed = ghost->isVisible() && qAbs(ghost->mapToScene(ghost->boundingRect().center()).y() - cell.y()) <= 0.55;
+        auto* notches = findItem(tracks.get(), "visualSnapCursor");
+        QVERIFY(notches && notches->isVisible());
+        QVERIFY(qAbs(notches->mapToScene(notches->boundingRect().center()).y() - cell.y()) <= 0.55);
+        QCOMPARE(tracks->property("placementSecond").toDouble(), next);
+        const auto lane = tracks->property("laneWidth").toDouble();
+        QVERIFY(ghost->width() >= 13 && ghost->width() < lane);
         QTest::mouseClick(window.get(), Qt::RightButton, {}, cell);
         QCOMPARE(document.chartText(), original);
         QCOMPARE(document.documentRevision(), revision);
