@@ -87,15 +87,33 @@ Rectangle {
         title: qsTrId("dialog.render_settings.preview_group")
         sidebarTitle: true
 
-        ChromeRow {
+        IconButton {
             id: visualModeButton
             objectName: "visualChartModeButton"
             visible: !root.visualWorkspace && !!root.visualChartEditor && root.documentAvailable
-            selected: root.visualChartEditor?.enabled ?? false
+            active: root.visualChartEditor?.enabled ?? false
+            iconSource: Theme.iconUrl("visual-editor.svg")
             text: qsTrId("editor.visual_chart.mode")
+            readonly property real room: heading.width - heading.titleNaturalWidth - renderModeButton.implicitWidth - 32
+            label: room >= Theme.toolbarLabeledButtonWidth(fullText) ? text
+                 : room >= Theme.toolbarLabeledButtonWidth(shortText) ? shortText.text : ""
+            tooltip: text + "\n" + qsTrId("visual.entry_hint")
+            Accessible.name: text
+            Accessible.description: qsTrId("visual.entry_hint")
             Accessible.checkable: true
-            Accessible.checked: selected
+            Accessible.checked: active
             onClicked: root.visualChartEditor.enabled = !root.visualChartEditor.enabled
+            TextMetrics {
+                id: fullText
+                font.family: Theme.uiFont
+                font.pixelSize: Theme.uiFontSize
+                text: visualModeButton.text
+            }
+            TextMetrics {
+                id: shortText
+                font: fullText.font
+                text: qsTrId("visual.entry_short")
+            }
         }
 
         IconButton {
@@ -128,8 +146,10 @@ Rectangle {
             id: renderModeButton
             enabled: root.documentAvailable
             implicitWidth: renderModeLabelText.implicitWidth + leftPadding + rightPadding
-            width: locateNote.visible ? Math.min(implicitWidth, Math.max(44,
-                heading.width - heading.titleNaturalWidth - locateNote.implicitWidth - 32)) : implicitWidth
+            readonly property real actionWidth: locateNote.visible ? locateNote.implicitWidth
+                : visualModeButton.visible ? visualModeButton.implicitWidth : 0
+            width: actionWidth > 0 ? Math.min(implicitWidth, Math.max(44,
+                heading.width - heading.titleNaturalWidth - actionWidth - 32)) : implicitWidth
             selected: renderModeMenu.active
             focusPolicy: Qt.TabFocus
             Accessible.role: Accessible.Button

@@ -4361,6 +4361,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Show the end at %1 without moving playback</source>
         <translation>Show the end at %1 without moving playback</translation>
     </message>
+    <message id="visual.entry_short">
+        <source>Visual</source>
+        <translation>Visual</translation>
+    </message>
+    <message id="visual.entry_hint">
+        <source>Edit notes directly on the timeline and playfield</source>
+        <translation>Edit notes directly on the timeline and playfield</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>Back to playhead</translation>

@@ -4361,6 +4361,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Show the end at %1 without moving playback</source>
         <translation>将键轨移到尾端 %1，播放位置不变</translation>
     </message>
+    <message id="visual.entry_short">
+        <source>Visual</source>
+        <translation>可视化</translation>
+    </message>
+    <message id="visual.entry_hint">
+        <source>Edit notes directly on the timeline and playfield</source>
+        <translation>直接在键轨和圆盘上编辑音符</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>
