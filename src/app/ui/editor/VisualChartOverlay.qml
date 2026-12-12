@@ -320,8 +320,31 @@ Item {
 
     readonly property bool pendingSlide: controller?.tool === "slide" && controller.placementStartKey > 0 && !controller.timelineSlidePending
     readonly property var selectedSlide: slotNotes.find(n => n.noteId === controller?.selectedNote && n.slideShape)
+    // A hover may change just one foreground leg among many overlapping
+    // curves. Keep the other branches intact until their geometry changes.
+    Loader {
+        id: branchLayer
+        anchors.fill: parent
+        active: !slidePreview.endpoint && slidePreview.siblings.length > 0
+        sourceComponent: VisualChartCanvas {
+            objectName: "visualDiscBranchBackdrop"
+            renderScale: root.renderScale
+            readonly property var routes: slidePreview.siblings
+            onRoutesChanged: requestPaint()
+            onPaint: {
+                const ctx = beginFrame()
+                ctx.save()
+                ctx.lineJoin = "round"
+                ctx.lineCap = "round"
+                for (const path of routes)
+                    slidePreview.drawPath(ctx, path, "#a2cbe1", slidePreview.strokeWidth * 0.6, 0.55, false)
+                ctx.restore()
+            }
+        }
+    }
     VisualChartCanvas {
         id: slidePreview
+        readonly property real strokeWidth: Math.max(3, root.badgeSize * 0.15)
         renderScale: root.renderScale
         objectName: "visualSlidePreview"
         anchors.fill: parent
@@ -350,7 +373,10 @@ Item {
                         const endKey = shownKey(note, index + 1, s.end)
                         result.push({id: note.noteId, index, startKey, endKey,
                             changed: startKey !== s.start || endKey !== s.end,
-                            paths: root.controller.slidePaths(root.field, startKey, s.shape, endKey)})
+                            // Read the QVariantList of QPointF values once per geometry
+                            // change. Painting and picking share plain numeric points.
+                            paths: root.controller.slidePaths(root.field, startKey, s.shape, endKey)
+                                .map(line => line.map(p => ({x: p.x, y: p.y})))})
                     })
                 }
             }
@@ -390,14 +416,18 @@ Item {
         function hitSegment(p) {
             if (endpoint) return null
             let hit = null
-            let best = Math.pow(Math.max(7, root.badgeSize * 0.35), 2)
+            const radius = Math.max(7, root.badgeSize * 0.35)
+            const x = p.x, y = p.y
+            let best = radius * radius
             for (const segment of segments) {
                 for (const line of segment.paths) {
                     for (let i = 1; i < line.length; ++i) {
                         const a = line[i - 1], b = line[i]
+                        if ((a.x < x - radius && b.x < x - radius) || (a.x > x + radius && b.x > x + radius)
+                                || (a.y < y - radius && b.y < y - radius) || (a.y > y + radius && b.y > y + radius)) continue
                         const dx = b.x - a.x, dy = b.y - a.y
-                        const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
-                        const distance = (p.x - a.x - u * dx) ** 2 + (p.y - a.y - u * dy) ** 2
+                        const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+                        const distance = (x - a.x - u * dx) ** 2 + (y - a.y - u * dy) ** 2
                         if (distance < best || (distance === best && segment.id === root.selectedSlide.noteId)) {
                             best = distance
                             hit = segment
@@ -408,7 +438,6 @@ Item {
             return hit
         }
         onFocusPathsChanged: requestPaint()
-        onSiblingsChanged: requestPaint()
         onPathsChanged: requestPaint()
         onDrawingChanged: requestPaint()
         // Use the same polylines for painting, direction marks and hit testing.
@@ -462,7 +491,7 @@ Item {
             ctx.save()
             ctx.lineJoin = "round"
             ctx.lineCap = "round"
-            const weight = Math.max(3, root.badgeSize * 0.15)
+            const weight = strokeWidth
             if (endpoint) {
                 for (const active of [false, true]) {
                     for (const leg of segments) {
@@ -476,8 +505,6 @@ Item {
                 ctx.restore()
                 return
             }
-            for (const path of siblings)
-                drawPath(ctx, path, "#a2cbe1", weight * 0.6, 0.55, false)
             if (branchPaths.length) {
                 for (const path of paths) drawPath(ctx, path, "#8fdcff", weight, 0.6, false)
                 for (const path of branchPaths) drawPath(ctx, path, root.accent, weight * 1.15, 1, true)

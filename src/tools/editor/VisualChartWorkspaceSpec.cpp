@@ -5168,6 +5168,44 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void discHoverReusesUnchangedBranches()
+    {
+        const QString chart = "(120){4}1-5[4:1]*p3[4:1]*q7[4:1],,";
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 3);
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 420}, {"height", 420}});
+        auto window = createWindow();
+        QVERIFY(disc && window);
+        auto* backdrop = findItem(disc.get(), "visualDiscBranchBackdrop");
+        auto* preview = findItem(disc.get(), "visualSlidePreview");
+        QVERIFY(backdrop && preview);
+        QSignalSpy basePaints(backdrop, SIGNAL(paint()));
+        QSignalSpy highlights(preview, SIGNAL(paint()));
+        QVERIFY(basePaints.isValid() && highlights.isValid());
+        window->resize(420, 420);
+        disc->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        QTRY_VERIFY(!basePaints.isEmpty() && !highlights.isEmpty());
+        QVERIFY(!window->grabWindow().isNull());
+        basePaints.clear();
+        for (const int branch : {1, 2, -1}) {
+            highlights.clear();
+            disc->setProperty("branchPreviewId", branch);
+            QTRY_VERIFY_WITH_TIMEOUT(!highlights.isEmpty(), 1200);
+            QCOMPARE(controller.selectedNote(), 0);
+            QCOMPARE(basePaints.size(), 0);
+        }
+        disc->setSize({370, 370});
+        QTRY_VERIFY(!basePaints.isEmpty());
+        QCOMPARE(backdrop->size(), disc->size());
+        controller.selectBox(controller.mapEpoch(), {});
+        QTRY_VERIFY(!findItem(disc.get(), "visualDiscBranchBackdrop"));
+        QCOMPARE(document.chartText(), chart);
+    }
+
     void discSegmentTakesPriorityOverPlacement_data()
     {
         QTest::addColumn<QString>("tool");
