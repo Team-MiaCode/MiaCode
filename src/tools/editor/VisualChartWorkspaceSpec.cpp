@@ -2484,6 +2484,60 @@ private slots:
         QVERIFY(!controller.enabled());
     }
 
+    void dragSlideHeadProjection_data()
+    {
+        QTest::addColumn<QString>("chord");
+        QTest::addColumn<int>("key");
+        QTest::addColumn<bool>("valid");
+        QTest::newRow("straight") << QString("1-5[4:1]") << 2 << true;
+        QTest::newRow("shared") << QString("1-5[4:1]*-7[4:1]") << 2 << true;
+        QTest::newRow("invalid sibling") << QString("1-5[4:1]*-7[4:1]") << 7 << false;
+        QTest::newRow("paired wifi") << QString("1w5[4:1]") << 3 << false;
+    }
+
+    void dragSlideHeadProjection()
+    {
+        QFETCH(QString, chord);
+        QFETCH(int, key);
+        QFETCH(bool, valid);
+        const auto original = "(120){4}" + chord + ",";
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == original);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1210}, {"height", 800}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        area->setParentItem(window->contentItem());
+        window->resize(1210, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto target = [&](int lane) {
+            return tracks->mapToScene(QPointF(laneX(tracks, lane), tracks->property("lockY").toDouble())).toPoint();
+        };
+        const auto revision = document.documentRevision();
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, target(1));
+        QTest::mouseMove(window.get(), target(key));
+        QCOMPARE(controller.dragKey(), key);
+        QCOMPARE(tracks->property("previewStart").toInt(), valid ? key : 0);
+        QCOMPARE(tracks->property("invalidHeadDrop").toBool(), !valid);
+        auto* warning = findItem(tracks, "visualInvalidHeadDrop");
+        QVERIFY(warning && warning->isVisible() == !valid);
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, target(key));
+        QCOMPARE(tracks->property("previewStart").toInt(), 0);
+        QVERIFY(!tracks->property("invalidHeadDrop").toBool());
+        if (valid) {
+            chord.front() = QChar('0' + key);
+            QTRY_COMPARE(document.chartText(), "(120){4}" + chord + ",");
+            QCOMPARE(document.documentRevision(), revision + 1);
+            QTest::keySequence(window.get(), QKeySequence::Undo);
+        } else QCOMPARE(document.documentRevision(), revision);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
     void endpointPreviewIsTransient_data()
     {
         QTest::addColumn<QString>("chart");
@@ -2528,18 +2582,32 @@ private slots:
         QTest::mouseMove(window.get(), center(option));
         QTRY_COMPARE_WITH_TIMEOUT(area->property("activeLanePicker").value<QQuickItem*>(), picker, 1200);
         disc->setProperty("endpointPreview", area->property("endpointPreview"));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
         QString ends;
         for (const auto& leg : preview->property("segments").toList()) {
             const auto values = leg.toMap();
             ends += values["startKey"].toString() + values["endKey"].toString();
+            const auto name = QString("visualSlideLeg_%1_%2").arg(values["id"].toInt()).arg(values["index"].toInt());
+            auto* path = findItem(tracks, name);
+            QVERIFY(path);
+            QCOMPARE(qRound(path->property("from").toPointF().x()), laneX(tracks, values["startKey"].toInt()));
+            QCOMPARE(qRound(path->property("to").toPointF().x()), laneX(tracks, values["endKey"].toInt()));
         }
         QCOMPARE(ends, projected);
+        const auto label = area->property("statusName").toString();
+        QVERIFY(label.contains(QString("%1 → %2").arg(projected[0]).arg(projected[1])));
+        QCOMPARE(tracks->property("previewStart").toInt(), projected[0].digitValue());
         QCOMPARE(preview->property("start").toInt(), projected[0].digitValue());
         QCOMPARE(document.documentRevision(), revision);
         QTest::keyClick(window.get(), Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!area->property("activeLanePicker").value<QQuickItem*>(), 1200);
         disc->setProperty("endpointPreview", area->property("endpointPreview"));
         QCOMPARE(preview->property("start").toInt(), 1);
+        QCOMPARE(tracks->property("previewStart").toInt(), 0);
+        auto* first = findItem(tracks, "visualSlideLeg_0_0");
+        QVERIFY(first);
+        QCOMPARE(qRound(first->property("from").toPointF().x()), laneX(tracks, 1));
         QCOMPARE(controller.selectedNote(), 0);
         QCOMPARE(controller.segmentIndex(), 0);
         QCOMPARE(document.chartText(), chart);

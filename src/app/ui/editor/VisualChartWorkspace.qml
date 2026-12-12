@@ -75,13 +75,36 @@ FocusScope {
     }
     readonly property var segment: selected?.segments[controller?.segmentIndex ?? 0]
     property Item activeLanePicker: null
+    // A first key belongs to every branch. An intermediate key belongs
+    // to both adjacent segments. Project those keys once for both views.
+    function projectEndpoints(index, start, end) {
+        const keys = {}
+        for (const note of controller.notes) {
+            if (note.groupFirst !== selected.groupFirst || !note.segments.length) continue
+            const lanes = [note.key, ...note.segments.map(s => s.end)]
+            if (index === 0) lanes[0] = start
+            if (note.noteId === selected.noteId) {
+                lanes[index] = start
+                lanes[index + 1] = end
+            }
+            keys[note.noteId] = lanes
+        }
+        return {noteId: selected.noteId, keys, start, end}
+    }
+    readonly property int movingSlideHead: canEdit && selected?.editable && selected.slideShape
+        && !controller.slideStrokeStart ? controller.dragKey : 0
     readonly property var endpointPreview: {
+        if (movingSlideHead) {
+            const end = selected.segments[0]?.end
+            return end && controller.slideEndpointsAllowed(movingSlideHead, end, 0)
+                ? projectEndpoints(0, movingSlideHead, end) : null
+        }
         const node = activeLanePicker
         if (!canEdit || !node?.popup.visible || !selected?.editable || node.noteId !== selected.noteId) return null
         const key = node.choices[node.highlightedIndex]
         if (!key || key === node.lane) return null
         const ends = node.pair(key)
-        return {noteId: node.noteId, segment: node.segmentIndex, start: ends[0], end: ends[1]}
+        return projectEndpoints(node.segmentIndex, ends[0], ends[1])
     }
     readonly property string slideShapePreview: shapePicker.preview
     readonly property int branchPreviewId: {
@@ -165,6 +188,11 @@ FocusScope {
         if (Number.isFinite(tracks.placementSecond))
             return qsTrId("visual.place_mode") + " · " + noteName(controller.tool) + " " + tracks.hoverLane
         if (hasBox) return tr1("visual.selection_count", controller.boxNotes.length)
+        if (endpointPreview) {
+            const path = endpointPreview.keys[endpointPreview.noteId]
+            const label = path.length <= 5 ? path.join(" → ") : endpointPreview.start + " → " + endpointPreview.end
+            return qsTrId("preview.window.title") + " · " + noteName(selected.kind) + " " + label
+        }
         if (selected && !controller.slideStrokeStart) {
             const to = selected.touchPad ? root.Window.window?.activeFocusItem?.moveSensor
                 : !selected.slideShape ? controller.dragKey : 0
@@ -186,10 +214,12 @@ FocusScope {
     readonly property string statusDetail: {
         if (!controller?.mapReady) return ""
         if (tracks.blockedTarget) return qsTrId("visual.show_source")
+        if (activeLanePicker?.popup.visible) return qsTrId("visual.confirm_lane")
         if (tracks.draggingBox) return formatPosition(controller.positionAt(tracks.boxTargetSecond))
         if (activeDragCount >= 0) return qsTrId("visual.release_box")
         if (pasting) return pastePositionText + (tracks.pasteInfo.count ? " · " + tracks.timeStamp(tracks.pasteInfo.second) : "")
         if (Number.isFinite(tracks.draftSecond)) return positionText + " · " + tracks.timeStamp(tracks.draftSecond)
+        if (movingSlideHead && !endpointPreview) return qsTrId("visual.invalid_slide_head")
         if (choosingEnd) return tr1("visual.select_endpoint", controller.placementStartKey)
         if (Number.isFinite(tracks.placementSecond))
             return formatPosition(controller.positionAt(tracks.placementSecond)) + " · " + tracks.timeStamp(tracks.placementSecond)
@@ -912,6 +942,8 @@ FocusScope {
                     VisualChartTracks {
                         id: tracks
                         branchPreviewId: root.branchPreviewId
+                        endpointPreview: root.endpointPreview
+                        invalidHeadDrop: root.movingSlideHead > 0 && !root.endpointPreview
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         controller: root.controller

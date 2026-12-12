@@ -4309,6 +4309,14 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Read-only beat</source>
         <translation>当前拍位只读</translation>
     </message>
+    <message id="visual.confirm_lane">
+        <source>Enter to apply · Esc to cancel</source>
+        <translation>Enter 确认 · Esc 取消</translation>
+    </message>
+    <message id="visual.invalid_slide_head">
+        <source>Invalid start key · Release to cancel</source>
+        <translation>此起点不符合轨形 · 松开取消</translation>
+    </message>
     <message id="visual.return_playhead">
         <source>Back to playhead</source>
         <translation>回到红线</translation>

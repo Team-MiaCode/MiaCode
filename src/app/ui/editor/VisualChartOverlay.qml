@@ -313,15 +313,8 @@ Item {
         readonly property bool drawing: root.pendingSlide || ((root.controller?.slideStrokeStart ?? 0) > 0 && pointer.moved)
         readonly property var endpoint: !drawing && root.selectedSlide?.editable
             && root.endpointPreview?.noteId === root.selectedSlide.noteId ? root.endpointPreview : null
-        // The head belongs to every branch. Each intermediate key belongs
-        // to both adjacent legs of one branch.
         function shownKey(note, node, original) {
-            if (!endpoint) return original
-            if (node === 0 && endpoint.segment === 0) return endpoint.start
-            if (note.noteId !== endpoint.noteId) return original
-            if (node === endpoint.segment) return endpoint.start
-            if (node === endpoint.segment + 1) return endpoint.end
-            return original
+            return endpoint?.keys[note.noteId]?.[node] ?? original
         }
         readonly property int start: root.pendingSlide ? root.controller.placementStartKey
             : drawing ? root.controller.slideStrokeStart
@@ -690,16 +683,28 @@ Item {
     }
 
     Rectangle {
+        objectName: "visualDiscDragTarget"
         visible: root.controller?.dragKey > 0
+        readonly property bool blocked: visible && !!root.selectedSlide
+            && !root.controller.slideStrokeStart && !root.endpointPreview
+        z: blocked ? 1 : 0
         readonly property point at: root.center(root.controller?.dragKey ?? 0, "")
         x: at.x - width / 2
         y: at.y - height / 2
         width: root.badgeSize * 1.2
         height: width
         radius: width / 2
-        color: "#4d71e1cf"
+        color: blocked ? "#a7411425" : "#4d71e1cf"
         border.width: 2
-        border.color: root.accent
+        border.color: blocked ? "#ff95a1" : root.accent
+        Rectangle {
+            visible: parent.blocked
+            anchors.centerIn: parent
+            width: parent.width - 3
+            height: 2
+            rotation: 45
+            color: parent.border.color
+        }
     }
 
     Item {

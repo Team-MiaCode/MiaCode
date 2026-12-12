@@ -14,6 +14,10 @@ Item {
         controller?.cancelPlacement()
     }
     property int branchPreviewId: -1
+    property var endpointPreview: null
+    property bool invalidHeadDrop: false
+    readonly property int previewStart: endpointPreview?.keys[tracedHead]?.[0] ?? 0
+    onPreviewStartChanged: drawing.requestPaint()
     readonly property bool boxTool: controller?.boxSelectionMode ?? false
     readonly property bool pastePending: controller?.pastePending ?? false
     onBoxToolChanged: {
@@ -288,6 +292,7 @@ Item {
         }
     }
     function displayedX(m) {
+        if (m.slide && m.note.groupFirst === tracedHead && previewStart) return laneX(previewStart)
         return m.note.kind === "hold" && controller?.selectedNote === m.note.noteId && controller.dragKey > 0
             ? laneX(controller.dragKey) : m.x
     }
@@ -295,12 +300,12 @@ Item {
         const slide = note.kind === "slide" || note.kind === "wifi"
         const route = []
         if (slide) {
-            route.push({key: note.key, fraction: 0})
+            route.push({key: note.key, fraction: 0, node: 0})
             const parts = note.segments
             for (let i = 0; i < parts.length; ++i) {
                 if (parts[i].shape.startsWith("V"))
                     route.push({key: Number(parts[i].shape[1]), fraction: (i + 0.5) / parts.length, segment: i})
-                route.push({key: parts[i].end, fraction: (i + 1) / parts.length, segment: i})
+                route.push({key: parts[i].end, fraction: (i + 1) / parts.length, segment: i, node: i + 1})
             }
             // Read-only slides with custom timing still expose their parsed end lane.
             if (!parts.length) route.push({key: note.endKey, fraction: 1})
@@ -423,7 +428,10 @@ Item {
         return {marker, resize: marker === tail && (!marker.members || selectedTail),
             sharedHead: !!tail && !tail.members && head?.note.noteId === tail.note.noteId}
     }
-    function tailX(m) { return m.slide ? laneX(m.note.endKey) : displayedX(m) }
+    function tailX(m) {
+        return m.slide ? laneX(endpointPreview?.keys[m.note.noteId]?.[m.note.segments.length] ?? m.note.endKey)
+            : displayedX(m)
+    }
     function sustainEnd(m) {
         return holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
             ? pointer.draftEnd : m.note.endSecond
@@ -432,7 +440,10 @@ Item {
         const node = m.route[index]
         const end = draggable && holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
             ? pointer.draftEnd : m.note.endSecond
-        return Qt.point(laneX(node.key), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
+        // A V pivot is a shape parameter, never an editable path node.
+        const key = draggable && node.node !== undefined
+            ? endpointPreview?.keys[m.note.noteId]?.[node.node] ?? node.key : node.key
+        return Qt.point(laneX(key), yAt(m.note.traceSecond + node.fraction * (end - m.note.traceSecond)))
     }
     function closestSlideLeg(m, x, y) {
         let best = Infinity, segment = -1
@@ -656,12 +667,13 @@ Item {
         for (const m of noteMarkers) {
             if (!m.slide || m.note.noteId !== m.note.groupFirst) continue
             const emphasis = focused >= 0 && m.note.noteId === focused
+            const x = emphasis && previewStart ? laneX(previewStart) : m.x
             ctx.globalAlpha = emphasis ? 0.95 : 0.42
             ctx.fillStyle = emphasis ? "#8fdcff" : color
             const top = yAt(m.note.traceSecond)
             const bottom = Math.min(height, yAt(m.note.second))
             for (let y = top + Math.max(0, Math.floor((header - top) / 7)) * 7; y < bottom; y += 7)
-                ctx.fillRect(drawing.align(m.x - (emphasis ? 1 : 0.5)), y, emphasis ? 2 : 1, Math.min(3, bottom - y))
+                ctx.fillRect(drawing.align(x - (emphasis ? 1 : 0.5)), y, emphasis ? 2 : 1, Math.min(3, bottom - y))
         }
     }
     VisualChartCanvas {
@@ -1006,6 +1018,7 @@ Item {
                 TouchCount { marker: head.modelData }
                 Image {
                     visible: head.note.kind !== "hold" && head.selected && root.controller.dragKey > 0
+                        && !root.endpointPreview && !root.invalidHeadDrop && !root.controller.slideStrokeStart
                     x: root.gutter + (root.controller.dragKey - 0.5) * root.laneWidth - head.modelData.x
                     width: head.width
                     height: width
@@ -1013,6 +1026,28 @@ Item {
                     fillMode: Image.PreserveAspectFit
                     opacity: 0.55
                 }
+            }
+        }
+        Rectangle {
+            objectName: "visualInvalidHeadDrop"
+            z: 1
+            readonly property var target: root.invalidHeadDrop
+                ? root.markers.find(m => m.note.noteId === root.selectedId) : null
+            visible: !!target
+            x: visible ? root.laneX(root.controller.dragKey) - width / 2 : 0
+            y: visible ? root.yAt(target.note.second) - root.header - height / 2 : 0
+            width: Math.max(15, root.headSize + 2)
+            height: width
+            radius: width / 2
+            color: "#e3411425"
+            border.color: "#ff95a1"
+            border.width: 2
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width - 3
+                height: 2
+                rotation: 45
+                color: parent.border.color
             }
         }
         Repeater {
@@ -1262,7 +1297,7 @@ Item {
         id: pointer
         hoverEnabled: true
         cursorShape: mouseY < root.header || root.controller?.playbackReadOnly ? Qt.ArrowCursor
-            : root.blockedTarget ? Qt.ForbiddenCursor
+            : root.blockedTarget || root.invalidHeadDrop ? Qt.ForbiddenCursor
             : root.pastePending || root.boxTool || boxing || root.pendingHold || root.controller?.timelineSlidePending ? Qt.CrossCursor
             : root.hoverPick?.resize || stretching ? Qt.SizeVerCursor
             : root.hoverMarker && !root.hoverMarker.note.editable ? Qt.PointingHandCursor
