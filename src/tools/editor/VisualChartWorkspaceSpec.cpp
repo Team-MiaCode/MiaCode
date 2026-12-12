@@ -2428,6 +2428,53 @@ private slots:
         QCOMPARE(controller.tempos().last().toMap().value("bpm").toDouble(), 180.0);
     }
 
+    void selectFirstNoteAtNewBeat_data()
+    {
+        QTest::addColumn<QString>("tool");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<double>("second");
+        QTest::newRow("tap on blank chart") << QString("tap") << QString() << 1.25;
+        QTest::newRow("hold after last comma") << QString("hold") << QString("(120){4}1,E") << 2.25;
+        QTest::newRow("touch on finer grid") << QString("touch") << QString("(120){4}1,2,") << 1.5;
+        QTest::newRow("touch hold on empty chart") << QString("touch_hold") << QString("E") << 1.25;
+        QTest::newRow("existing chord") << QString("tap") << QString("(120){4}1,2,") << 1.75;
+    }
+
+    void selectFirstNoteAtNewBeat()
+    {
+        QFETCH(QString, tool);
+        QFETCH(QString, before);
+        QFETCH(double, second);
+        document.setChartText(before);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == before);
+        const bool touch = tool.startsWith("touch");
+        controller.setDivision(8);
+        controller.setTool(tool);
+        controller.seekGrid(second);
+        const auto revision = document.documentRevision();
+        const int lane = touch ? 9 : 4;
+        controller.press(-1, lane, "B5");
+        if (tool.endsWith("hold")) controller.releaseTail(second + 0.25);
+        else controller.release(lane, "B5");
+        QTRY_COMPARE(document.documentRevision(), revision + 1);
+        QTRY_VERIFY(controller.mapReady() && !controller.notes().isEmpty());
+        const auto placed = controller.notes().last().toMap();
+        QCOMPARE(placed["kind"].toString(), tool);
+        QCOMPARE(placed["second"].toDouble(), second);
+        QCOMPARE(controller.selectedNote(), placed["noteId"].toInt());
+        QCOMPARE(controller.playheadSecond(), second);
+        const QString inserted = document.chartText();
+        const auto currentDefault = [&] { return touch ? controller.defaultFirework() : controller.defaultEx(); };
+        const bool previous = currentDefault();
+        controller.toggleModifier(touch ? "f" : "x");
+        QTRY_COMPARE(document.documentRevision(), revision + 2);
+        QCOMPARE(currentDefault(), previous);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), inserted);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), before);
+    }
+
     void crossScreenDuration_data()
     {
         QTest::addColumn<QString>("token");

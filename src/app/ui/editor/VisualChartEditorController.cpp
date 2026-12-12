@@ -1164,9 +1164,9 @@ void VisualChartEditorController::finishPress(int key, const QString& sensor, st
         && gesture.version == map_.version && gesture.version == liveVersion()) {
         const editor::VisualChartEdit edit{map_, map_.source, gesture.version};
         editor::SimaiTextEditTransaction tx;
-        int selection = gesture.note;
         if (gesture.note >= 0) {
-            const auto& note = map_.notes.at(gesture.note);
+            const int selection = gesture.note;
+            const auto& note = map_.notes.at(selection);
             if (tail && !note.slideShape.isEmpty()) {
                 const auto grid = nearestGrid(*tail, gesture.division);
                 if (grid.section >= 0) {
@@ -1186,6 +1186,7 @@ void VisualChartEditorController::finishPress(int key, const QString& sensor, st
                 tx = edit.moveTouchSensor(selection, sensor);
             else if (!tail && note.kind == "hold") tx = edit.moveHoldKey(selection, key);
             else if (!tail) tx = edit.moveTapKey(selection, key);
+            submit(tx, selection);
         } else if (key == gesture.key && placementKey(key) && (sensor.isEmpty() || sensor == gesture.sensor)) {
             if (tool_ == "tap" && !tail)
                 tx = edit.addGridTap(gesture.beat, gesture.division, key, defaultBreak_, defaultEx_);
@@ -1196,12 +1197,10 @@ void VisualChartEditorController::finishPress(int key, const QString& sensor, st
                     : edit.addTouchHold(gesture.beat, gesture.division, gesture.sensor, duration, defaultFirework_);
             } else if (tool_ == "touch" && !tail)
                 tx = edit.addTouch(gesture.beat, gesture.division, gesture.sensor, defaultFirework_);
-            if (gesture.slot >= 0) {
-                const auto& slot = map_.beatSlots.at(gesture.slot);
-                selection = slot.firstNote + slot.noteCount;
-            }
+            // A new subdivision has no slot ID until the updated chart is parsed.
+            // Restore by beat just as for a two-click hold or slide.
+            submit(tx, -1, gesture.beat);
         }
-        submit(tx, selection);
     }
     followPlayhead();
     emit selectionChanged();
