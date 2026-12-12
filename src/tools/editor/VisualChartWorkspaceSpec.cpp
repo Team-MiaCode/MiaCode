@@ -3633,6 +3633,27 @@ private slots:
                 QVERIFY2(shot.save(outPath), qPrintable(outPath));
             }
 
+            // At 1280x800 the workbench leaves 717 logical pixels for the
+            // workspace after window chrome. A selected two-branch Slide,
+            // clipboard actions and the final BPM controls must all fit.
+            auto* apply = findItem(area.get(), "visualApplyBpm");
+            auto* scroll = findItem(area.get(), "visualInspectorScroll");
+            QVERIFY(apply && scroll);
+            for (const QSize available : {QSize(1280, 717), QSize(1366, 685)}) {
+                window->resize(available);
+                syncSizes();
+                QTest::qWait(32);
+                syncSizes();
+                const auto last = apply->mapToItem(scroll, QPointF(0, apply->height()));
+                QVERIFY2(last.y() <= scroll->height() + 1,
+                         qPrintable(QStringLiteral("%1: bottom %2, viewport %3 at %4")
+                             .arg(locale).arg(last.y()).arg(scroll->height()).arg(available.width())));
+                QVERIFY(scroll->property("contentHeight").toReal() <= scroll->height() + 1);
+                QStringList clipped;
+                collectTruncatedTexts(toolsPane, clipped);
+                QVERIFY2(clipped.isEmpty(), qPrintable(clipped.join(", ")));
+            }
+
             // Also verify minimum-width narrow inspector (toolsPane squeezed to minimumWidth)
             const qreal origSplitWidth = window->width();
             window->resize(980, 720);

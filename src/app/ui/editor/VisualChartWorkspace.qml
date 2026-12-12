@@ -39,6 +39,8 @@ FocusScope {
     readonly property var panelColors: Theme.colors
     readonly property var stageColors: Theme.darkTheme ? Theme.colors : Theme.themeCatalog.dark.colors
     readonly property int panelInset: Theme.panelPadding + 3
+    readonly property bool compactPanel: toolsPane.height < 756
+    readonly property int sectionInset: Math.round(Math.max(5, Math.min(10, 5 + (toolsPane.height - 688) / 17)))
     readonly property color selectionInk: Qt.alpha(panelColors.accent.focus, 1)
     readonly property color selectionFill: Qt.tint(panelColors.background.elevated,
         Qt.alpha(panelColors.accent.primary, Theme.darkTheme ? 0.27 : 0.10))
@@ -239,10 +241,10 @@ FocusScope {
     component PanelSection: Item {
         id: section
         default property alias content: contents.data
-        property int rowSpacing: 6
+        property int rowSpacing: root.compactPanel ? (toolsPane.height < 700 ? 3 : 4) : 6
         property bool divider: true
         Layout.fillWidth: true
-        implicitHeight: contents.implicitHeight + 20
+        implicitHeight: contents.implicitHeight + 2 * root.sectionInset
         Rectangle {
             width: parent.width
             height: 1 / section.Screen.devicePixelRatio
@@ -252,7 +254,7 @@ FocusScope {
         ColumnLayout {
             id: contents
             width: parent.width
-            y: 10
+            y: root.sectionInset
             spacing: section.rowSpacing
         }
     }
@@ -299,7 +301,7 @@ FocusScope {
         readonly property int fromLane: root.segment?.start ?? 0
         readonly property int toLane: root.segment?.end ?? 0
         objectName: "visualSlideShape_" + modelData
-        implicitHeight: 31
+        implicitHeight: root.compactPanel ? 29 : 31
         text: modelData
         Layout.fillWidth: true
         Layout.preferredWidth: 1
@@ -726,8 +728,8 @@ FocusScope {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.panelInset
                         Layout.rightMargin: root.panelInset
-                        Layout.topMargin: 10
-                        Layout.bottomMargin: 10
+                        Layout.topMargin: root.compactPanel ? 6 : 10
+                        Layout.bottomMargin: root.compactPanel ? 6 : 10
                         spacing: 5
                         Repeater {
                             model: ["Tap", "Hold", "Slide", "Touch"]
@@ -740,7 +742,7 @@ FocusScope {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 Layout.minimumWidth: 0
-                                implicitHeight: 56
+                                implicitHeight: root.compactPanel ? 50 : 56
                                 padding: 0
                                 selected: !tracks.boxTool && (index === 3 ? root.touchTool
                                     : modelData.toLowerCase() === root.controller?.tool)
@@ -757,7 +759,7 @@ FocusScope {
                                     Image {
                                         objectName: "visualToolIcon_" + tool.modelData
                                         anchors.horizontalCenter: parent.horizontalCenter
-                                        y: 8
+                                        y: root.compactPanel ? 5 : 8
                                         width: tool.modelData === "Hold" ? 16 : 22
                                         height: 22
                                         source: tracks.sprite(tool.modelData.toLowerCase())
@@ -778,7 +780,7 @@ FocusScope {
                                     Text {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         anchors.bottom: parent.bottom
-                                        anchors.bottomMargin: 6
+                                        anchors.bottomMargin: root.compactPanel ? 4 : 6
                                         color: tool.foregroundColor
                                         text: tool.modelData
                                         font.family: Theme.uiFont
@@ -852,7 +854,7 @@ FocusScope {
                         Layout.fillWidth: true
                         Layout.leftMargin: root.panelInset
                         Layout.rightMargin: root.panelInset
-                        Layout.bottomMargin: 9
+                        Layout.bottomMargin: root.compactPanel ? 6 : 9
                         spacing: 5
 
                         RowLayout {
@@ -984,7 +986,7 @@ FocusScope {
                             spacing: 0
 
                             PanelSection {
-                                rowSpacing: 5
+                                rowSpacing: root.compactPanel ? 4 : 5
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 6
@@ -1323,7 +1325,7 @@ FocusScope {
                                                 (shape !== "w" || root.selected.segments.length === 1)
                                                 && root.controller.slideShapeAllowed(root.segment.start, shape, root.segment.end))
                                         visible: allowed.length > 0
-                                        readonly property int maxColumns: toolsPane.width >= 294 ? 6 : 5
+                                        readonly property int maxColumns: Math.min(6, Math.max(1, Math.floor((toolsPane.width - 2 * root.panelInset + columnSpacing) / 40)))
                                         columns: Math.max(1, Math.ceil(allowed.length / Math.max(1, Math.ceil(allowed.length / maxColumns))))
                                         uniformCellWidths: true
                                         Layout.fillWidth: true
@@ -1558,10 +1560,15 @@ FocusScope {
                                         onCommitted: v => root.controller.setOffset(v)
                                     }
                                 }
-                                Caption { text: qsTrId("visual.point_bpm"); font.weight: Font.Normal }
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 4
+                                    Caption {
+                                        text: qsTrId("visual.point_bpm")
+                                        font.weight: Font.Normal
+                                        Layout.fillWidth: false
+                                        Layout.rightMargin: 2
+                                    }
                                     RhythmField {
                                         id: pointBpm
                                         objectName: "visualPointBpm"
@@ -1600,7 +1607,7 @@ FocusScope {
                                 }
                             }
 
-                            Item { implicitHeight: 4 }
+
                         }
                     }
                 }
