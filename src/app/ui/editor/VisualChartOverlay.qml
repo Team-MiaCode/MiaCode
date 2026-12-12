@@ -6,6 +6,7 @@ Item {
     id: root
     objectName: "visualChartOverlay"
     readonly property bool visualChartCanvas: true
+    readonly property bool pointerEditing: pointer.pressed
     required property var controller
     required property real layoutScale
     property real renderScale: 1
@@ -913,8 +914,9 @@ Item {
 
     function editKey(event) {
         if (controller?.playbackReadOnly) return ""
-        if (event.key === Qt.Key_Escape && (pointer.pressed || controller?.placementStartKey || root.pasting)) return "cancel"
-        if (pointer.boxing && (event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)
+        if ((event.key === Qt.Key_Escape || event.matches(StandardKey.Undo))
+                && (pointer.pressed || controller?.placementStartKey || root.pasting)) return "cancel"
+        if (pointer.pressed && (event.matches(StandardKey.Copy) || event.matches(StandardKey.Cut)
                 || event.matches(StandardKey.Paste) || event.matches(StandardKey.SelectAll))) return "ignore"
         if (controller?.pastePending) return ""
         if (event.matches(StandardKey.Undo)) return "undo"
@@ -938,7 +940,7 @@ Item {
         const op = editKey(event)
         if (!op) return
         event.accepted = true
-        if (event.isAutoRepeat || (pointer.boxing && op !== "cancel")) return
+        if (event.isAutoRepeat || (pointer.pressed && op !== "cancel")) return
         if (op === "cancel") {
             pointer.cancelPointer()
             controller.cancelPlacement()

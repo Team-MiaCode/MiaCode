@@ -271,6 +271,7 @@ FocusScope {
         if ((event.key === Qt.Key_Question && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
                 || (event.key === Qt.Key_Slash && event.modifiers === Qt.ShiftModifier)) return "shortcuts"
         if (!canEdit) return ""
+        if (event.matches(StandardKey.Undo) && (choosingEnd || pasting)) return "cancel"
         if (event.key === Qt.Key_Escape) {
             if (blockedSource) return "close_blocked"
             if (choosingEnd || pasting) return "cancel"
@@ -316,7 +317,13 @@ FocusScope {
         e.accepted = true
         const repeatable = action === "step_up" || action === "step_down"
         if (e.isAutoRepeat && !repeatable) return
-        if (action === "ignore" || tracks.boxGesture) return
+        if (action === "ignore") return
+        // Never send an unfinished drag to the source editor's undo stack.
+        if (tracks.pointerEditing) {
+            if (action === "undo" || action === "cancel") tracks.cancelPointerEdit()
+            return
+        }
+        if (root.Window.window?.activeFocusItem?.pointerEditing) return
         if (action === "focus_tracks") tracks.forceActiveFocus()
         else if (action === "shortcuts") showShortcuts()
         else if (action === "close_blocked") blockedSource = null

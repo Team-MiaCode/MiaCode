@@ -1110,6 +1110,95 @@ private slots:
         QTRY_COMPARE(document.chartText(), sourceText);
     }
 
+    void pointerEditOwnsShortcuts_data()
+    {
+        QTest::addColumn<bool>("onDisc");
+        QTest::addColumn<bool>("history");
+        QTest::newRow("track undo") << false << true;
+        QTest::newRow("disc undo") << true << true;
+        QTest::newRow("track tools") << false << false;
+        QTest::newRow("disc tools") << true << false;
+    }
+
+    void pointerEditOwnsShortcuts()
+    {
+        QFETCH(bool, onDisc);
+        QFETCH(bool, history);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1060}, {"height", 600}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 380}, {"height", 380}});
+        auto window = createWindow();
+        QVERIFY(area && disc && window);
+        window->resize(1060, 600);
+        area->setParentItem(window->contentItem());
+        disc->setParentItem(area.get());
+        disc->setX(680);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        QVERIFY(tracks);
+        const auto field = controller.playfield({380, 380}, 1);
+        const auto target = [&](int lane) {
+            return onDisc ? disc->mapToScene(controller.targetCenter(field, lane, {})).toPoint()
+                : tracks->mapToScene(QPointF(laneX(tracks, lane), tracks->property("lockY").toDouble())).toPoint();
+        };
+
+        // Leave a real previous edit in the undo stack before grabbing another note.
+        const auto original = document.chartText();
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, target(2));
+        QTRY_VERIFY(controller.mapReady() && document.chartText() != original);
+        const auto edited = document.chartText();
+        const auto revision = document.documentRevision();
+        const auto playhead = controller.playheadSecond();
+        QSignalSpy undo(&controller, &VisualChartEditorController::historyRequested);
+        QTest::mousePress(window.get(), Qt::LeftButton, {}, target(1));
+        QTest::mouseMove(window.get(), target(6));
+        QCOMPARE(controller.dragKey(), 6);
+        if (history) {
+            QTest::keySequence(window.get(), QKeySequence::Undo);
+            QCOMPARE(undo.count(), 0);
+            QCOMPARE(controller.dragKey(), 0);
+            QTest::mouseRelease(window.get(), Qt::LeftButton, {}, target(6));
+            QCOMPARE(document.documentRevision(), revision);
+            QCOMPARE(document.chartText(), edited);
+            QTest::mousePress(window.get(), Qt::LeftButton, {}, target(1));
+            QTest::mouseMove(window.get(), target(6));
+        } else {
+            QTest::keyClick(window.get(), Qt::Key_Delete);
+            QTest::keySequence(window.get(), QKeySequence::Cut);
+            QTest::keyClick(window.get(), Qt::Key_2);
+            QTest::keyClick(window.get(), Qt::Key_V);
+            QTest::keyClick(window.get(), Qt::Key_Up);
+            QCOMPARE(controller.tool(), "tap");
+            QVERIFY(!controller.boxSelectionMode());
+            QCOMPARE(controller.playheadSecond(), playhead);
+        }
+        QCOMPARE(controller.dragKey(), 6);
+        QCOMPARE(document.documentRevision(), revision);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, {}, target(6));
+        QTRY_VERIFY(controller.mapReady() && document.chartText() != edited);
+        QCOMPARE(document.documentRevision(), revision + 1);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), edited);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+
+        // A disc click places a preset Hold immediately. Only the track can park its first point.
+        controller.setTool(history ? "slide" : "hold");
+        QTRY_VERIFY(controller.mapReady());
+        const auto start = history ? target(5)
+            : tracks->mapToScene(QPointF(laneX(tracks, 5), tracks->property("lockY").toDouble())).toPoint();
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, start);
+        QCOMPARE(controller.placementStartKey(), 5);
+        if (onDisc) disc->forceActiveFocus();
+        undo.clear();
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QCOMPARE(undo.count(), 0);
+        QCOMPARE(controller.placementStartKey(), 0);
+        QCOMPARE(document.chartText(), original);
+    }
+
     void draggingDoesNotQueueWheelSteps()
     {
         timeline::view::State timeline;
@@ -4793,9 +4882,15 @@ private slots:
         auto* cancel = findItem(area.get(), "visualCancelPlacement");
         QVERIFY(tracks && notice && cancel);
         tracks->forceActiveFocus();
+        QSignalSpy history(&controller, &VisualChartEditorController::historyRequested);
         const auto revision = document.documentRevision();
         QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
         auto target = [&]() { return controller.pasteRows().value(0).toMap().value("second").toDouble(); };
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(controller.pastePending());
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QVERIFY(!controller.pastePending());
+        QCOMPARE(history.count(), 0);
         QTest::keySequence(window.get(), QKeySequence::Paste);
         QTRY_VERIFY(controller.pastePending() && notice->isVisible());
         QTest::keyClick(window.get(), Qt::Key_Up);

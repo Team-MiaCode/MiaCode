@@ -8,6 +8,11 @@ Item {
     id: root
     objectName: "visualChartTracks"
     readonly property bool visualChartCanvas: true
+    readonly property bool pointerEditing: pointer.pressed || holding
+    function cancelPointerEdit() {
+        pointer.cancelPointer()
+        controller?.cancelPlacement()
+    }
     property int branchPreviewId: -1
     readonly property bool boxTool: controller?.boxSelectionMode ?? false
     readonly property bool pastePending: controller?.pastePending ?? false
