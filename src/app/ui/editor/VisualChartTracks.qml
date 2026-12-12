@@ -333,14 +333,24 @@ Item {
     })
     readonly property real hitSlop: 7
     readonly property real dragThreshold: 5
+    function snapDistance(y) {
+        // A large sprite or its hit slop can cover the next subdivision.
+        // Keep a small center for precise picking and use the same snap
+        // target for hover, left click and right click outside that center.
+        const target = placementAt(y)
+        return target ? Math.max(3, Math.abs(yAt(target.second) - y) + 0.5) : Infinity
+    }
     function hitAt(x, y) {
         let nearest = []
         let best = Infinity
+        let snap = -1
         for (const m of markers) {
             const dy = Math.abs(yAt(m.note.second) - y)
             const halfWidth = m.members ? touchWidth / 2 : m.size / 2
             const dx = Math.abs(m.x - x)
             if (dx > halfWidth + hitSlop || dy > m.size / 2 + hitSlop) continue
+            if (dy > 3 && snap < 0) snap = snapDistance(y)
+            if (snap >= 0 && dy > snap) continue
             const distance = Math.hypot(dx, dy)
             if (distance < best) {
                 nearest = [m]
@@ -364,6 +374,7 @@ Item {
             const dy = Math.abs(y - yAt(m.note.endSecond))
             const halfHeight = m.note.kind === "hold" ? Math.max(6, m.size * 0.3) : 6
             if (dx <= Math.max(6, m.bodyWidth / 2) + hitSlop && dy <= halfHeight + hitSlop && dx + dy < distance) {
+                if (dy > 3 && y < yAt(m.note.endSecond) && dy > snapDistance(y)) continue
                 best = m
                 distance = dx + dy
             }
@@ -405,6 +416,8 @@ Item {
         let distance = Infinity
         for (const m of markers) {
             if (!m.sustain || y < yAt(m.note.endSecond) - hitSlop || y > yAt(m.note.second) + hitSlop) continue
+            const outside = Math.max(yAt(m.note.endSecond) - y, y - yAt(m.note.second))
+            if (outside > 3 && outside > snapDistance(y)) continue
             const leg = m.slide ? closestSlideLeg(m, x, y) : null
             const d = leg ? leg.distance : Math.abs(x - m.x)
             if (d <= m.bodyWidth / 2 + hitSlop && (d < distance

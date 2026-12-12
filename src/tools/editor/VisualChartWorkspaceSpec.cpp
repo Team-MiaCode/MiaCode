@@ -2640,6 +2640,63 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void denseAdjacentCellPlacement_data()
+    {
+        QTest::addColumn<int>("division");
+        QTest::addColumn<int>("width");
+        QTest::addColumn<bool>("hold");
+        QTest::newRow("adjacent sixteenth at standard width") << 16 << 460 << false;
+        QTest::newRow("adjacent thirty-second at narrow width") << 32 << 260 << false;
+        QTest::newRow("adjacent thirty-second at wide width") << 32 << 540 << false;
+        QTest::newRow("adjacent cell after a hold tail") << 32 << 460 << true;
+    }
+
+    void denseAdjacentCellPlacement()
+    {
+        QFETCH(int, division);
+        QFETCH(int, width);
+        QFETCH(bool, hold);
+        const auto prefix = QStringLiteral("(120){%1}").arg(division)
+            + (hold ? QStringLiteral("1h[4:1]") : QStringLiteral("1"));
+        const int steps = hold ? division / 4 + 1 : 1;
+        const auto original = prefix + QString(steps + 2, u',');
+        document.setChartText(original);
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 1);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)}, {"pixelsPerSecond", 120},
+            {"subdivision", division}, {"width", width}, {"height", 650}, {"ink", "white"}, {"muted", "gray"},
+            {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
+        auto window = createWindow();
+        QVERIFY(window && tracks);
+        tracks->setParentItem(window->contentItem());
+        window->resize(width, 650);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto first = controller.playheadSecond();
+        const auto next = controller.stepSecond(first, division, steps);
+        const auto y = tracks->property("lockY").toReal();
+        const QPoint head(laneX(tracks.get(), 1), qRound(y));
+        const QPoint cell(head.x(), qRound(y - (next - first) * 120));
+        const auto revision = document.documentRevision();
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, head);
+        QCOMPARE(controller.selectedNote(), 0);
+        QTest::mouseMove(window.get(), cell);
+        auto* ghost = findItem(tracks.get(), "visualHoverGhost");
+        QVERIFY(ghost);
+        const bool previewed = ghost->isVisible() && qAbs(ghost->mapToScene(ghost->boundingRect().center()).y() - cell.y()) <= 0.55;
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, cell);
+        QCOMPARE(document.chartText(), original);
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(previewed);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, cell);
+        QTRY_COMPARE_WITH_TIMEOUT(document.documentRevision(), revision + 1, 900);
+        QTRY_VERIFY(controller.mapReady());
+        QCOMPARE(document.chartText(), prefix + QString(steps, u',') + "1,,");
+        QCOMPARE(controller.playheadSecond(), next);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
     void offCursorHitTargetsAndJitter()
     {
         document.setChartText("(120){4},1/3h[4:1]/B3h[4:1]/5-1[4:1]/7-3-8[0.75##8:1],");
