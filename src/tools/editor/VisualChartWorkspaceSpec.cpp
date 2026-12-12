@@ -3021,6 +3021,57 @@ private slots:
         QCOMPARE(document.documentRevision(), revision);
     }
 
+    void rightClickDuringPlacement_data()
+    {
+        QTest::addColumn<QString>("tool");
+        QTest::addColumn<bool>("onDisc");
+        QTest::newRow("hold over track note") << QStringLiteral("hold") << false;
+        QTest::newRow("hold over disc note") << QStringLiteral("hold") << true;
+        QTest::newRow("slide over track note") << QStringLiteral("slide") << false;
+        QTest::newRow("slide over disc note") << QStringLiteral("slide") << true;
+    }
+
+    void rightClickDuringPlacement()
+    {
+        QFETCH(QString, tool);
+        QFETCH(bool, onDisc);
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)},
+            {"pixelsPerSecond", 120}, {"width", 360}, {"height", 400}, {"ink", "white"},
+            {"muted", "gray"}, {"panelColor", "black"}, {"lineColor", "gray"}, {"accent", "cyan"}});
+        auto disc = surface("VisualChartOverlay", {{"layoutScale", 1.0}, {"width", 400}, {"height", 400}});
+        auto window = createWindow();
+        QVERIFY(tracks && disc && window);
+        window->resize(760, 400);
+        tracks->setParentItem(window->contentItem());
+        disc->setParentItem(window->contentItem());
+        disc->setX(360);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        const auto revision = document.documentRevision();
+        const auto original = document.chartText();
+        const int y = qRound(tracks->property("lockY").toReal());
+        const auto field = controller.playfield({400, 400}, 1);
+        const auto note = onDisc ? disc->mapToScene(controller.targetCenter(field, 1, {})).toPoint()
+                                 : QPoint(laneX(tracks.get(), 1), y);
+        QSignalSpy edits(&controller, &VisualChartEditorController::transactionRequested);
+        controller.setTool(tool);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, QPoint(laneX(tracks.get(), 5), y));
+        QCOMPARE(controller.placementStartKey(), 5);
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, note);
+        QCOMPARE(controller.placementStartKey(), 0);
+        QCOMPARE(edits.size(), 0);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), original);
+
+        // With no pending gesture the same right click still deletes the note.
+        QTest::mouseClick(window.get(), Qt::RightButton, {}, note);
+        QTRY_COMPARE(edits.size(), 1);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() != original);
+        controller.requestHistory(false);
+        QTRY_COMPARE(document.chartText(), original);
+    }
+
     void keyboardPasteDoesNotEditUntilConfirmed()
     {
         const QString original = "(120){4}1,2,3,4,";

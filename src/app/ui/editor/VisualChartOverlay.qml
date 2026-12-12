@@ -585,7 +585,7 @@ Item {
         onPressed: mouse => {
             root.forceActiveFocus()
             cancelled = false
-            if (root.pasting) {
+            if (root.pasting || (mouse.button === Qt.RightButton && root.controller.placementStartKey > 0)) {
                 cancelPointer()
                 root.controller.cancelPlacement()
                 return
@@ -599,7 +599,6 @@ Item {
             completingSlide = root.pendingSlide
             if (completingSlide) {
                 endKeyPressed = root.controller.ringKey(root.field, down)
-                if (mouse.button === Qt.RightButton) root.controller.cancelPlacement()
                 return
             }
             if (mouse.button === Qt.LeftButton && (root.boxTool || (mouse.modifiers & Qt.ShiftModifier))) {

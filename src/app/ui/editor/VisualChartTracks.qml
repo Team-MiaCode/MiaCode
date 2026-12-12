@@ -1045,6 +1045,10 @@ Item {
                 }
                 return
             }
+            if (mouse.button === Qt.RightButton && root.controller.placementStartKey > 0) {
+                root.controller.cancelPlacement()
+                return
+            }
             if (mouse.y < root.header) return
             if (root.controller.playbackReadOnly) {
                 if (mouse.button === Qt.LeftButton && !root.laneAt(mouse.x)) {
@@ -1061,10 +1065,6 @@ Item {
                 return
             }
             const lane = root.laneAt(mouse.x)
-            if (mouse.button === Qt.RightButton && root.controller.tool === "slide" && root.controller.placementStartKey) {
-                root.controller.cancelPlacement()
-                return
-            }
             if ((root.pendingHold || root.controller.timelineSlidePending) && mouse.button === Qt.LeftButton && lane >= 1 && lane <= 8) {
                 endpointEpoch = root.controller.mapEpoch
                 endLane = lane
@@ -1338,7 +1338,6 @@ Item {
                     return
                 }
                 cancelledPlacement = mouse.button === Qt.RightButton && root.controller.placementStartKey > 0
-                    && (!point || root.controller.tool === "slide")
                 if (cancelledPlacement) { root.controller.cancelPlacement(); return }
                 singleClick.stop()
                 pressY = mouse.y
@@ -1463,7 +1462,8 @@ Item {
                     onClicked: mouse => {
                         const point = entry.modelData
                         if (mouse.button === Qt.RightButton) {
-                            if (!point.initial) root.controller.activateTempo(point.index, point.epoch, true)
+                            if (root.controller.placementStartKey > 0 || root.pastePending) root.controller.cancelPlacement()
+                            else if (!point.initial) root.controller.activateTempo(point.index, point.epoch, true)
                         } else {
                             singleClick.point = point
                             singleClick.restart()
@@ -1484,6 +1484,7 @@ Item {
     property int touchEpoch: -1
     property real touchMenuY: 0
     function showTouches(marker, y, pin) {
+        if (controller.placementStartKey > 0 || pastePending) return
         closeTouchMenu.stop()
         if (touchGroup?.row.slotId !== marker.row.slotId || pin) {
             touchGroup = marker
