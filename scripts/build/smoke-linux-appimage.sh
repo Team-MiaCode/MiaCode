@@ -37,6 +37,7 @@ exec env -i \
     LANG=C.UTF-8 \
     PATH=/usr/local/bin:/usr/bin:/bin \
     DISPLAY="$DISPLAY" \
+    XAUTHORITY="$XAUTHORITY" \
     LIBGL_ALWAYS_SOFTWARE=1 \
     APPIMAGE_EXTRACT_AND_RUN=1 \
     "$SMOKE_APPIMAGE" --debug
