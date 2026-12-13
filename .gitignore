@@ -67,6 +67,7 @@ third_party/ffmpeg/windows/**/*.lib
 third_party/ffmpeg/windows/ffmpeg-dev.zip
 third_party/ffmpeg/macos/dev/
 third_party/ffmpeg/linux/dev/
+third_party/ffmpeg/linux-arm64/dev/
 
 # libmpv vendoring — keep headers + import lib + .def under VC, ignore
 # the downloaded archive and any regenerated .exp file.

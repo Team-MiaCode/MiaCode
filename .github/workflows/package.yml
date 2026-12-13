@@ -69,7 +69,7 @@ jobs:
           - platform: linux-arm64
             runner: ubuntu-22.04-arm
             toolchain: gcc
-            build: build-linux
+            build: build-linux-arm64
             qt: .qt/6.11.1/gcc_arm64
             media: third_party/ffmpeg/linux-arm64
             version: ffmpeg7.1
@@ -224,6 +224,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
           DEBIAN_FRONTEND: noninteractive
+          BUILD_DIR: ${{ matrix.build }}
         run: |
           chmod +x scripts/build/package-linux-appimage-ubuntu.sh
           bash scripts/build/package-linux-appimage-ubuntu.sh
@@ -234,7 +235,7 @@ jobs:
         if: startsWith(matrix.platform, 'linux') == true && steps.build-linux.outcome == 'success' && steps.media-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: third_party/ffmpeg/linux
+          path: ${{ matrix.media }}
           key: ${{ steps.media-cache.outputs.cache-primary-key }}
 
       - name: Flush compiler
