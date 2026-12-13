@@ -135,6 +135,7 @@ scripts/build/*
 !scripts/build/package-mac.sh
 !scripts/build/package-win.ps1
 !scripts/build/provision-qt.ps1
+!scripts/build/smoke-linux-appimage.sh
 !scripts/build/windows-toolchain.psd1
 !scripts/debug/
 scripts/debug/*
