@@ -110,6 +110,9 @@ install_sys_deps() {
       libx264-dev \
       libmp3lame-dev \
       libvorbis-dev \
+      libgstreamer1.0-0 \
+      libgstreamer-plugins-base1.0-0 \
+      libgstreamer-plugins-bad1.0-0 \
       xz-utils \
       zlib1g-dev
 
