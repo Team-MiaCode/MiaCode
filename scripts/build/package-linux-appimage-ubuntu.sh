@@ -110,11 +110,6 @@ install_sys_deps() {
       libx264-dev \
       libmp3lame-dev \
       libvorbis-dev \
-      libgstreamer1.0-0 \
-      libgstreamer-plugins-base1.0-0 \
-      libgstreamer-plugins-bad1.0-0 \
-      libgstreamer-plugins-good1.0-0 \
-      libgstreamer-gl1.0-0 \
       xz-utils \
       zlib1g-dev
 
@@ -150,10 +145,19 @@ export_qt_env() {
   export PATH="$qt_prefix/bin:$PATH"
 }
 
+prune_optional_qt_multimedia() {
+  # Qt's official Linux packages ship both the FFmpeg and GStreamer media
+  # backends. MiaCode uses FFmpeg (QMediaDevices included); dropping the
+  # optional GStreamer plugin keeps linuxdeploy from pulling a full GStreamer
+  # runtime that the app never loads.
+  rm -f "$QT_ROOT/plugins/multimedia/libgstreamermediaplugin.so"
+}
+
 ensure_qt() {
   if [[ -n "$QT_ROOT" && -d "$QT_ROOT" && (-x "$QT_ROOT/bin/qmake6" || -x "$QT_ROOT/bin/qmake") ]]; then
     echo "Using existing Qt at $QT_ROOT"
     export_qt_env "$QT_ROOT"
+    prune_optional_qt_multimedia
     return
   fi
   local aqt_bin
@@ -165,6 +169,7 @@ ensure_qt() {
     "$aqt_bin" install-qt "$AQT_HOST" desktop 6.11.1 "$AQT_ARCH" --outputdir "$ROOT_DIR/.qt" --modules qtmultimedia qtshadertools
   fi
   export_qt_env "$QT_ROOT"
+  prune_optional_qt_multimedia
 }
 
 ensure_ffmpeg() {
