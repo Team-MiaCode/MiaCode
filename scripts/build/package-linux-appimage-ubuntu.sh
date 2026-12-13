@@ -113,6 +113,8 @@ install_sys_deps() {
       libgstreamer1.0-0 \
       libgstreamer-plugins-base1.0-0 \
       libgstreamer-plugins-bad1.0-0 \
+      libgstgl-1.0-0 \
+      libgstphotography-1.0-0 \
       xz-utils \
       zlib1g-dev
 
