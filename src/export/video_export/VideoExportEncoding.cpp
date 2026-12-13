@@ -97,16 +97,26 @@ QString videoRateControlToken(VideoRateControl control)
     }
 }
 
-qint64 qualityLevelReferenceKbps(
-    VideoQualityLevel level, int width, int height, int fps, const QString& encoder)
+qint64 qualityLevelReferenceKbps(VideoQualityLevel level, const VideoRateInputs& inputs)
 {
-    const double* table = encoder.endsWith(QLatin1String("_amf"))
-        ? kAmfBitsPerPixel
-        : (encoder.endsWith(QLatin1String("_mf")) ? kMediaFoundationBitsPerPixel : kX264BitsPerPixel);
-    const double bitsPerPixel = table[static_cast<int>(level)];
-    const double pixelsPerSecond =
-        static_cast<double>(qMax(1, width)) * qMax(1, height) * qMax(1, fps);
-    return qMax<qint64>(1, qRound64(bitsPerPixel * pixelsPerSecond / 1000.0));
+    const double pixels = static_cast<double>(qMax(1, inputs.width)) * qMax(1, inputs.height);
+    const int index = static_cast<int>(level);
+    double bitsPerPixel = kX264BitsPerPixel[index];
+    if (inputs.encoder == QLatin1String("h264_amf") && level == VideoQualityLevel::Standard) {
+        // QVBR 38, two 120 s charts at 60 fps. Interpolate the rate by equivalent
+        // square side and keep the endpoint bits/pixel outside the sampled range.
+        const double side = qBound(720.0, std::sqrt(pixels), 1080.0);
+        const double weight = (side - 720.0) / (1080.0 - 720.0);
+        const double kbps720 = inputs.hasVideoBackground ? 3950.0 : 3450.0;
+        const double kbps1080 = inputs.hasVideoBackground ? 5600.0 : 4870.0;
+        const double kbps = kbps720 + weight * (kbps1080 - kbps720);
+        bitsPerPixel = kbps * 1000.0 / (side * side * 60.0);
+    } else if (inputs.encoder.endsWith(QLatin1String("_amf"))) {
+        bitsPerPixel = kAmfBitsPerPixel[index];
+    } else if (inputs.encoder.endsWith(QLatin1String("_mf"))) {
+        bitsPerPixel = kMediaFoundationBitsPerPixel[index];
+    }
+    return qMax<qint64>(1, qRound64(bitsPerPixel * pixels * qMax(1, inputs.fps) / 1000.0));
 }
 
 QString plannedVideoEncoder()
@@ -159,8 +169,7 @@ VideoRatePlan planVideoRate(const VideoEncodingSettings& requested, const VideoR
     case VideoRateMode::Quality:
     default:
         plan.control = VideoRateControl::ConstantQuality;
-        plan.videoKbps = qualityLevelReferenceKbps(
-            settings.quality, inputs.width, inputs.height, inputs.fps, inputs.encoder);
+        plan.videoKbps = qualityLevelReferenceKbps(settings.quality, inputs);
         plan.maxRateKbps = qRound64(plan.videoKbps * 1.5);
         plan.bufSizeKbps = plan.videoKbps * 2;
         plan.valid = true;

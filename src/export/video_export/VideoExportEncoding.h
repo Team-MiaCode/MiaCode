@@ -69,6 +69,7 @@ struct VideoRateInputs {
     qint64 audioBytes = -1;
     // Encoder the quality-mode estimate assumes; see plannedVideoEncoder().
     QString encoder;
+    bool hasVideoBackground = false;
 };
 
 struct VideoRatePlan {
@@ -92,7 +93,7 @@ VideoRatePlan planVideoRate(const VideoEncodingSettings& settings, const VideoRa
 
 // Average bitrate a quality level produces on `encoder` at this frame size and rate.
 qint64 qualityLevelReferenceKbps(
-    VideoQualityLevel level, int width, int height, int fps, const QString& encoder);
+    VideoQualityLevel level, const VideoRateInputs& inputs);
 
 // The encoder an export is expected to use: the last hardware encoder that
 // worked on this machine, else libx264. The page and the worker both plan with it.
