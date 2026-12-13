@@ -67,7 +67,9 @@ jobs:
             version: ffmpeg7.1
             artifact_ext: 7z
           - platform: linux-arm64
-            runner: ubuntu-22.04-arm
+            # Qt 6.11.1 arm64 is built against glibc 2.38; the 22.04 arm64
+            # image only has 2.35 and cannot run qmlimportscanner.
+            runner: ubuntu-24.04-arm
             toolchain: gcc
             build: build-linux-arm64
             qt: .qt/6.11.1/gcc_arm64
