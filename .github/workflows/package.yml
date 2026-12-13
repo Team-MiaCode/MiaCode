@@ -321,9 +321,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -y >/dev/null
+          ASOUND_PKG=libasound2
+          if apt-cache show libasound2t64 >/dev/null 2>&1; then
+            ASOUND_PKG=libasound2t64
+          fi
           sudo apt-get install -y -qq \
             xvfb xauth p7zip-full \
-            libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libpulse0 libasound2 >/dev/null
+            libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libpulse0 "$ASOUND_PKG" >/dev/null
 
           ARCHIVE="$(find dist -maxdepth 1 -name '*.7z' -type f -print -quit)"
           if [ -z "$ARCHIVE" ]; then
