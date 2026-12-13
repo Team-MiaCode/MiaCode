@@ -66,6 +66,14 @@ jobs:
             media: third_party/ffmpeg/linux
             version: ffmpeg7.1
             artifact_ext: 7z
+          - platform: linux-arm64
+ 	    runner: ubuntu-22.04-arm
+ 	    toolchain: gcc
+ 	    build: build-linux
+ 	    qt: .qt/6.11.1/gcc_arm64
+  	    media: third_party/ffmpeg/linux-arm64
+ 	    version: ffmpeg7.1
+ 	    artifact_ext: 7z
     defaults:
       run:
         shell: bash
