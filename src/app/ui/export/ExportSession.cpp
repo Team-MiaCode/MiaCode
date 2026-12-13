@@ -245,6 +245,7 @@ double ExportSession::estimatedSizeBytes() const
     inputs.seconds = timing.outputSeconds;
     inputs.audioKbps = miacode::video_export::normalizedVideoExportAudioBitrateKbps(task.audioBitrateKbps);
     inputs.encoder = miacode::video_export::plannedVideoEncoder();
+    inputs.hasVideoBackground = miacode::chart_assets::isVideoBackgroundPath(task.backgroundMediaPath);
     const miacode::video_export::VideoRatePlan plan = miacode::video_export::planVideoRate(task.encoding, inputs);
     return plan.valid ? static_cast<double>(plan.estimatedBytes) : -1.0;
 }

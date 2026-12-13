@@ -590,6 +590,7 @@ VideoExportResult VideoExportController::exportPreparedTask(
     rateInputs.seconds = timing.outputSeconds;
     rateInputs.audioKbps = miacode::video_export::normalizedVideoExportAudioBitrateKbps(task.audioBitrateKbps);
     rateInputs.encoder = miacode::video_export::plannedVideoEncoder();
+    rateInputs.hasVideoBackground = miacode::chart_assets::isVideoBackgroundPath(mediaPath);
     miacode::video_export::VideoRatePlan ratePlan =
         miacode::video_export::planVideoRate(task.encoding, rateInputs);
     const auto failSizeBudget = [&]() {
