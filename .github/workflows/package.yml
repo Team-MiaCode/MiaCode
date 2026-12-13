@@ -301,3 +301,30 @@ jobs:
           CI_EVENT: ${{ github.event_name }}
           CI_TRIGGERED_AT: ${{ github.event.head_commit.timestamp }}
         run: python scripts/build/package.py report
+
+      # Reproducible answer to the review request for a "clean Ubuntu startup
+      # result": unpack the uploaded archive and start the AppImage with no Qt
+      # SDK, QML import or LD_LIBRARY_PATH inherited from the build tree.
+      - name: Smoke test Linux AppImage
+        if: startsWith(matrix.platform, 'linux') == true
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y >/dev/null
+          sudo apt-get install -y -qq \
+            xvfb xauth p7zip-full \
+            libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libpulse0 libasound2 >/dev/null
+
+          ARCHIVE="$(find dist -maxdepth 1 -name '*.7z' -type f -print -quit)"
+          if [ -z "$ARCHIVE" ]; then
+            echo "No dist/*.7z archive to smoke test" >&2
+            exit 1
+          fi
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          7z x -y -o"$SMOKE_DIR" "$ARCHIVE" >/dev/null
+          APPIMAGE="$(find "$SMOKE_DIR" -maxdepth 1 -name '*.AppImage' -type f -print -quit)"
+          if [ -z "$APPIMAGE" ]; then
+            echo "No AppImage in $ARCHIVE" >&2
+            exit 1
+          fi
+          bash scripts/build/smoke-linux-appimage.sh "$APPIMAGE"
