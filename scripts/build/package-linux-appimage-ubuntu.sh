@@ -157,7 +157,6 @@ ensure_qt() {
   if [[ -n "$QT_ROOT" && -d "$QT_ROOT" && (-x "$QT_ROOT/bin/qmake6" || -x "$QT_ROOT/bin/qmake") ]]; then
     echo "Using existing Qt at $QT_ROOT"
     export_qt_env "$QT_ROOT"
-    prune_optional_qt_multimedia
     return
   fi
   local aqt_bin
@@ -169,7 +168,6 @@ ensure_qt() {
     "$aqt_bin" install-qt "$AQT_HOST" desktop 6.11.1 "$AQT_ARCH" --outputdir "$ROOT_DIR/.qt" --modules qtmultimedia qtshadertools
   fi
   export_qt_env "$QT_ROOT"
-  prune_optional_qt_multimedia
 }
 
 ensure_ffmpeg() {
@@ -354,6 +352,11 @@ cmake "${cmake_args[@]}"
 package_step "Building MiaCode"
 build_args=(--build "$BUILD_DIR" --config Release --parallel "$PACKAGE_JOBS" --target MiaCode)
 cmake "${build_args[@]}"
+
+# CMake needs the GStreamer plugin target to exist while configuring; the app
+# itself uses the FFmpeg backend. Drop the plugin before linuxdeploy scans the
+# Qt plugin directory so it cannot pull a full GStreamer runtime into the image.
+prune_optional_qt_multimedia
 
 APP_BINARY=""
 for candidate in "$BUILD_DIR/bin/MiaCode" "$BUILD_DIR/MiaCode"; do
