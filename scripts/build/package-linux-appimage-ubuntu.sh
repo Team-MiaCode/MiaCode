@@ -19,6 +19,38 @@ if [[ -z "$QT_ROOT" && -n "${QT_ROOT_DIR:-}" ]]; then
   QT_ROOT="$QT_ROOT_DIR"
 fi
 
+# Linux arm64 uses the same packaging flow as x86_64; only the Qt package, the
+# AppImage tooling and the output/package directory names differ.
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  x86_64|amd64)
+    LINUX_ARCH="x86_64"
+    QT_DIR_NAME="gcc_64"
+    AQT_HOST="linux"
+    AQT_ARCH="linux_gcc_64"
+    TOOL_ARCH="x86_64"
+    FFMPEG_MEDIA_NAME="linux"
+    ;;
+  aarch64|arm64)
+    LINUX_ARCH="arm64"
+    QT_DIR_NAME="gcc_arm64"
+    AQT_HOST="linux_arm64"
+    AQT_ARCH="linux_gcc_arm64"
+    TOOL_ARCH="aarch64"
+    FFMPEG_MEDIA_NAME="linux-arm64"
+    ;;
+  *)
+    echo "Unsupported Linux architecture: $HOST_ARCH" >&2
+    exit 1
+    ;;
+esac
+
+FFMPEG_ARCH_DIR="${MIACODE_LINUX_FFMPEG_DIR:-$ROOT_DIR/third_party/ffmpeg/$FFMPEG_MEDIA_NAME}"
+FFMPEG_DEV_DIR="${MIACODE_LINUX_FFMPEG_DEV_DIR:-$FFMPEG_ARCH_DIR/dev}"
+export MIACODE_LINUX_FFMPEG_DIR="$FFMPEG_ARCH_DIR"
+export MIACODE_LINUX_FFMPEG_DEV_DIR="$FFMPEG_DEV_DIR"
+export MIACODE_FFMPEG_DEV_DIR="$FFMPEG_DEV_DIR"
+
 export APPIMAGE_EXTRACT_AND_RUN=1
 export DEBIAN_FRONTEND=noninteractive
 
@@ -121,11 +153,11 @@ ensure_qt() {
   fi
   local aqt_bin
   aqt_bin="$(ensure_aqt)"
-  QT_ROOT="$ROOT_DIR/.qt/6.11.1/gcc_64"
+  QT_ROOT="$ROOT_DIR/.qt/6.11.1/$QT_DIR_NAME"
   if [[ -x "$QT_ROOT/bin/qmake6" || -x "$QT_ROOT/bin/qmake" ]]; then
     echo "Qt already present at $QT_ROOT"
   else
-    "$aqt_bin" install-qt linux desktop 6.11.1 linux_gcc_64 --outputdir "$ROOT_DIR/.qt" --modules qtmultimedia qtshadertools
+    "$aqt_bin" install-qt "$AQT_HOST" desktop 6.11.1 "$AQT_ARCH" --outputdir "$ROOT_DIR/.qt" --modules qtmultimedia qtshadertools
   fi
   export_qt_env "$QT_ROOT"
 }
@@ -140,8 +172,7 @@ ensure_ffmpeg() {
 ensure_ffmpeg_dev() {
   # QtAVPlayer links these LGPL decode-only libraries instead of the host
   # FFmpeg, whose librsvg/x265/flite dependency chain alone is ~180 MB.
-  MIACODE_LINUX_FFMPEG_DEV_DIR="$ROOT_DIR/third_party/ffmpeg/linux/dev" \
-    bash "$ROOT_DIR/scripts/ffmpeg/ensure-linux-ffmpeg-dev.sh"
+  bash "$ROOT_DIR/scripts/ffmpeg/ensure-linux-ffmpeg-dev.sh"
 }
 
 ensure_linuxdeploy() {
@@ -151,7 +182,7 @@ ensure_linuxdeploy() {
     echo "$HOME/.local/bin/linuxdeploy"
     return
   fi
-  curl -L --retry 3 -o "$HOME/.local/bin/linuxdeploy" "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage"
+  curl -L --retry 3 -o "$HOME/.local/bin/linuxdeploy" "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-${TOOL_ARCH}.AppImage"
   chmod +x "$HOME/.local/bin/linuxdeploy"
   echo "$HOME/.local/bin/linuxdeploy"
 }
@@ -163,7 +194,7 @@ ensure_linuxdeploy_plugin_qt() {
     echo "$HOME/.local/bin/linuxdeploy-plugin-qt"
     return
   fi
-  curl -L --retry 3 -o "$HOME/.local/bin/linuxdeploy-plugin-qt" "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage"
+  curl -L --retry 3 -o "$HOME/.local/bin/linuxdeploy-plugin-qt" "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-${TOOL_ARCH}.AppImage"
   chmod +x "$HOME/.local/bin/linuxdeploy-plugin-qt"
   echo "$HOME/.local/bin/linuxdeploy-plugin-qt"
 }
@@ -179,7 +210,7 @@ ensure_appimagetool() {
     return
   fi
   rm -f "$tool"
-  curl -L --retry 3 -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+  curl -L --retry 3 -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${TOOL_ARCH}.AppImage"
   if ! head -c 4 "$tool" 2>/dev/null | grep -q ELF; then
     echo "Failed to download a valid appimagetool from $tool" >&2
     return 1
@@ -272,9 +303,6 @@ ensure_linuxdeploy
 ensure_linuxdeploy_plugin_qt
 ensure_appimagetool
 
-FFMPEG_DEV_DIR="${MIACODE_FFMPEG_DEV_DIR:-$ROOT_DIR/third_party/ffmpeg/linux/dev}"
-export MIACODE_FFMPEG_DEV_DIR="$FFMPEG_DEV_DIR"
-
 parse_version() {
   local cmake_file="$1"
   major="$(grep -Eo 'set\(MIACODE_VERSION_MAJOR\s+"[^"]+"' "$cmake_file" | sed -E 's/.*"([^"]+)"/\1/')"
@@ -295,7 +323,7 @@ PACKAGE_NAME="MiaCode_${VERSION}"
 if [[ -n "$PACKAGE_CHANNEL" ]]; then
   PACKAGE_NAME+="_${PACKAGE_CHANNEL}"
 fi
-PACKAGE_NAME+="_linux_x86_64"
+PACKAGE_NAME+="_linux_${LINUX_ARCH}"
 DIST_DIR="${DIST_DIR:-$ROOT_DIR/dist/$PACKAGE_NAME}"
 APPDIR="${DIST_DIR}/AppDir"
 
@@ -306,6 +334,7 @@ cmake_args=(
   -DCMAKE_BUILD_TYPE=Release
   "-DMIACODE_RELEASE_CHANNEL=$RELEASE_CHANNEL"
   "-DMIACODE_BUILD_DEV_TOOLS=$MIACODE_BUILD_DEV_TOOLS"
+  "-DMIACODE_FFMPEG_DEV_DIR=$FFMPEG_DEV_DIR"
 )
 if [[ -n "$QT_ROOT" ]]; then
   cmake_args+=("-DCMAKE_PREFIX_PATH=$QT_ROOT")
@@ -384,7 +413,7 @@ Categories=Graphics;AudioVideo;
 Terminal=false
 EOF
 
-FFMPEG_SRC="$ROOT_DIR/third_party/ffmpeg/linux/ffmpeg"
+FFMPEG_SRC="$FFMPEG_ARCH_DIR/ffmpeg"
 if [[ -f "$FFMPEG_SRC" && -x "$FFMPEG_SRC" ]]; then
   mkdir -p "$APPDIR/usr/bin/ffmpeg"
   cp "$FFMPEG_SRC" "$APPDIR/usr/bin/ffmpeg/ffmpeg"

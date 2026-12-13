@@ -125,10 +125,16 @@ require_output_token() {
 validate_binary() {
     local binary_path="$1"
 
-    local description
+    local description expected_arch
     description="$(file -L "$binary_path")"
-    if ! grep -q "ELF 64-bit" <<<"$description" || ! grep -q "x86-64" <<<"$description"; then
-        echo "FFmpeg is not a Linux x86-64 ELF binary: $description" >&2
+    case "$(uname -m)" in
+        x86_64|amd64) expected_arch="x86-64" ;;
+        aarch64|arm64) expected_arch="ARM aarch64" ;;
+        *) expected_arch="" ;;
+    esac
+    if ! grep -q "ELF 64-bit" <<<"$description" ||
+        { [[ -n "$expected_arch" ]] && ! grep -q "$expected_arch" <<<"$description"; }; then
+        echo "FFmpeg is not a Linux $expected_arch ELF binary: $description" >&2
         return 1
     fi
 
