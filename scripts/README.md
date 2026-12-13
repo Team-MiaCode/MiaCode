@@ -112,6 +112,12 @@ AppImage 的 squashfs 负载不压缩，由外层 `7z -mx=9` 统一做 LZMA2：a
 去掉 qrc 已内嵌的 `assets/fonts`、`assets/reference`，Qt 未使用的控件样式、
 翻译和 qmltypes，并用系统 `strip` 处理主程序。
 
+脚本按 `uname -m` 选择 Qt（`gcc_64` / `gcc_arm64`）、AppImage 工具
+（`x86_64` / `aarch64`）和包名（`_linux_x86_64` / `_linux_arm64`）；arm64 的
+FFmpeg 产物位于 `third_party/ffmpeg/linux-arm64`。Qt 6.11.1 的 arm64 包基于
+Ubuntu 24.04（glibc 2.38+），因此 arm64 AppImage 需要 Ubuntu 24.04 或更新的
+发行版；x86_64 仍使用 Ubuntu 22.04 构建。
+
 ## 开发者工具
 
 `MIACODE_BUILD_DEV_TOOLS=ON` 启用命令行诊断工具和 Spec。
