@@ -127,8 +127,10 @@ remove_package_payload() {
       "$qml_root/QtQuick/tooling" \
       "$qml_root/QtQuick/LocalStorage" \
       "$qml_root/QtQuick/Particles" \
-      "$qml_root/QtQml/XmlListModel" \
-      "$qml_root/Qt/labs"
+      "$qml_root/QtQml/XmlListModel"
+    # Keep Qt/labs/folderlistmodel: QtQuick.Dialogs' FileDialog/FolderDialog QML
+    # imports it for the file list; without it the dialog component cannot load
+    # and clicking Open/Save As shows no window at all.
     find "$qml_root" -type f -name 'plugins.qmltypes' -delete
   fi
   for base in \
@@ -137,7 +139,7 @@ remove_package_payload() {
     Qt6QuickControls2Material Qt6QuickControls2MaterialStyleImpl \
     Qt6QuickControls2Universal Qt6QuickControls2UniversalStyleImpl \
     Qt6QuickControls2FluentWinUI3StyleImpl Qt6QuickControls2WindowsStyleImpl \
-    Qt6LabsFolderListModel Qt6QmlLocalStorage Qt6QmlXmlListModel Qt6QuickParticles Qt6Sql; do
+    Qt6QmlLocalStorage Qt6QmlXmlListModel Qt6QuickParticles Qt6Sql; do
     rm -f "$appdir/usr/lib/$base.so"*
   done
 }
@@ -157,6 +159,11 @@ verify_package_payload() {
   fi
   if [[ ! -f "$appdir/usr/plugins/multimedia/libffmpegmediaplugin.so" ]]; then
     echo "Qt Multimedia backend is missing; audio device enumeration would break" >&2
+    failures=1
+  fi
+  if [[ ! -d "$appdir/usr/qml/Qt/labs/folderlistmodel" ]] ||
+      ! compgen -G "$appdir/usr/lib/libQt6LabsFolderListModel.so.*" >/dev/null; then
+    echo "Qt.labs.folderlistmodel is missing; FileDialog/FolderDialog would not open" >&2
     failures=1
   fi
   local missing
