@@ -146,7 +146,7 @@ remove_package_payload() {
 
 verify_package_payload() {
   local appdir="$1"
-  local stem failures=0
+  local stem failures=0 media_plugin="" candidate missing
   for stem in "${PREVIEW_FFMPEG_STEMS[@]}"; do
     if ! compgen -G "$appdir/usr/lib/lib$stem.so.*" >/dev/null; then
       echo "Missing preview FFmpeg library: lib$stem.so" >&2
@@ -157,7 +157,15 @@ verify_package_payload() {
     echo "Host FFmpeg 4.4 libraries leaked into the package" >&2
     failures=1
   fi
-  if [[ ! -f "$appdir/usr/plugins/multimedia/libffmpegmediaplugin.so" ]]; then
+  # x86_64 Qt ships the FFmpeg media backend; the official arm64 build ships
+  # GStreamer. Either backend provides QMediaDevices audio enumeration.
+  for candidate in libffmpegmediaplugin.so libgstreamermediaplugin.so; do
+    if [[ -f "$appdir/usr/plugins/multimedia/$candidate" ]]; then
+      media_plugin="$appdir/usr/plugins/multimedia/$candidate"
+      break
+    fi
+  done
+  if [[ -z "$media_plugin" ]]; then
     echo "Qt Multimedia backend is missing; audio device enumeration would break" >&2
     failures=1
   fi
@@ -166,7 +174,6 @@ verify_package_payload() {
     echo "Qt.labs.folderlistmodel is missing; FileDialog/FolderDialog would not open" >&2
     failures=1
   fi
-  local missing
   missing="$(
     LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
       ldd "$appdir/usr/bin/MiaCode" 2>/dev/null | grep "not found" || true
@@ -176,14 +183,16 @@ verify_package_payload() {
     echo "$missing" >&2
     failures=1
   fi
-  missing="$(
-    LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-      ldd "$appdir/usr/plugins/multimedia/libffmpegmediaplugin.so" 2>/dev/null | grep "not found" || true
-  )"
-  if [[ -n "$missing" ]]; then
-    echo "Qt Multimedia backend has unresolved FFmpeg dependencies:" >&2
-    echo "$missing" >&2
-    failures=1
+  if [[ -n "$media_plugin" ]]; then
+    missing="$(
+      LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        ldd "$media_plugin" 2>/dev/null | grep "not found" || true
+    )"
+    if [[ -n "$missing" ]]; then
+      echo "Qt Multimedia backend has unresolved dependencies:" >&2
+      echo "$missing" >&2
+      failures=1
+    fi
   fi
   return "$failures"
 }

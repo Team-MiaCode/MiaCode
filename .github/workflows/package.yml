@@ -66,6 +66,16 @@ jobs:
             media: third_party/ffmpeg/linux
             version: ffmpeg7.1
             artifact_ext: 7z
+          - platform: linux-arm64
+            # Qt 6.11.1 arm64 is built against glibc 2.38; the 22.04 arm64
+            # image only has 2.35 and cannot run qmlimportscanner.
+            runner: ubuntu-24.04-arm
+            toolchain: gcc
+            build: build-linux-arm64
+            qt: .qt/6.11.1/gcc_arm64
+            media: third_party/ffmpeg/linux-arm64
+            version: ffmpeg7.1
+            artifact_ext: 7z
     defaults:
       run:
         shell: bash
@@ -216,6 +226,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
           DEBIAN_FRONTEND: noninteractive
+          BUILD_DIR: ${{ matrix.build }}
         run: |
           chmod +x scripts/build/package-linux-appimage-ubuntu.sh
           bash scripts/build/package-linux-appimage-ubuntu.sh
@@ -226,7 +237,7 @@ jobs:
         if: startsWith(matrix.platform, 'linux') == true && steps.build-linux.outcome == 'success' && steps.media-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: third_party/ffmpeg/linux
+          path: ${{ matrix.media }}
           key: ${{ steps.media-cache.outputs.cache-primary-key }}
 
       - name: Flush compiler
@@ -310,9 +321,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -y >/dev/null
+          ASOUND_PKG=libasound2
+          if apt-cache show libasound2t64 >/dev/null 2>&1; then
+            ASOUND_PKG=libasound2t64
+          fi
           sudo apt-get install -y -qq \
             xvfb xauth p7zip-full \
-            libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libpulse0 libasound2 >/dev/null
+            libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libpulse0 "$ASOUND_PKG" >/dev/null
 
           ARCHIVE="$(find dist -maxdepth 1 -name '*.7z' -type f -print -quit)"
           if [ -z "$ARCHIVE" ]; then

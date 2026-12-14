@@ -14,11 +14,12 @@ is only a fallback for development machines without the provisioned SDK.
 | Windows arm64 | pinned BtbN FFmpeg 8.1 LGPL shared build | six `av*.dll` files |
 | macOS arm64 | source-built FFmpeg 8.1.2 LGPL profile | six arm64 `dylib` files |
 | Linux x64 | source-built FFmpeg 7.1.1 LGPL decode profile | six `libav*.so` files |
+| Linux arm64 | source-built FFmpeg 7.1.1 LGPL decode profile | six arm64 `libav*.so` files |
 
 The preview SDK enables LGPL components, file playback and the platform hardware
 decoder. `avdevice` and `postproc` stay outside the package. Windows x64 uses
 `scripts/ffmpeg/trim/trim-allowlist.psd1` to keep
-the runtime near the existing 15–20 MB target. Linux x64 uses the component list
+the runtime near the existing 15–20 MB target. Linux x64/arm64 use the component list
 in `scripts/ffmpeg/linux-ffmpeg-config.sh` and the same decoding profile so the
 six libraries stay around 9 MB instead of linking the distribution FFmpeg
 (Ubuntu's `libavcodec-dev` is self-contained but its librsvg/x265/codec2/flite
@@ -49,6 +50,7 @@ runtime does not link into MiaCode or the LGPL preview SDK.
 | Windows arm64 | pinned BtbN FFmpeg 8.1 GPL build |
 | macOS arm64 | pinned FFmpeg 8.1.2 arm64 build |
 | Linux x64 | source-built FFmpeg 7.1.1 GPL profile |
+| Linux arm64 | source-built FFmpeg 7.1.1 GPL profile |
 
 The `ensure-<platform>-ffmpeg` scripts own download URLs and hashes. Linux builds
 from the pinned source archive with only the encoders, filters, muxers and
