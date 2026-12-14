@@ -101,13 +101,37 @@ validation is reused). `package-mac.sh` uses that SDK (or an explicit compatible
 `MIACODE_FFMPEG_DEV_DIR`) and stages only its six required dylibs; it does not
 discover or copy Homebrew.
 
+Linux:
+
+```bash
+bash scripts/build/package-linux-appimage-ubuntu.sh
+```
+
+This entry source-builds two trimmed FFmpeg profiles from the component list in
+`ffmpeg/linux-ffmpeg-config.sh`: `ensure-linux-ffmpeg-dev.sh` produces the LGPL
+preview SDK (`third_party/ffmpeg/linux/dev/`) and `ensure-linux-ffmpeg.sh`
+produces the GPL export `ffmpeg` (`third_party/ffmpeg/linux/ffmpeg`). Building
+needs `nasm`, `pkg-config`, `libdav1d-dev`, `libva-dev`, `libx264-dev`,
+`libmp3lame-dev` and `libvorbis-dev`; existing artifacts with a matching
+configuration fingerprint are reused. Without the preview SDK, CMake falls back
+to the host FFmpeg, which works but pulls the distribution's full codec
+dependency chain into the package.
+
+The AppImage squashfs payload is stored uncompressed and the outer
+`7z -mx=9` performs LZMA2: appimagetool's bundled mksquashfs has no xz support,
+and an already zstd-compressed squashfs cannot be compressed again by 7z. Before
+archiving, packaging also drops the `assets/fonts` and `assets/reference` copies
+already embedded via qrc, unused Qt Controls styles, translations and
+qmltypes, and strips the main executable.
+
 ## Other Scripts
 
 - `debug/Start_MiaCode_Debug.bat`: the only Windows debug launcher shipped in release packages.
 - `debug/Start_MiaCode_Debug.command`: the macOS debug launcher at the release package root; double-click it to launch `MiaCode.app` with `--debug` and write logs to the package-root `logs/` directory.
 - `debug/Start_MiaCode_SoftwareVideoDecode.bat`, `debug/Start_MiaCode_QtPluginDiag.bat`: public support diagnostics; not shipped in the Windows release package.
-- `ffmpeg/ensure-windows-ffmpeg.ps1`, `ffmpeg/ensure-macos-ffmpeg.sh`, `ffmpeg/ensure-linux-ffmpeg.sh`: provision the standalone export `ffmpeg`.
+- `ffmpeg/ensure-windows-ffmpeg.ps1`, `ffmpeg/ensure-macos-ffmpeg.sh`, `ffmpeg/ensure-linux-ffmpeg.sh`: provision or build the standalone export `ffmpeg`.
 - `ffmpeg/ensure-macos-ffmpeg-dev.sh`: builds the macOS FFmpeg 8.1.2 SDK for QtAVPlayer preview decode.
+- `ffmpeg/ensure-linux-ffmpeg-dev.sh`: builds the Linux FFmpeg 7.1.1 LGPL SDK for QtAVPlayer preview decode.
 - `ffmpeg/ensure-windows-ffmpeg-dev.ps1`: provisions the Windows QtAVPlayer preview-decode dev SDK.
 - `ffmpeg/trim/`: builds a trimmed Windows decode-only FFmpeg dev SDK.
 - `assets/subset_hud_font.py`: generates the HUD font subset; see `assets/README_font_subset.md`.
