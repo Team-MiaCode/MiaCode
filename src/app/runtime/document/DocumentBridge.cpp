@@ -395,6 +395,14 @@ void Session::setQmlLeaveDocumentHandler(
     qmlLeaveDocumentHandler_ = std::move(handler);
 }
 
+void miacode::runtime::DocumentSessionHost::navigateToBookmark(int line)
+{
+    if (requestEditorNavigation(line, 1, line, 1, false, true, true)) {
+        session_.editorSyncController_->seekPreviewToEditorLocation(
+            state_.activeDifficultyId_, session_.appliedQmlWorkspaceRevision_, line, 1);
+    }
+}
+
 bool miacode::runtime::DocumentSessionHost::requestEditorNavigation(
     int line, int column, int endLine, int endColumn, bool selectToken, bool focusEditor, bool centerView)
 {

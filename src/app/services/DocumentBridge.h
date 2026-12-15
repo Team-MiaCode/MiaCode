@@ -56,10 +56,8 @@ public:
     virtual void setNormalizationOptions(
         const miacode::chart_transform::ChartNormalizationOptions& options) = 0;
 
-    // Move the editor caret / selection, optionally centring the view.
-    virtual bool requestEditorNavigation(int line, int column, int endLine, int endColumn,
-                                         bool selectToken, bool focusEditor,
-                                         bool centerView) = 0;
+    // Jump to the bookmarked line in the editor and park the preview there.
+    virtual void navigateToBookmark(int line) = 0;
 
     // ---- callbacks the window invokes when a non-QML path needs an answer ----
     //
