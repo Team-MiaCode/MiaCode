@@ -180,6 +180,39 @@ QByteArray readBytes(const QString& path)
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
+bool verifySavedLineEndings(QTextStream& out)
+{
+    QTemporaryDir directory;
+    const QString path = directory.filePath(QStringLiteral("maidata.txt"));
+    const QString copy = directory.filePath(QStringLiteral("copy.simai"));
+    const QString created = directory.filePath(QStringLiteral("created.txt"));
+    miacode::ChartWorkspace workspace;
+    miacode::ChartWorkspaceFileService files(workspace);
+    if (!directory.isValid() || !writeBytes(path, "&title=Mix\r\n&lv_5=14\r\n&inote_5=(150){4}1,E\r\n")
+        || !files.open(path).accepted) return false;
+
+    // Mix existing LF lines with Windows input, including an intentional blank line.
+    const QString edited = QStringLiteral("(150){4}1,\r\n2,\n|| Intro\r\n\r\n3,\r\nE");
+    const QString expected = QStringLiteral("(150){4}1,\n2,\n|| Intro\n\n3,\nE");
+    if (!workspace.replaceActiveDifficultyChart(edited).accepted || !files.save(5).accepted) return false;
+    const QByteArray saved = readBytes(path);
+    QByteArray body = expected.toUtf8();
+#ifdef Q_OS_WIN
+    body.replace("\n", "\r\n");
+#endif
+    bool ok = expect(saved.endsWith("&inote_5=" + body) && !saved.contains("\r\r\n"),
+                     QStringLiteral("each chart line break is encoded exactly once"), out);
+    ok &= expect(files.saveAs(copy, 0).accepted && readBytes(copy) == saved && !workspace.snapshot().dirty,
+                 QStringLiteral("save as keeps the same line endings and clean save point"), out);
+    ok &= expect(files.createEmptyDocument(created, workspace.document()).accepted && readBytes(created) == saved,
+                 QStringLiteral("creating a chart writes the same native line endings"), out);
+    ok &= expect(files.open(copy).accepted && workspace.document().difficulty(5) != nullptr
+                     && workspace.document().difficulty(5)->chart == expected
+                     && files.save(0).accepted && readBytes(copy) == saved,
+                 QStringLiteral("reopening and saving preserves intentional blank lines byte for byte"), out);
+    return ok;
+}
+
 bool verifyProjectSaveAs(QTextStream& out, miacode::ChartDocumentOrigin origin)
 {
     QTemporaryDir directory;
@@ -346,6 +379,7 @@ int main()
 {
     QTextStream out(stderr);
     if (!verifyOpenSaveAndSaveAs(out)
+        || !verifySavedLineEndings(out)
         || !verifySavedFieldsAndDifficultyStructure(out)
         || !verifyOpenAcceptsEmptyInoteFile(out)
         || !verifyOpenFileTypes(out)

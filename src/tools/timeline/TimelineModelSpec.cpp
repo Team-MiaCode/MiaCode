@@ -910,6 +910,17 @@ int main(int argc, char** argv)
 
     {
         miacode::timeline::model::Model model;
+        model.rebuildFromText(QStringLiteral(
+            "(120){4}\n1,2,3,4,\n5,6,7,8,\n(240){4}\n1,2,3,4,\n\n|| [Intro]\n5,6,7,8,\n|| Verse\nE"), 0.25);
+        double second = -1.0;
+        expect(model.resolveTimelineSecondForCursor(7, 1, &second) && nearlyEqual(second, 5.25),
+               QStringLiteral("a standalone bookmark uses the line start after tempo and first offset"));
+        expect(model.resolveTimelineSecondForCursor(9, 1, &second) && nearlyEqual(second, 6.25),
+               QStringLiteral("a bookmark and a blank line do not advance the chart clock"));
+    }
+
+    {
+        miacode::timeline::model::Model model;
         model.rebuildFromText(QStringLiteral("(120){4}1,12,\nE"), 0.0);
         double resolvedSecond = -1.0;
         expect(model.resolveTimelineSecondForCursor(1, 1, &resolvedSecond) && nearlyEqual(resolvedSecond, 0.0),

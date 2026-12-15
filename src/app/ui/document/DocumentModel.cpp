@@ -1919,9 +1919,12 @@ void DocumentModel::navigateToBookmark(int difficultyId, int line)
     if (difficultyId != currentDifficultyId()) {
         return;
     }
-    QMetaObject::invokeMethod(this, [this, difficultyId, line] {
-        if (bridge() != nullptr && difficultyId == currentDifficultyId()) {
-            bridge()->requestEditorNavigation(line, 1, line, 1, false, true, true);
+    const auto revision = documentRevision();
+    const auto generation = documentOpenGeneration();
+    QMetaObject::invokeMethod(this, [this, difficultyId, line, revision, generation] {
+        if (bridge() != nullptr && difficultyId == currentDifficultyId()
+            && revision == documentRevision() && generation == documentOpenGeneration()) {
+            bridge()->navigateToBookmark(line);
         }
     }, Qt::QueuedConnection);
 }
