@@ -1303,6 +1303,9 @@ bool PreviewQuickExportSession::renderSceneIntoFramebuffer(QString* errorMessage
     renderControl_->render();
     renderControl_->endFrame();
     gl->glFlush();
+    // QQuickRenderControl leaves its own target binding state after endFrame;
+    // restore the explicit export FBO before glReadPixels on Qt 6.12.1+.
+    framebuffer_->bind();
     lastRenderStats_.renderSubmitNs = stageTimer.nsecsElapsed();
     lastRenderStats_.renderNs = renderTimer.nsecsElapsed();
     return true;
