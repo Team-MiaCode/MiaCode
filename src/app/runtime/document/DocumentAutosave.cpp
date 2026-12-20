@@ -1,6 +1,7 @@
 #include "common/LocalizedText.h"
 #include "common/FileWriteFailure.h"
 
+#include "app/services/ChartWorkspaceFileService.h"
 #include "app/services/UiRequestService.h"
 #include "app/runtime/document/DocumentSessionHost.h"
 #include "app/runtime/Shared.h"
@@ -421,7 +422,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
 
-        const QByteArray payload = snapshotText.toUtf8();
+        const QByteArray payload = miacode::ChartWorkspaceFileService::encodeForTextMode(snapshotText);
         if (latestFile.write(payload) != payload.size() || !latestFile.commit()) {
             return;
         }
@@ -444,7 +445,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
 
-        const QByteArray payload = snapshotText.toUtf8();
+        const QByteArray payload = miacode::ChartWorkspaceFileService::encodeForTextMode(snapshotText);
         if (historyFile.write(payload) != payload.size() || !historyFile.commit()) {
             return;
         }

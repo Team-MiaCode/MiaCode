@@ -83,6 +83,8 @@ void ScintillaDocumentAdapter::activate(const QString& scope, const QString& tex
         const auto& document = documents_[scope];
         editor_.send(SCI_SETDOCPOINTER, 0, document.pointer);
         editor_.send(SCI_SETCODEPAGE, SC_CP_UTF8);
+        // Match the workspace's LF text for both Return and native paste.
+        editor_.send(SCI_SETEOLMODE, SC_EOL_LF);
         if (!(editor_.send(SCI_GETLINECHARACTERINDEX) & SC_LINECHARACTERINDEX_UTF16))
             editor_.send(SCI_ALLOCATELINECHARACTERINDEX, SC_LINECHARACTERINDEX_UTF16);
         refresh();
