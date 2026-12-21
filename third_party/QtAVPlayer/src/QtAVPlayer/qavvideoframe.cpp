@@ -19,10 +19,6 @@
             #include <QtMultimedia/private/qabstractvideobuffer_p.h>
         #else
             #include <QtMultimedia/private/qhwvideobuffer_p.h>
-            // Qt 6.12.1 made QHwVideoBuffer::format() final.
-            #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 1)
-                #include <QtMultimedia/private/qvideoframe_p.h>
-            #endif
         #endif // #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
         #include <QtMultimedia/private/qvideotexturehelper_p.h>
     #endif // #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -335,16 +331,11 @@ public:
         : AbstractVideoBuffer(type)
         , m_frame(frame)
         , m_pixelFormat(format)
-#if QT_VERSION < QT_VERSION_CHECK(6, 12, 1)
         , m_videoFormat(videoFormat)
-#endif
     {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 1)
-        Q_UNUSED(videoFormat);
-#endif
     }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0) && QT_VERSION < QT_VERSION_CHECK(6, 12, 1)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     QVideoFrameFormat format() const override { return m_videoFormat; }
 #endif
 
@@ -519,9 +510,7 @@ public:
 private:
     QAVVideoFrame m_frame;
     QVideoFrameFormat::PixelFormat m_pixelFormat = QVideoFrameFormat::Format_Invalid;
-#if QT_VERSION < QT_VERSION_CHECK(6, 12, 1)
     QVideoFrameFormat m_videoFormat;
-#endif
     QVideoFrame::MapMode m_mode = QVideoFrame::NotMapped;
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 2)
     QVariant m_textures;
@@ -685,10 +674,8 @@ QAVVideoFrame::operator QVideoFrame() const
 #endif // #if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
     return QVideoFrame(new PlanarVideoBuffer(result, format, type), videoFormat);
-#elif QT_VERSION < QT_VERSION_CHECK(6, 12, 1)
-    return QVideoFrame(std::make_unique<PlanarVideoBuffer>(result, format, type, videoFormat));
 #else
-    return QVideoFramePrivate::createFrame(std::make_unique<PlanarVideoBuffer>(result, format, type), videoFormat);
+    return QVideoFrame(std::make_unique<PlanarVideoBuffer>(result, format, type, videoFormat));
 #endif
 #endif
 }
