@@ -116,6 +116,7 @@ public:
 
 private:
     bool ensureFramebuffer(QString* errorMessage);
+    bool bindFramebuffer(QString* errorMessage);
     bool ensureDirectReadbackBuffer(const QSize& imageSize, QString* errorMessage);
     // Advance the synchronous readback staging ring and return the next slot.
     QImage* nextReadbackRingSlot();
@@ -135,7 +136,7 @@ private:
     void startConvertWorkerIfNeeded();
     void stopConvertWorker();
     void convertWorkerLoop();
-    bool renderSceneIntoFramebuffer(QString* errorMessage);
+    bool renderAndBindForReadback(QString* errorMessage);
     bool ensureContextCurrent(QString* errorMessage);
     void destroyFramebuffer();
     void destroyOffscreenReadbackPbos();
