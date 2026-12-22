@@ -32,13 +32,16 @@ EffectiveSourceSpans effectiveSourceSpans(const QString& source)
     EffectiveSourceSpans spans;
     const QRegularExpression header(QStringLiteral(R"((?m)^[^\S\r\n]*&(inote|lv)_(\d+)=)"));
     QRegularExpressionMatchIterator fields = header.globalMatch(source);
+    qsizetype counted = 0;
+    int line = 1;
     while (fields.hasNext()) {
         const QRegularExpressionMatch match = fields.next();
         bool idOk = false;
         const int id = match.captured(2).toInt(&idOk);
         if (!idOk) continue;
         const int valueStart = match.capturedEnd(0);
-        const int line = source.left(valueStart).count(QLatin1Char('\n')) + 1;
+        line += QStringView(source).sliced(counted, valueStart - counted).count(QLatin1Char('\n'));
+        counted = valueStart;
         const int lastNewline = source.lastIndexOf(QLatin1Char('\n'), valueStart - 1);
         const SourceFieldSpan span{line, valueStart - lastNewline};
         if (match.captured(1) == QLatin1String("inote")) {
@@ -119,7 +122,17 @@ ChartWorkspaceResult ChartWorkspace::openSource(
     // inote, unmatched brackets, unknown tokens) stay on the result for the
     // validation panel; they must not refuse the file. v1 loadDocument uses
     // SimaiDocument::fromText the same way.
-    document_ = preflight.candidate;
+    ChartWorkspaceResult result = openParsedDocument(
+        preflight.candidate, filePath, preferredDifficultyId, origin);
+    result.issues = preflight.issues;
+    return result;
+}
+
+ChartWorkspaceResult ChartWorkspace::openParsedDocument(
+    const SimaiDocument& document, const QString& filePath, int preferredDifficultyId,
+    ChartDocumentOrigin origin)
+{
+    document_ = document;
     const int requestedDifficulty = preferredDifficultyId > 0
         ? preferredDifficultyId : activeDifficultyId_;
     activeDifficultyId_ = resolveOpenDifficultyId(document_, requestedDifficulty);
@@ -132,12 +145,12 @@ ChartWorkspaceResult ChartWorkspace::openSource(
     // it is made without writing a single byte into the document.
     unifiedDesignerEnabled_ = false;
     sourceText_ = document_.toText();
+    sourceLength_ = sourceText_.size();
+    onlyChartsChanged_ = true;
     savedSourceText_ = sourceText_;
     savedDocument_ = document_;
     dirty_ = false;
-    ChartWorkspaceResult result = commit();
-    result.issues = preflight.issues;
-    return result;
+    return commit();
 }
 
 ChartWorkspaceResult ChartWorkspace::replaceSource(const QString& source)
@@ -148,7 +161,7 @@ ChartWorkspaceResult ChartWorkspace::replaceSource(const QString& source)
     if (!preflight.accepted) return reject(preflight.issues);
 
     const QString canonicalSource = preflight.candidate.toText();
-    if (canonicalSource == sourceText_) return acceptWithoutChange();
+    if (canonicalSource == serializedSource()) return acceptWithoutChange();
 
     const int previousDifficulty = activeDifficultyId_;
     document_ = preflight.candidate;
@@ -168,8 +181,7 @@ ChartWorkspaceResult ChartWorkspace::replaceActiveDifficultyChart(const QString&
     // A visible source editor must be able to publish incomplete tokens while
     // the user is typing. Strict validation belongs to the complete-source
     // replacement transaction above, not this incremental text transaction.
-    difficulty->chart = chartText;
-    refreshSourceAndDirty();
+    changeChart(*difficulty, chartText);
     return commit();
 }
 
@@ -375,8 +387,7 @@ bool ChartWorkspace::replaceDifficultyChart(int difficultyId, const QString& cha
     SimaiDifficultyData* difficulty = document_.difficulty(difficultyId);
     if (difficulty == nullptr) return false;
     if (difficulty->chart == chartText) return false;
-    difficulty->chart = chartText;
-    refreshSourceAndDirty();
+    changeChart(*difficulty, chartText);
     commit();
     return true;
 }
@@ -386,7 +397,8 @@ bool ChartWorkspace::markSaved(const QString& filePath)
     if (!hasDocument_) return false;
     const QString nextFilePath = filePath.isEmpty() ? filePath_ : filePath;
     if (!dirty_ && filePath_ == nextFilePath) return false;
-    savedSourceText_ = sourceText_;
+    savedSourceText_ = serializedSource();
+    onlyChartsChanged_ = true;
     savedDocument_ = document_;
     dirty_ = false;
     if (filePath_ != nextFilePath) origin_ = ChartDocumentOrigin::Local;
@@ -401,6 +413,8 @@ ChartWorkspaceResult ChartWorkspace::closeDocument()
     document_ = SimaiDocument();
     savedDocument_ = SimaiDocument();
     sourceText_.clear();
+    sourceLength_ = 0;
+    onlyChartsChanged_ = true;
     savedSourceText_.clear();
     filePath_.clear();
     origin_ = ChartDocumentOrigin::Local;
@@ -416,7 +430,7 @@ ChartWorkspaceResult ChartWorkspace::revertDifficultyChart(int difficultyId)
 {
     if (!hasDocument_) return reject();
     if (difficultyId <= 0) {
-        if (sourceText_ == savedSourceText_) return acceptWithoutChange();
+        if (!dirty_) return acceptWithoutChange();
         document_ = savedDocument_;
         activeDifficultyId_ = resolveOpenDifficultyId(document_, activeDifficultyId_);
         refreshSourceAndDirty();
@@ -444,12 +458,28 @@ ChartWorkspaceResult ChartWorkspace::revertDifficultyChart(int difficultyId)
     return commit();
 }
 
+bool ChartWorkspace::restoreDraft(const QString& draftSource, const QString& savedSource)
+{
+    if (!hasDocument_) return false;
+    // A draft may contain an unfinished token. Publish the draft and the real
+    // disk reference together, so no observer ever sees a false clean state.
+    document_ = SimaiDocument::fromText(draftSource);
+    activeDifficultyId_ = resolveOpenDifficultyId(document_, activeDifficultyId_);
+    savedSourceText_ = savedSource;
+    savedDocument_ = SimaiDocument::fromText(savedSource);
+    refreshSourceAndDirty();
+    commit();
+    return true;
+}
+
 bool ChartWorkspace::rebindSavePoint(const QString& savedSourceText)
 {
     if (!hasDocument_) return false;
     savedSourceText_ = savedSourceText;
     savedDocument_ = SimaiDocument::fromText(savedSourceText);
-    dirty_ = sourceText_ != savedSourceText_;
+    // A recovery save point may contain noncanonical whitespace or field order.
+    onlyChartsChanged_ = false;
+    dirty_ = serializedSource() != savedSourceText_;
     commit();
     return true;
 }
@@ -527,12 +557,11 @@ bool ChartWorkspace::markSectionSaved(const SimaiDocument& savedDocument, const 
     savedDocument_ = savedDocument;
     if (document_.videoPath != currentVideoPath) {
         document_.videoPath = currentVideoPath;
-        sourceText_ = document_.toText();
     }
     savedSourceText_ = savedText;
     if (filePath_ != nextFilePath) origin_ = ChartDocumentOrigin::Local;
     filePath_ = nextFilePath;
-    dirty_ = sourceText_ != savedSourceText_;
+    refreshSourceAndDirty();
     commit();
     return true;
 }
@@ -556,10 +585,15 @@ bool ChartWorkspace::metadataDirty() const
     return false;
 }
 
+ChartWorkspaceState ChartWorkspace::state() const
+{
+    return {filePath_, activeDifficultyId_, revision_, dirty_, hasDocument_,
+            dirtyDifficultyIds_, documentOpenGeneration_, origin_};
+}
+
 ChartWorkspaceSnapshot ChartWorkspace::snapshot() const
 {
-    return {sourceText_, filePath_, activeDifficultyId_, revision_, dirty_, hasDocument_,
-            dirtyDifficultyIds_, documentOpenGeneration_, origin_};
+    return {state(), serializedSource()};
 }
 
 const SimaiDocument& ChartWorkspace::document() const
@@ -576,6 +610,17 @@ ChartWorkspaceResult ChartWorkspace::commit()
 {
     // All snapshot readers of a revision share one comparison against the save point.
     dirtyDifficultyIds_ = computeDirtyDifficultyIds();
+    if (hasDocument_ && sourceText_.isNull()) {
+        if (sourceLength_ != savedSourceText_.size()) {
+            dirty_ = true;
+        } else if (onlyChartsChanged_ && dirtyDifficultyIds_.size() <= 1) {
+            // With one changed body and identical surrounding fields, equality is exact.
+            dirty_ = !dirtyDifficultyIds_.isEmpty();
+        } else {
+            // Equal-length edits across fields and noncanonical recovery save points.
+            dirty_ = serializedSource() != savedSourceText_;
+        }
+    }
     ++revision_;
     emit changed(revision_);
     return {true, revision_, {}};
@@ -589,7 +634,23 @@ ChartWorkspaceResult ChartWorkspace::acceptWithoutChange() const
 void ChartWorkspace::refreshSourceAndDirty()
 {
     sourceText_ = document_.toText();
+    sourceLength_ = sourceText_.size();
     dirty_ = sourceText_ != savedSourceText_;
+    onlyChartsChanged_ = !dirty_ && computeDirtyDifficultyIds().isEmpty();
+}
+
+const QString& ChartWorkspace::serializedSource() const
+{
+    if (hasDocument_ && sourceText_.isNull()) sourceText_ = document_.toText();
+    return sourceText_;
+}
+
+void ChartWorkspace::changeChart(SimaiDifficultyData& difficulty, const QString& chartText)
+{
+    // toText() emits each chart verbatim, including unfinished input and line breaks.
+    sourceLength_ += chartText.size() - difficulty.chart.size();
+    difficulty.chart = chartText;
+    sourceText_.clear();
 }
 
 }  // namespace miacode

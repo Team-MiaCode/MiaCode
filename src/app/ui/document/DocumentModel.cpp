@@ -14,6 +14,7 @@
 #include "app/services/ChartBannerData.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
+#include "common/DebugOptions.h"
 #include "common/FileWriteFailure.h"
 #include "app/services/Id3TagReader.h"
 #include "app/services/ProjectPreferences.h"
@@ -338,7 +339,7 @@ QVariantMap DocumentModel::difficultyCardTemplate() const
 QVariantMap DocumentModel::difficultyCardTrack(int difficultyId) const
 {
     if (!hasDocument() || workspace_->document().difficulty(difficultyId) == nullptr) return {};
-    const auto snapshot = workspace_->snapshot();
+    const auto snapshot = workspace_->state();
     if (difficultyCardId_ != difficultyId || difficultyCardRevision_ != snapshot.revision
         || difficultyCardGeneration_ != snapshot.documentOpenGeneration) {
         difficultyCardTrack_ = introBannerTrackMap(
@@ -817,11 +818,11 @@ QString DocumentModel::documentTitle() const
 }
 bool DocumentModel::hasDocument() const
 {
-    return workspace_ != nullptr && workspace_->snapshot().hasDocument;
+    return workspace_ != nullptr && workspace_->state().hasDocument;
 }
 QString DocumentModel::currentFilePath() const
 {
-    return workspace_ != nullptr ? workspace_->snapshot().filePath : QString();
+    return workspace_ != nullptr ? workspace_->state().filePath : QString();
 }
 QString DocumentModel::currentFileName() const
 {
@@ -978,7 +979,7 @@ int DocumentModel::parsedNoteCount() const
 qulonglong DocumentModel::documentRevision() const { return presentationState_.documentRevision; }
 qulonglong DocumentModel::documentOpenGeneration() const
 {
-    return workspace_ != nullptr ? workspace_->snapshot().documentOpenGeneration : 0;
+    return workspace_ != nullptr ? workspace_->state().documentOpenGeneration : 0;
 }
 qulonglong DocumentModel::validationRevision() const { return presentationState_.validationRevision; }
 bool DocumentModel::validationPending() const { return presentationState_.validationPending; }
@@ -1470,7 +1471,12 @@ bool DocumentModel::openFileWithOrigin(const QUrl& fileUrl, ChartDocumentOrigin 
     if (fileService_ == nullptr) return false;
     miacode::ChartWorkspaceFileResult result;
     if (!runWorkspaceMutation([&] {
-            result = fileService_->open(path, origin, preferredDifficultyId);
+            // Only the optional open log consumes the cross-difficulty issue count.
+            // AnalysisService still parses and diagnoses each selected chart.
+            using Diagnostics = miacode::ChartWorkspaceFileService::OpenDiagnostics;
+            const auto diagnostics = miacode::debug_options::runtimeDebugOutputEnabled()
+                ? Diagnostics::CollectAll : Diagnostics::AnalyzeOnSelection;
+            result = fileService_->open(path, origin, preferredDifficultyId, diagnostics);
             return result.accepted;
         })) {
         uiRequests_->postNotice(miacode::NoticeSeverity::Error,
@@ -1532,7 +1538,7 @@ void DocumentModel::saveSectionOrAskForPath(
         finish(false);
         return;
     }
-    if (!workspace_->snapshot().filePath.isEmpty() && !workspace_->isNetPreview()) {
+    if (!workspace_->state().filePath.isEmpty() && !workspace_->isNetPreview()) {
         miacode::ChartWorkspaceFileResult saveResult;
         const bool saved = runWorkspaceMutation([&] {
             saveResult = fileService_->save(difficultyId);
@@ -1641,7 +1647,7 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
         if (onDecided) onDecided(mayLeave);
     };
     if (!finishPendingEdits()) { finish(false); return; }
-    const auto snapshot = workspace_->snapshot();
+    const auto snapshot = workspace_->state();
     const bool wholeDocument = difficultyId == 0;
     if (!wholeDocument && workspace_->document().difficulty(difficultyId) == nullptr) {
         finish(false);
@@ -1657,7 +1663,7 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
         return;
     }
     const qulonglong generation = documentGeneration_;
-    const auto revision = workspace_->snapshot().revision;
+    const auto revision = workspace_->state().revision;
     uiRequests_->requestChoice(
         miacode::localizedText(wholeDocument ? "dialog.unsaved_changes.title" : "dialog.unsaved_tab_changes.title"),
         wholeDocument ? miacode::localizedText("dialog.unsaved_changes.message")
@@ -1666,7 +1672,7 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
         unsavedSectionChoices(),
         QStringLiteral("cancel"),
         [this, difficultyId, wholeDocument, generation, revision, finish](const QString& choiceId) {
-            if (generation != documentGeneration_ || revision != workspace_->snapshot().revision) {
+            if (generation != documentGeneration_ || revision != workspace_->state().revision) {
                 finish(false);
                 return;
             }
@@ -1695,7 +1701,7 @@ int DocumentModel::saveSectionDifficultyId() const
 {
     if (workspace_ == nullptr) return 0;
     if (wholeSourceEditorActive_) return miacode::ChartWorkspace::MetadataSection;
-    const int active = workspace_->snapshot().activeDifficultyId;
+    const int active = workspace_->state().activeDifficultyId;
     return active > 0 ? active : miacode::ChartWorkspace::MetadataSection;
 }
 
@@ -2002,9 +2008,9 @@ void DocumentModel::emitDocumentStateChanged(WorkspaceCommitKind kind)
 
 void DocumentModel::refreshDocumentState()
 {
-    const miacode::ChartWorkspaceSnapshot workspaceSnapshot =
-        workspace_ != nullptr ? workspace_->snapshot()
-                              : miacode::ChartWorkspaceSnapshot();
+    const miacode::ChartWorkspaceState workspaceSnapshot =
+        workspace_ != nullptr ? workspace_->state()
+                              : miacode::ChartWorkspaceState();
     if (metadataExtraDraftOpenGeneration_ != workspaceSnapshot.documentOpenGeneration) {
         metadataExtraDraft_ = QString();
         metadataExtraError_.clear();

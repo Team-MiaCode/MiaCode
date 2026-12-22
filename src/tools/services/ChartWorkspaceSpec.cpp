@@ -518,12 +518,61 @@ bool verifyDocumentOpenGenerationAdvancesOnOpenAndClose(QTextStream& out)
                   QStringLiteral("open and close advance documentOpenGeneration; save, difficulty select, and source replace do not"), out);
 }
 
+bool verifyDeferredSerialization(QTextStream& out)
+{
+    using namespace miacode;
+    ChartWorkspace w;
+    const QString source = sourceWithTwoDifficulties();
+    w.openSource(source, QStringLiteral("test.txt"), 5);
+    const auto saved = w.snapshot();
+    const QString original = w.document().difficulty(5)->chart;
+    const QString other = w.document().difficulty(6)->chart;
+    int notifications = 0;
+    bool accurate = true;
+    QObject::connect(&w, &ChartWorkspace::changed, &w, [&](quint64 revision) {
+        const auto status = w.state();
+        ++notifications;
+        accurate &= status.revision == revision
+            && status.documentOpenGeneration == saved.documentOpenGeneration
+            && status.dirty == (w.document().toText() != saved.sourceText);
+    });
+    w.replaceActiveDifficultyChart(original + QStringLiteral("🍒\n"));
+    w.replaceActiveDifficultyChart(QString(original).replace('1', '8'));
+    w.replaceDifficultyChart(6, other + QStringLiteral("\r\n|| comment"));
+    const auto changed = w.snapshot();
+    accurate &= changed.dirtyDifficultyIds == QVector<int>{5, 6}
+        && changed.sourceText == w.document().toText();
+    w.replaceDifficultyChart(6, other);
+    w.replaceActiveDifficultyChart(original);
+    accurate &= !w.state().dirty && w.snapshot().sourceText == saved.sourceText;
+    w.updateDocumentField(ChartWorkspaceDocumentField::Title, QStringLiteral("test"));
+    w.replaceActiveDifficultyChart(original + "1,");
+    w.revertDifficultyChart(0);
+    if (!expect(notifications == 8 && accurate && w.snapshot().sourceText == saved.sourceText,
+                QStringLiteral("deferred snapshots preserve edits, notifications and full revert"), out))
+        return false;
+    QObject::disconnect(&w, nullptr, &w, nullptr);
+    w.replaceActiveDifficultyChart(original + "1,");
+    w.markSaved();
+    const QString newSaved = w.document().toText();
+    w.replaceActiveDifficultyChart(original);
+    w.revertDifficultyChart(5);
+    w.rebindSavePoint(source);
+    w.replaceActiveDifficultyChart(original);
+    const bool rebound = w.state().dirty == (w.document().toText() != source);
+    w.closeDocument();
+    return expect(newSaved != saved.sourceText && changed.dirty && rebound
+                      && w.snapshot().sourceText.isEmpty() && !w.state().hasDocument,
+                  QStringLiteral("saving and rebinding preserve canonical and raw save points"), out);
+}
+
 }  // namespace
 
 int main()
 {
     QTextStream out(stderr);
     const bool ok = verifySingleOwnerRevisionAndSavePoint(out)
+        && verifyDeferredSerialization(out)
         && verifyRejectionDoesNotExposeIntermediateState(out)
         && verifyExplicitSavePoint(out)
         && verifyCompleteDocumentSaveAnchor(out)

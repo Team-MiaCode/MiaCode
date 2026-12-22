@@ -16,7 +16,7 @@ constexpr int kDiagnosticsIdleDelayMs = 180;
 
 ParsedChartSnapshot parseRequest(const ChartWorkspace& workspace)
 {
-    const ChartWorkspaceSnapshot identity = workspace.snapshot();
+    const ChartWorkspaceState identity = workspace.state();
     ParsedChartSnapshot request;
     request.revision = identity.revision;
     request.documentOpenGeneration = identity.documentOpenGeneration;
@@ -60,7 +60,7 @@ AnalysisService::AnalysisService(
     connect(workspace_, &ChartWorkspace::changed, this, [this](quint64) {
         requestAnalysis();
     });
-    if (workspace_->snapshot().hasDocument) requestAnalysis();
+    if (workspace_->state().hasDocument) requestAnalysis();
 }
 
 AnalysisSnapshot AnalysisService::snapshot() const
@@ -334,7 +334,7 @@ void AnalysisService::dispatchDiagnostics()
 
 bool AnalysisService::identityIsCurrent(int difficultyId, quint64 revision) const
 {
-    const ChartWorkspaceSnapshot current = workspace_->snapshot();
+    const ChartWorkspaceState current = workspace_->state();
     return current.hasDocument && current.activeDifficultyId == difficultyId
         && current.revision == revision;
 }

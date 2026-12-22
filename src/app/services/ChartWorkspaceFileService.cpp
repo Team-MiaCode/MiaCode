@@ -8,7 +8,7 @@
 #include "core/chart/ChartAssetPaths.h"
 #include "common/AtomicFileCopy.h"
 #include "common/DebugLog.h"
-#include <QStringConverter>
+#include "core/chart/document/ChartTextFile.h"
 #include <memory>
 #include <vector>
 
@@ -153,12 +153,13 @@ ChartWorkspaceFileService::ChartWorkspaceFileService(ChartWorkspace& workspace)
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::open(
-    const QString& path, ChartDocumentOrigin origin, int preferredDifficultyId) const
+    const QString& path, ChartDocumentOrigin origin, int preferredDifficultyId,
+    OpenDiagnostics diagnostics) const
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
     QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
     if (normalizedPath.isEmpty()) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("path_empty"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("path_empty"), {}};
     }
     const QFileInfo inputInfo(normalizedPath);
     if (inputInfo.isDir()) {
@@ -167,18 +168,21 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(
     // A native file dialog's name filter can be bypassed by pasting a path.
     // Reject unsupported types before reading or parsing their contents.
     if (!chart_assets::supportedChartFileExtensions().contains(QFileInfo(normalizedPath).suffix().toLower())) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("unsupported_file_type"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("unsupported_file_type"), {}};
     }
     QFile file(normalizedPath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("open_failed"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("open_failed"), {}};
     }
     bool usedSystemEncoding = false;
     const auto text = decodeDocumentText(file.readAll(), &usedSystemEncoding);
     if (!text || file.error() != QFileDevice::NoError) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("decode_failed"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("decode_failed"), {}};
     }
-    const ChartWorkspaceResult result = workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin);
+    const ChartWorkspaceResult result = diagnostics == OpenDiagnostics::CollectAll
+        ? workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin)
+        : workspace_->openParsedDocument(
+            SimaiDocument::fromText(*text), normalizedPath, preferredDifficultyId, origin);
     return {result.accepted, result.revision,
             result.accepted ? QString() : QStringLiteral("open_failed"), result.issues,
             usedSystemEncoding};
@@ -214,8 +218,8 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::createEmptyDocument(
 ChartWorkspaceFileResult ChartWorkspaceFileService::save(int difficultyId) const
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
-    if (workspace_->isNetPreview()) return {false, workspace_->snapshot().revision, QStringLiteral("save_as_required"), {}};
-    return writeToPath(workspace_->snapshot().filePath, difficultyId);
+    if (workspace_->isNetPreview()) return {false, workspace_->state().revision, QStringLiteral("save_as_required"), {}};
+    return writeToPath(workspace_->state().filePath, difficultyId);
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::saveAs(const QString& path, int difficultyId) const
@@ -226,17 +230,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::saveAs(const QString& path, 
 std::optional<QString> ChartWorkspaceFileService::decodeDocumentText(
     const QByteArray& bytes, bool* usedSystemEncoding)
 {
-    if (usedSystemEncoding != nullptr) *usedSystemEncoding = false;
-    QStringDecoder utf8Decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
-    const QString text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) return text;
-    if (bytes.startsWith("\xEF\xBB\xBF")) return std::nullopt;
-
-    QStringDecoder systemDecoder(QStringConverter::System, QStringConverter::Flag::Stateless);
-    const QString systemText = systemDecoder.decode(bytes);
-    if (systemDecoder.hasError()) return std::nullopt;
-    if (usedSystemEncoding != nullptr) *usedSystemEncoding = true;
-    return systemText;
+    return chart_text::decode(bytes, usedSystemEncoding);
 }
 
 QByteArray ChartWorkspaceFileService::encodeForTextMode(const QString& text)
@@ -252,7 +246,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
     const QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
-    const ChartWorkspaceSnapshot before = workspace_->snapshot();
+    const auto before = workspace_->state();
     if (!before.hasDocument) return {false, before.revision, QStringLiteral("document_unavailable"), {}};
     if (difficultyId != 0 && difficultyId != ChartWorkspace::MetadataSection
         && workspace_->document().difficulty(difficultyId) == nullptr)
@@ -305,7 +299,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
 
     if (transaction) transaction->commit();
     workspace_->markSectionSaved(savedDocument, normalizedPath, currentVideoPath);
-    return {true, workspace_->snapshot().revision, QString(), {}};
+    return {true, workspace_->state().revision, QString(), {}};
 }
 
 }  // namespace miacode
