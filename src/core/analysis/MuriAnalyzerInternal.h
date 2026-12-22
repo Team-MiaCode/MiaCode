@@ -84,6 +84,8 @@ int judgeTickForNoteExpiry(double momentSecond, double availableSeconds);
 int judgeTickForPadActiveStart(double second);
 int judgeTickForPadActiveEnd(double second);
 double tickToSecond(int tick);
+// First tick satisfying the original per-frame start predicate, capped at maxTick.
+int nextRuntimeEventTick(int tick, int maxTick, double eventSecond);
 
 // Runtime hand-action / touch-point model. The simulated finger footprint shared
 // by the slide/wifi judge (per-tick pad coverage) and the simple-note multi-touch

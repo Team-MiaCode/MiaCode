@@ -1,5 +1,9 @@
 #include "core/analysis/TimelineSlowRefresh.h"
 
+#include <iterator>
+#include <limits>
+#include <type_traits>
+
 #include "common/TaskCancellation.h"
 
 #include "core/analysis/MuriTypes.h"
@@ -13,98 +17,71 @@ using miacode::timeline::offset::NonFiniteHandling;
 using miacode::timeline::offset::shiftedBeatMarkers;
 using miacode::timeline::offset::shiftedNoteMarkers;
 
+// This is an in-process equality key. It is never persisted or decoded; use
+// native scalar bytes and length-prefixed variable fields, with no padding,
+// locale conversions or time rounding. An empty chart keeps its empty key.
 QByteArray noteMarkerSignature(const QVector<TimelineNoteMarker>& notes)
 {
     QByteArray signature;
-    signature.reserve(notes.size() * 128);
+    signature.reserve(notes.size() * 112);
+    const auto appendFixed = [&signature]<typename T>(const T& value) {
+        static_assert(std::is_arithmetic_v<std::remove_all_extents_t<T>>);
+        signature.append(reinterpret_cast<const char*>(&value), sizeof(value));
+    };
+    const auto appendText = [&](const QString& text) {
+        appendFixed(text.size());
+        signature.append(reinterpret_cast<const char*>(text.constData()), text.size() * sizeof(QChar));
+    };
+    const auto appendTimes = [&](const QVector<double>& times) {
+        appendFixed(times.size());
+        if (!times.isEmpty()) {
+            signature.append(reinterpret_cast<const char*>(times.constData()), times.size() * sizeof(double));
+        }
+    };
+
     for (const TimelineNoteMarker& marker : notes) {
         miacode::task::CancellationScope::checkpoint();
-        signature.append(QByteArray::number(marker.sourceLine));
-        signature.append('|');
-        signature.append(QByteArray::number(marker.sourceCol));
-        signature.append('|');
-        signature.append(QByteArray::number(marker.lane));
-        signature.append('|');
-        signature.append(QByteArray::number(marker.endLane));
-        signature.append('|');
-        signature.append(QByteArray::number(marker.second, 'f', 6));
-        signature.append('|');
-        signature.append(QByteArray::number(marker.endSecond, 'f', 6));
-        signature.append('|');
-        signature.append(QByteArray::number(marker.slideTraceSecond, 'f', 6));
-        signature.append('|');
-        signature.append(marker.type.toUtf8());
-        signature.append('|');
-        signature.append(marker.slideTrackKey.toUtf8());
-        signature.append('|');
-        signature.append(QByteArray::number(marker.slideSegmentKeys.size()));
-        signature.append('|');
-        for (int index = 0; index < marker.slideSegmentKeys.size(); ++index) {
-            miacode::task::CancellationScope::checkpoint();
-            signature.append(marker.slideSegmentKeys.at(index).toUtf8());
-            signature.append(',');
+        const int position[] = {marker.sourceLine, marker.sourceCol, marker.lane,
+                                marker.endLane, marker.eachGroupId, marker.parseOrder};
+        const double timing[] = {marker.second, marker.endSecond, marker.slideTraceSecond,
+                                 marker.availableSecond, marker.hsMultiplier};
+        const bool hasTouch = !marker.touchPad.isEmpty() || !marker.touchPoint.isNull();
+        const bool hasSlide = !marker.slideTrackKey.isEmpty() || !marker.slideDisplayKey.isEmpty()
+            || !marker.slideSegmentKeys.isEmpty() || !marker.slideSegmentShootSeconds.isEmpty()
+            || !marker.slideSegmentDurations.isEmpty();
+        const bool flags[] = {
+            marker.tapUsesStarMaterial, marker.tapStarDouble, marker.isEach, marker.isBreak,
+            marker.isEx, marker.isFirework, marker.isMine, marker.headMine, marker.trackMine,
+            marker.headBreak, marker.trackBreak, marker.headEx, marker.headEach,
+            marker.slideHeadUsesTapMaterial, marker.slideEach, marker.sameHeadSlide,
+            marker.slideHead, marker.tailOnSlideHead, marker.onSlide, marker.beforeSlide,
+            marker.afterSlide, marker.hasHeadStar, marker.headlessImmediate, hasTouch, hasSlide
+        };
+        static_assert(std::size(flags) <= std::numeric_limits<quint32>::digits,
+                      "Widen the preview flag word before adding more fields");
+        quint32 flagWord = 0;
+        for (bool flag : flags) flagWord = (flagWord << 1) | quint32(flag);
+        appendFixed(position);
+        appendFixed(timing);
+        appendFixed(flagWord);
+        appendText(marker.type);
+        if (hasTouch) {
+            appendText(marker.touchPad);
+            appendFixed(marker.touchPoint.x());
+            appendFixed(marker.touchPoint.y());
         }
-        signature.append('|');
-        signature.append(QByteArray::number(marker.slideSegmentShootSeconds.size()));
-        signature.append('|');
-        for (double second : marker.slideSegmentShootSeconds) {
-            miacode::task::CancellationScope::checkpoint();
-            signature.append(QByteArray::number(second, 'f', 6));
-            signature.append(',');
+        if (hasSlide) {
+            // Geometry and pad tables are derived from these ordered shape keys.
+            appendText(marker.slideDisplayKey);
+            appendText(marker.slideTrackKey);
+            appendFixed(marker.slideSegmentKeys.size());
+            for (const auto& key : marker.slideSegmentKeys) {
+                miacode::task::CancellationScope::checkpoint();
+                appendText(key);
+            }
+            appendTimes(marker.slideSegmentShootSeconds);
+            appendTimes(marker.slideSegmentDurations);
         }
-        signature.append('|');
-        signature.append(QByteArray::number(marker.slideSegmentDurations.size()));
-        signature.append('|');
-        for (double duration : marker.slideSegmentDurations) {
-            miacode::task::CancellationScope::checkpoint();
-            signature.append(QByteArray::number(duration, 'f', 6));
-            signature.append(',');
-        }
-        signature.append('|');
-        signature.append(QByteArray::number(marker.eachGroupId));
-        signature.append('|');
-        signature.append(marker.tapUsesStarMaterial ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.tapStarDouble ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.isEach ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.isBreak ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.isEx ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.isFirework ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.headBreak ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.trackBreak ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.headEx ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.headEach ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.slideHeadUsesTapMaterial ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.slideEach ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.sameHeadSlide ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.slideHead ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.tailOnSlideHead ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.onSlide ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.beforeSlide ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.afterSlide ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.hasHeadStar ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.headlessImmediate ? '1' : '0');
-        signature.append('|');
-        signature.append(marker.touchPad.toUtf8());
-        signature.append('\n');
     }
     return signature;
 }

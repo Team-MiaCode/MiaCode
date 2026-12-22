@@ -1,8 +1,12 @@
 #include "core/chart/parser/SimaiParser.h"
 
+#include <iterator>
+
 #include <QCoreApplication>
+#include <QSet>
 #include <QTextStream>
 #include <QtMath>
+#include <limits>
 
 #include "core/analysis/MuriConfig.h"
 #include "core/analysis/MuriRenderOptions.h"
@@ -14,6 +18,7 @@
 #include "core/analysis/MuriSlideWifiJudge.h"
 #include "core/analysis/MuriPanelEntries.h"
 #include "core/analysis/MuriStaticChecker.h"
+#include "core/analysis/TimelineSlowRefresh.h"
 
 namespace {
 
@@ -170,6 +175,131 @@ int main(int argc, char** argv)
         err << "[FAIL] " << message << '\n';
         ++failed;
     };
+
+    {
+        const auto chart = SimaiParser::parseForTimeline(
+            QStringLiteral("(120){4}1h[#7200]/3h[#7200]/5h[#7200],\nE"));
+        const auto expected = MuriAnalyzer::analyze(chart.noteMarkers);
+        expect(chart.noteMarkers.size() == 3
+                   && countDiagnostics(expected.diagnostics, MuriKind::MultiTouch) == 1,
+               QStringLiteral("an unchanged two-hour chord retains one multi-touch finding"));
+        if (!chart.noteMarkers.isEmpty()) {
+            for (double invalid : {12000000.0, -12000000.0,
+                                   std::numeric_limits<double>::quiet_NaN(),
+                                   std::numeric_limits<double>::infinity()}) {
+                auto mixed = chart.noteMarkers;
+                auto extra = mixed.constFirst();
+                extra.endSecond = invalid;
+                mixed.append(extra);
+                const auto result = MuriAnalyzer::analyze(mixed);
+                expect(result.sourceSignature == expected.sourceSignature
+                           && result.diagnostics.size() == expected.diagnostics.size(),
+                       QStringLiteral("unrepresentable times leave playable note diagnostics intact"));
+            }
+        }
+    }
+
+    {
+        const auto signature = [](const QString& token, double first = 0.0) {
+            return buildTimelinePreviewRefreshState(
+                QStringLiteral("(120){4}") + token + QStringLiteral(",\nE"), first).noteMarkerSignature;
+        };
+        const auto tap = signature(QStringLiteral("1"));
+        expect(!tap.isEmpty() && tap == signature(QStringLiteral("1"))
+                   && buildTimelinePreviewRefreshState(QStringLiteral("E"), 0.0).noteMarkerSignature.isEmpty(),
+               QStringLiteral("preview keys are deterministic and an empty scene keeps its empty key"));
+        expect(signature(QStringLiteral("<HS*1>1")) != signature(QStringLiteral("<HS*2>1"))
+                   && tap != signature(QStringLiteral("1m")) && tap != signature(QStringLiteral("1"), 0.4e-6),
+               QStringLiteral("flow speed, mine status and exact offsets invalidate preview markers"));
+        const auto slide = signature(QStringLiteral("8-4[4:1]"));
+        const auto head = signature(QStringLiteral("8m-4[4:1]"));
+        const auto track = signature(QStringLiteral("8-4m[4:1]"));
+        expect(!slide.isEmpty() && !head.isEmpty() && !track.isEmpty()
+                   && slide != head && slide != track && head != track,
+               QStringLiteral("slide head and track mines have independent preview keys"));
+        // Flip every stored marker flag in isolation. In particular, don't
+        // let a parser-derived change to a second field mask a dropped bit.
+        using Marker = TimelineNoteMarker;
+        constexpr bool Marker::* fields[] = {
+            &Marker::tapUsesStarMaterial, &Marker::tapStarDouble, &Marker::isEach, &Marker::isBreak,
+            &Marker::isEx, &Marker::isFirework, &Marker::isMine, &Marker::onSlide, &Marker::slideHead,
+            &Marker::tailOnSlideHead, &Marker::slideEach, &Marker::sameHeadSlide, &Marker::beforeSlide,
+            &Marker::afterSlide, &Marker::headEach, &Marker::headBreak, &Marker::headEx,
+            &Marker::slideHeadUsesTapMaterial, &Marker::trackBreak, &Marker::trackMine,
+            &Marker::headMine, &Marker::hasHeadStar, &Marker::headlessImmediate
+        };
+        SimaiParseResult one;
+        one.noteMarkers.append(Marker{});
+        QSet<QByteArray> keysByFlag{buildTimelinePreviewRefreshState(one, 0.0).noteMarkerSignature};
+        for (auto field : fields) {
+            bool& flag = one.noteMarkers.first().*field;
+            flag = !flag;
+            keysByFlag.insert(buildTimelinePreviewRefreshState(one, 0.0).noteMarkerSignature);
+            flag = !flag;
+        }
+        expect(keysByFlag.size() == qsizetype(std::size(fields) + 1),
+               QStringLiteral("each packed marker flag changes a distinct bit in the preview key"));
+        auto parsed = SimaiParser::parseForTimeline(QStringLiteral("(120){4}4^6-2[8:3],\nE"));
+        if (!parsed.noteMarkers.isEmpty()) {
+            auto& keys = parsed.noteMarkers.first().slideSegmentKeys;
+            keys = QStringList{QStringLiteral("a,b"), QStringLiteral("c")};
+            const auto first = buildTimelinePreviewRefreshState(parsed, 0.0).noteMarkerSignature;
+            keys = QStringList{QStringLiteral("a"), QStringLiteral("b,c")};
+            expect(first != buildTimelinePreviewRefreshState(parsed, 0.0).noteMarkerSignature,
+                   QStringLiteral("variable-length slide keys cannot collide across field boundaries"));
+        } else {
+            expect(false, QStringLiteral("preview key fixture parses a chained slide"));
+        }
+    }
+
+    {
+        using namespace miacode::muri::detail;
+        bool sameTick = true;
+        for (int origin : {0, 53, 648000}) {
+            for (int distance : {-1, 0, 1, 23, 999, 1000, 1001}) {
+                for (double offset : {-1e-8, 0.0, 0.99e-6, 1e-6, 1.01e-6}) {
+                    const double start = tickToSecond(origin + distance) + offset;
+                    int expected = origin;
+                    while (expected < origin + 1000 && tickToSecond(expected) + 1e-6 < start) ++expected;
+                    sameTick = sameTick && nextRuntimeEventTick(origin, origin + 1000, start) == expected;
+                }
+            }
+        }
+        expect(sameTick, QStringLiteral("idle jumps match the exact per-tick start check around its tolerance"));
+    }
+
+    {
+        constexpr double lead = 3600.0;
+        const auto parsed = SimaiParser::parseForTimeline(
+            QStringLiteral("(120){4}1/3/5,,,,1-5[4:1],,,,2w6[4:1],,,,E"));
+        const auto shifted = shiftedNoteMarkers(parsed.noteMarkers, lead, NonFiniteHandling::PassThrough);
+        const auto original = MuriAnalyzer::analyze(parsed.noteMarkers);
+        const auto delayed = MuriAnalyzer::analyze(shifted);
+        const auto* early = firstDiagnostic(original.diagnostics, MuriKind::MultiTouch);
+        const auto* late = firstDiagnostic(delayed.diagnostics, MuriKind::MultiTouch);
+        expect(parsed.ok && early && late && nearlyEqual(early->second + lead, late->second)
+                   && original.diagnostics.size() == delayed.diagnostics.size(),
+               QStringLiteral("a long empty lead preserves multi-touch diagnostics and timing"));
+        bool sameJudges = original.markerStates.size() == 2 && delayed.markerStates.size() == 2;
+        for (int i = 0; i < shifted.size(); ++i) {
+            const auto before = original.markerStates.constFind(makeMarkerAnalysisKey(parsed.noteMarkers.at(i)));
+            if (before == original.markerStates.cend()) continue;
+            const auto after = delayed.markerStates.constFind(makeMarkerAnalysisKey(shifted.at(i)));
+            if (after == delayed.markerStates.cend()) {
+                sameJudges = false;
+                break;
+            }
+            if (before->markerType == QLatin1String("wifi")) {
+                sameJudges = sameJudges && before->wifiCompletedSecond > 0.0
+                    && nearlyEqual(before->wifiCompletedSecond + lead, after->wifiCompletedSecond);
+            } else {
+                sameJudges = sameJudges && before->slideSegments.size() == 1 && after->slideSegments.size() == 1
+                    && nearlyEqual(before->slideSegments.first().completedSecond + lead,
+                                   after->slideSegments.first().completedSecond);
+            }
+        }
+        expect(sameJudges, QStringLiteral("idle gaps preserve slide and wifi completion ticks"));
+    }
 
     {
         // 手部半径 is set in the 1080 px reference playfield the pad geometry is written in.
