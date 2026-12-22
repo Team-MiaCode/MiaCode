@@ -1772,14 +1772,54 @@ Failed: %2</source>
     <message id="dialog.restore_backup.abnormal_exit_confirm">
         <source>MiaCode did not exit normally last time.
 
-Restore the backup from %1?</source>
+Restore the backup from %1? A copy of the current chart will be kept in the backup history.</source>
         <translation>前回 MiaCode は正常に終了しませんでした。
 
-%1 の予備を復元しますか？</translation>
+%1 のバックアップを復元しますか？復元前に現在の譜面を履歴に保存します。</translation>
+    </message>
+    <message id="dialog.restore_backup.before_disk">
+        <source>Before restore · On disk · %1</source>
+        <translation>復元前 · 保存済み · %1</translation>
+    </message>
+    <message id="dialog.restore_backup.before_draft">
+        <source>Before restore · Unsaved edits · %1</source>
+        <translation>復元前 · 編集中 · %1</translation>
     </message>
     <message id="dialog.restore_backup.confirm">
-        <source>Restore the backup from %1?</source>
-        <translation>%1 の予備を復元しますか？</translation>
+        <source>Restore the backup from %1? The current file and any unsaved edits will be backed up separately first.</source>
+        <translation>%1 のバックアップを復元しますか？復元前に保存済みの譜面と未保存の編集内容を別々に保存します。</translation>
+    </message>
+    <message id="dialog.restore_backup.invalid">
+        <source>This backup is empty, damaged, or missing chart data. The current chart is unchanged.</source>
+        <translation>バックアップが空か、破損しているか、譜面データが不足しています。現在の譜面は変更されていません。</translation>
+    </message>
+    <message id="dialog.restore_backup.leave">
+        <source>Save the entire restored chart? Discarding returns to the state before recovery.</source>
+        <translation>復元した譜面全体を保存しますか？変更を破棄すると復元前の編集状態に戻ります。</translation>
+    </message>
+    <message id="dialog.restore_backup.leave_tab">
+        <source>Saving will write the entire restored chart. Discarding only reverts this difficulty.</source>
+        <translation>保存すると復元した譜面全体が書き込まれます。破棄すると、この難易度の譜面本文のみが元に戻ります。</translation>
+    </message>
+    <message id="dialog.restore_backup.removed">
+        <source>This backup does not include %1. Saving will remove these difficulties from the file.</source>
+        <translation>このバックアップには %1 が含まれていません。譜面全体を保存すると、これらの難易度はファイルから削除されます。</translation>
+    </message>
+    <message id="dialog.restore_backup.save_all">
+        <source>Save Entire Chart</source>
+        <translation>譜面全体を保存</translation>
+    </message>
+    <message id="dialog.restore_backup.save_all_confirm">
+        <source>Save the entire restored chart, including song details and all difficulties?</source>
+        <translation>復元した譜面全体を保存しますか？楽曲情報とすべての難易度が一緒に書き込まれます。</translation>
+    </message>
+    <message id="dialog.restore_backup.snapshot_failed">
+        <source>Could not back up the current chart. Recovery was canceled and your edits are intact.</source>
+        <translation>現在の譜面をバックアップできなかったため、復元を中止しました。編集中の内容は保持されています。</translation>
+    </message>
+    <message id="dialog.restore_backup.source_changed">
+        <source>The original file has changed or cannot be read. Your restored edits are still open. Use Save As to keep both versions.</source>
+        <translation>元のファイルが変更されたか、読み取れません。復元した内容はエディターに残っています。「名前を付けて保存」で両方を残せます。</translation>
     </message>
     <message id="dialog.restore_backup.missing">
         <source>Backup file does not exist:

@@ -28,6 +28,9 @@ struct BackupRestoreEntry {
     int priority = 0;
 };
 
+inline constexpr auto kBeforeRestoreDisk = QLatin1StringView(".before-restore-disk.bak");
+inline constexpr auto kBeforeRestoreDraft = QLatin1StringView(".before-restore-draft.bak");
+
 
 inline QString autosaveEntryDirectoryPathForFile(const QString& filePath)
 {
@@ -101,7 +104,12 @@ inline QString latestBackupRestoreFilePathForChart(const QString& chartFilePath)
 {
     const QList<BackupRestoreEntry> entries =
         backupRestoreEntriesForAutosaveDirectory(autosaveEntryDirectoryPathForFile(chartFilePath));
-    return entries.isEmpty() ? QString() : entries.constFirst().filePath;
+    // Safety copies belong in the menu, never ahead of actual crash snapshots.
+    for (const auto& entry : entries) {
+        if (!entry.filePath.endsWith(kBeforeRestoreDisk) && !entry.filePath.endsWith(kBeforeRestoreDraft))
+            return entry.filePath;
+    }
+    return {};
 }
 
 }  // namespace miacode::runtime::document_detail

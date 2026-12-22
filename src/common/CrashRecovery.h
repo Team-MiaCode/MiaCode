@@ -129,7 +129,8 @@ QByteArray readRecoveryFile(const QString& chartFilePath);
 
 // Delete the recovery file. Called after the user accepts/declines
 // recovery, after a successful explicit save, and on clean app close.
-// Returns true if the file was deleted (or didn't exist).
+// Returns true if the file was deleted (or didn't exist). Processes with
+// session markers disabled leave existing recovery files intact and return false.
 bool deleteRecoveryFile(const QString& chartFilePath);
 
 // ---- Session marker (abnormal-exit detection) ----------------------
