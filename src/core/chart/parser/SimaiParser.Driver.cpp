@@ -576,6 +576,25 @@ void parseToken(ParseState* state, const QString& token, int lineNumber, int col
         return;
     }
 
+    // Plain taps and shorthand chords contain only ASCII lane digits. They
+    // cannot carry modifiers, brackets or fullwidth syntax. Still go through
+    // appendNote so HS, parse order and simultaneous groups stay identical.
+    bool plainTaps = true;
+    for (QChar ch : token) {
+        miacode::task::CancellationScope::checkpoint();
+        if (!isDigitLane(ch)) {
+            plainTaps = false;
+            break;
+        }
+    }
+    if (plainTaps) {
+        for (int i = 0; i < token.size(); ++i) {
+            miacode::task::CancellationScope::checkpoint();
+            appendNote(state, makeTapMarker(state->second, token.at(i), lineNumber, column + i), groupIndices);
+        }
+        return;
+    }
+
     if (const QString fullwidthIssue = detectFullwidthSyntaxIssueMessage(token); !fullwidthIssue.isEmpty()) {
         appendTokenError(state, lineNumber, column, fullwidthIssue, column + token.size() - 1);
         return;
@@ -595,22 +614,6 @@ void parseToken(ParseState* state, const QString& token, int lineNumber, int col
         if (const QString msg = ValidationMessage::detectShortHoldCompatibilityWarning(token); !msg.isEmpty()) {
             appendTokenWarning(state, lineNumber, column, msg, column + token.size() - 1);
         }
-    }
-
-    bool simpleDigitCluster = true;
-    for (QChar ch : token) {
-        miacode::task::CancellationScope::checkpoint();
-        if (!isDigitLane(ch)) {
-            simpleDigitCluster = false;
-            break;
-        }
-    }
-    if (simpleDigitCluster && token.size() > 1) {
-        for (int i = 0; i < token.size(); ++i) {
-            miacode::task::CancellationScope::checkpoint();
-            parseTapOrHoldToken(state, token.mid(i, 1), lineNumber, column + i, groupIndices);
-        }
-        return;
     }
 
     if (isTouchPrefix(token)) {
@@ -775,7 +778,7 @@ SimaiParseResult parseInternal(
             pendingLineEndNoteCol = parsedTokenColumn;
             pendingLineEndNoteEndCol = parsedTokenEndCol;
         }
-        token.clear();
+        token.resize(0);
     };
     const auto warnDirectiveAfterNote = [&](int lineNumber, const QString& line, int openIndex, int closeIndex) {
         if (!strictMode || !noteSinceComma) {
