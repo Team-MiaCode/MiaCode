@@ -66,6 +66,8 @@ AppDialog {
         }
         root.setEditorScrollPosition(target)
     }
+    Component.onCompleted: root.preferencesModel.prepareEditorFonts()
+
     onOpened: {
         if (root.requestedCompletionGroup.length > 0) {
             root.currentPageIndex = root.pageIds.indexOf("editor")
@@ -154,6 +156,7 @@ AppDialog {
             completionCustomizer.expanded = false
     }
     onAboutToShow: {
+        root.preferencesModel.prepareEditorFonts()
         root.versionTapCount = 0
         root.capturingId = ""
         root.shortcutQuery = ""
@@ -712,11 +715,13 @@ AppDialog {
                                     objectName: "preferencesFontFamilyCombo"
                                     label: qsTrId("dialog.preferences.font.family")
                                     options: {
+                                        if (!root.visible || !editorViewport.visible) return []
                                         const selected = root.preferencesModel.editorFontFamily
                                         return root.preferencesModel.editorFontOptions(fontSearch.text)
                                     }
                                     currentValue: root.preferencesModel.editorFontFamily
                                     fontFamilyRole: "family"
+                                    labelWidths: () => root.preferencesModel.editorFontWidths()
                                     onPicked: function(value) { root.preferencesModel.editorFontFamily = value }
                                 }
                                 AppButton {

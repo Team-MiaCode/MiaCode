@@ -10,6 +10,9 @@
 #include <QVariantMap>
 #include <QCoreApplication>
 #include <QFontDatabase>
+#include <QFontMetricsF>
+#include <QGuiApplication>
+#include <QtConcurrentRun>
 #include <algorithm>
 
 namespace miacode::ui {
@@ -33,6 +36,15 @@ PreferencesModel::PreferencesModel(miacode::PreferencesStore*& storeSlot,
     , settings_(&settings)
 {
     reloadCompletionCandidates();
+    const auto invalidateFonts = [this] {
+        editorFonts_ = {};
+        editorFontWidths_ = {};
+    };
+    connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, this, [this, invalidateFonts] {
+        invalidateFonts();
+        emit editorChanged();
+    });
+    connect(&settings, &WorkbenchSettings::fontSizeChanged, this, invalidateFonts);
     connect(&settings, &WorkbenchSettings::editorSettingsChanged,
             this, &PreferencesModel::reloadCompletionCandidates);
     connect(&settings, &WorkbenchSettings::editorSettingsChanged,
@@ -50,7 +62,8 @@ PreferencesModel::PreferencesModel(miacode::PreferencesStore*& storeSlot,
     connect(&settings, &WorkbenchSettings::uiScalePercentChanged,
             this, &PreferencesModel::interfaceChanged);
     connect(&miacode::LocaleService::instance(), &miacode::LocaleService::languageChanged,
-            this, [this](const QString&) {
+            this, [this, invalidateFonts](const QString&) {
+                invalidateFonts();
                 completionDurations_.retranslateErrors();
                 completionDivisions_.retranslateErrors();
                 emit interfaceChanged();
@@ -248,22 +261,61 @@ void PreferencesModel::setEditorFontFamily(const QString& family)
     if (settings_ != nullptr) settings_->setEditorFontFamily(family);
 }
 
-QVariantList PreferencesModel::editorFontOptions(const QString& filter) const
+void PreferencesModel::prepareEditorFonts()
 {
-    QVariantList rows{option(QString(), qtTrId("dialog.preferences.font.default"))};
-    QStringList families = QFontDatabase::families();
-    std::sort(families.begin(), families.end(), [](const QString& left, const QString& right) {
-        return QString::localeAwareCompare(left, right) < 0;
+    if (editorFonts_.isValid()) return;
+    editorFonts_ = QtConcurrent::run([] {
+        const QStringList names = QFontDatabase::families();
+        QList<FontFamily> families;
+        families.reserve(names.size());
+        for (const QString& name : names) {
+            const bool fixed = QFontDatabase::isFixedPitch(name);
+            families.append({name, fixed, appearance_labels::fontLabel(name, fixed)});
+        }
+        std::sort(families.begin(), families.end(), [](const FontFamily& left, const FontFamily& right) {
+            if (left.fixedPitch != right.fixedPitch) return left.fixedPitch;
+            return QString::localeAwareCompare(left.name, right.name) < 0;
+        });
+        return families;
     });
-    std::stable_partition(families.begin(), families.end(), [](const QString& family) {
-        return QFontDatabase::isFixedPitch(family);
+}
+
+void PreferencesModel::prepareEditorFontWidths()
+{
+    if (editorFontWidths_.isValid()) return;
+    prepareEditorFonts();
+    // Measuring every family loads font engines. Start when the editor page requests its list.
+    const int pixelSize = settings_->fontSize();
+    editorFontWidths_ = editorFonts_.then(QtFuture::Launch::Async, [pixelSize](const QList<FontFamily>& families) {
+        QVariantMap widths;
+        for (const auto& family : families) {
+            QFont font(family.name);
+            font.setPixelSize(pixelSize);
+            widths.insert(family.label, QFontMetricsF(font).horizontalAdvance(family.label));
+        }
+        return widths;
     });
+}
+
+QVariantMap PreferencesModel::editorFontWidths()
+{
+    prepareEditorFontWidths();
+    return editorFontWidths_.result();
+}
+
+QVariantList PreferencesModel::editorFontOptions(const QString& filter)
+{
+    prepareEditorFontWidths();
+    const auto families = editorFonts_.result();
     const QString selected = editorFontFamily();
-    for (const QString& family : families) {
-        if (!family.contains(filter.trimmed(), Qt::CaseInsensitive) && family != selected) continue;
-        const bool fixed = QFontDatabase::isFixedPitch(family);
-        QVariantMap row = option(family, appearance_labels::fontLabel(family, fixed));
-        row.insert(QStringLiteral("family"), family);
+    const QString query = filter.trimmed();
+    QVariantList rows;
+    rows.reserve(families.size() + 1);
+    rows.append(option(QString(), qtTrId("dialog.preferences.font.default")));
+    for (const auto& family : families) {
+        if (!family.name.contains(query, Qt::CaseInsensitive) && family.name != selected) continue;
+        QVariantMap row = option(family.name, family.label);
+        row.insert(QStringLiteral("family"), family.name);
         rows.append(row);
     }
     return rows;

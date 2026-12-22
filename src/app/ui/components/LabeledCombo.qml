@@ -15,6 +15,7 @@ RowLayout {
     property int labelWidth: 120
     property string fontFamilyRole: ""
     property alias comboObjectName: combo.objectName
+    property alias labelWidths: combo.labelWidths
     signal picked(var value)
 
     function indexOfValue(value) {

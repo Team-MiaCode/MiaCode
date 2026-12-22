@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QFuture>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include "app/services/PreferencesStore.h"
 #include "app/ui/preferences/CompletionCandidateModel.h"
@@ -108,7 +110,9 @@ public:
     int editorFontSize() const;
     QString editorFontFamily() const;
     void setEditorFontFamily(const QString& family);
-    Q_INVOKABLE QVariantList editorFontOptions(const QString& filter = QString()) const;
+    Q_INVOKABLE void prepareEditorFonts();
+    Q_INVOKABLE QVariantMap editorFontWidths();
+    Q_INVOKABLE QVariantList editorFontOptions(const QString& filter = QString());
     void setEditorFontSize(int pointSize);
     int editorFontSizeMinimum() const { return kEditorFontSizeMinimum; }
     int editorFontSizeMaximum() const { return kEditorFontSizeMaximum; }
@@ -170,6 +174,14 @@ private:
     }
     void persistCompletionCandidates();
     void reloadCompletionCandidates();
+    void prepareEditorFontWidths();
+    struct FontFamily {
+        QString name;
+        bool fixedPitch;
+        QString label;
+    };
+    QFuture<QList<FontFamily>> editorFonts_;
+    QFuture<QVariantMap> editorFontWidths_;
     WorkbenchSettings* settings_ = nullptr;
     CompletionCandidateModel completionDurations_{editor::CompletionCandidateGroup::Duration};
     CompletionCandidateModel completionDivisions_{editor::CompletionCandidateGroup::Division};

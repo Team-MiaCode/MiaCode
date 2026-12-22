@@ -14,6 +14,7 @@ ComboBox {
     property bool outlined: false
     // Only choices with an explicit font family preview it.
     property string fontFamilyRole: ""
+    property var labelWidths: null
     // Custom fonts missing a PostScript name can render blank in Qt's
     // distance-field glyph cache; native rendering avoids dropping them.
     readonly property int optionRenderType: root.fontFamilyRole ? Text.NativeRendering : Text.QtRendering
@@ -112,9 +113,17 @@ ComboBox {
 
         onAboutToShow: {
             let widest = 0
+            // The editor font catalog measures labels off the GUI thread.
+            const widths = root.labelWidths ? root.labelWidths() : null
             for (let i = 0; i < root.count; ++i) {
+                const text = root.textAt(i)
+                const advance = widths ? widths[text] : undefined
+                if (Number.isFinite(advance)) {
+                    widest = Math.max(widest, advance)
+                    continue
+                }
                 root.optionMetrics.font = root.optionFont(i)
-                widest = Math.max(widest, root.optionMetrics.advanceWidth(root.textAt(i)))
+                widest = Math.max(widest, root.optionMetrics.advanceWidth(text))
             }
             optionWidth = Math.ceil(widest) + 2 * Theme.rowPaddingX
         }
@@ -122,7 +131,7 @@ ComboBox {
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
-            model: root.delegateModel
+            model: root.popup.visible ? root.delegateModel : null
             currentIndex: root.highlightedIndex
             ScrollIndicator.vertical: ScrollIndicator {}
         }
