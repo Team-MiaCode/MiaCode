@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QVector>
+#include <QVarLengthArray>
 #include <QHash>
 #include <QString>
 #include <QtMath>
@@ -263,7 +264,30 @@ struct TouchholdOwnershipSegment {
 inline QVector<TouchholdOwnershipSegment> buildTouchholdOwnershipSegments(
     const QVector<TouchholdSpan>& spans)
 {
-    QVector<double> boundaries;
+    if (spans.isEmpty()) return {};
+    // A typical song has non-overlapping holds in playback order. Each then
+    // owns exactly its input interval, including a seamless end/start join.
+    bool separate = true;
+    for (int i = 0; i < spans.size(); ++i) {
+        const auto& span = spans.at(i);
+        if (!(span.endSecond > span.startSecond + kTimelineEpsilonSeconds)
+            || (i > 0 && span.startSecond < spans.at(i - 1).endSecond)) {
+            separate = false;
+            break;
+        }
+    }
+    if (separate) {
+        QVector<TouchholdOwnershipSegment> result;
+        result.reserve(spans.size());
+        for (int i = 0; i < spans.size(); ++i) {
+            const auto& span = spans.at(i);
+            result.append({span.startSecond, span.endSecond, i, 0.0});
+        }
+        return result;
+    }
+
+    constexpr int scanLimit = 16;
+    QVarLengthArray<double, 2 * scanLimit> boundaries;
     boundaries.reserve(spans.size() * 2);
     for (const TouchholdSpan& span : spans) {
         if (span.endSecond <= span.startSecond + kTimelineEpsilonSeconds) {
@@ -274,61 +298,64 @@ inline QVector<TouchholdOwnershipSegment> buildTouchholdOwnershipSegments(
     }
     std::sort(boundaries.begin(), boundaries.end());
 
-    // Small charts need no extra allocations. For larger ones each span is
-    // pushed and popped at most once, even with nested holds. Include tiny
-    // spans in the start order: they can own another span's sampled boundary
-    // even though they don't contribute boundaries themselves.
-    constexpr int scanLimit = 16;
-    QVector<int> starts;
-    QVector<int> active;
-    int next = 0;
-    if (spans.size() > scanLimit) {
-        starts.reserve(spans.size());
-        for (int i = 0; i < spans.size(); ++i) starts.append(i);
-        const auto earlier = [&spans](int a, int b) {
-            return spans.at(a).startSecond < spans.at(b).startSecond;
-        };
-        if (!std::is_sorted(starts.cbegin(), starts.cend(), earlier))
-            std::stable_sort(starts.begin(), starts.end(), earlier);
+    const auto flatten = [&](const auto& ownerAt) {
+        QVector<TouchholdOwnershipSegment> segments;
+        segments.reserve(boundaries.size());
+        for (int i = 0; i + 1 < boundaries.size(); ++i) {
+            const double startSecond = boundaries[i];
+            const double endSecond = boundaries[i + 1];
+            if (endSecond <= startSecond + kTimelineEpsilonSeconds) {
+                continue;  // duplicate boundary, e.g. both sides of a seamless join
+            }
+            const int owner = ownerAt(startSecond);
+            if (owner < 0) {
+                continue;  // gap between spans — the voice is stopped here
+            }
+            if (!segments.isEmpty()
+                && segments.last().spanIndex == owner
+                && segments.last().endSecond + kTimelineEpsilonSeconds >= startSecond) {
+                // A boundary the owner took no part in (some other span started or
+                // ended underneath it) — keep it as one uninterrupted playback.
+                segments.last().endSecond = endSecond;
+                continue;
+            }
+            TouchholdOwnershipSegment segment;
+            segment.startSecond = startSecond;
+            segment.endSecond = endSecond;
+            segment.spanIndex = owner;
+            segment.sourceOffsetSecond = qMax(0.0, startSecond - spans[owner].startSecond);
+            segments.append(segment);
+        }
+        return segments;
+    };
+    if (spans.size() <= scanLimit) {
+        return flatten([&](double second) { return touchholdOwnerSpanIndexAt(spans, second); });
     }
-    const auto ownerAt = [&](double second) {
-        if (starts.isEmpty()) return touchholdOwnerSpanIndexAt(spans, second);
+
+    // Preserve the original indices. Tiny spans can own another span's
+    // sampled boundary even when they contribute no boundaries themselves.
+    QVector<int> order;
+    if (!std::is_sorted(spans.cbegin(), spans.cend(), [](const auto& a, const auto& b) {
+            return a.startSecond < b.startSecond;
+        })) {
+        order.reserve(spans.size());
+        for (int i = 0; i < spans.size(); ++i) order.append(i);
+        std::stable_sort(order.begin(), order.end(), [&spans](int a, int b) {
+            return spans.at(a).startSecond < spans.at(b).startSecond;
+        });
+    }
+    const auto indexAt = [&order](int i) { return order.isEmpty() ? i : order.at(i); };
+    QVector<int> active;
+    active.reserve(spans.size());
+    int next = 0;
+    return flatten([&](double second) {
         const double sample = second + kTimelineEpsilonSeconds;
-        while (next < starts.size() && spans.at(starts.at(next)).startSecond <= sample)
-            active.append(starts.at(next++));
+        while (next < spans.size() && spans.at(indexAt(next)).startSecond <= sample)
+            active.append(indexAt(next++));
         while (!active.isEmpty() && spans.at(active.constLast()).endSecond <= sample)
             active.removeLast();
         return active.isEmpty() ? -1 : active.constLast();
-    };
-
-    QVector<TouchholdOwnershipSegment> segments;
-    segments.reserve(boundaries.size());
-    for (int i = 0; i + 1 < boundaries.size(); ++i) {
-        const double startSecond = boundaries[i];
-        const double endSecond = boundaries[i + 1];
-        if (endSecond <= startSecond + kTimelineEpsilonSeconds) {
-            continue;  // duplicate boundary, e.g. both sides of a seamless join
-        }
-        const int owner = ownerAt(startSecond);
-        if (owner < 0) {
-            continue;  // gap between spans — the voice is stopped here
-        }
-        if (!segments.isEmpty()
-            && segments.last().spanIndex == owner
-            && segments.last().endSecond + kTimelineEpsilonSeconds >= startSecond) {
-            // A boundary the owner took no part in (some other span started or
-            // ended underneath it) — keep it as one uninterrupted playback.
-            segments.last().endSecond = endSecond;
-            continue;
-        }
-        TouchholdOwnershipSegment segment;
-        segment.startSecond = startSecond;
-        segment.endSecond = endSecond;
-        segment.spanIndex = owner;
-        segment.sourceOffsetSecond = qMax(0.0, startSecond - spans[owner].startSecond);
-        segments.append(segment);
-    }
-    return segments;
+    });
 }
 
 inline void buildTimeline(

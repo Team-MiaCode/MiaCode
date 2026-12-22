@@ -755,6 +755,20 @@ bool verifyTouchholdOwnershipSegments(QTextStream& err)
             err)) {
         return false;
     }
+    QVector<TouchholdSpan> separate;
+    for (int i = 0; i < 256; ++i) separate.append(span(i, i + ((i % 2) ? 0.5 : 1.0)));
+    const auto straight = buildTouchholdOwnershipSegments(separate);
+    if (!require(straight.size() == separate.size(),
+                 QStringLiteral("disjoint holds retain every restart"), err)) return false;
+    for (int i = 0; i < straight.size(); ++i) {
+        const auto& segment = straight.at(i);
+        if (!require(segment.startSecond == separate.at(i).startSecond
+                     && segment.endSecond == separate.at(i).endSecond
+                     && segment.spanIndex == i && segment.sourceOffsetSecond == 0.0,
+                     QStringLiteral("seamless and gapped holds keep exact owner and source offset"), err))
+            return false;
+    }
+
     // Exercise the large-chart sweep with unsorted, tied and nested spans.
     // Check every sampled interval against the single-time voice lookup.
     QVector<TouchholdSpan> mixed;
