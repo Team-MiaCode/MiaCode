@@ -202,9 +202,9 @@ int ScintillaDocumentAdapter::lineAt(int position) const
 {
     return editor_.send(SCI_LINEFROMINDEXPOSITION, position, SC_LINECHARACTERINDEX_UTF16);
 }
-void ScintillaDocumentAdapter::applyChange(int position, int removedUtf16, const QByteArray& inserted)
+void ScintillaDocumentAdapter::applyChange(int positionUtf16, int removedUtf16, const QString& inserted)
 {
-    text_.replace(utf16Position(position), removedUtf16, QString::fromUtf8(inserted));
+    text_.replace(positionUtf16, removedUtf16, inserted);
     positionIndexValid_ = false;
 }
 

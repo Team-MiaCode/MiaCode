@@ -53,7 +53,7 @@ class DocumentModel final : public QObject
     Q_PROPERTY(bool unifiedDesignerEnabled READ unifiedDesignerEnabled NOTIFY unifiedDesignerEnabledChanged)
     Q_PROPERTY(QVariantList designerSlots READ designerSlots NOTIFY documentStateChanged)
     Q_PROPERTY(QString documentTitle READ documentTitle NOTIFY documentTitleChanged)
-    Q_PROPERTY(bool hasDocument READ hasDocument NOTIFY documentStateChanged)
+    Q_PROPERTY(bool hasDocument READ hasDocument NOTIFY hasDocumentChanged)
     Q_PROPERTY(QString currentFilePath READ currentFilePath NOTIFY currentFilePathChanged)
     Q_PROPERTY(QString currentFileName READ currentFileName NOTIFY currentFilePathChanged)
     Q_PROPERTY(QString currentDifficultyName READ currentDifficultyName NOTIFY currentDifficultyChanged)
@@ -255,6 +255,7 @@ signals:
     void metadataMediaChanged();
     void unifiedDesignerEnabledChanged();
     void documentTitleChanged();
+    void hasDocumentChanged();
     void currentFilePathChanged();
     void currentDifficultyChanged();
     void difficultiesChanged();
@@ -341,6 +342,7 @@ private:
     }
     miacode::ui::DocumentValidationProjection validationSnapshot_;
     miacode::ui::DocumentPresentationState presentationState_;
+    bool hasDocument_ = false;
     quint64 documentRevision_ = 0;
     mutable QHash<int, QVariantList> bookmarkCache_;
     mutable quint64 positionIndexRevision_ = ~quint64(0);

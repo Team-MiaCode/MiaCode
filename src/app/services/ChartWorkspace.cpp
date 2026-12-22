@@ -559,7 +559,7 @@ bool ChartWorkspace::metadataDirty() const
 ChartWorkspaceSnapshot ChartWorkspace::snapshot() const
 {
     return {sourceText_, filePath_, activeDifficultyId_, revision_, dirty_, hasDocument_,
-            computeDirtyDifficultyIds(), documentOpenGeneration_, origin_};
+            dirtyDifficultyIds_, documentOpenGeneration_, origin_};
 }
 
 const SimaiDocument& ChartWorkspace::document() const
@@ -574,6 +574,8 @@ ChartWorkspaceResult ChartWorkspace::reject(const QVector<ChartWorkspaceIssue>& 
 
 ChartWorkspaceResult ChartWorkspace::commit()
 {
+    // All snapshot readers of a revision share one comparison against the save point.
+    dirtyDifficultyIds_ = computeDirtyDifficultyIds();
     ++revision_;
     emit changed(revision_);
     return {true, revision_, {}};

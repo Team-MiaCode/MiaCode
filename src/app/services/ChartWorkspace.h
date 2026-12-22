@@ -154,6 +154,7 @@ private:
 
     SimaiDocument document_;
     QVector<int> computeDirtyDifficultyIds() const;
+    QVector<int> dirtyDifficultyIds_;
 
     QString sourceText_;
     QString savedSourceText_;

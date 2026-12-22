@@ -238,13 +238,14 @@ DocumentModel::DocumentModel(
     // no document, so later navigation values carry the workspace revision.
     refreshUnifiedDesignerState();
     publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
-    refreshDocumentState();
     connect(workspace_, &miacode::ChartWorkspace::changed, this, [this](quint64) {
         if (suppressWorkspaceChanged_) return;
         publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
     });
     connect(analysisService_, &miacode::AnalysisService::snapshotChanged,
             this, [this](int, quint64) {
+                // A synchronous analysis request inside an edit is published with its workspace commit.
+                if (suppressWorkspaceChanged_) return;
                 refreshDocumentState();
                 emit syntaxIssuesChanged();
                 emit documentStateChanged();
@@ -1991,10 +1992,10 @@ void DocumentModel::emitDocumentStateChanged(WorkspaceCommitKind kind)
         ++bookmarkGeneration_;
         emit bookmarksChanged();
     }
-    emit documentTitleChanged();
-    emit currentFilePathChanged();
-    emit dirtyChanged();
-    emit dirtyEditorKeysChanged();
+    if (kind != WorkspaceCommitKind::ChartText) {
+        emit documentTitleChanged();
+        emit currentFilePathChanged();
+    }
     emit syntaxIssuesChanged();
     emit documentStateChanged();
 }
@@ -2022,7 +2023,15 @@ void DocumentModel::refreshDocumentState()
     input.dirtyDifficultyIds = workspaceSnapshot.dirtyDifficultyIds;
     input.documentRevision = documentRevision_;
     input.validation = validationSnapshot_;
-    presentationState_ = miacode::ui::projectDocumentPresentation(input);
+    const auto next = miacode::ui::projectDocumentPresentation(input);
+    const bool documentPresenceChanged = hasDocument_ != workspaceSnapshot.hasDocument;
+    const bool dirtyStateChanged = presentationState_.dirty != next.dirty;
+    const bool dirtyKeysChanged = presentationState_.dirtyEditorKeys != next.dirtyEditorKeys;
+    hasDocument_ = workspaceSnapshot.hasDocument;
+    presentationState_ = next;
+    if (documentPresenceChanged) emit hasDocumentChanged();
+    if (dirtyStateChanged) emit dirtyChanged();
+    if (dirtyKeysChanged) emit dirtyEditorKeysChanged();
 }
 
 bool DocumentModel::saveToPath(const QString& path)

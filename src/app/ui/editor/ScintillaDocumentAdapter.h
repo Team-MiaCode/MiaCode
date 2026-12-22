@@ -21,7 +21,7 @@ public:
     void undo();
     void redo();
     void rememberRedoSelection(int anchor, int caret);
-    void applyChange(int position, int removedUtf16, const QByteArray& inserted);
+    void applyChange(int positionUtf16, int removedUtf16, const QString& inserted);
     int lineCount() const { return editor_.send(SCI_GETLINECOUNT); }
     int lineStart(int line) const { return editor_.send(SCI_INDEXPOSITIONFROMLINE, line, SC_LINECHARACTERINDEX_UTF16); }
     int lineAt(int position) const;

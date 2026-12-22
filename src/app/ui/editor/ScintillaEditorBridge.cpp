@@ -73,13 +73,12 @@ ScintillaEditorBridge::ScintillaEditorBridge(QQuickItem* parent)
         if (notification.code == Scintilla::Notification::Modified && (flags & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
             const int position = document_.utf16Position(notification.position);
             const int line = document_.lineAt(position);
-            const int removed = flags & SC_MOD_DELETETEXT
-                ? QString::fromUtf8(notification.text).size() : 0;
-            const int added = flags & SC_MOD_INSERTTEXT ? QString::fromUtf8(notification.text).size() : 0;
+            const QString changedText = QString::fromUtf8(notification.text);
+            const int removed = flags & SC_MOD_DELETETEXT ? changedText.size() : 0;
+            const int added = flags & SC_MOD_INSERTTEXT ? changedText.size() : 0;
             if (styler_.following() && followCaretPosition_ >= position)
                 followCaretPosition_ = qMax(position, followCaretPosition_ - removed) + added;
-            document_.applyChange(notification.position, removed,
-                                  flags & SC_MOD_INSERTTEXT ? notification.text : QByteArray{});
+            document_.applyChange(position, removed, added ? changedText : QString());
             styler_.invalidate(line, notification.linesAdded);
         }
         if ((int(notification.modificationType) & SC_MOD_CONTAINER) && touchUndoAnchors_.contains(notification.token))
