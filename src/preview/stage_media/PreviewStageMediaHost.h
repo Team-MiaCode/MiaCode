@@ -180,6 +180,7 @@ private:
     void schedulePreparedPlaybackTimeout(quint64 transactionId, qint64 targetMs);
     void schedulePausedSeekTimeout(quint64 generation, qint64 targetMs);
     void updateClockDelta();
+    void correctPersistentVideoDrift();
     // The inner-circle VideoOutput is only rendered in InnerCircleFitOuterFill
     // (background scale mode 3); in every other mode it is bound but invisible,
     // so feeding it decoded frames buys nothing and retains a decode-pool
@@ -315,6 +316,8 @@ private:
     bool videoPlaybackPendingStart_ = false;
     double observedPlayheadSecond_ = 0.0;
     double clockDeltaSeconds_ = 0.0;
+    QElapsedTimer videoDriftElapsed_;
+    bool videoDriftCorrectionIssued_ = false;
     QElapsedTimer videoFrameElapsed_;
     QElapsedTimer videoPlaybackActiveElapsed_;
     miacode::preview::scene::PreviewFrameRateMonitor videoFpsMonitor_;

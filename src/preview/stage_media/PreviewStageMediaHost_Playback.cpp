@@ -47,6 +47,8 @@ using namespace miacode::preview::psmh_detail;
 
 void PreviewStageMediaHost::preparePlaybackStart(double seconds, quint64 transactionId)
 {
+    videoDriftElapsed_.invalidate();
+    videoDriftCorrectionIssued_ = false;
     // A new playback transaction supersedes any in-flight stale-EndOfMedia recovery:
     // its resume would otherwise fire on this transaction's seek acknowledgement.
     staleEndOfMediaResumePending_ = false;
@@ -291,6 +293,8 @@ void PreviewStageMediaHost::setPlayheadSeconds(double seconds)
 void PreviewStageMediaHost::startPlayback(double seconds)
 {
     MC_OP("PreviewStageMediaHost::startPlayback");
+    videoDriftElapsed_.invalidate();
+    videoDriftCorrectionIssued_ = false;
     transportPlaying_ = true;
     videoFpsMonitor_.markDiscontinuity();
     recordPvMemoryBoundary(PvMemoryBoundary::Play);
@@ -422,6 +426,38 @@ void PreviewStageMediaHost::submitPausedSeek(double seconds, quint64 generation)
 }
 
 
+void PreviewStageMediaHost::correctPersistentVideoDrift()
+{
+    // A late frame can catch up on its own. Allow one correction per sustained
+    // divergence, then wait for alignment before admitting another seek.
+    const double tolerance = qMax(kPausedSeekAckToleranceMs / 1000.0, 2.0 * lastFrameDurationSeconds_);
+    if (qAbs(clockDeltaSeconds_) <= tolerance) {
+        videoDriftElapsed_.invalidate();
+        videoDriftCorrectionIssued_ = false;
+        return;
+    }
+    if (videoDriftCorrectionIssued_) {
+        return;
+    }
+    if (!videoDriftElapsed_.isValid()) {
+        videoDriftElapsed_.start();
+        return;
+    }
+    if (videoFrameStalled_ || videoDriftElapsed_.elapsed() < videoFrameStallThresholdMs()) {
+        return;
+    }
+    const double mediaSecond = observedPlayheadSecond_ + timelineOffsetSeconds_;
+    const auto durationMs = player_->duration();
+    if (mediaSecond < 0.0 || (durationMs > 0 && mediaSecond * 1000.0 >= durationMs)) {
+        return;
+    }
+    videoDriftCorrectionIssued_ = true;
+    appendPreviewStageMediaLog(QStringLiteral("correct_video_drift"),
+        QString("txn=%1 target=%2 delta=%3").arg(playbackTransactionId_)
+            .arg(observedPlayheadSecond_).arg(clockDeltaSeconds_));
+    setPlayheadSeconds(observedPlayheadSecond_);
+}
+
 void PreviewStageMediaHost::syncPlayback(double seconds)
 {
     initializeBackendObjects();
@@ -454,6 +490,7 @@ void PreviewStageMediaHost::syncPlayback(double seconds)
         }
         updateClockDelta();
         const bool stallStateChanged = updateVideoFrameStallState(true);
+        correctPersistentVideoDrift();
         // Steady-state syncPlayback runs every preview tick (~60/s); only emit
         // diagnosticsChanged on an actual transition to keep the per-tick
         // frameState re-push off the hot path.
