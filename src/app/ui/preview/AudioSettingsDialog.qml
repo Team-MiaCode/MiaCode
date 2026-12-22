@@ -64,6 +64,8 @@ AppDialog {
         }
     }
 
+    // Create the fixed channel rows while the dialog is incubating.
+    Component.onCompleted: root.refresh()
     onAboutToShow: {
         root.audioSettings.refreshOutputDevices();
         root.refresh();
