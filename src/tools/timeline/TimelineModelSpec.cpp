@@ -5,7 +5,9 @@
 #include "core/chart/parser/SimaiParser.h"
 
 #include <QApplication>
+#include <QImage>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextStream>
@@ -2282,6 +2284,21 @@ int main(int argc, char** argv)
         model::Model model;
         model.rebuildFromText(QStringLiteral("(0.5){4}|| 65536/4\n1,\nE"), 0.0);
         request.snapshot = model.snapshot();
+        // Supply real image metrics even when tests run outside a packaged app.
+        QTemporaryDir skin;
+        QImage icon(14, 14, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::white);
+        expect(skin.isValid() && icon.save(skin.filePath(QStringLiteral("tap.png")))
+                   && icon.save(skin.filePath(QStringLiteral("slide.png"))),
+               QStringLiteral("temporary timeline skin is available"));
+        BuildRequest firstPage = request;
+        firstPage.skinDirectory = skin.path();
+        firstPage.viewportSize = QSize(720, 260);
+        const auto first = SceneBuilder::build(firstPage);
+        expect(first.contentWidth == std::numeric_limits<int>::max() && first.noteSprites.size() == 1
+                   && first.noteSprites.constFirst().spriteType == QStringLiteral("tap")
+                   && nearlyEqual(first.noteSprites.constFirst().center.x(), 360.0),
+               QStringLiteral("a saturated scroll width still draws the first tap at the visible origin"));
         auto layout = SceneBuilder::layoutMetrics(request);
         const double farBeat = SceneBuilder::secondToSceneXExact(layout, 25000.0 * 120.0);
         request.horizontalScrollValue = farBeat - 160.0;
@@ -2290,6 +2307,40 @@ int main(int argc, char** argv)
                    && SceneBuilder::secondToSceneX(layout, layout.maxNavigableSecond) == layout.contentWidth
                    && far.gridLines.size() < 10 && hasLineAt(far, farBeat),
                QStringLiteral("slow large meters saturate the scroll width without losing a distant beat"));
+        layout.viewportSize = QSize();
+        expect(SceneBuilder::maxHorizontalScrollValue(layout) == std::numeric_limits<int>::max(),
+               QStringLiteral("an uninitialized viewport does not overflow a saturated scroll range"));
+
+        model.rebuildFromText(QStringLiteral("(0.00001){4}1,2,\nE"), 0.0);
+        firstPage.snapshot = model.snapshot();
+        const auto sparse = SceneBuilder::build(firstPage);
+        expect(sparse.noteSprites.size() == 1 && nearlyEqual(sparse.noteSprites.constFirst().center.x(), 360.0),
+               QStringLiteral("notes beyond the scroll range do not pile up at the last representable pixel"));
+        model.rebuildFromText(QStringLiteral("(120){4}1-5[4:1],\nE"), 0.0);
+        firstPage.snapshot = model.snapshot();
+        const auto shortSlide = SceneBuilder::build(firstPage);
+        expect(!shortSlide.trackSprites.isEmpty()
+                   && nearlyEqual(shortSlide.trackSprites.constFirst().center.x(), 660.0)
+                   && nearlyEqual(shortSlide.trackSprites.constLast().center.x(), 960.0),
+               QStringLiteral("ordinary slides keep both endpoints even when one is outside the padded page"));
+        model.rebuildFromText(QStringLiteral("(120){4}1-5[120#4000000],\nE"), 0.0);
+        firstPage.snapshot = model.snapshot();
+        const auto longSlide = SceneBuilder::build(firstPage);
+        expect(!longSlide.trackSprites.isEmpty() && longSlide.trackSprites.size() < 1024
+                   && nearlyEqual(longSlide.trackSprites.constFirst().center.x(), 660.0),
+               QStringLiteral("a very long slide starts after the wait and emits only nearby arrows"));
+        const double middle = SceneBuilder::secondToSceneXExact(longSlide, 2000000.5);
+        firstPage.horizontalScrollValue = middle - firstPage.viewportSize.width() / 2.0;
+        const auto middlePage = SceneBuilder::build(firstPage);
+        bool onPath = false;
+        for (const auto& arrow : middlePage.trackSprites) {
+            if (qAbs(arrow.center.x() - middle) < 16.0
+                && nearlyEqual(arrow.center.y(), middlePage.timelineTop + 2.5 * middlePage.laneHeight, 1e-4)) {
+                onPath = true;
+            }
+        }
+        expect(onPath && middlePage.trackSprites.size() < 1024,
+               QStringLiteral("a distant page preserves the true track slope across the scroll limit"));
 
         // Also accept old/manual snapshots which predate the input meter limit.
         request.snapshot = {};

@@ -48,6 +48,7 @@ constexpr qreal kTimelineHeaderAnchorMarkerLegacyHeightFactor = 0.7;
 constexpr int kTimelineHeaderAnchorMarkerTextGapPx = 0;
 constexpr int kNoteSize = 14;
 constexpr int kTimelineMaxRenderedSubdivisionBeats = 32;
+constexpr int kMaxTrackStepsPerPage = 65536;
 constexpr double kTimelineDisplayLeadInSeconds = 0.5;
 constexpr double kTimelineHeaderLineAnchorToleranceSeconds = 1e-6;
 constexpr double kTimelineGridLineMergeToleranceSeconds = 1e-6;
@@ -444,7 +445,7 @@ Layout SceneBuilder::layoutMetrics(const BuildRequest& request)
 
 int SceneBuilder::maxHorizontalScrollValue(const Layout& metrics)
 {
-    return qMax(0, metrics.contentWidth - metrics.viewportSize.width());
+    return qMax(0, metrics.contentWidth - qMax(0, metrics.viewportSize.width()));
 }
 
 int SceneBuilder::secondToSceneX(const Layout& metrics, double second)
@@ -1118,8 +1119,9 @@ Scene SceneBuilder::build(const BuildRequest& request)
             }
         }
         const int noteCullPadding = scaledMetric(kNoteSize, state.contentScale);
-        if (extentRight < state.timelineLeft - noteCullPadding
-            || extentLeft > state.contentWidth + noteCullPadding) {
+        const qint64 rightLimit = qint64(state.contentWidth) + noteCullPadding;
+        if (extentRight < state.timelineLeft - noteCullPadding || extentLeft > rightLimit
+            || (extentLeft == std::numeric_limits<int>::max() && secondToXExact(state, startSecond) > rightLimit)) {
             return;
         }
 
@@ -1220,10 +1222,18 @@ Scene SceneBuilder::build(const BuildRequest& request)
                 state.timelineTop + (startLane - 1) * state.laneHeight + state.laneHeight / 2;
             const int endY =
                 state.timelineTop + (endLane - 1) * state.laneHeight + state.laneHeight / 2;
-            const qreal dx = static_cast<qreal>(slideEndX - slideStartX);
+            // A saturated scroll range must not compress the rest of a slide
+            // into the final pixel or move its true halfway point.
+            const qreal trackStart = slideStartX == std::numeric_limits<int>::max()
+                ? std::round(secondToXExact(state, traceSecond)) : slideStartX;
+            const qreal trackEnd = slideEndX == std::numeric_limits<int>::max()
+                ? std::round(secondToXExact(state, endSecond)) : slideEndX;
+            const qreal dx = trackEnd - trackStart;
             const qreal dy = static_cast<qreal>(endY - startY);
-            const qreal length = qSqrt(dx * dx + dy * dy);
-            const bool forward = slideEndX >= slideStartX;
+            const qreal length = slideEndX == std::numeric_limits<int>::max()
+                ? std::hypot(dx, dy) : qSqrt(dx * dx + dy * dy);
+            if (!qIsFinite(length)) return;
+            const bool forward = dx >= 0.0;
             QString baseTrackType = QStringLiteral("slide_track");
             if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackMine)) {
                 baseTrackType = QStringLiteral("slide_track_mine");
@@ -1251,10 +1261,24 @@ Scene SceneBuilder::build(const BuildRequest& request)
             const qreal minSpacing = trackScale <= 0.5 ? 1.0 : 4.0;
             const qreal spacing =
                 qMax<qreal>(minSpacing, static_cast<qreal>(trackTargetSize.width()) * 0.72 + 1.0);
-            const int steps = qMax(1, static_cast<int>(length / spacing));
-            for (int step = 0; step <= steps; ++step) {
-                const qreal t = static_cast<qreal>(step) / static_cast<qreal>(steps);
-                const qreal cx = static_cast<qreal>(slideStartX) + dx * t;
+            const qreal estimatedSteps = length / spacing;
+            const qreal steps = estimatedSteps > kMaxTrackStepsPerPage
+                ? std::floor(estimatedSteps) : qMax(1, static_cast<int>(estimatedSteps));
+            qreal firstStep = 0.0;
+            qreal lastStep = steps;
+            if (steps > kMaxTrackStepsPerPage && dx > 0.0) {
+                // Keep the full track's arrow spacing and phase. Only emit
+                // arrows touching the padded page, including rotated ends.
+                const qreal guard = qMax(trackTargetSize.width(), trackTargetSize.height()) + 1.0;
+                const qreal stepX = dx / steps;
+                firstStep = qMax<qreal>(0.0, std::floor((pageLeft - guard - trackStart) / stepX));
+                lastStep = qMin(steps, std::ceil((pageRight + guard - trackStart) / stepX));
+                if (lastStep < firstStep) return;
+            }
+            const int visibleSteps = static_cast<int>(qMin<qreal>(kMaxTrackStepsPerPage, lastStep - firstStep));
+            for (int step = 0; step <= visibleSteps; ++step) {
+                const qreal t = (firstStep + step) / steps;
+                const qreal cx = trackStart + dx * t;
                 const qreal cy = static_cast<qreal>(startY) + dy * t;
                 appendSprite(
                     &state.trackSprites,
@@ -1308,7 +1332,7 @@ Scene SceneBuilder::build(const BuildRequest& request)
                     QRectF(
                         fireLeft,
                         bandTop,
-                        qMax(1, fireRight - fireLeft),
+                        qMax<qreal>(1.0, static_cast<qreal>(fireRight) - fireLeft),
                         bandIndex + 1 == static_cast<int>(theme.fireworkBands.size())
                             ? ((rowTop + scaledMetric(2.0, state.contentScale) + rowHeight) - bandTop)
                             : bandHeight),
