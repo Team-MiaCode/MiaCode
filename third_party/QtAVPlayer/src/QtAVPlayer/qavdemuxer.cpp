@@ -448,7 +448,7 @@ static int apply_bsf(const QString &bsf, AVFormatContext *ctx, AVBSFContext *&bs
     return ret;
 }
 
-int QAVDemuxer::load(const QString &url, QAVIODevice *dev)
+int QAVDemuxer::load(const QString &url, QAVIODevice *dev, bool videoOnly)
 {
     Q_D(QAVDemuxer);
     QMutexLocker locker(&d->mutex);
@@ -496,10 +496,6 @@ int QAVDemuxer::load(const QString &url, QAVIODevice *dev)
     d->seekable = true;
 #endif
 
-    ret = resetCodecs();
-    if (ret < 0)
-        return ret;
-
     const int videoStreamIndex = av_find_best_stream(
         d->ctx->ctx(),
         AVMEDIA_TYPE_VIDEO,
@@ -507,8 +503,16 @@ int QAVDemuxer::load(const QString &url, QAVIODevice *dev)
         -1,
         nullptr,
         0);
+    if (videoOnly && videoStreamIndex < 0)
+        return videoStreamIndex;
+
+    ret = resetCodecs(videoOnly ? videoStreamIndex : -1);
+    if (ret < 0)
+        return ret;
     if (videoStreamIndex >= 0)
         d->currentVideoStreams.push_back(d->availableStreams[videoStreamIndex]);
+    if (videoOnly)
+        return 0;
 
     const int audioStreamIndex = av_find_best_stream(
         d->ctx->ctx(),
@@ -530,16 +534,13 @@ int QAVDemuxer::load(const QString &url, QAVIODevice *dev)
     if (subtitleStreamIndex >= 0)
         d->currentSubtitleStreams.push_back(d->availableStreams[subtitleStreamIndex]);
 
-    if (ret < 0)
-        return ret;
-
     if (!d->bsfs.isEmpty())
         return apply_bsf(d->bsfs, d->ctx->ctx(), d->bsf_ctx);
 
     return 0;
 }
 
-int QAVDemuxer::resetCodecs()
+int QAVDemuxer::resetCodecs(int selectedVideo)
 {
     Q_D(QAVDemuxer);
     int ret = 0;
@@ -549,7 +550,13 @@ int QAVDemuxer::resetCodecs()
             return AVERROR(EINVAL);
         }
 
-        const AVMediaType type = d->ctx->ctx()->streams[i]->codecpar->codec_type;
+        AVStream *stream = d->ctx->ctx()->streams[i];
+        // Keep FFmpeg stream indices stable even when a file has audio before video.
+        AVMediaType type = stream->codecpar->codec_type;
+        if (selectedVideo >= 0 && int(i) != selectedVideo) {
+            stream->discard = AVDISCARD_ALL;
+            type = AVMEDIA_TYPE_UNKNOWN;
+        }
         switch (type) {
             case AVMEDIA_TYPE_VIDEO:
             {
@@ -558,6 +565,8 @@ int QAVDemuxer::resetCodecs()
                     av_dict_set(&opts.dict, key.toUtf8().constData(), d->videoCodecOptions[key].toUtf8().constData(), 0);
 
                 QSharedPointer<QAVCodec> codec(new QAVVideoCodec);
+                if (selectedVideo >= 0)
+                    codec->avctx()->extra_hw_frames = VideoReadAheadFrames;
                 d->availableStreams.push_back({ int(i), d->ctx, codec });
                 ret = setup_video_codec(d->inputVideoCodec, d->availableStreams.last(), *static_cast<QAVVideoCodec *>(codec.data()), &opts.dict);
             } break;
@@ -614,7 +623,7 @@ static QList<QAVStream> availableStreamsByType(
 {
     QList<QAVStream> ret;
     for (auto &stream : streams) {
-        if (stream.stream()->codecpar->codec_type == type)
+        if (stream && stream.stream()->codecpar->codec_type == type)
             ret.push_back(stream);
     }
 
@@ -815,6 +824,10 @@ int QAVDemuxer::read(QAVPacket &pkt)
             c.lastEofBytePos.store(avioBytePosAtEof, std::memory_order_relaxed);
         }
         d->eof = eof;
+        // av_read_frame clears the packet at EOF. Drain the active video decoder
+        // even when its stream index is not zero.
+        if (eof && d->currentVideoStreams.size() == 1 && d->currentAudioStreams.isEmpty())
+            pkt.packet()->stream_index = d->currentVideoStreams.constFirst().index();
         if ((ret >= 0 || eof) && pkt.packet()->stream_index < d->availableStreams.size()) {
             auto stream = d->availableStreams[pkt.packet()->stream_index];
             Q_ASSERT(stream.stream());

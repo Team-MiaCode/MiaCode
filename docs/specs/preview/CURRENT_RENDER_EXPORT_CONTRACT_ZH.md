@@ -6,7 +6,9 @@
 - 实时预览通过 `PreviewRuntime` 与 `src/preview/quick_scene/` 的 Qt Quick/QSG 场景绘制；
   两者同属 `miacode_preview_quick`，并以 QML 模块 `MiaCode.Preview 1.0` 提供 `PreviewQuickSceneRoot` 和 `PreviewQuickHudLayer`。
   PV/BG 视频由 `src/preview/stage_media/` 的 `PreviewStageMediaHost`（`miacode_stage_media`，QtAVPlayer）解码，
-  帧以不透明句柄 `PreviewVideoFrameHandle` 进入场景状态，场景数学不依赖 QtMultimedia。
+  读取线程选取主视频流并预解码两帧，播放线程根据音乐时钟和帧时间戳调度显示。
+  播放中定位后，解码器沿用关键帧和参考帧，跳过显示时间已过的画面。暂停续播复用当前位置的解码状态。
+  视频帧经 `QVideoSink` 送入 QML `VideoOutput`，场景数学独立于 QtMultimedia。
 - 导出复用 QSG 场景、资源解析和渲染语义，以显式帧时间推进。
 - Windows headless 导出保留 D3D11/QRhi 会话 `PreviewQuickD3D11ExportSession`，以及
   `PreviewQuickExportSession` 的 OpenGL 路线（均在 `src/export/session/`）；后端选择见 `src/app/main.cpp` 与导出 backend。

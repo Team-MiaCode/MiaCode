@@ -308,6 +308,7 @@ bool PreviewStageMediaHost::tryRecoverFromStaleEndOfMedia(double targetSecond)
         lastSeekMs_ = targetMs;
         sealPendingVideoFrameDelivery();
         player_->seek(targetMs);
+        player_->setVideoClock(clampedSecond + timelineOffsetSeconds_);
         player_->play();
         videoPlaybackActive_ = true;
         videoPlaybackPendingStart_ = false;

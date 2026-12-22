@@ -131,7 +131,7 @@ void PreviewStageMediaHost::initializeBackendObjects()
     // delivery below (QtAVPlayer decode thread -> host GUI thread).
     qRegisterMetaType<QAVVideoFrame>();
 
-    player_ = new QAVPlayer(this);
+    player_ = new QAVPlayer(this, QAVPlayer::StreamMode::VideoOnly);
     // Windows installs D3D11 diagnostics here; other platforms use the
     // platform-neutral diagnostic hook.
     miacode::preview::installPreviewDecodeDiagnostics();
@@ -202,6 +202,7 @@ void PreviewStageMediaHost::initializeBackendObjects()
             staleEndOfMediaResumePending_ = false;
             ++staleEndOfMediaResumeSerial_;
             if (player_ != nullptr) {
+                player_->setVideoClock(observedPlayheadSecond_ + timelineOffsetSeconds_);
                 player_->play();
             }
             videoPlaybackActive_ = true;
@@ -294,11 +295,7 @@ void PreviewStageMediaHost::setPlaybackRate(double rate)
 {
     MC_OP("PreviewStageMediaHost::setPlaybackRate");
     playbackRate_ = qMax(0.05, rate);
-    // The whole reason for the migration: QAVPlayer::setSpeed applies the rate
-    // inside QtAVPlayer's own decode loop. It does NOT rebuild a Qt converter
-    // pipeline mid-flight, so it cannot race the QSG D3D11 texture
-    // sampler — i.e. the "倍速闪退" crash class is structurally gone, and all
-    // the deferred-apply / recover-rebuild scaffolding below is unnecessary.
+    // The decoder interpolates audio clock samples at the transport rate.
     if (player_ != nullptr) {
         player_->setSpeed(static_cast<qreal>(playbackRate_));
     }
@@ -350,6 +347,7 @@ void PreviewStageMediaHost::maybeRetryWithSoftwareDecode()
     sealPendingVideoFrameDelivery();
     player_->seek(resumeMs);
     if (resumePlaying) {
+        player_->setVideoClock(observedPlayheadSecond_ + timelineOffsetSeconds_);
         player_->play();
     } else {
         sealPendingVideoFrameDelivery();
@@ -387,6 +385,7 @@ void PreviewStageMediaHost::reloadVideoDecodeInPlace()
     sealPendingVideoFrameDelivery();
     player_->seek(resumeMs);
     if (resumePlaying) {
+        player_->setVideoClock(observedPlayheadSecond_ + timelineOffsetSeconds_);
         player_->play();
     } else {
         sealPendingVideoFrameDelivery();

@@ -21,6 +21,8 @@
 #include "qavfilters_p.h"
 #include <QtConcurrent/qtconcurrentrun.h>
 #include <QLoggingCategory>
+#include <QDeadlineTimer>
+#include <chrono>
 #include <functional>
 
 #if defined(Q_OS_WIN)
@@ -50,8 +52,9 @@ class QAVPlayerPrivate
 {
     Q_DECLARE_PUBLIC(QAVPlayer)
 public:
-    QAVPlayerPrivate(QAVPlayer *q)
+    QAVPlayerPrivate(QAVPlayer *q, QAVPlayer::StreamMode mode)
         : q_ptr(q)
+        , videoOnly(mode == QAVPlayer::StreamMode::VideoOnly)
         , videoQueue(AVMEDIA_TYPE_VIDEO)
         , audioQueue(AVMEDIA_TYPE_AUDIO)
         , subtitleQueue(AVMEDIA_TYPE_SUBTITLE)
@@ -85,6 +88,7 @@ public:
     void wait(bool v);
     void doLoad();
     void doDemux();
+    bool waitForVideoClock(const QAVFrame &frame, bool lastFrame);
     bool skipFrame(
         bool master,
         const QAVStreamFrame &frame,
@@ -115,6 +119,7 @@ public:
     void dispatch(T fn);
 
     QAVPlayer *q_ptr = nullptr;
+    const bool videoOnly;
     QString url;
     QSharedPointer<QAVIODevice> dev;
     QString outputFilename;
@@ -132,6 +137,9 @@ public:
     double pendingPosition = 0;
     bool pendingSeek = false;
     double currPts = 0.0;
+    double videoClockSecond = 0.0;
+    qint64 videoClockSampleUs = 0;
+    QWaitCondition videoClockChanged;
     mutable QMutex positionMutex;
     bool synced = true;
 
@@ -156,7 +164,7 @@ public:
     QAVPacketQueue<QAVSubtitleFrame> subtitleQueue;
     QAVQueueClock subtitleClock;
 
-    bool quit = 0;
+    std::atomic_bool quit{false};
     bool isWaiting = false;
     mutable QMutex waitMutex;
     QWaitCondition waitCond;
@@ -226,6 +234,11 @@ bool QAVPlayerPrivate::setState(QAVPlayer::State s)
         result = true;
     }
 
+    if (videoOnly && s != QAVPlayer::PlayingState) {
+        QMutexLocker locker(&positionMutex);
+        videoClockSampleUs = 0;
+        videoClockChanged.wakeOne();
+    }
     Q_EMIT q->stateChanged(s);
     return result;
 }
@@ -348,6 +361,7 @@ void QAVPlayerPrivate::terminate()
     pendingPosition = 0;
     pendingSeek = false;
     currPts = 0.0;
+    videoClockSampleUs = 0;
     pendingMediaStatuses.clear();
     filters.clear();
     setDuration(0);
@@ -536,7 +550,7 @@ void QAVPlayerPrivate::doLoad()
 {
     demuxer.abort(false);
     demuxer.unload();
-    int ret = demuxer.load(url, dev.get());
+    int ret = demuxer.load(url, dev.get(), videoOnly);
     if (ret < 0) {
         setError(QAVPlayer::ResourceError, err_str(ret));
         return;
@@ -584,14 +598,17 @@ void QAVPlayerPrivate::doDemux()
     QWaitCondition waiter;
 
     while (!quit) {
-        if (videoQueue.bytes() + audioQueue.bytes() > maxQueueBytes
-            || (videoQueue.enough() && audioQueue.enough())
-            || !startDemuxing)
-        {
+        const bool packetQueuesFull = !videoOnly
+            && (videoQueue.bytes() + audioQueue.bytes() > maxQueueBytes
+                || (videoQueue.enough() && audioQueue.enough()));
+        if (!startDemuxing || packetQueuesFull) {
             QMutexLocker locker(&waiterMutex);
             waiter.wait(&waiterMutex, 10);
             continue;
         }
+
+        if (videoOnly && !isSeeking() && !videoQueue.waitForFrameSlot())
+            continue;
 
         {
             QMutexLocker locker(&positionMutex);
@@ -636,7 +653,10 @@ void QAVPlayerPrivate::doDemux()
             // Empty packet points to EOF and it needs to flush codecs
             switch (demuxer.currentCodecType(packet.packet()->stream_index)) {
                 case AVMEDIA_TYPE_VIDEO:
-                    videoQueue.enqueue(packet);
+                    if (videoOnly)
+                        videoQueue.decodeAndEnqueue(packet);
+                    else
+                        videoQueue.enqueue(packet);
                     break;
                 case AVMEDIA_TYPE_AUDIO:
                     audioQueue.enqueue(packet);
@@ -738,6 +758,24 @@ bool QAVPlayerPrivate::skipFrame(
     return result;
 }
 
+// An external transport owns presentation time. A slow keyframe seek consumes
+// part of that time, so decode through late frames without restarting the GOP.
+bool QAVPlayerPrivate::waitForVideoClock(const QAVFrame &frame, bool lastFrame)
+{
+    QMutexLocker locker(&positionMutex);
+    while (!pendingSeek && !quit && videoClockSampleUs && qIsFinite(frame.pts())) {
+        const double rate = q_ptr->speed();
+        const double elapsed = (av_gettime_relative() - videoClockSampleUs) * 1e-6;
+        const double remaining = frame.pts() - (videoClockSecond + elapsed * rate);
+        if (remaining <= 0)
+            return lastFrame || frame.duration() <= 0 || remaining + frame.duration() > 0;
+
+        const auto delay = std::chrono::duration<double>(remaining / rate);
+        videoClockChanged.wait(&positionMutex, QDeadlineTimer(delay, Qt::PreciseTimer));
+    }
+    return !pendingSeek && !quit;
+}
+
 void QAVPlayerPrivate::doPlayStep(
     bool &master,
     double refPts,
@@ -781,25 +819,22 @@ void QAVPlayerPrivate::doPlayStep(
     while (!quit && !filteredFrames.isEmpty()) {
         auto &frame = filteredFrames.front();
         Q_ASSERT(frame);
-        if (clock.wait(
-                synced ? sync : synced,
-                frame.pts(),
-                q_ptr->speed(),
-                refPts))
-        {
-            sync = !skipFrame(master, frame, queue.isEmpty());
-            if (sync) {
-                if (master)
-                    setPts(frame.pts());
-                if (!flushEvents)
-                    flushEvents = true;
-                cb(frame);
-                demuxer.onFrameSent(frame);
-            }
-            filteredFrames.pop_front();
-        } else {
+        if (!videoOnly && !clock.wait(synced && sync, frame.pts(), q_ptr->speed(), refPts)) {
             flushEvents = isLastFrame(frame, demuxer);
+            continue;
         }
+
+        const bool lastFrame = videoOnly && demuxer.eof() && filteredFrames.size() == 1
+            && queue.isLastFrame();
+        sync = !skipFrame(master, frame, videoOnly ? lastFrame : queue.isEmpty());
+        if (sync && (!videoOnly || waitForVideoClock(frame, lastFrame))) {
+            if (master)
+                setPts(frame.pts());
+            flushEvents = true;
+            cb(frame);
+            demuxer.onFrameSent(frame);
+        }
+        filteredFrames.pop_front();
     }
 
     if (master)
@@ -822,7 +857,7 @@ void QAVPlayerPrivate::doPlayVideo()
     while (!quit) {
         doPlayStep(
             master,
-            !demuxer.currentAudioStreams().isEmpty() ? audioClock.pts() : -1,
+            !videoOnly && !demuxer.currentAudioStreams().isEmpty() ? audioClock.pts() : -1,
             videoClock,
             videoQueue,
             sync,
@@ -909,9 +944,9 @@ void QAVPlayerPrivate::doPlaySubtitle()
     qCDebug(lcAVPlayer) << __FUNCTION__ << "finished";
 }
 
-QAVPlayer::QAVPlayer(QObject *parent)
+QAVPlayer::QAVPlayer(QObject *parent, StreamMode mode)
     : QObject(parent)
-    , d_ptr(new QAVPlayerPrivate(this))
+    , d_ptr(new QAVPlayerPrivate(this, mode))
 {
     qRegisterMetaType<QAVAudioFrame>();
     qRegisterMetaType<QAVVideoFrame>();
@@ -1110,6 +1145,13 @@ void QAVPlayer::play()
 
     qCDebug(lcAVPlayer) << __FUNCTION__;
     if (d->setState(QAVPlayer::PlayingState)) {
+        if (d->videoOnly) {
+            QMutexLocker locker(&d->positionMutex);
+            if (!d->videoClockSampleUs) {
+                d->videoClockSecond = d->pendingSeek ? d->pendingPosition : d->currPts;
+                d->videoClockSampleUs = av_gettime_relative();
+            }
+        }
         if (d->isEndOfFile()) {
             qCDebug(lcAVPlayer) << "Playing from beginning";
             seek(0);
@@ -1209,6 +1251,7 @@ void QAVPlayer::seek(qint64 pos)
         QMutexLocker locker(&d->positionMutex);
         d->pendingSeek = true;
         d->pendingPosition = pos / 1000.0;
+        d->videoClockChanged.wakeOne();
     }
 
     d->setPendingMediaStatus(SeekingMedia);
@@ -1238,6 +1281,14 @@ qint64 QAVPlayer::position() const
     return d->pts() * 1000;
 }
 
+void QAVPlayer::setVideoClock(double seconds)
+{
+    Q_D(QAVPlayer);
+    QMutexLocker locker(&d->positionMutex);
+    d->videoClockSecond = seconds;
+    d->videoClockSampleUs = av_gettime_relative();
+}
+
 void QAVPlayer::setSpeed(qreal r)
 {
     Q_D(QAVPlayer);
@@ -1250,6 +1301,7 @@ void QAVPlayer::setSpeed(qreal r)
         qCDebug(lcAVPlayer) << __FUNCTION__ << ":" << d->speed << "->" << r;
         d->speed = r;
     }
+    d->videoClockChanged.wakeOne();
     Q_EMIT speedChanged(r);
 }
 

@@ -20,6 +20,7 @@
 //
 
 #include "qavpacket.h"
+#include "qavdemuxer_p.h"
 #include "qavfilter_p.h"
 #include "qavfiltergraph_p.h"
 #include "qavframe.h"
@@ -143,6 +144,13 @@ public:
         return m_packets.isEmpty() && m_decodedFrames.isEmpty();
     }
 
+    // frontFrame retains the current frame until presentation finishes.
+    bool isLastFrame() const
+    {
+        QMutexLocker locker(&m_mutex);
+        return m_packets.isEmpty() && m_decodedFrames.size() == 1;
+    }
+
     void enqueue(const QAVPacket &packet)
     {
         QMutexLocker locker(&m_mutex);
@@ -155,10 +163,45 @@ public:
         m_waitingForPackets = false;
     }
 
+    // Video-only playback decodes on the reader thread. Keep the frame being
+    // presented and two successors, without holding the lock during decode.
+    bool waitForFrameSlot()
+    {
+        QMutexLocker locker(&m_mutex);
+        if (m_abort)
+            return false;
+        if (m_decodedFrames.size() <= QAVDemuxer::VideoReadAheadFrames)
+            return true;
+        m_frameSlotAvailable.wait(&m_mutex);
+        return false; // Recheck transport commands before reading more packets.
+    }
+
+    void decodeAndEnqueue(const QAVPacket &packet)
+    {
+        QList<T> frames;
+        QAVDemuxer::decode(packet, frames);
+        if (frames.isEmpty())
+            return;
+        QMutexLocker locker(&m_mutex);
+        if (m_abort)
+            return;
+        m_decodedFrames.append(std::move(frames));
+        m_waitingForPackets = false;
+        m_consumerWaiter.wakeOne();
+    }
+
     bool frontFrame(T &frame)
     {
         QMutexLocker locker(&m_mutex);
-        if (m_decodedFrames.isEmpty())
+        if (m_decodedFrames.isEmpty() && m_packets.isEmpty()) {
+            m_producerWaiter.wakeOne();
+            if (!m_abort && !m_wake) {
+                m_waitingForPackets = true;
+                m_consumerWaiter.wait(&m_mutex);
+                m_waitingForPackets = false;
+            }
+        }
+        if (m_decodedFrames.isEmpty() && !m_packets.isEmpty())
             QAVDemuxer::decode(dequeue(), m_decodedFrames);
         if (m_decodedFrames.isEmpty())
             return false;
@@ -169,8 +212,10 @@ public:
     void popFrame()
     {
         QMutexLocker locker(&m_mutex);
-        if (!m_decodedFrames.isEmpty())
+        if (!m_decodedFrames.isEmpty()) {
             m_decodedFrames.pop_front();
+            m_frameSlotAvailable.wakeOne();
+        }
     }
 
     void waitForEmpty()
@@ -188,6 +233,7 @@ public:
         m_waitingForPackets = true;
         m_consumerWaiter.wakeAll();
         m_producerWaiter.wakeAll();
+        m_frameSlotAvailable.wakeAll();
     }
 
     bool enough() const
@@ -213,30 +259,22 @@ public:
     {
         QMutexLocker locker(&m_mutex);
         m_decodedFrames.clear();
+        m_frameSlotAvailable.wakeOne();
     }
 
     void wake(bool wake)
     {
         QMutexLocker locker(&m_mutex);
-        if (wake)
+        if (wake) {
             m_consumerWaiter.wakeAll();
+            m_frameSlotAvailable.wakeOne();
+        }
         m_wake = wake;
     }
 
 private:
     QAVPacket dequeue()
     {
-        if (m_packets.isEmpty()) {
-            m_producerWaiter.wakeAll();
-            if (!m_abort && !m_wake) {
-                m_waitingForPackets = true;
-                m_consumerWaiter.wait(&m_mutex);
-                m_waitingForPackets = false;
-            }
-        }
-        if (m_packets.isEmpty())
-            return {};
-
         auto packet = m_packets.takeFirst();
         m_bytes -= packet.packet()->size + sizeof(packet);
         m_duration -= packet.duration();
@@ -258,6 +296,7 @@ private:
     mutable QMutex m_mutex;
     QWaitCondition m_consumerWaiter;
     QWaitCondition m_producerWaiter;
+    QWaitCondition m_frameSlotAvailable;
     bool m_abort = false;
     bool m_waitingForPackets = true;
     bool m_wake = false;

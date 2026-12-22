@@ -536,6 +536,15 @@ QAVVideoFrame::operator QVideoFrame() const
             format = QVideoFrameFormat::Format_BGRA8888;
 #endif
             break;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        // Preserve native 10-bit planes on the software path as well.
+        case AV_PIX_FMT_YUV420P10:
+            format = VideoFrame::Format_YUV420P10;
+            break;
+        case AV_PIX_FMT_P010:
+            format = VideoFrame::Format_P010;
+            break;
+#endif
         case AV_PIX_FMT_YUV420P:
             format = VideoFrame::Format_YUV420P;
             break;

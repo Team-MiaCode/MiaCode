@@ -51,7 +51,8 @@ public:
         FilterError
     };
 
-    QAVPlayer(QObject *parent = nullptr);
+    enum class StreamMode { All, VideoOnly };
+    QAVPlayer(QObject *parent = nullptr, StreamMode mode = StreamMode::All);
     ~QAVPlayer();
 
     void setSource(const QString &url, const QSharedPointer<QAVIODevice> &dev = {});
@@ -100,6 +101,9 @@ public:
     QString bitstreamFilter() const;
 
     bool isSeekable() const;
+
+    // Sample the external transport in media seconds. Pausing clears the sample.
+    void setVideoClock(double seconds);
 
     bool isSynced() const;
     void setSynced(bool sync);
