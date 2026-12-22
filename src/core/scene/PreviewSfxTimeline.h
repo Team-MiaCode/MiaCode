@@ -256,14 +256,10 @@ struct TouchholdOwnershipSegment {
     double sourceOffsetSecond = 0.0;
 };
 
-// Flattens latest-wins ownership into the piecewise playback the preview voice
-// actually produces. Ownership can only change at a span boundary, so evaluating
-// touchholdOwnerSpanIndexAt() once per boundary interval reproduces the runtime
-// exactly. Preview reconciles a live voice against that same helper event by
-// event; export has no voice, so it mixes one clip per segment from here
-// (buildTouchholdSpanPlaybacks in VideoExportAudioRenderPlan.cpp). Both sides
-// must keep resolving ownership through touchholdOwnerSpanIndexAt() so a
-// seamless join, overlap or nesting sounds the same in the preview and the file.
+// Preview and export share these ownership segments. Sweep starts in exact
+// chronological order, keeping input order for ties. The last unexpired span
+// then wins, just as in touchholdOwnerSpanIndexAt(). Epsilon is only used for
+// membership and gaps, never for sorting.
 inline QVector<TouchholdOwnershipSegment> buildTouchholdOwnershipSegments(
     const QVector<TouchholdSpan>& spans)
 {
@@ -278,6 +274,33 @@ inline QVector<TouchholdOwnershipSegment> buildTouchholdOwnershipSegments(
     }
     std::sort(boundaries.begin(), boundaries.end());
 
+    // Small charts need no extra allocations. For larger ones each span is
+    // pushed and popped at most once, even with nested holds. Include tiny
+    // spans in the start order: they can own another span's sampled boundary
+    // even though they don't contribute boundaries themselves.
+    constexpr int scanLimit = 16;
+    QVector<int> starts;
+    QVector<int> active;
+    int next = 0;
+    if (spans.size() > scanLimit) {
+        starts.reserve(spans.size());
+        for (int i = 0; i < spans.size(); ++i) starts.append(i);
+        const auto earlier = [&spans](int a, int b) {
+            return spans.at(a).startSecond < spans.at(b).startSecond;
+        };
+        if (!std::is_sorted(starts.cbegin(), starts.cend(), earlier))
+            std::stable_sort(starts.begin(), starts.end(), earlier);
+    }
+    const auto ownerAt = [&](double second) {
+        if (starts.isEmpty()) return touchholdOwnerSpanIndexAt(spans, second);
+        const double sample = second + kTimelineEpsilonSeconds;
+        while (next < starts.size() && spans.at(starts.at(next)).startSecond <= sample)
+            active.append(starts.at(next++));
+        while (!active.isEmpty() && spans.at(active.constLast()).endSecond <= sample)
+            active.removeLast();
+        return active.isEmpty() ? -1 : active.constLast();
+    };
+
     QVector<TouchholdOwnershipSegment> segments;
     segments.reserve(boundaries.size());
     for (int i = 0; i + 1 < boundaries.size(); ++i) {
@@ -286,7 +309,7 @@ inline QVector<TouchholdOwnershipSegment> buildTouchholdOwnershipSegments(
         if (endSecond <= startSecond + kTimelineEpsilonSeconds) {
             continue;  // duplicate boundary, e.g. both sides of a seamless join
         }
-        const int owner = touchholdOwnerSpanIndexAt(spans, startSecond);
+        const int owner = ownerAt(startSecond);
         if (owner < 0) {
             continue;  // gap between spans — the voice is stopped here
         }
