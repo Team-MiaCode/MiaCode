@@ -138,14 +138,8 @@ private:
             int endCol = 1;
         };
 
-        struct FollowSelectionSpan {
-            int anchorCol = 1;
-            FollowSpan span;
-        };
-
         QVector<miacode::timeline::model::CursorAnchor> segmentStarts;
         QVector<FollowSelectionRange> followSelectionRanges;
-        QVector<FollowSelectionSpan> followSelectionSpans;
     };
 
     struct LineState {
@@ -164,10 +158,6 @@ private:
         double lastNoteSecond = 0.0;
     };
 
-    bool rebuildFromLineTexts(
-        const QVector<QString>& lines,
-        double firstSeconds,
-        const miacode::simai::SimaiTimingMetadata& timingMetadata);
     int lineIndexForStoredPosition(int position) const;
     bool parseLine(LineState* lineState, const ParseState& startState);
     void shiftLineTiming(LineState* lineState, double deltaSeconds) const;

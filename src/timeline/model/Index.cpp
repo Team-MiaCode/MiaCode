@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <tuple>
 #include <utility>
 
 #include "timeline/model/Internals.h"
@@ -19,7 +20,7 @@ namespace {
 // note of a span — e.g. a lead-in label above `{16} 1,2,` — is not highlighted. Advances the
 // cursor to the comment's terminating newline (left for the whitespace pass to consume) or to
 // the span limit when the comment reaches it. Rebuild-time only; no per-tick cost.
-bool tryConsumeLeadingFollowComment(const QString& text, int limit, int* cursor)
+bool tryConsumeLeadingFollowComment(QStringView text, int limit, int* cursor)
 {
     if (cursor == nullptr || *cursor < 0 || *cursor + 1 >= limit || limit > text.size()) {
         return false;
@@ -60,18 +61,18 @@ void Model::rebuildAnchorLineIndices()
         }
     }
 
-    std::sort(
-        cursorAnchorsBySecond_.begin(),
-        cursorAnchorsBySecond_.end(),
-        [](const AbsoluteCursorAnchor& left, const AbsoluteCursorAnchor& right) {
-            if (qAbs(left.second - right.second) > kTimelineEpsilon) {
-                return left.second < right.second;
-            }
-            if (left.lineNumber != right.lineNumber) {
-                return left.lineNumber < right.lineNumber;
-            }
-            return left.sourceCol < right.sourceCol;
-        });
+    const auto earlier = [](const AbsoluteCursorAnchor& left, const AbsoluteCursorAnchor& right) {
+        if (qAbs(left.second - right.second) > kTimelineEpsilon) {
+            return left.second < right.second;
+        }
+        if (left.lineNumber != right.lineNumber) {
+            return left.lineNumber < right.lineNumber;
+        }
+        return left.sourceCol < right.sourceCol;
+    };
+    if (!std::is_sorted(cursorAnchorsBySecond_.cbegin(), cursorAnchorsBySecond_.cend(), earlier)) {
+        std::sort(cursorAnchorsBySecond_.begin(), cursorAnchorsBySecond_.end(), earlier);
+    }
 }
 
 bool Model::resolvePreviousCursorAnchorForTextPosition(
@@ -208,10 +209,6 @@ void Model::rebuildFollowSelectionRanges(LineState* lineState) const
 void Model::rebuildFollowSelectionSpans()
 {
     previewFollowBindings_.clear();
-    for (LineState& lineState : lines_) {
-        lineState.cursorCache.followSelectionSpans.clear();
-        lineState.cursorCache.followSelectionSpans.reserve(lineState.cursorCache.segmentStarts.size());
-    }
     if (lines_.isEmpty()) {
         return;
     }
@@ -310,49 +307,6 @@ void Model::rebuildFollowSelectionSpans()
         return span;
     };
 
-    struct FlatFollowSpan {
-        QString text;
-        QVector<int> positions;
-    };
-
-    const auto buildFlatSpan = [this](int startPosition, int endPositionExclusive) {
-        FlatFollowSpan flatSpan;
-        if (endPositionExclusive <= startPosition || lines_.isEmpty()) {
-            flatSpan.positions.append(startPosition);
-            return flatSpan;
-        }
-
-        const int startLineIndex = qBound(0, lineIndexForStoredPosition(startPosition), lines_.size() - 1);
-        const int endLineIndex = qBound(
-            startLineIndex,
-            lineIndexForStoredPosition(qMax(startPosition, endPositionExclusive - 1)),
-            lines_.size() - 1);
-
-        for (int lineIndex = startLineIndex; lineIndex <= endLineIndex; ++lineIndex) {
-            const LineState& lineState = lines_.at(lineIndex);
-            const int fromOffset = (lineIndex == startLineIndex)
-                ? qBound(0, startPosition - lineState.startPosition, lineState.text.size())
-                : 0;
-            const int toOffset = (lineIndex == endLineIndex)
-                ? qBound(fromOffset, endPositionExclusive - lineState.startPosition, lineState.text.size())
-                : lineState.text.size();
-            for (int offset = fromOffset; offset < toOffset; ++offset) {
-                flatSpan.positions.append(lineState.startPosition + offset);
-                flatSpan.text.append(lineState.text.at(offset));
-            }
-
-            const bool includeNewline = lineIndex < endLineIndex
-                && endPositionExclusive > lineState.startPosition + lineState.text.size();
-            if (includeNewline) {
-                flatSpan.positions.append(lineState.startPosition + lineState.text.size());
-                flatSpan.text.append(QLatin1Char('\n'));
-            }
-        }
-
-        flatSpan.positions.append(endPositionExclusive);
-        return flatSpan;
-    };
-
     for (int index = 0; index < anchors.size();) {
         int runEnd = index + 1;
         while (runEnd < anchors.size()
@@ -364,21 +318,24 @@ void Model::rebuildFollowSelectionSpans()
         const int rawEndExclusive = runEnd < anchors.size()
             ? qMax(rawStartPosition, anchors.at(runEnd).position - 1)
             : qMax(rawStartPosition, documentTextEndExclusive);
-        const FlatFollowSpan flatSpan = buildFlatSpan(rawStartPosition, rawEndExclusive);
+        // Stored offsets and QStringView both use UTF-16 positions, including line breaks.
+        QStringView segment = QStringView(sourceText_).mid(rawStartPosition, rawEndExclusive - rawStartPosition);
+        // A final line break belongs to the caret boundary, not the highlighted text.
+        if (segment.endsWith(QLatin1Char('\n'))) segment.chop(1);
 
         int trimmedStartIndex = 0;
-        int trimmedEndIndex = flatSpan.text.size();
+        int trimmedEndIndex = segment.size();
         bool trimmedLeading = true;
         while (trimmedLeading) {
             trimmedLeading = false;
-            while (trimmedStartIndex < trimmedEndIndex && flatSpan.text.at(trimmedStartIndex).isSpace()) {
+            while (trimmedStartIndex < trimmedEndIndex && segment.at(trimmedStartIndex).isSpace()) {
                 ++trimmedStartIndex;
                 trimmedLeading = true;
             }
-            if (tryConsumeLeadingFollowControlToken(flatSpan.text, trimmedEndIndex, &trimmedStartIndex)) {
+            if (tryConsumeLeadingFollowControlToken(segment, trimmedEndIndex, &trimmedStartIndex)) {
                 trimmedLeading = true;
             }
-            if (tryConsumeLeadingFollowComment(flatSpan.text, trimmedEndIndex, &trimmedStartIndex)) {
+            if (tryConsumeLeadingFollowComment(segment, trimmedEndIndex, &trimmedStartIndex)) {
                 trimmedLeading = true;
             }
         }
@@ -386,13 +343,13 @@ void Model::rebuildFollowSelectionSpans()
         bool trimmedTrailing = true;
         while (trimmedTrailing) {
             trimmedTrailing = false;
-            while (trimmedEndIndex > trimmedStartIndex && flatSpan.text.at(trimmedEndIndex - 1).isSpace()) {
+            while (trimmedEndIndex > trimmedStartIndex && segment.at(trimmedEndIndex - 1).isSpace()) {
                 --trimmedEndIndex;
                 trimmedTrailing = true;
             }
 
             const int commentStart = findTrailingCommentStart(
-                flatSpan.text,
+                segment,
                 trimmedStartIndex,
                 trimmedEndIndex);
             if (commentStart >= 0) {
@@ -401,43 +358,37 @@ void Model::rebuildFollowSelectionSpans()
                 continue;
             }
 
-            if (tryConsumeTrailingFollowControlToken(flatSpan.text, trimmedStartIndex, &trimmedEndIndex)) {
+            if (tryConsumeTrailingFollowControlToken(segment, trimmedStartIndex, &trimmedEndIndex)) {
                 trimmedTrailing = true;
             }
         }
 
-        while (trimmedStartIndex < trimmedEndIndex && flatSpan.text.at(trimmedStartIndex).isSpace()) {
+        while (trimmedStartIndex < trimmedEndIndex && segment.at(trimmedStartIndex).isSpace()) {
             ++trimmedStartIndex;
         }
-        while (trimmedEndIndex > trimmedStartIndex && flatSpan.text.at(trimmedEndIndex - 1).isSpace()) {
+        while (trimmedEndIndex > trimmedStartIndex && segment.at(trimmedEndIndex - 1).isSpace()) {
             --trimmedEndIndex;
         }
 
         FollowSpan resolvedSpan;
-        const bool hasVisibleContent = trimmedStartIndex < trimmedEndIndex
-            && trimmedStartIndex < flatSpan.positions.size()
-            && trimmedEndIndex < flatSpan.positions.size();
+        const bool hasVisibleContent = trimmedStartIndex < trimmedEndIndex;
         if (hasVisibleContent) {
             resolvedSpan.hasVisibleBody = true;
-            resolvedSpan.startPosition = flatSpan.positions.at(trimmedStartIndex);
-            resolvedSpan.endPositionExclusive = flatSpan.positions.at(trimmedEndIndex);
+            resolvedSpan.startPosition = rawStartPosition + trimmedStartIndex;
+            resolvedSpan.endPositionExclusive = trimmedEndIndex == segment.size()
+                ? rawEndExclusive : rawStartPosition + trimmedEndIndex;
             resolvedSpan.cursorPosition = resolvedSpan.endPositionExclusive;
-            const auto [startLine, startCol] = resolveVisibleCharLineCol(resolvedSpan.startPosition);
-            const auto [endLine, endCol] = resolveVisibleCharLineCol(resolvedSpan.endPositionExclusive - 1);
-            const auto [cursorLine, cursorCol] = resolveCaretLineCol(resolvedSpan.cursorPosition);
-            resolvedSpan.startLine = startLine;
-            resolvedSpan.startCol = startCol;
-            resolvedSpan.endLine = endLine;
-            resolvedSpan.endCol = endCol;
-            resolvedSpan.cursorLine = cursorLine;
-            resolvedSpan.cursorCol = cursorCol;
-        }
-
-        for (int runIndex = index; runIndex < runEnd; ++runIndex) {
-            LineCursorCache::FollowSelectionSpan cachedSpan;
-            cachedSpan.anchorCol = anchors.at(runIndex).anchorCol;
-            cachedSpan.span = hasVisibleContent ? resolvedSpan : fallbackSpanForAnchor(anchors.at(runIndex));
-            lines_[anchors.at(runIndex).lineIndex].cursorCache.followSelectionSpans.append(cachedSpan);
+            const LineState& line = lines_.at(anchors.at(index).lineIndex);
+            if (resolvedSpan.endPositionExclusive <= line.startPosition + line.text.size()) {
+                resolvedSpan.startLine = resolvedSpan.endLine = resolvedSpan.cursorLine = line.lineNumber;
+                resolvedSpan.startCol = resolvedSpan.startPosition - line.startPosition + 1;
+                resolvedSpan.endCol = resolvedSpan.endPositionExclusive - line.startPosition;
+                resolvedSpan.cursorCol = resolvedSpan.endCol + 1;
+            } else {
+                std::tie(resolvedSpan.startLine, resolvedSpan.startCol) = resolveVisibleCharLineCol(resolvedSpan.startPosition);
+                std::tie(resolvedSpan.endLine, resolvedSpan.endCol) = resolveVisibleCharLineCol(resolvedSpan.endPositionExclusive - 1);
+                std::tie(resolvedSpan.cursorLine, resolvedSpan.cursorCol) = resolveCaretLineCol(resolvedSpan.cursorPosition);
+            }
         }
 
         const DocumentAnchorEntry& effectiveAnchor = anchors.at(runEnd - 1);

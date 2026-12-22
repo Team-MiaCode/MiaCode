@@ -577,7 +577,6 @@ bool Model::parseLine(LineState* lineState, const ParseState& startState)
     lineState->render.notes.clear();
     lineState->cursorCache.segmentStarts.clear();
     lineState->cursorCache.followSelectionRanges.clear();
-    lineState->cursorCache.followSelectionSpans.clear();
     lineState->isTerminalE = false;
     lineState->terminalSecond = -1.0;
     lineState->hasNotes = false;

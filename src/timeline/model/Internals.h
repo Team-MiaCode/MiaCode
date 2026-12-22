@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include <QString>
+#include <QStringView>
 
 namespace miacode::timeline::model::detail {
 
@@ -25,7 +26,7 @@ inline double measureDurationSeconds(double bpm, int meterNumerator, int meterDe
     return noteStepSeconds(bpm, meterDenominator) * static_cast<double>(clampedNumerator);
 }
 
-inline bool tryConsumeLeadingFollowControlToken(const QString& text, int limit, int* cursor)
+inline bool tryConsumeLeadingFollowControlToken(QStringView text, int limit, int* cursor)
 {
     if (cursor == nullptr || *cursor < 0 || *cursor >= limit || limit > text.size()) {
         return false;
@@ -67,7 +68,7 @@ inline bool tryConsumeLeadingFollowControlToken(const QString& text, int limit, 
     return false;
 }
 
-inline bool tryConsumeTrailingFollowControlToken(const QString& text, int start, int* endExclusive)
+inline bool tryConsumeTrailingFollowControlToken(QStringView text, int start, int* endExclusive)
 {
     if (endExclusive == nullptr || start < 0 || *endExclusive <= start || *endExclusive > text.size()) {
         return false;
@@ -114,7 +115,7 @@ inline bool tryConsumeTrailingFollowControlToken(const QString& text, int start,
 // covers every comment kind (plain notes, inline time-signature hints, section labels, …).
 // Used only at rebuild time to keep comments out of the preview-follow selection; the
 // per-tick path is a pure lookup, so this adds no playback cost.
-inline int findTrailingCommentStart(const QString& text, int start, int endExclusive)
+inline int findTrailingCommentStart(QStringView text, int start, int endExclusive)
 {
     if (start < 0 || endExclusive > text.size() || start >= endExclusive) {
         return -1;

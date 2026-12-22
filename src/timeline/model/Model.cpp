@@ -69,15 +69,37 @@ bool Model::rebuildFromText(
     double firstSeconds,
     const miacode::simai::SimaiTimingMetadata& timingMetadata)
 {
-    QVector<QString> lines = text.split(QLatin1Char('\n')).toVector();
-    if (lines.isEmpty()) {
-        lines.append(QString());
-    }
-    const bool rebuilt = rebuildFromLineTexts(lines, firstSeconds, timingMetadata);
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    clear();
     sourceText_ = text;
     firstSeconds_ = firstSeconds;
     timingMetadata_ = timingMetadata;
-    return rebuilt;
+    lines_.reserve(lines.size());
+    ParseState state;
+    state.second = firstSeconds;
+    state.bpm = kDefaultBpm;
+    state.beats = kDefaultBeats;
+    state.subdivisionIndex = 0;
+    applyInitialTimingMetadata(&state.meterNumerator, &state.meterDenominator, timingMetadata);
+    state.currentMeasureStartSecond = firstSeconds;
+    int startPosition = 0;
+    for (int index = 0; index < lines.size(); ++index) {
+        LineState line;
+        line.lineId = allocateLineId();
+        line.lineNumber = index + 1;
+        line.startPosition = startPosition;
+        line.text = lines.at(index);
+        parseLine(&line, state);
+        state = line.endState;
+        startPosition += line.text.size() + 1;
+        lines_.append(line);
+    }
+
+    rebuildSlideDerivedFlags();
+    rebuildAnchorLineIndices();
+    rebuildFollowSelectionSpans();
+    rebuildSnapshotDuration();
+    return true;
 }
 
 bool Model::updateFromText(const QString& text, double firstSeconds,
@@ -198,9 +220,9 @@ bool Model::applyTextChange(
 
     rebuildSlideDerivedFlags();
     rebuildAnchorLineIndices();
+    sourceText_ = text;
     rebuildFollowSelectionSpans();
     rebuildSnapshotDuration();
-    sourceText_ = text;
     firstSeconds_ = firstSeconds;
     timingMetadata_ = timingMetadata;
     return true;
@@ -696,44 +718,6 @@ bool Model::resolvePreviewFollowSelection(
     if (endCol != nullptr) {
         *endCol = resolvedEndCol;
     }
-    return true;
-}
-
-bool Model::rebuildFromLineTexts(
-    const QVector<QString>& lines,
-    double firstSeconds,
-    const miacode::simai::SimaiTimingMetadata& timingMetadata)
-{
-    clear();
-    if (lines.isEmpty()) {
-        return true;
-    }
-
-    lines_.reserve(lines.size());
-    ParseState state;
-    state.second = firstSeconds;
-    state.bpm = kDefaultBpm;
-    state.beats = kDefaultBeats;
-    state.subdivisionIndex = 0;
-    applyInitialTimingMetadata(&state.meterNumerator, &state.meterDenominator, timingMetadata);
-    state.currentMeasureStartSecond = firstSeconds;
-    int startPosition = 0;
-    for (int index = 0; index < lines.size(); ++index) {
-        LineState line;
-        line.lineId = allocateLineId();
-        line.lineNumber = index + 1;
-        line.startPosition = startPosition;
-        line.text = lines.at(index);
-        parseLine(&line, state);
-        state = line.endState;
-        startPosition += line.text.size() + 1;
-        lines_.append(line);
-    }
-
-    rebuildSlideDerivedFlags();
-    rebuildAnchorLineIndices();
-    rebuildFollowSelectionSpans();
-    rebuildSnapshotDuration();
     return true;
 }
 
