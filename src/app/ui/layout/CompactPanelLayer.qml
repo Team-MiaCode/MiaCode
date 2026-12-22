@@ -34,7 +34,7 @@ Item {
         }
         return false
     }
-    readonly property bool hasBlockingPopup: compactSidebar.popupActive
+    readonly property bool hasBlockingPopup: (sidebarLoader.item !== null && sidebarLoader.item.popupActive)
         || root.libraryPopupActive
         || root.hasActiveDrawerTextInput
     readonly property bool peekHoldOpen: drawerHover.hovered
@@ -43,7 +43,7 @@ Item {
         || (root.canDock && (peekExpandPill.hovered || peekExpandPill.pressed))
         || root.awaitingPointerEntry
         || root.hasBlockingPopup
-    readonly property alias libraryHost: compactSidebar.libraryHost
+    readonly property Item libraryHost: sidebarLoader.item ? sidebarLoader.item.libraryHost : null
 
     signal settingsRequested()
     signal mediaToolRequested(string toolId)
@@ -98,7 +98,7 @@ Item {
 
     function showMediaToolsMenu() {
         if (sidebarDrawer.opened) {
-            compactSidebar.showMediaToolsMenu()
+            sidebarLoader.item.showMediaToolsMenu()
             return
         }
         root.pendingMediaToolsMenu = true
@@ -222,7 +222,7 @@ Item {
         onOpened: {
             if (root.pendingMediaToolsMenu) {
                 root.pendingMediaToolsMenu = false
-                compactSidebar.showMediaToolsMenu()
+                sidebarLoader.item.showMediaToolsMenu()
             }
         }
         onClosed: {
@@ -266,17 +266,21 @@ Item {
                 acceptedButtons: Qt.AllButtons
             }
 
-            Sidebar {
-                id: compactSidebar
+            RetainedLoader {
+                id: sidebarLoader
                 anchors.fill: parent
-                viewState: root.viewState
-                documentSession: root.documentSession
-                preferences: root.preferences
-                commands: root.commands
-                pages: root.pages
-                compact: true
-                onSettingsRequested: root.settingsRequested()
-                onMediaToolRequested: toolId => root.mediaToolRequested(toolId)
+                needed: root.peekOpen
+                    || (root.peekEnabled && root.Window.window && root.Window.window.visible)
+                sourceComponent: Sidebar {
+                    viewState: root.viewState
+                    documentSession: root.documentSession
+                    preferences: root.preferences
+                    commands: root.commands
+                    pages: root.pages
+                    compact: true
+                    onSettingsRequested: root.settingsRequested()
+                    onMediaToolRequested: toolId => root.mediaToolRequested(toolId)
+                }
             }
         }
     }

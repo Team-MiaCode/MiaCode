@@ -72,6 +72,7 @@ AppDialog {
 
     Connections {
         target: root.audioSettings
+        enabled: root.visible
         function onChanged() {
             root.refresh();
         }

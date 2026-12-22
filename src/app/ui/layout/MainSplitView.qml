@@ -643,14 +643,16 @@ Item {
                         onCompletionSettingsRequested: function(group) { root.completionSettingsRequested(group) }
                     }
 
-                    // v2 video export center: QML chrome + ExportVideoController panel surface.
-                    ExportVideoPage {
+                    RetainedLoader {
                         id: exportVideoPage
                         anchors.fill: parent
-                        visible: root.exportVideoActive
-                        pages: root.pages
-                        previewSession: root.previewSession
-                        previewSettings: root.previewSettings
+                        needed: root.exportVideoActive
+                        visible: needed
+                        sourceComponent: ExportVideoPage {
+                            pages: root.pages
+                            previewSession: root.previewSession
+                            previewSettings: root.previewSettings
+                        }
                     }
 
                     // Passive bottom-edge hover zone so the closed bottom panel can be
@@ -770,7 +772,8 @@ Item {
         ChartLibraryPage {
             id: libraryPage
             objectName: "chartLibraryPage"
-            parent: root.compact || root.drawerLibraryActive ? root.compactLibraryHost : sidebar.libraryHost
+            parent: (root.compact || root.drawerLibraryActive) && root.compactLibraryHost
+                ? root.compactLibraryHost : sidebar.libraryHost
             anchors.fill: parent
             visible: root.libraryActive
             compact: root.compact || root.drawerLibraryActive
@@ -885,7 +888,7 @@ Item {
                 ? (sidebar.libraryActive ? libraryPage.cornerSourceItem : sidebar.cornerSourceItem)
                 : root.previewOnLeft && previewHost.visible
                     ? preview.cornerSourceItem
-                    : root.exportVideoActive ? exportVideoPage.cornerSourceItem
+                    : root.exportVideoActive && exportVideoPage.item ? exportVideoPage.item.cornerSourceItem
                         : editorPane.cornerSourceItem
             panelOffset: Qt.point(0, 0)
             panelBackingColor: showingEditorCorner

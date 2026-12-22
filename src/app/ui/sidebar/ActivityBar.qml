@@ -11,14 +11,14 @@ Rectangle {
     property bool networkActive: false
     property bool toolsAvailable: true
     property var buttonStateColors: Theme.chromeStateColors
-    readonly property bool toolsMenuActive: toolsPopup.active
+    readonly property bool toolsMenuActive: toolsPopup.item !== null && toolsPopup.item.active
     signal viewRequested(string viewId)
     signal toolRequested(string toolId)
     signal settingsRequested()
 
     function showMediaToolsMenu(anchorItem) {
         if (root.toolsAvailable)
-            toolsPopup.popup(anchorItem || toolsButton, (anchorItem || toolsButton).width, 0)
+            toolsPopup.ensure().popup(anchorItem || toolsButton, (anchorItem || toolsButton).width, 0)
     }
 
     implicitWidth: Theme.activityButtonSize
@@ -75,25 +75,28 @@ Rectangle {
         }
     }
 
-    AppMenu {
+    RetainedLoader {
         id: toolsPopup
-        hugContent: true
+        sourceComponent: AppMenu {
+            parent: root
+            hugContent: true
 
-        AudioProcessingMenu {
-            enabled: root.toolsAvailable
-            documentAvailable: root.documentAvailable
-            onToolRequested: toolId => root.toolRequested("media." + toolId)
-        }
-        VideoProcessingMenu {
-            enabled: root.toolsAvailable
-            documentAvailable: root.documentAvailable
-            onToolRequested: toolId => root.toolRequested("media." + toolId)
+            AudioProcessingMenu {
+                enabled: root.toolsAvailable
+                documentAvailable: root.documentAvailable
+                onToolRequested: toolId => root.toolRequested("media." + toolId)
+            }
+            VideoProcessingMenu {
+                enabled: root.toolsAvailable
+                documentAvailable: root.documentAvailable
+                onToolRequested: toolId => root.toolRequested("media." + toolId)
+            }
         }
     }
 
     onToolsAvailableChanged: {
-        if (!toolsAvailable)
-            toolsPopup.close()
+        if (!toolsAvailable && toolsPopup.item)
+            toolsPopup.item.close()
     }
 
     ActivityButton {

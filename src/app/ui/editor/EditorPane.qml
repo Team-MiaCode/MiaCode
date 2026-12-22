@@ -229,33 +229,34 @@ Item {
         }
     }
 
-    LatencyPage {
+    // Keep visited tabs alive, including their search fields, selection and scroll position.
+    component WorkbenchPage: RetainedLoader {
+        required property bool selected
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
-        visible: root.viewState.latencyEditorActive && root.pages.activePageId === "latency"
-        latency: root.latency
-        previewSession: root.previewSession
-        pages: root.pages
+        visible: selected
+        needed: selected
     }
 
-    NetDownloadPage {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: tabs.bottom
-        anchors.bottom: parent.bottom
-        visible: root.viewState.activeEditorKey === root.viewState.netDownloadEditorKey
-        net: root.net
+    WorkbenchPage {
+        selected: root.viewState.latencyEditorActive && root.pages.activePageId === "latency"
+        sourceComponent: LatencyPage {
+            latency: root.latency
+            previewSession: root.previewSession
+            pages: root.pages
+        }
     }
 
-    NetUploadPage {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: tabs.bottom
-        anchors.bottom: parent.bottom
-        visible: root.pages.netUploadEnabled && root.viewState.activeEditorKey === root.viewState.netUploadEditorKey
-        uploadModel: root.netUpload
+    WorkbenchPage {
+        selected: root.viewState.activeEditorKey === root.viewState.netDownloadEditorKey
+        sourceComponent: NetDownloadPage { net: root.net }
+    }
+
+    WorkbenchPage {
+        selected: root.pages.netUploadEnabled && root.viewState.activeEditorKey === root.viewState.netUploadEditorKey
+        sourceComponent: NetUploadPage { uploadModel: root.netUpload }
     }
 
     component DifficultyHeaderField: Item {
