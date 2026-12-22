@@ -7,6 +7,8 @@
 #include <limits>
 #include <utility>
 
+#include "core/chart/parser/SimaiGridTiming.h"
+#include "core/chart/parser/SimaiParser.h"
 #include "timeline/model/Internals.h"
 
 namespace miacode::timeline::model {
@@ -14,11 +16,6 @@ namespace miacode::timeline::model {
 using namespace miacode::timeline::model::detail;
 
 namespace {
-
-bool isDigitLane(QChar ch)
-{
-    return ch >= QChar('1') && ch <= QChar('8');
-}
 
 bool isTouchPrefix(const QString& token)
 {
@@ -633,10 +630,9 @@ bool Model::parseLine(LineState* lineState, const ParseState& startState)
             state.bpm,
             state.meterNumerator,
             state.meterDenominator);
-        while (state.currentMeasureStartSecond + measureDuration <= targetSecond + kTimelineEpsilon) {
-            state.currentMeasureStartSecond += measureDuration;
-            appendMeasureLine(state.currentMeasureStartSecond);
-        }
+        miacode::simai::advanceMeasureGrid(
+            state.currentMeasureStartSecond, targetSecond, measureDuration,
+            kTimelineEpsilon, state.extraMeasureLines, appendMeasureLine);
     };
 
     if (!state.initialMeasureLineEmitted) {
@@ -679,7 +675,7 @@ bool Model::parseLine(LineState* lineState, const ParseState& startState)
             }
             bool bpmOk = false;
             const double bpm = lineState->text.mid(index + 1, close - index - 1).trimmed().toDouble(&bpmOk);
-            if (bpmOk && bpm > 0.0) {
+            if (bpmOk && miacode::simai::usableBpm(bpm)) {
                 // Any (bpm) directive restarts the measure phase, even when the
                 // value is unchanged (变BPM 一律重启小节相位). Update the bpm BEFORE
                 // emitting the measure line so its beat step reflects the NEW tempo
@@ -715,7 +711,7 @@ bool Model::parseLine(LineState* lineState, const ParseState& startState)
             bool hsOk = false;
             const double hsMultiplier = lineState->text.mid(index + 4, close - index - 4)
                 .trimmed().toDouble(&hsOk);
-            if (hsOk && !qFuzzyIsNull(hsMultiplier)) {
+            if (hsOk && SimaiParser::acceptsHs(hsMultiplier)) {
                 state.hsMultiplier = hsMultiplier;
             }
             index = close;
@@ -1058,60 +1054,6 @@ bool Model::parseNoteToken(
     return true;
 }
 
-void Model::rebuildSlideDerivedFlags()
-{
-    for (LineState& lineState : lines_) {
-        for (Note& note : lineState.render.notes) {
-            note.flags &= ~static_cast<quint32>(SlideEach);
-        }
-    }
-
-    QHash<int, QVector<QPair<int, int>>> slideEachGroups;
-    QHash<int, QHash<qint64, QVector<QPair<int, int>>>> slideTraceGroups;
-    for (int lineIndex = 0; lineIndex < lines_.size(); ++lineIndex) {
-        const LineState& lineState = lines_.at(lineIndex);
-        for (int noteIndex = 0; noteIndex < lineState.render.notes.size(); ++noteIndex) {
-            const Note& note = lineState.render.notes.at(noteIndex);
-            if ((note.kind != NoteKind::Slide && note.kind != NoteKind::Wifi)
-                || note.eachGroupId < 0) {
-                continue;
-            }
-            const QPair<int, int> ref = qMakePair(lineIndex, noteIndex);
-            slideEachGroups[note.eachGroupId].append(ref);
-            if (note.slideTraceSecondOffset < 0.0) {
-                continue;
-            }
-            const qint64 traceKey = qRound64(
-                absoluteSecond(lineState.render, note.slideTraceSecondOffset) * 1000000.0
-            );
-            slideTraceGroups[note.eachGroupId][traceKey].append(ref);
-        }
-    }
-
-    for (auto groupIt = slideEachGroups.begin(); groupIt != slideEachGroups.end(); ++groupIt) {
-        const QVector<QPair<int, int>>& group = groupIt.value();
-        if (group.size() < 2) {
-            continue;
-        }
-        for (const QPair<int, int>& ref : group) {
-            lines_[ref.first].render.notes[ref.second].flags |= static_cast<quint32>(SlideEach);
-        }
-    }
-
-    for (auto groupIt = slideTraceGroups.begin(); groupIt != slideTraceGroups.end(); ++groupIt) {
-        auto& traceGroups = groupIt.value();
-        for (auto traceIt = traceGroups.begin(); traceIt != traceGroups.end(); ++traceIt) {
-            const QVector<QPair<int, int>>& group = traceIt.value();
-            if (group.size() < 2) {
-                continue;
-            }
-            for (const QPair<int, int>& ref : group) {
-                lines_[ref.first].render.notes[ref.second].flags |= static_cast<quint32>(SlideEach);
-            }
-        }
-    }
-}
-
 void Model::finalizeEachGroup(LineState* lineState, const QVector<int>& groupIndices)
 {
     if (lineState == nullptr || groupIndices.isEmpty()) {
@@ -1197,13 +1139,6 @@ void Model::finalizeEachGroup(LineState* lineState, const QVector<int>& groupInd
         }
     }
 
-    const int logicalUnitCount =
-        tapIndices.size() + holdIndices.size() + touchHoldIndices.size() + headStarLanes.size() + headlessSlideCount;
-    const int noteEachGroupCount = touchIndices.size() + logicalUnitCount;
-    if (noteEachGroupCount < 2) {
-        return;
-    }
-
     const auto setFlagForIndices = [lineState](const QVector<int>& indices, NoteFlag flag) {
         for (int index : indices) {
             if (index >= 0 && index < lineState->render.notes.size()) {
@@ -1212,14 +1147,23 @@ void Model::finalizeEachGroup(LineState* lineState, const QVector<int>& groupInd
         }
     };
 
+    // Each group is complete here. Tracks count individual branches even when
+    // they share one logical star, regardless of their trace start times.
+    if (slideIndices.size() >= 2) {
+        setFlagForIndices(slideIndices, SlideEach);
+    }
+    const int logicalUnitCount =
+        tapIndices.size() + holdIndices.size() + touchHoldIndices.size() + headStarLanes.size() + headlessSlideCount;
+    const int noteEachGroupCount = touchIndices.size() + logicalUnitCount;
+    if (noteEachGroupCount < 2) {
+        return;
+    }
+
     setFlagForIndices(tapIndices, IsEach);
     setFlagForIndices(holdIndices, IsEach);
     setFlagForIndices(touchHoldIndices, IsEach);
     setFlagForIndices(touchIndices, IsEach);
     setFlagForIndices(slideIndices, HeadEach);
-    if (slideIndices.size() >= 2) {
-        setFlagForIndices(slideIndices, SlideEach);
-    }
 }
 
 }  // namespace miacode::timeline::model

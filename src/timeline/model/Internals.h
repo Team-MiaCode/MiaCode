@@ -13,6 +13,11 @@ inline constexpr double kDefaultBpm = 120.0;
 inline constexpr int kDefaultBeats = 4;
 inline constexpr double kTimelineEpsilon = 1e-6;
 
+inline bool isDigitLane(QChar ch)
+{
+    return ch >= QChar('1') && ch <= QChar('8');
+}
+
 inline double noteStepSeconds(double bpm, int beats)
 {
     const double clampedBpm = bpm > 0.0 ? bpm : kDefaultBpm;

@@ -26,7 +26,47 @@ void appendDistinctSecond(QVector<double>* seconds, double second)
     seconds->append(second);
 }
 
+bool gridTimesAreOrdered(const Snapshot& snapshot)
+{
+    double last = -std::numeric_limits<double>::infinity();
+    for (const Line& line : snapshot.lines) {
+        if (!qIsFinite(line.startSecond) || line.startSecond < last) {
+            return false;
+        }
+        last = line.startSecond;
+        for (const Beat& beat : line.beats) {
+            const double second = absoluteSecond(line, beat.secondOffset);
+            if (!qIsFinite(second) || second < last) {
+                return false;
+            }
+            last = second;
+        }
+    }
+    last = -std::numeric_limits<double>::infinity();
+    for (double second : snapshot.measureLineSeconds) {
+        if (!qIsFinite(second) || second < last) {
+            return false;
+        }
+        last = second;
+    }
+    return true;
+}
+
 }  // namespace
+
+void Snapshot::replaceLineNotes(int index, const Line& parsed)
+{
+    // Release our validation reference before the write. External snapshots
+    // still trigger normal copy-on-write. Keep any synthetic trailing beat.
+    const bool ordered = hasOrderedGrid();
+    orderedGrid_.lines = QVector<Line>();
+    Line& published = lines[index];
+    published.lineId = parsed.lineId;
+    published.notes = parsed.notes;
+    if (ordered) {
+        orderedGrid_.lines = lines;
+    }
+}
 
 void Model::shiftLineTiming(LineState* lineState, double deltaSeconds) const
 {
@@ -53,6 +93,7 @@ void Model::shiftLineTiming(LineState* lineState, double deltaSeconds) const
 
 void Model::rebuildSnapshotDuration()
 {
+    snapshot_.orderedGrid_ = {};
     snapshot_.lines.clear();
     snapshot_.measureLineSeconds.clear();
     snapshot_.measureLineMeterNumerators.clear();
@@ -220,6 +261,9 @@ void Model::rebuildSnapshotDuration()
     snapshot_.durationSeconds = hasData ? qMax(0.0, maxSecond) : 0.0;
     snapshot_.minimumSecond = hasData ? minSecond : -0.5;
     snapshot_.maximumSecond = hasData ? qMax(maxSecond, snapshot_.durationSeconds) : 1.0;
+    if (gridTimesAreOrdered(snapshot_)) {
+        snapshot_.orderedGrid_ = {snapshot_.lines, snapshot_.measureLineSeconds};
+    }
 }
 
 void Model::resequenceLineMetadata(int startIndex)

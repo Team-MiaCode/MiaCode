@@ -39,8 +39,10 @@ bool parseTimeSignatureText(
     const QString& text,
     int* numerator,
     int* denominator,
-    QString* normalizedText)
+    QString* normalizedText,
+    bool* exceedsLimit)
 {
+    if (exceedsLimit) *exceedsLimit = false;
     static const QRegularExpression kPattern(QStringLiteral(R"(^\s*(\d+)\s*/\s*(\d+)\s*$)"));
     const QRegularExpressionMatch match = kPattern.match(text);
     if (!match.hasMatch()) {
@@ -51,9 +53,12 @@ bool parseTimeSignatureText(
     bool denominatorOk = false;
     const int parsedNumerator = match.captured(1).toInt(&numeratorOk);
     const int parsedDenominator = match.captured(2).toInt(&denominatorOk);
-    if (!numeratorOk || !denominatorOk || parsedNumerator <= 0 || parsedDenominator <= 0) {
+    if (!numeratorOk || !denominatorOk || parsedNumerator > kMaxTimeSignatureComponent
+        || parsedDenominator > kMaxTimeSignatureComponent) {
+        if (exceedsLimit) *exceedsLimit = true;
         return false;
     }
+    if (parsedNumerator <= 0 || parsedDenominator <= 0) return false;
 
     if (numerator != nullptr) {
         *numerator = parsedNumerator;
@@ -72,8 +77,10 @@ bool parseInlineTimeSignatureComment(
     int commentStartIndex,
     int* numerator,
     int* denominator,
-    QString* normalizedText)
+    QString* normalizedText,
+    bool* exceedsLimit)
 {
+    if (exceedsLimit) *exceedsLimit = false;
     if (commentStartIndex < 0
         || commentStartIndex + 1 >= line.size()
         || line.at(commentStartIndex) != QLatin1Char('|')
@@ -95,7 +102,7 @@ bool parseInlineTimeSignatureComment(
     }
 
     QString parsedText;
-    if (!parseTimeSignatureText(line.mid(index), numerator, denominator, &parsedText)) {
+    if (!parseTimeSignatureText(line.mid(index), numerator, denominator, &parsedText, exceedsLimit)) {
         return false;
     }
     if (normalizedText != nullptr) {

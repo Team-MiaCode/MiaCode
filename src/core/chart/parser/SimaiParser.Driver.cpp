@@ -30,6 +30,12 @@ const QString& kUnterminatedBeatBlock()
     return value;
 }
 
+const QString& kInvalidMeasureGrid()
+{
+    static const QString value = QStringLiteral("Time signature or measure grid exceeds the supported range");
+    return value;
+}
+
 const QString& kInvalidBeatValue()
 {
     static const QString value = QStringLiteral("Invalid beat value");
@@ -291,6 +297,7 @@ const QHash<QString, QString>& zhExactMap()
         {kInvalidBpmValue(), QStringLiteral("BPM 数值无效")},
         {kBpmMissingExplicitSubdivision(), QStringLiteral("note未指定分音")},
         {kInvalidBeatValue(), QStringLiteral("分拍数值无效")},
+        {kInvalidMeasureGrid(), QStringLiteral("拍号或小节线密度超出支持范围")},
         {kUnterminatedBpmBlock(), QStringLiteral("BPM 块未闭合")},
         {kUnterminatedBeatBlock(), QStringLiteral("分拍块未闭合")},
         {kUnterminatedHsBracket(), QStringLiteral("<HS*> 括号未闭合")},
@@ -347,6 +354,7 @@ const QHash<QString, QString>& jaExactMap()
         {kInvalidBpmValue(), QStringLiteral("BPM の値が無効です")},
         {kBpmMissingExplicitSubdivision(), QStringLiteral("ノートに分音が指定されていません")},
         {kInvalidBeatValue(), QStringLiteral("分音数の値が無効です")},
+        {kInvalidMeasureGrid(), QStringLiteral("拍子または小節線の密度が対応範囲外です")},
         {kUnterminatedBpmBlock(), QStringLiteral("BPM 括弧が閉じられていません")},
         {kUnterminatedBeatBlock(), QStringLiteral("分音括弧が閉じられていません")},
         {kUnterminatedHsBracket(), QStringLiteral("<HS*> 括弧が閉じられていません")},
@@ -799,16 +807,18 @@ SimaiParseResult parseInternal(
         noteSinceComma = false;
         clearPendingLineEndNote();
     };
+    bool reportedGridLimit = false;
     const auto advanceMeasureLinesTo = [&](double targetSecond) {
         const double measureDuration = measureDurationSeconds(
             state.bpm,
             state.meterNumerator,
             state.meterDenominator);
-        while (state.currentMeasureStartSecond + measureDuration <= targetSecond + kTimelineEpsilon) {
-            miacode::task::CancellationScope::checkpoint();
-            state.currentMeasureStartSecond += measureDuration;
-            appendDistinctSecond(&state.result.measureLineSeconds, state.currentMeasureStartSecond);
-        }
+        return miacode::simai::advanceMeasureGrid(
+            state.currentMeasureStartSecond, targetSecond, measureDuration,
+            kTimelineEpsilon, state.extraMeasureLines, [&](double second) {
+                miacode::task::CancellationScope::checkpoint();
+                appendDistinctSecond(&state.result.measureLineSeconds, second);
+            });
     };
 
     const QStringList lines = text.split('\n');
@@ -888,16 +898,19 @@ SimaiParseResult parseInternal(
                 flushToken(lineNumber);
                 int numerator = 0;
                 int denominator = 0;
+                bool exceedsLimit = false;
                 if (miacode::simai::parseInlineTimeSignatureComment(
                         line,
                         i,
                         &numerator,
                         &denominator,
-                        nullptr)) {
+                        nullptr, &exceedsLimit)) {
                     state.meterNumerator = numerator;
                     state.meterDenominator = denominator;
                     state.currentMeasureStartSecond = state.second;
                     appendDistinctSecond(&state.result.measureLineSeconds, state.currentMeasureStartSecond);
+                } else if (exceedsLimit) {
+                    appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kInvalidMeasureGrid());
                 }
                 break;
             }
@@ -917,7 +930,7 @@ SimaiParseResult parseInternal(
                 warnDirectiveAfterNote(lineNumber, line, i, close);
                 bool bpmOk = false;
                 const double bpm = line.mid(i + 1, close - i - 1).trimmed().toDouble(&bpmOk);
-                if (!bpmOk || bpm <= 0.0) {
+                if (!bpmOk || !miacode::simai::usableBpm(bpm)) {
                     appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kInvalidBpmValue());
                 } else {
                     warnMissingExplicitSubdivision(&state);
@@ -998,9 +1011,7 @@ SimaiParseResult parseInternal(
                     const double hs = line.mid(i + 4, close - i - 4).trimmed().toDouble(&hsOk);
                     // Q7: zero is always invalid. Negative is invalid UNLESS the
                     // negative-HS compat switch is on (reverse-flow gimmick).
-                    const bool hsValueValid = hsOk
-                        && hs != 0.0
-                        && (g_allowNegativeHs || hs > 0.0);
+                    const bool hsValueValid = hsOk && SimaiParser::acceptsHs(hs);
                     if (!hsValueValid) {
                         appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kInvalidHsValue());
                     } else {
@@ -1088,7 +1099,10 @@ SimaiParseResult parseInternal(
                 state.result.beatMarkers.append(marker);
                 state.result.durationSeconds = qMax(state.result.durationSeconds, state.second);
                 state.second += noteStepSeconds(state.bpm, state.beats);
-                advanceMeasureLinesTo(state.second);
+                if (!advanceMeasureLinesTo(state.second) && !reportedGridLimit) {
+                    appendTokenError(&state, lineNumber, i + 1, ValidationMessage::kInvalidMeasureGrid());
+                    reportedGridLimit = true;
+                }
                 continue;
             }
 
@@ -1511,12 +1525,18 @@ SimaiParseResult SimaiParser::validateSyntax(
 
 void SimaiParser::setAllowNegativeHsEnabled(bool enabled)
 {
-    g_allowNegativeHs = enabled;
+    g_allowNegativeHs.store(enabled, std::memory_order_relaxed);
 }
 
 bool SimaiParser::allowNegativeHsEnabled()
 {
-    return g_allowNegativeHs;
+    return g_allowNegativeHs.load(std::memory_order_relaxed);
+}
+
+bool SimaiParser::acceptsHs(double multiplier)
+{
+    return std::isfinite(multiplier) && multiplier != 0.0
+        && (multiplier > 0.0 || allowNegativeHsEnabled());
 }
 
 void SimaiParser::localizeValidationReport(SimaiValidationReport& report, SimaiValidationLocale locale)
