@@ -83,22 +83,6 @@ OutputSnapshot captureQtOutputSnapshot(const char* source) {
 
 #ifdef Q_OS_WIN
 
-bool shouldCutForNativeChange(OutputDeviceMonitor::Change change, const QString& deviceId,
-                              const QString& preferredDeviceId, const QString& activeDeviceId) {
-    if (change != OutputDeviceMonitor::Change::DefaultOutputChanged) {
-        // Any topology change can renumber BASS devices, including the active endpoint.
-        return true;
-    }
-    if (!preferredDeviceId.isEmpty() && activeDeviceId == preferredDeviceId) {
-        return false;
-    }
-    if (preferredDeviceId.isEmpty() && !deviceId.isEmpty() && !activeDeviceId.isEmpty()
-        && deviceId == activeDeviceId) {
-        return false;
-    }
-    return true;
-}
-
 class NativeEndpointNotificationClient final : public IMMNotificationClient {
 public:
     explicit NativeEndpointNotificationClient(OutputDeviceMonitor* owner) : owner_(owner) {}
@@ -336,7 +320,8 @@ void OutputDeviceMonitor::handleNativeOutputChanged(Change change, const QString
     Q_UNUSED(deviceBecameUnavailable);
 
     const RoutingPolicy policy = currentRoutingPolicy();
-    if (!shouldCutForNativeChange(change, deviceId, policy.preferredDeviceId, policy.activeDeviceId)) {
+    if (!miacode::audio::device_change::shouldInvalidateOutputRoute(
+            change, deviceId, policy.preferredDeviceId, policy.activeDeviceId)) {
         QMetaObject::invokeMethod(this, [this] { emit outputDevicesChanged(); }, Qt::QueuedConnection);
         return;
     }
@@ -403,7 +388,7 @@ void OutputDeviceMonitor::handleAudioOutputsChanged() {
 
     const RoutingPolicy policy = currentRoutingPolicy();
     if (!miacode::audio::device_change::shouldInvalidateOutputRoute(
-            previous, snapshot_, policy.preferredDeviceId, policy.activeDeviceId)) {
+            change, snapshot_.defaultOutputId, policy.preferredDeviceId, policy.activeDeviceId)) {
         if (miacode::debug_options::audioDebugOutputEnabled()) {
             logAudioDevice(
                 QStringLiteral("action=outputs_changed_ignored_unrelated change=%1 "

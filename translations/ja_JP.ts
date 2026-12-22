@@ -2041,6 +2041,18 @@ Restore the backup from %1?</source>
         <source>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</source>
         <translation>オーディオ出力デバイスを開けなかったため、プレビューは無音で再生されます。サウンド設定で既定の出力デバイスを確認するか、デバイスを占有しているアプリを閉じてから、もう一度再生してください。</translation>
     </message>
+    <message id="preview.audio_starting.message">
+        <source>Starting audio output…</source>
+        <translation>音声出力を開始しています…</translation>
+    </message>
+    <message id="preview.audio_failed.message">
+        <source>Audio playback failed. Preview paused. Press Play to retry.</source>
+        <translation>音声再生が中断されたため、プレビューを一時停止しました。再生を押して再試行してください。</translation>
+    </message>
+    <message id="preview.music_unavailable.message">
+        <source>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</source>
+        <translation>BGM を読み込めませんでした。効果音は再生できます。譜面フォルダー内の音楽ファイルを確認してください。</translation>
+    </message>
     <message id="preview.audio_unavailable.error_code">
         <source>Audio error code: %1</source>
         <translation>オーディオエラーコード：%1</translation>

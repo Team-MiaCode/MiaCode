@@ -29,6 +29,7 @@ enum class CommandKind {
     ApplyLevels,
     ConfigureTimeline,
     ClearTimeline,
+    Start,
     Prepare,
     Commit,
     Cancel,
@@ -194,7 +195,7 @@ struct AudioSnapshot {
     double preparedSecond = 0.0;
     double authoritativeSecond = 0.0;
     double musicChartPosition = 0.0;
-    qint64 backgroundSampledAtNs = 0;
+    PlaybackClockSample playbackClock;
     RetainedPlaybackMode retainedMode = RetainedPlaybackMode::None;
     RetainedBgmState retainedMusicState = RetainedBgmState::NoneLoaded;
 
@@ -236,6 +237,7 @@ constexpr CommandPolicy commandPolicy(CommandKind kind) noexcept {
     case CommandKind::ApplyLevels:         return {true,  true,  false, false, true,  false, false};
     case CommandKind::ConfigureTimeline:   return {true,  true,  false, false, false, false, false};
     case CommandKind::ClearTimeline:       return {true,  true,  false, false, false, false, false};
+    case CommandKind::Start:
     case CommandKind::Prepare:             return {true,  true,  true,  true,  true,  false, false};
     case CommandKind::Commit:              return {true,  true,  true,  true,  true,  false, false};
     case CommandKind::Cancel:              return {true,  true,  true,  true,  true,  false, false};

@@ -277,6 +277,14 @@ bool BassMixer::ensureRunning() {
     return false;
 }
 
+std::optional<quint64> BassMixer::playbackPosition() const {
+    const QWORD position = BASS_ChannelGetPosition(stream_, BASS_POS_BYTE);
+    if (position == static_cast<QWORD>(-1)) {
+        return std::nullopt;
+    }
+    return position;
+}
+
 quint64 BassMixer::decodePosition() const {
     if (stream_ == 0) {
         return 0;

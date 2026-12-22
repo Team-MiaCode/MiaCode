@@ -242,16 +242,16 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
                         state_.audioServicePreparationAssetGeneration_, completion)) {
                     return;
                 }
-                state_.audioServicePrepared_ = completion.success || completion.audioEngineUnavailable;
+                state_.audioServicePrepared_ = completion.success;
                 state_.audioServicePreparationAssetGeneration_ = 0;
                 state_.audioServicePreparationSequence_ = 0;
             });
     connect(audioService_,
-            &AudioService::previewPrepared,
+            &AudioService::previewPlaybackInterrupted,
             this,
-            [this](const AudioService::Completion& completion) {
+            [this](quint64 transaction, quint64 generation, double second, int error) {
                 if (playback_ != nullptr) {
-                    playback_->handlePreviewAudioPrepared(completion);
+                    playback_->handlePreviewAudioInterrupted(transaction, generation, second, error);
                 }
             });
     connect(audioService_,
@@ -331,7 +331,6 @@ Session::Session(miacode::ApplicationServices& services, QObject* parent)
     });
 #endif
     connect(scene_, &PreviewRuntime::framePresented, this, [this]() {
-        playback_->handlePreviewStartupCanvasPresented();
         if (!playing_) {
             return;
         }

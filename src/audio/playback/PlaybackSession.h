@@ -92,6 +92,9 @@ public:
 
     RetainedPlaybackMode retainedMode() const;
     RetainedBgmState retainedMusicState() const;
+    bool hasRealtimePlayback() const;
+    PlaybackClockSample playbackClock() const;
+    void maintainPlayback();
     AudioHealthSample sampleHealth();
 
 private:
@@ -104,7 +107,8 @@ private:
     std::shared_ptr<const AudioAsset> loadAsset(const QString& path, bool normalize);
     void loadAssets();
     void pruneUnusedCachedAssets();
-    bool ensureOutput();
+    bool ensureOutput(bool refreshVoices = false);
+    void attachVoices();
     void openVoicesLocked(std::array<int, kSoundCount>& voiceErrors);
     void ensureMusicLocked();
     void clearVoices();
@@ -166,6 +170,8 @@ private:
     quint64 transactionId_ = 0;
     quint64 continuityEpoch_ = 0;
     qint64 commitMonotonicNs_ = 0;
+    quint64 lastMixerPosition_ = 0;
+    qint64 lastMixerProgressNs_ = 0;
     int lastErrorCode_ = 0;
 };
 

@@ -5,6 +5,7 @@
 #include "audio/playback/ClockMapping.h"
 
 #include <atomic>
+#include <limits>
 #include <vector>
 
 #include "bass.h"
@@ -27,7 +28,10 @@ public:
 
     // Caller must hold BassMixer::Lock across the transport transition.
     bool installSyncsLocked(BassMixer& mixer, const ClockMapping& clock,
-                            const std::vector<ScheduledVoiceAction>& actions);
+                            const std::vector<ScheduledVoiceAction>& actions,
+                            quint64 throughPosition = std::numeric_limits<quint64>::max());
+    bool extendLocked(quint64 currentPosition, quint64 throughPosition);
+    bool needsExtension(quint64 throughPosition) const;
     void cancelLocked();
     void cancel() noexcept;
 
@@ -54,6 +58,8 @@ private:
     BassMixer* mixer_ = nullptr;
     std::vector<PositionedAction> actions_;
     std::vector<SyncEntry> entries_;
+    std::size_t firstActive_ = 0;
+    std::size_t nextToArm_ = 0;
     std::atomic_int callbackError_{0};
     std::atomic<quint64> triggeredCount_{0};
 };

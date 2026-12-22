@@ -143,16 +143,8 @@ public:
         double previewPlaybackRate_ = 1.0;
         double qtPreviewStartSecond_ = 0.0;
         QElapsedTimer qtPreviewElapsed_;
-        // Startup handshake fields consulted directly by
-        // authoritativeAudioClockSecond() to decide the frozen "now" second
-        // while audio/video prepare asynchronously. The rest of the startup
-        // handshake cluster (previewStartupAudioPrepared_,
-        // previewStartupCanvasPresented_, ...) stays in State: those orchestrate
-        // the handshake's progress rather than answering "where is the
-        // playhead now".
         bool previewStartupSyncPending_ = false;
         bool previewLateVideoStartPending_ = false;
-        double previewStartupPreparedSecond_ = 0.0;
     };
 
 #define MIACODE_RUNTIME_CONTEXT_TYPES 1

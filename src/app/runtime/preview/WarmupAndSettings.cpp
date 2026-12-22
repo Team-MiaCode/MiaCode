@@ -9,7 +9,6 @@
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
-#include "core/scene/PreviewSfxAssets.h"
 #include "app/services/ProjectPreferences.h"
 #include "core/video/AssetPaths.h"
 #include "preview/runtime/PreviewRuntime.h"
@@ -53,33 +52,6 @@ struct PreviewMediaWarmupResult {
     qint64 workerElapsedMs = -1;
 };
 
-struct PreviewSfxWarmupResult {
-    quint64 generation = 0;
-    QString chartPath;
-    QString trackPath;
-    QString sfxDir;
-    qint64 workerElapsedMs = -1;
-};
-
-QStringList previewSfxWarmupKinds()
-{
-    static const QStringList kinds{
-        QStringLiteral("answer"),
-        QStringLiteral("judge"),
-        QStringLiteral("judge_break"),
-        QStringLiteral("slide"),
-        QStringLiteral("break"),
-        QStringLiteral("break_slide_start"),
-        QStringLiteral("break_slide"),
-        QStringLiteral("judge_break_slide"),
-        QStringLiteral("ex"),
-        QStringLiteral("touch"),
-        QStringLiteral("touchhold"),
-        QStringLiteral("firework"),
-    };
-    return kinds;
-}
-
 void warmupFileIntoOsCache(const QString& path, qint64 maxBytes = -1)
 {
     if (path.isEmpty()) {
@@ -120,16 +92,11 @@ void miacode::runtime::StageMediaHost::schedulePreviewSubsystemWarmup()
         return;
     }
     const quint64 generation = ++state_.previewWarmupGeneration_;
-    AudioSettings audioSettingsSnapshot = state_.previewAudioSettings_;
-    audioSettingsSnapshot.normalize();
     const QString chartPathSnapshot = state_.currentFilePath_;
-    const QString trackPathSnapshot = state_.lastTrackPath_;
     // Phase 4c — capture &video= override snapshot so the worker
     // pre-resolves the right path (explicit override beats sibling).
     const QString chartVideoOverrideSnapshot = session_.applicationServices_.workspace().document().videoPath;
-    const double playbackRateSnapshot = state_.previewPlaybackRate_;
     schedulePreviewMediaWarmup(generation, chartPathSnapshot, chartVideoOverrideSnapshot);
-    schedulePreviewSfxWarmup(generation, chartPathSnapshot, trackPathSnapshot, audioSettingsSnapshot, playbackRateSnapshot);
 }
 
 void miacode::runtime::StageMediaHost::schedulePreviewMediaWarmup(
@@ -188,59 +155,6 @@ void miacode::runtime::StageMediaHost::schedulePreviewMediaWarmup(
     });
 }
 
-void miacode::runtime::StageMediaHost::schedulePreviewSfxWarmup(
-    quint64 generation,
-    const QString& chartPathSnapshot,
-    const QString& trackPathSnapshot,
-    const AudioSettings& audioSettingsSnapshot,
-    double playbackRateSnapshot)
-{
-    Q_UNUSED(audioSettingsSnapshot);
-    Q_UNUSED(playbackRateSnapshot);
-    if (state_.previewWarmupPool_ == nullptr) {
-        return;
-    }
-    QPointer<Session> guard(&session_);
-    state_.previewWarmupPool_->start([guard, generation, chartPathSnapshot, trackPathSnapshot]() {
-        QElapsedTimer timer;
-        timer.start();
-        PreviewSfxWarmupResult result;
-        result.generation = generation;
-        result.chartPath = chartPathSnapshot;
-        result.trackPath = trackPathSnapshot;
-        result.sfxDir = miacode::preview_sfx::resolveSfxDirectory();
-        for (const QString& kind : previewSfxWarmupKinds()) {
-            const QString path = miacode::preview_sfx::assetFilePathForKind(result.sfxDir, kind);
-            if (!path.isEmpty() && QFileInfo::exists(path)) {
-                warmupFileIntoOsCache(path);
-            }
-        }
-        if (!result.trackPath.isEmpty()) {
-            warmupFileIntoOsCache(result.trackPath, 256 * 1024);
-        }
-        result.workerElapsedMs = timer.elapsed();
-        if (guard.isNull()) {
-            return;
-        }
-        QMetaObject::invokeMethod(
-            guard.data(),
-            [guard, result = std::move(result)]() mutable {
-                if (guard.isNull()) {
-                    return;
-                }
-                guard->applyPreviewSfxWarmupResult(
-                    result.generation,
-                    result.chartPath,
-                    result.trackPath,
-                    result.sfxDir,
-                    result.workerElapsedMs
-                );
-            },
-            Qt::QueuedConnection
-        );
-    });
-}
-
 void miacode::runtime::StageMediaHost::applyPreviewMediaWarmupResult(
     quint64 generation,
     const QString& chartPath,
@@ -252,48 +166,6 @@ void miacode::runtime::StageMediaHost::applyPreviewMediaWarmupResult(
     }
     appendStartupTimingStage("mainwindow/preview_media_data_warmup", workerElapsedMs, workerElapsedMs);
     applyPreviewMediaWarmupToStageMediaRoute(chartPath);
-}
-
-void miacode::runtime::StageMediaHost::applyPreviewSfxWarmupResult(
-    quint64 generation,
-    const QString& chartPath,
-    const QString& trackPath,
-    const QString& sfxDir,
-    qint64 workerElapsedMs)
-{
-    if (generation != state_.previewWarmupGeneration_) {
-        return;
-    }
-    state_.previewSfxWarmupAppliedGeneration_ = generation;
-    state_.previewSfxWarmupChartPath_ = chartPath;
-    state_.previewSfxWarmupTrackPath_ = trackPath;
-    state_.previewSfxWarmupSfxDir_ = sfxDir;
-    appendStartupTimingStage("mainwindow/preview_sfx_data_warmup", workerElapsedMs, workerElapsedMs);
-    if (state_.audioService_ == nullptr
-        || state_.audioServicePrepared_
-        || state_.audioServicePreparationSequence_ != 0
-        || state_.audioService_->isDeviceCutoffActive()
-        || chartPath != state_.currentFilePath_) {
-        return;
-    }
-    QElapsedTimer preloadTimer;
-    preloadTimer.start();
-    const AudioService::AssetSubmission reload =
-        state_.audioService_->loadChart(
-            chartPath, state_.previewAudioSettings_);
-    state_.audioServicePrepared_ = false;
-    state_.audioServicePreparationAssetGeneration_ = reload.post.accepted
-        ? reload.identity.assetGeneration
-        : 0;
-    state_.audioServicePreparationSequence_ = reload.post.accepted
-        ? reload.identity.sequence
-        : 0;
-    state_.audioService_->setPlaybackRate(state_.previewPlaybackRate_);
-    const qint64 preloadElapsedMs = preloadTimer.elapsed();
-    appendStartupTimingStage(
-        "mainwindow/preview_sfx_runtime_preload_queued",
-        preloadElapsedMs,
-        preloadElapsedMs);
 }
 
 QString miacode::runtime::StageMediaHost::resolveDefaultTrackPath() const
@@ -922,22 +794,6 @@ void Session::schedulePreviewSubsystemWarmup()
     stageMedia_->schedulePreviewSubsystemWarmup();
 }
 
-void Session::schedulePreviewSfxWarmup(
-    quint64 generation,
-    const QString& chartPathSnapshot,
-    const QString& trackPathSnapshot,
-    const AudioSettings& audioSettingsSnapshot,
-    double playbackRateSnapshot)
-{
-    stageMedia_->schedulePreviewSfxWarmup(
-        generation,
-        chartPathSnapshot,
-        trackPathSnapshot,
-        audioSettingsSnapshot,
-        playbackRateSnapshot
-    );
-}
-
 void Session::applyPreviewMediaWarmupResult(
     quint64 generation,
     const QString& chartPath,
@@ -948,16 +804,6 @@ void Session::applyPreviewMediaWarmupResult(
         chartPath,
         workerElapsedMs
     );
-}
-
-void Session::applyPreviewSfxWarmupResult(
-    quint64 generation,
-    const QString& chartPath,
-    const QString& trackPath,
-    const QString& sfxDir,
-    qint64 workerElapsedMs)
-{
-    stageMedia_->applyPreviewSfxWarmupResult(generation, chartPath, trackPath, sfxDir, workerElapsedMs);
 }
 
 QString Session::resolveDefaultTrackPath() const
@@ -1043,18 +889,6 @@ QString Session::resolvePreviewSkinDir() const
     return stageMedia_->resolvePreviewSkinDir();
 }
 
-void Session::applyPreviewSfxLevels(bool reloadAssets)
-{
-    if (audioService_ == nullptr) {
-        return;
-    }
-    if (reloadAssets) {
-        audioService_->reloadAssets(previewAudioSettings_);
-        return;
-    }
-    audioService_->applyLevels(previewAudioSettings_);
-}
-
 void Session::onPreviewAppearanceSkinChanged()
 {
     applyPreviewSkinDirectoryToSurfaces();
@@ -1071,7 +905,7 @@ void Session::onPreviewAppearanceJudgeEffectStyleChanged()
 
 void Session::onPreviewAppearanceIntroSoundChanged()
 {
-    applyPreviewSfxLevels(/*reloadAssets=*/true);
+    reloadPreviewAudioAssets(state_);
     savePortableState();
 }
 

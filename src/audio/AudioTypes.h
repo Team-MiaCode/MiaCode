@@ -33,6 +33,21 @@ struct PausePreviewResult {
     RetainedBgmState retainedMusicState = RetainedBgmState::NoneLoaded;
 };
 
+// One presentation timestamp from the output mixer, including silent lead-in and tails.
+struct PlaybackClockSample {
+    quint64 generation = 0;
+    quint64 transactionId = 0;
+    qint64 sampledAtNs = 0;
+    double startSecond = 0.0;
+    double second = 0.0;
+    double rate = 1.0;
+
+    double positionAt(qint64 nowNs) const {
+        const double elapsed = static_cast<double>(qMax<qint64>(0, nowNs - sampledAtNs)) / 1'000'000'000.0;
+        return qMax(startSecond, second + elapsed * rate);
+    }
+};
+
 // Sampled by AudioThread on the session-owning thread; unavailable fields keep their sentinels.
 struct AudioHealthSample {
     health::ChannelActivity mixerActivity = health::ChannelActivity::Unknown;

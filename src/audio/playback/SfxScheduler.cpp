@@ -14,7 +14,8 @@ SfxScheduler::~SfxScheduler() {
 }
 
 bool SfxScheduler::installSyncsLocked(BassMixer& mixer, const ClockMapping& clock,
-                                      const std::vector<ScheduledVoiceAction>& actions) {
+                                      const std::vector<ScheduledVoiceAction>& actions,
+                                      quint64 throughPosition) {
     cancelLocked();
     callbackError_.store(0, std::memory_order_release);
     mixer_ = &mixer;
@@ -41,9 +42,23 @@ bool SfxScheduler::installSyncsLocked(BassMixer& mixer, const ClockMapping& cloc
         begin = end;
     }
 
-    for (auto& entry : entries_) {
+    return extendLocked(clock.mixerAnchor, throughPosition);
+}
+
+bool SfxScheduler::needsExtension(quint64 throughPosition) const {
+    return nextToArm_ < entries_.size() && actions_[entries_[nextToArm_].begin].position <= throughPosition;
+}
+
+bool SfxScheduler::extendLocked(quint64 currentPosition, quint64 throughPosition) {
+    // The entries stay at stable addresses. Only the lookahead window owns
+    // native callbacks, so pausing a long chart has bounded mixer-lock cost.
+    while (firstActive_ < nextToArm_ && entries_[firstActive_].syncHandle == 0) {
+        ++firstActive_;
+    }
+    while (needsExtension(throughPosition)) {
+        auto& entry = entries_[nextToArm_++];
         const QWORD position = actions_[entry.begin].position;
-        if (position == clock.mixerAnchor) {
+        if (position <= currentPosition) {
             if (!executeActions(entry)) {
                 cancelLocked();
                 return false;
@@ -52,7 +67,7 @@ bool SfxScheduler::installSyncsLocked(BassMixer& mixer, const ClockMapping& cloc
         }
 
         entry.syncHandle = BASS_ChannelSetSync(
-            mixer.handle(), BASS_SYNC_POS | BASS_SYNC_MIXTIME | BASS_SYNC_ONETIME, position,
+            mixer_->handle(), BASS_SYNC_POS | BASS_SYNC_MIXTIME | BASS_SYNC_ONETIME, position,
             &SfxScheduler::handlePositionSync, &entry);
         if (entry.syncHandle == 0) {
             callbackError_.store(static_cast<int>(BASS_ErrorGetCode()), std::memory_order_release);
@@ -65,7 +80,8 @@ bool SfxScheduler::installSyncsLocked(BassMixer& mixer, const ClockMapping& cloc
 
 void SfxScheduler::cancelLocked() {
     if (mixer_ != nullptr) {
-        for (const auto& entry : entries_) {
+        for (std::size_t index = firstActive_; index < nextToArm_; ++index) {
+            const auto& entry = entries_[index];
             if (entry.syncHandle != 0) {
                 BASS_ChannelRemoveSync(mixer_->handle(), entry.syncHandle);
             }
@@ -73,6 +89,8 @@ void SfxScheduler::cancelLocked() {
     }
     entries_.clear();
     actions_.clear();
+    firstActive_ = 0;
+    nextToArm_ = 0;
     mixer_ = nullptr;
 }
 
@@ -123,6 +141,7 @@ bool SfxScheduler::executeAction(const ScheduledVoiceAction& action) {
 
 void CALLBACK SfxScheduler::handlePositionSync(HSYNC, DWORD, DWORD, void* userData) {
     auto* entry = static_cast<SyncEntry*>(userData);
+    entry->syncHandle = 0;
     entry->owner->executeActions(*entry);
 }
 

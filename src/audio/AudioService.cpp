@@ -13,11 +13,6 @@ using namespace miacode::audio;
 
 namespace {
 
-constexpr double kNsPerSecond = 1'000'000'000.0;
-constexpr double kMaxAudibleSmoothingStepSeconds = 0.1;
-constexpr double kAudibleOffsetConvergenceRate = 3.0;
-constexpr double kMaxAudibleCorrectionRate = 0.015;
-
 qint64 monotonicNowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -139,6 +134,12 @@ void AudioService::setPlaybackTransactionId(quint64 transactionId) {
 
 // --- Transport & audition ---
 
+AudioService::PlaybackSubmission AudioService::startPlayback(double startSecond, bool resumeFromPause,
+                                                             double playbackRate) {
+    return submitPlaybackCommand(
+        CommandKind::Start, PrepareRequest{startSecond, resumeFromPause, playbackRate}, startSecond);
+}
+
 AudioService::PlaybackSubmission AudioService::preparePlayback(double startSecond, bool resumeFromPause,
                                                                double playbackRate) {
     const AudioSnapshot snapshot = lastSnapshot();
@@ -253,6 +254,7 @@ OutputDeviceCutoff AudioService::requestDeviceChangeCutoff() {
     const auto now = std::chrono::steady_clock::now();
     quint64 transactionId = 0;
     bool playbackWasArmed = false;
+    bool startedBeforeGuiAck = false;
 
     {
         std::lock_guard lock(deviceChangeCutoffClockMutex_);
@@ -261,9 +263,20 @@ OutputDeviceCutoff AudioService::requestDeviceChangeCutoff() {
             deviceChangeCutoffClock_.armed = false;
             const double elapsedSeconds =
                 std::chrono::duration<double>(now - deviceChangeCutoffClock_.anchoredAt).count();
-            cutoff.cutoffSecond =
-                deviceChangeCutoffClock_.startSecond + elapsedSeconds * deviceChangeCutoffClock_.playbackRate;
+            const double rate = deviceChangeCutoffClock_.playbackRate;
+            cutoff.cutoffSecond = audibleChartPosition(rate).value_or(
+                deviceChangeCutoffClock_.startSecond + elapsedSeconds * rate);
             transactionId = deviceChangeCutoffClock_.transactionId;
+        }
+    }
+
+    if (!playbackWasArmed) {
+        // A blocked GUI may still be waiting for a successful start. Silence
+        // the live mixer now, while the GUI cancels its pending transaction.
+        std::lock_guard workerLock(workerLifecycleMutex_);
+        if (worker_) {
+            const auto clock = worker_->snapshot().playbackClock;
+            startedBeforeGuiAck = clock.sampledAtNs != 0 && clock.generation == playbackGeneration();
         }
     }
 
@@ -278,7 +291,7 @@ OutputDeviceCutoff AudioService::requestDeviceChangeCutoff() {
     const quint64 generation = advancePlaybackGeneration();
     cutoff_->setPlaybackBoundary(generation);
 
-    if (playbackWasArmed) {
+    if (playbackWasArmed || startedBeforeGuiAck) {
         const OutputCutoffResult emergencyPause = cutoff_->pause();
         cutoff.emergencyPauseStartedNs = emergencyPause.startedMonotonicNs;
         cutoff.emergencyPauseFinishedNs = emergencyPause.finishedMonotonicNs;
@@ -354,56 +367,28 @@ bool AudioService::hasMusic() const { return lastSnapshot().musicAvailable; }
 bool AudioService::isMusicRunning() const { return lastSnapshot().musicRunning; }
 double AudioService::musicChartPosition() const { return lastSnapshot().musicChartPosition; }
 
-double AudioService::audibleChartPosition(double fallbackSecond, double playbackRate) const {
-    const AudioSnapshot snapshot = lastSnapshot();
-    const quint64 expectedGeneration = playbackGeneration_.load(std::memory_order_acquire);
-    const quint64 expectedAssetGeneration = assetGeneration_.load(std::memory_order_acquire);
-    const quint64 expectedTransactionId = transactionId_.load(std::memory_order_acquire);
-
-    const bool hasAudibleSample = snapshot.musicRunning && std::isfinite(snapshot.musicChartPosition)
-        && snapshot.backgroundSampledAtNs > 0 && snapshot.identity.generation == expectedGeneration
-        && snapshot.identity.assetGeneration == expectedAssetGeneration
-        && snapshot.identity.transactionId == expectedTransactionId;
-
-    const qint64 nowNs = monotonicNowNs();
-    const double clampedRate = qMax(0.0, playbackRate);
-    const double elapsedSeconds =
-        static_cast<double>(qMax<qint64>(0, nowNs - snapshot.backgroundSampledAtNs)) / kNsPerSecond;
-    const double rawAudibleSecond = snapshot.musicChartPosition + elapsedSeconds * clampedRate;
-
-    if (!std::isfinite(fallbackSecond)) {
-        return hasAudibleSample ? rawAudibleSecond : fallbackSecond;
+std::optional<double> AudioService::audibleChartPosition(double playbackRate) const {
+    std::lock_guard lock(workerLifecycleMutex_);
+    if (!worker_) {
+        return std::nullopt;
     }
-
-    const double rawOffsetSeconds = hasAudibleSample ? (rawAudibleSecond - fallbackSecond) : 0.0;
-
-    std::lock_guard guard(audibleOffsetMutex_);
-    const bool identityChanged = !audibleOffsetState_.initialized
-        || audibleOffsetState_.generation != expectedGeneration
-        || audibleOffsetState_.assetGeneration != expectedAssetGeneration
-        || audibleOffsetState_.transactionId != expectedTransactionId;
-
-    if (identityChanged) {
-        audibleOffsetState_.initialized = true;
-        audibleOffsetState_.generation = expectedGeneration;
-        audibleOffsetState_.assetGeneration = expectedAssetGeneration;
-        audibleOffsetState_.transactionId = expectedTransactionId;
-        // Start each playback identity at the requested coordinate, then converge smoothly.
-        audibleOffsetState_.offsetSeconds = 0.0;
-    } else {
-        // Rate-limit offset convergence by elapsed time so every display refresh rate tracks the same curve.
-        const double stepSeconds = qBound(
-            0.0, static_cast<double>(nowNs - audibleOffsetState_.updatedAtNs) / kNsPerSecond,
-            kMaxAudibleSmoothingStepSeconds);
-        const double response = -std::expm1(-kAudibleOffsetConvergenceRate * stepSeconds);
-        const double maxCorrection = kMaxAudibleCorrectionRate * clampedRate * stepSeconds;
-        const double offsetError = rawOffsetSeconds - audibleOffsetState_.offsetSeconds;
-
-        audibleOffsetState_.offsetSeconds += std::clamp(offsetError * response, -maxCorrection, maxCorrection);
+    const auto snapshot = worker_->snapshot();
+    const auto& clock = snapshot.playbackClock;
+    const auto generation = playbackGeneration();
+    const auto transaction = transactionId_.load(std::memory_order_acquire);
+    if (snapshot.identity.assetGeneration != assetGeneration()) {
+        return std::nullopt;
     }
-
-    audibleOffsetState_.updatedAtNs = nowNs;
-    return qMax(0.0, fallbackSecond + audibleOffsetState_.offsetSeconds);
+    // Hold the captured position until the queued interruption reaches the GUI.
+    if (!snapshot.outputAvailable && snapshot.lastError == CommandError::EngineFailure
+        && snapshot.identity.generation == generation && snapshot.identity.transactionId == transaction) {
+        return snapshot.authoritativeSecond;
+    }
+    if (!snapshot.outputAvailable || clock.sampledAtNs == 0 || clock.generation != generation
+        || clock.transactionId != transaction || clock.rate != playbackRate) {
+        return std::nullopt;
+    }
+    return clock.positionAt(monotonicNowNs());
 }
 
 // --- Non-GUI barriers ---
@@ -513,16 +498,15 @@ quint64 AudioService::advancePlaybackGeneration() {
 }
 
 void AudioService::handleCompletion(const Completion& completion) {
-    if (worker_ != nullptr) {
-        handleSnapshot(worker_->snapshot());
-    }
-
+    // The worker queues each snapshot before its completion. Reading ahead
+    // here can deliver a later interruption before the corresponding start.
     emit commandCompleted(completion);
 
     switch (completion.kind) {
     case CommandKind::Prepare:
         emit previewPrepared(completion);
         break;
+    case CommandKind::Start:
     case CommandKind::Commit:
         emit previewPlaybackStarted(completion);
         break;
@@ -546,17 +530,26 @@ void AudioService::handleCompletion(const Completion& completion) {
 
 void AudioService::handleSnapshot(const AudioSnapshot& snapshot) {
     bool availabilityChanged = false;
+    bool loadFailed = false;
     {
         std::lock_guard lock(snapshotMutex_);
         if (!isNewerSnapshotSequence(snapshot.sequence, lastSnapshot_.sequence)) {
             return;
         }
         availabilityChanged = lastSnapshot_.outputAvailable != snapshot.outputAvailable;
+        loadFailed = lastSnapshot_.lifecycle == WorkerLifecycle::Loading
+            && snapshot.lifecycle == WorkerLifecycle::Degraded;
         lastSnapshot_ = snapshot;
     }
 
     if (availabilityChanged) {
         emit outputAvailableChanged(snapshot.outputAvailable);
+    }
+    if ((availabilityChanged || loadFailed) && !snapshot.outputAvailable
+        && snapshot.lastError == CommandError::EngineFailure
+        && snapshot.identity.assetGeneration == assetGeneration()) {
+        emit previewPlaybackInterrupted(snapshot.identity.transactionId, snapshot.identity.generation,
+                                        snapshot.authoritativeSecond, snapshot.nativeErrorCode);
     }
 }
 
@@ -571,9 +564,12 @@ void AudioService::shutdownWorker() {
         callbackState_->deliveryEnabled.store(false, std::memory_order_release);
     }
 
-    std::lock_guard workerLock(workerLifecycleMutex_);
-    if (worker_ != nullptr) {
-        worker_->shutdownAndJoin();
-        worker_.reset();
+    std::unique_ptr<AudioThread> worker;
+    {
+        std::lock_guard workerLock(workerLifecycleMutex_);
+        worker = std::move(worker_);
+    }
+    if (worker) {
+        worker->shutdownAndJoin();
     }
 }

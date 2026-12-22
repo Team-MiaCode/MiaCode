@@ -85,18 +85,7 @@ void miacode::runtime::MediaJobsHost::reloadPreviewMediaAfterFileOperation(bool 
             state_.waveformCacheService_->clear();
         }
         if (session_.audioService_ != nullptr) {
-            const AudioService::AssetSubmission reload =
-                session_.audioService_->loadChart(
-                    session_.currentFilePath_,
-                    session_.previewAudioSettings_);
-            session_.audioServicePrepared_ = false;
-            session_.audioServicePreparationAssetGeneration_ = reload.post.accepted
-                ? reload.identity.assetGeneration
-                : 0;
-            session_.audioServicePreparationSequence_ = reload.post.accepted
-                ? reload.identity.sequence
-                : 0;
-            session_.audioService_->setPlaybackRate(session_.previewPlaybackRate_);
+            reloadPreviewAudioAssets(state_);
             session_.audioService_->resetPlayback(qMax(0.0, session_.pauseSecond_));
         }
         session_.refreshWaveformCache();

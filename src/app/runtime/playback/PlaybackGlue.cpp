@@ -55,13 +55,15 @@ bool miacode::runtime::PlaybackCoordinator::preparePreviewStartState()
         return false;
     }
 
-    if (state_.timeline_.latestTimelinePreviewSnapshotReady_
-        && state_.timeline_.latestTimelinePreviewRevision_ == state_.timeline_.timelineRevision_) {
-        return true;
+    const auto ready = [this] {
+        return state_.timeline_.latestTimelinePreviewSnapshotReady_
+            && state_.timeline_.latestTimelinePreviewRevision_ == state_.timeline_.timelineRevision_;
+    };
+    if (!ready()) {
+        // A cached parse can complete synchronously inside this request.
+        requestTimelineSlowRefresh();
     }
-
-    requestTimelineSlowRefresh();
-    return false;
+    return ready();
 }
 
 void miacode::runtime::PlaybackCoordinator::onStopPreview()
@@ -111,6 +113,10 @@ void miacode::runtime::PlaybackCoordinator::onStopPreview()
 void miacode::runtime::PlaybackCoordinator::onTogglePreviewPause()
 {
     MC_OP("miacode::runtime::PlaybackCoordinator::onTogglePreviewPause");
+    if (state_.previewStartupSyncPending_ || state_.pendingPreviewPlaybackStart_) {
+        pausePlayback();
+        return;
+    }
     if (state_.exportIntroPvSegmentActive_) {
         // The PV-preview segment rides the transport; pausing it parks the
         // intro on the current frame.

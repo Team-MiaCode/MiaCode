@@ -77,6 +77,7 @@ public:
 
     // --- Transport & audition ---
 
+    PlaybackSubmission startPlayback(double startSecond, bool resumeFromPause, double playbackRate);
     PlaybackSubmission preparePlayback(double startSecond, bool resumeFromPause, double playbackRate);
     miacode::audio::WorkerPostResult commitPlayback();
     void cancelPreparedPlayback();
@@ -116,7 +117,7 @@ public:
     bool hasMusic() const;
     bool isMusicRunning() const;
     double musicChartPosition() const;
-    double audibleChartPosition(double fallbackSecond, double playbackRate) const;
+    std::optional<double> audibleChartPosition(double playbackRate) const;
 
     // --- Non-GUI barriers (CLI tools & specs only) ---
 
@@ -129,6 +130,7 @@ signals:
     void commandCompleted(const AudioService::Completion& completion);
     void previewPrepared(const AudioService::Completion& completion);
     void previewPlaybackStarted(const AudioService::Completion& completion);
+    void previewPlaybackInterrupted(quint64 transactionId, quint64 generation, double second, int nativeErrorCode);
     void previewPlaybackPaused(const AudioService::Completion& completion);
     void retainedPlaybackCompleted(const AudioService::Completion& completion);
     void auditionCompleted(const AudioService::Completion& completion);
@@ -144,15 +146,6 @@ private:
         double startSecond = 0.0;
         double playbackRate = 1.0;
         quint64 transactionId = 0;
-    };
-
-    struct AudibleOffsetState {
-        bool initialized = false;
-        quint64 generation = 0;
-        quint64 assetGeneration = 0;
-        quint64 transactionId = 0;
-        double offsetSeconds = 0.0;
-        qint64 updatedAtNs = 0;
     };
 
     AssetSubmission submitAssetReload(miacode::audio::ReloadAssetsRequest request);
@@ -174,15 +167,12 @@ private:
 
     std::unique_ptr<miacode::audio::AudioThread> worker_;
     // Guards the native output notification thread against worker teardown.
-    std::mutex workerLifecycleMutex_;
+    mutable std::mutex workerLifecycleMutex_;
     std::shared_ptr<CallbackState> callbackState_;
     std::shared_ptr<miacode::audio::BassOutputCutoff> cutoff_;
 
     mutable std::mutex snapshotMutex_;
     miacode::audio::AudioSnapshot lastSnapshot_;
-
-    mutable std::mutex audibleOffsetMutex_;
-    mutable AudibleOffsetState audibleOffsetState_;
 
     std::atomic_bool acceptingCommands_{true};
     std::atomic<quint64> playbackGeneration_{1};

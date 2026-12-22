@@ -484,16 +484,6 @@ public:
     bool hasActiveDifficulty() const;
     int activeDifficultyId() const;
 
-    // The live-surface half of the preview appearance settings. The values
-    // themselves belong to miacode::PreviewAppearanceState; these two push
-    // them into the objects only this window holds, so the QML pages no longer
-    // need `friend` access to scene_ / audioService_ to make an
-    // appearance change take effect.
-    // Pushes the current mixer levels into the live SFX runtime, reloading the
-    // sound bank first when the selected intro sound changed. A no-op until the
-    // audio engine is up, which is the guard every caller used to repeat.
-    void applyPreviewSfxLevels(bool reloadAssets = false);
-
     void applyEditorOverwriteModeEnabled(bool enabled, bool persistPreference);
     // 延迟校准's narrow surface for the QML page. Reads mirror what the
     // Widgets page derived from the document; writes are the existing

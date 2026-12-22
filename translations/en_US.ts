@@ -2041,6 +2041,18 @@ Restore the backup from %1?</translation>
         <source>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</source>
         <translation>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</translation>
     </message>
+    <message id="preview.audio_starting.message">
+        <source>Starting audio output…</source>
+        <translation>Starting audio output…</translation>
+    </message>
+    <message id="preview.audio_failed.message">
+        <source>Audio playback failed. Preview paused. Press Play to retry.</source>
+        <translation>Audio playback failed. Preview paused. Press Play to retry.</translation>
+    </message>
+    <message id="preview.music_unavailable.message">
+        <source>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</source>
+        <translation>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</translation>
+    </message>
     <message id="preview.audio_unavailable.error_code">
         <source>Audio error code: %1</source>
         <translation>Audio error code: %1</translation>

@@ -1,6 +1,7 @@
 #include "audio/AudioService.h"
 #include "audio/bass/BassMixer.h"
 #include "audio/bass/BassVoice.h"
+#include "audio/devices/OutputDevicePolicy.h"
 #include "audio/offline/OfflineAudioRenderer.h"
 #include "audio/playback/PlaybackSession.h"
 #include "audio/playback/SfxScheduler.h"
@@ -177,6 +178,44 @@ int measureScheduledOnsetFrame(const QString& trackPath, double triggerSecond) {
     return findFirstAudibleFrame(pcm);
 }
 
+void testSfxScheduleWindow(SpecContext& spec, const QString& trackPath) {
+    BassMixer mixer;
+    BassVoice voice;
+    spec.expect(mixer.openDecode() && voice.open(AudioAsset::load(trackPath, false), mixer.handle(), false),
+                "windowed scheduling uses a decoded voice");
+    SfxScheduler scheduler;
+    const ClockMapping clock{0.0, 1.0, mixer.decodePosition(), mixer.bytesPerSecond()};
+    const std::vector<ScheduledVoiceAction> actions{
+        {0.02, &voice}, {0.12, &voice}, {0.22, &voice}, {0.32, &voice}, {0.42, &voice}};
+    {
+        const BassMixer::Lock lock(mixer);
+        spec.expect(scheduler.installSyncsLocked(mixer, clock, actions, clock.mixerBytePositionAt(0.1))
+                        && !scheduler.needsExtension(clock.mixerBytePositionAt(0.1))
+                        && scheduler.needsExtension(clock.mixerBytePositionAt(0.2)),
+                    "only the initial window is armed");
+    }
+    std::vector<float> block(kBlockFrames * 2);
+    const auto renderBlock = [&] {
+        const auto bytes = static_cast<DWORD>(block.size() * sizeof(float));
+        spec.expect(BASS_ChannelGetData(mixer.handle(), block.data(), bytes) == bytes,
+                    "the mixer advances one scheduling block");
+    };
+    renderBlock();
+    spec.expect(scheduler.triggeredActionCount() == 1, "the initial window fires once");
+    {
+        const BassMixer::Lock lock(mixer);
+        spec.expect(scheduler.extendLocked(mixer.decodePosition(), clock.mixerBytePositionAt(0.4)),
+                    "the next window attaches to the running mixer");
+    }
+    renderBlock();
+    renderBlock();
+    spec.expect(scheduler.triggeredActionCount() == 3, "extending preserves exact event order and count");
+    scheduler.cancel();
+    renderBlock();
+    renderBlock();
+    spec.expect(scheduler.triggeredActionCount() == 3, "cancel retires armed and future events together");
+}
+
 void testDenseSfxScheduling(SpecContext& spec, const QString& trackPath) {
     BassMixer mixer;
     spec.expect(mixer.openDecode(), "offline mixer uses the independent decode device");
@@ -255,6 +294,20 @@ void testResamplerSampleOffset(SpecContext& spec, const QString& trackPath) {
     spec.out << "immediate_onset=" << immediateOnset << " delayed_onset=" << delayedOnset << Qt::endl;
     spec.expect(immediateOnset >= 0 && delayedOnset - immediateOnset == 960,
                 "scheduled sound keeps the exact sample offset through the resampler");
+}
+
+void testOutputRouteChange(SpecContext& spec) {
+    using namespace device_change;
+    const auto speakers = QStringLiteral("speakers");
+    const auto headphones = QStringLiteral("headphones");
+    spec.expect(!shouldInvalidateOutputRoute(Change::DefaultOutputChanged, headphones, {}, headphones),
+                "a late default notification keeps the prewarmed endpoint");
+    spec.expect(shouldInvalidateOutputRoute(Change::DefaultOutputChanged, headphones, {}, speakers),
+                "a different default endpoint interrupts playback");
+    spec.expect(!shouldInvalidateOutputRoute(Change::DefaultOutputChanged, headphones, speakers, speakers),
+                "an explicit endpoint survives an unrelated default change");
+    spec.expect(shouldInvalidateOutputRoute(Change::OutputListChanged, headphones, speakers, speakers),
+                "device renumbering invalidates the active route");
 }
 
 void testLiveOutputWakeup(SpecContext& spec) {
@@ -615,6 +668,26 @@ bool testBrokenAssetRepair(SpecContext& spec, const QString& chartPath, const QS
     PlaybackSession session(PlaybackSession::OutputMode::Decode);
     session.setChartPath(repairedChart);
     std::vector<float> pcm(kBlockFrames * 2);
+    session.reloadAssets({});
+    TimelineNoteMarker firstNote;
+    firstNote.type = QStringLiteral("tap");
+    firstNote.second = 0.0;
+    session.configureTimeline({firstNote}, 1.0, {});
+    session.resetPlayback(0.0);
+    session.startPlayback(0.0, true, 1.0);
+    spec.expect(session.renderFrames(pcm.data(), kBlockFrames) == kBlockFrames
+                    && findFirstAudibleFrame(pcm) < kBlockFrames,
+                "Play includes the note at a newly selected position");
+    session.resetPlayback(0.0);
+    session.startPlayback(0.0, true, 1.0);
+    session.pausePlayback(0.0);
+    session.startPlayback(0.0, true, 1.0);
+    spec.expect(session.renderFrames(pcm.data(), kBlockFrames) == kBlockFrames
+                    && findFirstAudibleFrame(pcm) == kBlockFrames,
+                "resuming at the same sample keeps the boundary note consumed");
+    session.stopAll();
+    session.clearTimeline();
+
     QFile brokenTrack(repairedTrack);
     for (const QByteArray& content : {QByteArray(), QByteArray("invalid WAV")}) {
         if (!brokenTrack.open(QIODevice::WriteOnly | QIODevice::Truncate)
@@ -684,6 +757,16 @@ void testAsyncAudioService(SpecContext& spec, QCoreApplication& app, const QStri
         spec.expect(loadResult.success && loadResult.audioEngineUnavailable == silent,
                     "the asynchronous service reports native and silent output availability");
 
+        const auto invalid = awaitCompletion(service.commitPlayback().sequence);
+        spec.expect(!invalid.success && invalid.commitMonotonicNs == 0,
+                    "a commit without preparation reports a failed start");
+        const auto start = service.startPlayback(-0.05, false, 1.0);
+        const auto started = awaitCompletion(start.identity.sequence);
+        spec.expect(started.success && started.commitMonotonicNs > 0 && started.value == -0.05
+                        && started.audioEngineUnavailable == silent,
+                    "a single start request confirms the negative playback lead-in");
+        awaitCompletion(service.requestManualPause(1, 0.0).identity.sequence);
+
         const auto prepared = service.preparePlayback(0.75, false, 1.0);
         const auto prepareResult = awaitCompletion(prepared.identity.sequence);
         spec.expect(prepareResult.success && prepareResult.audioEngineUnavailable == silent
@@ -704,7 +787,7 @@ void testAsyncAudioService(SpecContext& spec, QCoreApplication& app, const QStri
                     "pause confirms the native position or uses the silent host position");
 
         awaitCompletion(service.reloadAssets({}).identity.sequence);
-        const auto resumed = service.resumePlayback(1.25);
+        const auto resumed = service.startPlayback(1.25, true, 1.0);
         spec.expect(awaitCompletion(resumed.identity.sequence).value == expectedPause,
                     "an unchanged host playhead resumes the confirmed pause position after asset reload");
         spec.expect(silent || std::abs(service.musicChartPosition() - expectedPause) < 0.0001,
@@ -732,6 +815,27 @@ void testAsyncAudioService(SpecContext& spec, QCoreApplication& app, const QStri
         spec.expect(awaitCompletion(recovered.identity.sequence).value == 1.5,
                     "playback can prepare again after a device cutoff");
 
+        // Hold GUI delivery until both transitions have completed on the worker.
+        const auto waitForWorker = [&](quint64 sequence) {
+            NonGuiBarrierWaitStatus status = NonGuiBarrierWaitStatus::Timeout;
+            std::thread waiter([&] {
+                status = service.waitForCompletionForNonGui(sequence, std::chrono::seconds(3));
+            });
+            waiter.join();
+            spec.expect(status == NonGuiBarrierWaitStatus::Completed, "worker finishes before GUI delivery");
+        };
+        bool observedStart = false;
+        QObject::connect(&service, &AudioService::previewPlaybackStarted, &service,
+                         [&](const AudioService::Completion& completion) {
+                             observedStart = completion.success && service.isMusicRunning() == !silent;
+                         });
+        waitForWorker(service.startPlayback(0.25, false, 1.0).identity.sequence);
+        const auto delayedPause = service.requestManualPause(1, 0.25);
+        waitForWorker(delayedPause.identity.sequence);
+        spec.expect(awaitCompletion(delayedPause.identity.sequence).success && observedStart
+                        && !service.isMusicRunning(),
+                    "a blocked GUI observes the start snapshot before the subsequent pause");
+
         service.prepareForShutdown();
     }
 }
@@ -754,9 +858,11 @@ int main(int argc, char** argv) {
     }
 
     testVoiceDeviceIsolation(spec, trackPath);
+    testSfxScheduleWindow(spec, trackPath);
     testDenseSfxScheduling(spec, trackPath);
     testSameFrameVoiceHandoff(spec, trackPath);
     testResamplerSampleOffset(spec, trackPath);
+    testOutputRouteChange(spec);
     testLiveOutputWakeup(spec);
     testSessionTransportAndRecovery(spec, chartPath);
     testPausedNavigationOverridesAnchor(spec, chartPath);

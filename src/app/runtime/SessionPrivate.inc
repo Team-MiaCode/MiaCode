@@ -21,23 +21,9 @@
     void refreshQuickShellPreviewCompositeSurfaceState();
     void refreshPreviewStageMediaRouteDebugState(bool requestUpdate = true);
     void ensureAudioServicePrepared();
-    void schedulePreviewSfxWarmup(
-        quint64 generation,
-        const QString& chartPathSnapshot,
-        const QString& trackPathSnapshot,
-        const AudioSettings& audioSettingsSnapshot,
-        double playbackRateSnapshot
-    );
     void applyPreviewMediaWarmupResult(
         quint64 generation,
         const QString& chartPath,
-        qint64 workerElapsedMs
-    );
-    void applyPreviewSfxWarmupResult(
-        quint64 generation,
-        const QString& chartPath,
-        const QString& trackPath,
-        const QString& sfxDir,
         qint64 workerElapsedMs
     );
     void finishFrameBootstrap(const std::function<void(const QString&)>& logStartupStage);

@@ -13,13 +13,12 @@
 #include "audio/devices/OutputDevicePolicy.h"
 #include "audio/devices/OutputDeviceCutoff.h"
 #include "audio/devices/OutputDevice.h"
+#include "audio/runtime/AudioCommand.h"
 #include "app/runtime/playback/PlaybackIdentityGate.h"
 
-class QObject;
+#include <QTimer>
 
-namespace miacode::audio {
-struct AudioCompletion;
-}
+class QObject;
 
 namespace miacode {
 class ApplicationServices;
@@ -237,9 +236,9 @@ public:
     // audio-device auto-pause, the one path where a process stall makes the two diverge
     // measurably — the divergence is logged as pause_audio_stall_observed and acted on by
     // nobody, because at a device switch the stalled audio is lost rather than deferred.
-    enum class PauseSecondSource { WallClock, AudioPosition, NativeDeviceCutoff };
+    enum class PauseSecondSource { Playhead, AudioPosition, NativeDeviceCutoff };
     void pauseQtPreviewPlaybackExact(
-        PauseSecondSource pauseSecondSource = PauseSecondSource::WallClock,
+        PauseSecondSource pauseSecondSource = PauseSecondSource::Playhead,
         bool centerTimeline = true);
     void pausePreviewForAudioDeviceChange(miacode::audio::device_change::Change change);
     void applyPreviewAudioDeviceCutoff(
@@ -247,14 +246,13 @@ public:
     void handlePreviewAudioPlaybackStarted(
         const miacode::audio::AudioCompletion& completion);
     void pauseOrCancelForOutputDeviceChange();
-    void handlePreviewStartupCanvasPresented();
+    void handlePreviewAudioInterrupted(quint64 transaction, quint64 generation, double second, int error);
     void handlePreviewStartupVideoPrepared(double second, quint64 transactionId);
-    void handlePreviewAudioPrepared(const miacode::audio::AudioCompletion& completion);
     void handlePreviewRetainedPlaybackCompleted(
         const miacode::audio::AudioCompletion& completion);
     void finishQtPreviewPlaybackAndReturnToEntry();
     void stopQtPreviewPlayback(bool keepPosition = true);
-    void applyQtPreviewPosition(double second, bool centerView);
+    void applyQtPreviewPosition(double second, bool centerView, double presentationLead = 0.0);
     void syncPausedPreviewMediaTimestamps(double second);
     void flushQtPreviewTimelinePosition();
     // Phase-locked sampling entry point: driven by miacode::timeline::view::TimelineItem's afterAnimating hook
@@ -267,8 +265,6 @@ public:
     qint64 timelineCadenceWatchdogThresholdMs() const;
     void onQtPreviewTickAtSecond(double second, double fallbackSecond, bool hasAudioClock);
     void onQtPreviewTick();
-    double applyVisualClockSmoothing(double audioSecond, double fallbackSecond, bool hasAudioClock);
-    void resetVisualClockSmoothing();
     void jumpToNearestTimelineNote(double second, int lane);
 
     bool playing() const;
@@ -354,12 +350,7 @@ public:
     bool validationTabVisible() const;
     bool ignoreMuriIssuePrompts() const;
 
-    // Live wall-clock extrapolation of the playhead. Public because
-    // Session::currentPreviewAuthoritativeAudioClockSecond() forwards here for
-    // the four domains outside playback/ that still read the clock through
-    // Session, matching how every other forwarding shell reaches this class.
-    // NOT the same value as currentAudioClockSecond() — see the definition site
-    // in Playback.cpp for why the two must stay separate.
+    // Live position between published preview frames.
     double authoritativeAudioClockSecond() const;
 
 private:
@@ -372,13 +363,11 @@ private:
     bool cachedPreviewFollowBindingContainsSecond(double second) const;
     void cachePreviewFollowBinding(const miacode::timeline::model::Model::FollowBinding& binding);
     void cancelPreviewStartupSync(const char* cause);
-    void clearPreviewPlayingRetainedSeek();
-    void tryCommitPreviewStartupSync();
-    void handlePreviewAudioStartupCompletion(
-        const miacode::audio::AudioCompletion& completion);
-    void handlePreviewPlayingRetainedSeekCompletion(
-        const miacode::audio::AudioCompletion& completion);
-    void noticePlaybackWithoutAudio(int nativeErrorCode);
+    void submitManualPause(quint64 transaction, double second);
+    void trackAudioPlayback(const miacode::audio::CommandIdentity& identity, double second, bool centerView);
+    void failPreviewAudioPlayback(const char* reason, int nativeErrorCode = 0);
+    void noticeAudioProblem(const char* messageId, int nativeErrorCode);
+    double playbackClockSecond(double* wallSecond, bool* hasAudioClock) const;
     void scheduleDeferredPreviewUiTail(
         bool applyPreviewVisualSettings,
         bool applyDeferredAnalysis,
@@ -428,6 +417,14 @@ private:
     miacode::PlaybackDocumentPort& documents_;
     miacode::PlaybackPreviewPort& preview_;
     PlaybackIdentityGate identity_;
+    struct PendingPlayback {
+        miacode::audio::CommandIdentity identity;
+        double second = 0.0;
+        bool centerView = false;
+        bool progressShown = false;
+    };
+    PendingPlayback pendingAudioPlayback_;
+    QTimer audioStartTimer_;
     double rangePlaybackStartSeconds_ = 0.0;
     double rangePlaybackEndSeconds_ = 0.0;
 

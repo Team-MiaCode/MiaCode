@@ -78,10 +78,8 @@ private:
     void execute(AudioCommand command, std::unique_ptr<PlaybackSession>& session, RuntimeState& state);
     void handleReloadCommand(const AudioCommand& command, std::unique_ptr<PlaybackSession>& session,
                              AudioCompletion& completion, qint64 startedAtNs);
-    void executeReload(const AudioCommand& command, std::unique_ptr<PlaybackSession>& session,
-                       AudioCompletion& completion);
     void dispatchSessionCommand(const AudioCommand& command, PlaybackSession& session,
-                                AudioCompletion& completion, qint64 startedAtNs);
+                                AudioCompletion& completion);
     void executeDeviceChangePause(const AudioCommand& command, PlaybackSession& session,
                                   AudioCompletion& completion);
     void handleSessionCommandFailure(PlaybackSession& session, AudioCompletion& completion,
@@ -91,8 +89,7 @@ private:
 
     // Snapshot & completion publication
     SessionSnapshot captureSessionSnapshot(PlaybackSession& session) const;
-    void applySessionSnapshotLocked(const SessionSnapshot& sessionSnapshot, bool preserveSampleTimestamp,
-                                    bool updateOutputFromReadyLifecycle);
+    void applySessionSnapshotLocked(const SessionSnapshot& sessionSnapshot, bool updateOutputFromReadyLifecycle);
     void publishLifecycle(WorkerLifecycle lifecycle, CommandError error = CommandError::None,
                           const QString& detail = {}, const CommandIdentity* identity = nullptr,
                           int nativeErrorCode = 0);
@@ -122,6 +119,7 @@ private:
     void deliverSnapshot(const AudioSnapshot& snapshot);
 
     // Health & invalidation helpers
+    void maintainPlayback(PlaybackSession& session);
     void sampleHealth(PlaybackSession& session, RuntimeState& state);
     void logHealthDiagnostics(const AudioHealthSample& previousSample, const AudioHealthSample& currentSample,
                               const AudioSnapshot& publishedSnapshot, RuntimeState& state) const;

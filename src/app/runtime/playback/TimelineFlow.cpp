@@ -49,6 +49,24 @@ miacode::runtime::PlaybackCoordinator::PlaybackCoordinator(QObject& owner,
       preferences_(preferences), validation_(validation), documents_(documents), preview_(preview),
       identity_(sessionGeneration)
 {
+    audioStartTimer_.setSingleShot(true);
+    QObject::connect(&audioStartTimer_, &QTimer::timeout, &audioStartTimer_, [this] {
+        const auto sequence = pendingAudioPlayback_.identity.sequence;
+        // Let a completion queued during a blocked frame run before declaring a timeout.
+        QMetaObject::invokeMethod(&audioStartTimer_, [this, sequence] {
+            if (!identity_.active() || !sequence || pendingAudioPlayback_.identity.sequence != sequence) {
+                return;
+            }
+            if (!pendingAudioPlayback_.progressShown) {
+                pendingAudioPlayback_.progressShown = true;
+                services_.uiRequests().postToast(miacode::NoticeSeverity::Information,
+                    miacode::localizedText("preview.audio_starting.message"));
+                audioStartTimer_.start(std::chrono::seconds(8));
+            } else {
+                failPreviewAudioPlayback("audio_start_timeout");
+            }
+        }, Qt::QueuedConnection);
+    });
     QObject::connect(
         &services_.analysis(), &miacode::AnalysisService::parseReady, &owner_, [this](int, quint64) {
             if (identity_.active()) {
@@ -574,25 +592,15 @@ void miacode::runtime::PlaybackCoordinator::setCurrentFilePath(
     updateWindowTitle();
     if (pathChanged) {
         preferences_.loadProjectRenderState();
-        // Rebind the project-scoped mixer BEFORE the SFX reload / level
-        // dispatch below, so the new chart's volumes are the ones handed to
-        // loadChart and applyPreviewAudioSettingsToRuntime rather
-        // than the outgoing chart's.
+        // Start the output route with this chart's settings alongside the video and waveform.
         preview_.loadProjectAudioPreferences();
+        reloadPreviewAudioAssets(state_);
     }
     preview_.syncPreviewStageMediaRouteChartPath(state_.currentFilePath_, state_.lastTrackPath_,
         state_.pauseSecond_,
         services_.workspace().document().videoPath); // Phase 4c &video= override
     if (state_.scene_ != nullptr) {
         state_.scene_->setPlayheadSeconds(state_.pauseSecond_, false);
-    }
-    if (state_.audioService_ != nullptr && pathChanged) {
-        // The next warm-up result submits one atomic path+asset reload. Mark
-        // the old chart's completed (or pending) assets unusable immediately
-        // so an early Play cannot start them while that preload is queued.
-        state_.audioServicePrepared_ = false;
-        state_.audioServicePreparationAssetGeneration_ = 0;
-        state_.audioServicePreparationSequence_ = 0;
     }
     preview_.applyPreviewAudioSettingsToRuntime();
     if (!suppressImmediateRefresh) {
@@ -654,7 +662,7 @@ void miacode::runtime::PlaybackCoordinator::onTimelineUserInteractionStarted()
         return;
     }
     if (state_.playing_) {
-        pauseQtPreviewPlaybackExact(PauseSecondSource::WallClock, false);
+        pauseQtPreviewPlaybackExact(PauseSecondSource::Playhead, false);
         updatePauseButtonAppearance();
         if (pauseForViewportLock) {
             const double second = qMax(0.0, state_.pauseSecond_);

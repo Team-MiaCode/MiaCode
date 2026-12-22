@@ -150,8 +150,6 @@ void miacode::runtime::PlaybackCoordinator::applyPausedPreviewVisualSecond(doubl
     playbackState_.qtPreviewStartSecond_ = clampedSecond;
     miacode::runtime::shared::writePreviewPauseSecond(playbackState_.pauseSecond_, clampedSecond,
         playbackState_.playing_, "apply_paused_preview_visual_second");
-    state_.qtPreviewTimelineStartSecond_ = clampedSecond;
-    state_.qtPreviewTimelineElapsed_.restart();
     state_.qtPreviewPendingTimelineSecond_ = clampedSecond;
     state_.qtPreviewPendingTimelineCenterView_ = centerView;
     state_.qtPreviewTimelineDirty_ = true;

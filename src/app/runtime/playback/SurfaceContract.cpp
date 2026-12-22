@@ -168,6 +168,8 @@ void miacode::runtime::PlaybackCoordinator::beginScrub()
     }
     if (state_.playing_) {
         pauseQtPreviewPlaybackExact();
+    } else if (state_.previewStartupSyncPending_) {
+        cancelPreviewStartupSync("begin_scrub");
     }
     playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Scrubbing;
 }
@@ -525,6 +527,8 @@ void miacode::runtime::PlaybackCoordinator::prepareForShutdown()
     playbackState_.previewStartupSyncPending_ = false;
     playbackState_.previewLateVideoStartPending_ = false;
     state_.previewStartupVideoPrepareStarted_ = false;
+    audioStartTimer_.stop();
+    pendingAudioPlayback_ = {};
     state_.pausedPreviewMediaSeekPending_ = false;
     state_.pendingPreviewPlaybackStart_ = false;
     state_.activePreviewPlaybackTransactionId_ = 0;

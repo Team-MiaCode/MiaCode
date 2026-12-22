@@ -7,6 +7,8 @@
 #include <QString>
 #include <QVector>
 
+#include <optional>
+
 namespace miacode::audio {
 
 QVector<OutputDeviceInfo> enumerateBassOutputDevices();
@@ -43,6 +45,7 @@ public:
     int deviceIndex() const { return device_.index(); }
     QString deviceId() const { return deviceId_; }
     int errorCode() const { return errorCode_; }
+    std::optional<quint64> playbackPosition() const;
     quint64 decodePosition() const;
     double bytesPerSecond() const { return bytesPerSecond_; }
 

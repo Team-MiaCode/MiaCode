@@ -521,7 +521,6 @@ void miacode::runtime::DocumentSessionHost::clearTimelineAndPreview(bool preserv
     state_.pendingPreviewPlaybackDifficultyId_ = 0;
     state_.pendingPreviewPlaybackSecond_ = 0.0;
     state_.qtPreviewLastTimelineSecond_ = -1.0;
-    state_.qtPreviewTimelineStartSecond_ = 0.0;
     state_.qtPreviewPlaybackReturnSecond_ = 0.0;
     state_.qtPreviewPlaybackEndSecond_ = 0.0;
     if (state_.audioService_ != nullptr) {

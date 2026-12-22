@@ -48,17 +48,19 @@ inline bool shouldPausePreview(Change change, bool previewPlaying) {
 }
 
 // BASS device indices can shift on any topology change even when the active endpoint survives.
-// A default-only change invalidates only when following system default or running on a fallback.
-inline bool shouldInvalidateOutputRoute(const OutputSnapshot& before, const OutputSnapshot& after,
+// Qt can report a default endpoint after BASS has already opened that endpoint.
+inline bool shouldInvalidateOutputRoute(Change change, const QString& defaultDeviceId,
                                         const QString& preferredDeviceId, const QString& activeDeviceId) {
-    const Change change = compareSnapshots(before, after);
     if (change == Change::OutputListChanged || change == Change::Both) {
         return true;
     }
     if (change == Change::None) {
         return false;
     }
-    return preferredDeviceId.isEmpty() || activeDeviceId != preferredDeviceId;
+    if (preferredDeviceId.isEmpty()) {
+        return activeDeviceId.isEmpty() || activeDeviceId != defaultDeviceId;
+    }
+    return activeDeviceId != preferredDeviceId;
 }
 
 inline const char* changeName(Change change) {

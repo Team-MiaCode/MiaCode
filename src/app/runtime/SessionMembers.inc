@@ -50,7 +50,6 @@
         const QElapsedTimer& qtPreviewElapsed_ = playback_.qtPreviewElapsed_;
         const bool& previewStartupSyncPending_ = playback_.previewStartupSyncPending_;
         const bool& previewLateVideoStartPending_ = playback_.previewLateVideoStartPending_;
-        const double& previewStartupPreparedSecond_ = playback_.previewStartupPreparedSecond_;
 
         // "All difficulties share one designer" is a ChartWorkspace session
         // mode, not a runtime flag — ask workspace().unifiedDesignerEnabled().
@@ -129,7 +128,6 @@
         quint64 audioServicePreparationSequence_ = 0;
         bool previewBackendRecoveryPending_ = false;
         quint64 previewWarmupGeneration_ = 0;
-        quint64 previewSfxWarmupAppliedGeneration_ = 0;
         quint64 startupRestoreGeneration_ = 0;
         bool startupRestorePending_ = false;
         bool quickShellStartupUiReady_ = false;
@@ -143,9 +141,6 @@
         double deferredQuickShellStartupStageMediaPausedSecond_ = 0.0;
         bool pendingDeferredValidationUiRefresh_ = false;
         bool pendingDeferredMuriUiRefresh_ = false;
-        QString previewSfxWarmupChartPath_;
-        QString previewSfxWarmupTrackPath_;
-        QString previewSfxWarmupSfxDir_;
         bool videoExportWorkerSuccess_ = false;
         bool videoExportWorkerCompletionReceived_ = false;
         bool videoExportWorkerCancelRequested_ = false;
@@ -249,14 +244,6 @@
         quint64 qtPreviewFixedGateFrameRequestSeq_ = 0;
         quint64 qtPreviewFixedGateFramePresentSeq_ = 0;
         qint64 qtPreviewFramePacingDiagLastFixedGateLogMs_ = -1;
-        // Visual-clock smoothing (doc 6.3): a bounded surrogate for the audio clock used for
-        // scene rendering. Each tick advances qtPreviewVisualClockSecond_ toward the audio
-        // second, capped to ~1.25x target interval per frame so a single slow render cycle
-        // doesn't manifest as a visible "double jump" in note motion. Reset on seek/play-start.
-        double qtPreviewVisualClockSecond_ = -1.0;
-        double qtPreviewVisualClockLastAudioSecond_ = -1.0;
-        bool qtPreviewVisualClockInitialized_ = false;
-        qint64 qtPreviewVisualClockDiagLastLogMs_ = -1;
         bool previewScrubDragging_ = false;
         bool suppressTimelineCursorSync_ = false;
         bool autoRestoreLastSessionFile_ = true;
@@ -315,37 +302,14 @@
         // kChartSwitchGaugeTxnBase) so a `timeline/leak_gauge txn=` value
         // unambiguously identifies which resource_gauge line armed it.
         quint64 chartSwitchGaugeTxnCounter_ = 0;
-        // previewStartupSyncPending_ / previewLateVideoStartPending_ moved to
-        // PlaybackState — see the const-ref alias block above. The rest of this
-        // startup handshake cluster stays here.
-        bool previewStartupAudioPrepared_ = false;
-        bool previewStartupCanvasPresented_ = false;
-        bool previewStartupStrongGroupCommitted_ = false;
-        bool previewStartupResumeFromPause_ = false;
         bool previewStartupVideoPrepareStarted_ = false;
         bool previewStartupVideoPrepared_ = false;
-        bool previewStartupVideoStarted_ = false;
-        quint64 previewStartupAudioGeneration_ = 0;
-        quint64 previewStartupPendingPrepareSequence_ = 0;
-        quint64 previewStartupPendingRetainedSequence_ = 0;
-        qint64 previewStartupCommitPostedMonotonicNs_ = 0;
-        quint64 previewPlayingSeekAudioGeneration_ = 0;
-        quint64 previewPlayingSeekPendingSequence_ = 0;
-        bool previewPlayingSeekCenterView_ = false;
-        double previewStartupRequestedSecond_ = 0.0;
-        double previewStartupVisualSecond_ = 0.0;
-        // previewStartupPreparedSecond_ moved to PlaybackState — see the
-        // const-ref alias block above.
-        double previewPlayingSeekVisualSecond_ = 0.0;
-        double previewPlayingSeekWorkerSecond_ = 0.0;
         // qtPreviewElapsed_ moved to PlaybackState — see the const-ref alias
         // block above.
         QElapsedTimer qtPreviewWatchdogElapsed_;
         qint64 qtPreviewNextFixedTickDueNs_ = -1;
         qint64 qtPreviewFixedTickOriginNs_ = -1;
         bool qtPreviewFixedTimerHighResResolutionActive_ = false;
-        double qtPreviewTimelineStartSecond_ = 0.0;
-        QElapsedTimer qtPreviewTimelineElapsed_;
         quint64 pausedSeekGeneration_ = 0;
         double pausedSeekTargetSecond_ = 0.0;
         double pausedSeekAppliedVisualSecond_ = 0.0;
@@ -555,12 +519,8 @@
     TextEncoding& currentEncoding_ = state_.currentEncoding_;
     bool& runtimeDebugOutputEnabled_ = state_.runtimeDebugOutputEnabled_;
     quint64& windowEventDebugSequence_ = state_.windowEventDebugSequence_;
-    bool& audioServicePrepared_ = state_.audioServicePrepared_;
-    quint64& audioServicePreparationAssetGeneration_ = state_.audioServicePreparationAssetGeneration_;
-    quint64& audioServicePreparationSequence_ = state_.audioServicePreparationSequence_;
     bool& previewBackendRecoveryPending_ = state_.previewBackendRecoveryPending_;
     quint64& previewWarmupGeneration_ = state_.previewWarmupGeneration_;
-    quint64& previewSfxWarmupAppliedGeneration_ = state_.previewSfxWarmupAppliedGeneration_;
     quint64& startupRestoreGeneration_ = state_.startupRestoreGeneration_;
     bool& startupRestorePending_ = state_.startupRestorePending_;
     bool& quickShellStartupUiReady_ = state_.quickShellStartupUiReady_;
@@ -571,9 +531,6 @@
     double& deferredQuickShellStartupStageMediaPausedSecond_ = state_.deferredQuickShellStartupStageMediaPausedSecond_;
     bool& pendingDeferredValidationUiRefresh_ = state_.pendingDeferredValidationUiRefresh_;
     bool& pendingDeferredMuriUiRefresh_ = state_.pendingDeferredMuriUiRefresh_;
-    QString& previewSfxWarmupChartPath_ = state_.previewSfxWarmupChartPath_;
-    QString& previewSfxWarmupTrackPath_ = state_.previewSfxWarmupTrackPath_;
-    QString& previewSfxWarmupSfxDir_ = state_.previewSfxWarmupSfxDir_;
     bool& videoExportWorkerSuccess_ = state_.videoExportWorkerSuccess_;
     bool& videoExportWorkerCompletionReceived_ = state_.videoExportWorkerCompletionReceived_;
     bool& videoExportWorkerCancelRequested_ = state_.videoExportWorkerCancelRequested_;
@@ -609,10 +566,6 @@
     quint64& qtPreviewFixedGateFrameRequestSeq_ = state_.qtPreviewFixedGateFrameRequestSeq_;
     quint64& qtPreviewFixedGateFramePresentSeq_ = state_.qtPreviewFixedGateFramePresentSeq_;
     qint64& qtPreviewFramePacingDiagLastFixedGateLogMs_ = state_.qtPreviewFramePacingDiagLastFixedGateLogMs_;
-    double& qtPreviewVisualClockSecond_ = state_.qtPreviewVisualClockSecond_;
-    double& qtPreviewVisualClockLastAudioSecond_ = state_.qtPreviewVisualClockLastAudioSecond_;
-    bool& qtPreviewVisualClockInitialized_ = state_.qtPreviewVisualClockInitialized_;
-    qint64& qtPreviewVisualClockDiagLastLogMs_ = state_.qtPreviewVisualClockDiagLastLogMs_;
     bool& previewScrubDragging_ = state_.previewScrubDragging_;
     bool& suppressTimelineCursorSync_ = state_.suppressTimelineCursorSync_;
     bool& autoRestoreLastSessionFile_ = state_.autoRestoreLastSessionFile_;
@@ -637,7 +590,6 @@
     miacode::timeline::model::Model::FollowBinding& previewFollowBindingCache_ = state_.previewFollowBindingCache_;
     const bool& previewStartupSyncPending_ = state_.previewStartupSyncPending_;
     const bool& previewLateVideoStartPending_ = state_.previewLateVideoStartPending_;
-    const double& previewStartupPreparedSecond_ = state_.previewStartupPreparedSecond_;
     bool& pendingPreviewPlaybackStart_ = state_.pendingPreviewPlaybackStart_;
     bool& pendingPreviewPlaybackResumeFromPause_ = state_.pendingPreviewPlaybackResumeFromPause_;
     quint64& pendingPreviewPlaybackRevision_ = state_.pendingPreviewPlaybackRevision_;
@@ -665,8 +617,6 @@
     qint64& qtPreviewNextFixedTickDueNs_ = state_.qtPreviewNextFixedTickDueNs_;
     qint64& qtPreviewFixedTickOriginNs_ = state_.qtPreviewFixedTickOriginNs_;
     bool& qtPreviewFixedTimerHighResResolutionActive_ = state_.qtPreviewFixedTimerHighResResolutionActive_;
-    double& qtPreviewTimelineStartSecond_ = state_.qtPreviewTimelineStartSecond_;
-    QElapsedTimer& qtPreviewTimelineElapsed_ = state_.qtPreviewTimelineElapsed_;
     quint64& pausedSeekGeneration_ = state_.pausedSeekGeneration_;
     double& pausedSeekTargetSecond_ = state_.pausedSeekTargetSecond_;
     double& pausedSeekAppliedVisualSecond_ = state_.pausedSeekAppliedVisualSecond_;

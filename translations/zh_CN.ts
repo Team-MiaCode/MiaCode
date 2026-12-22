@@ -2041,6 +2041,18 @@ Restore the backup from %1?</source>
         <source>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</source>
         <translation>无法打开音频输出设备，当前为静音预览。可在系统声音设置中检查默认输出设备，或关闭独占声卡的程序后重新播放。</translation>
     </message>
+    <message id="preview.audio_starting.message">
+        <source>Starting audio output…</source>
+        <translation>正在启动音频输出…</translation>
+    </message>
+    <message id="preview.audio_failed.message">
+        <source>Audio playback failed. Preview paused. Press Play to retry.</source>
+        <translation>音频播放中断，预览已暂停。点击播放重试。</translation>
+    </message>
+    <message id="preview.music_unavailable.message">
+        <source>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</source>
+        <translation>背景音乐加载失败，音效可用。请检查谱面目录中的音乐文件。</translation>
+    </message>
     <message id="preview.audio_unavailable.error_code">
         <source>Audio error code: %1</source>
         <translation>音频错误码：%1</translation>
