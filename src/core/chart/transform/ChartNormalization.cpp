@@ -4,7 +4,9 @@
 #include <limits>
 #include <numeric>
 
+#include <QBitArray>
 #include <QtGlobal>
+#include <QtNumeric>
 
 #include "common/OperationLog.h"
 #include "core/chart/parser/SimaiParser.h"
@@ -58,6 +60,39 @@ constexpr qint64 kMaximumExactSubdivisionBeats = 4096;
 // current normalizeChartFragment call on this thread.
 thread_local bool tExactSubdivisionExceeded = false;
 
+// Unwind just this normalization attempt. Both public entry points return an
+// empty, failed result, including when the error was in a selection's prefix.
+struct NormalizationFailure {
+    QString message;
+
+    ChartNormalizationResult result() const
+    {
+        ChartNormalizationResult failure;
+        failure.errorMessage = message;
+        return failure;
+    }
+};
+
+[[noreturn]] void rejectTimingRange()
+{
+    throw NormalizationFailure{QStringLiteral(
+        "The combined subdivisions exceed the exact timing range. The chart was left unchanged.")};
+}
+
+[[noreturn]] void rejectMeterRange()
+{
+    throw NormalizationFailure{QStringLiteral(
+        "The time signature or the number of generated measures exceeds the normalization limit. "
+        "The chart was left unchanged.")};
+}
+
+qint64 checkedProduct(qint64 a, qint64 b)
+{
+    qint64 product;
+    if (qMulOverflow(a, b, &product)) rejectTimingRange();
+    return product;
+}
+
 struct Rational {
     qint64 numerator = 0;
     qint64 denominator = 1;
@@ -72,10 +107,9 @@ struct Rational {
 
     void normalize()
     {
-        if (denominator == 0) {
-            numerator = 0;
-            denominator = 1;
-            return;
+        if (denominator == 0 || numerator == std::numeric_limits<qint64>::min()
+            || denominator == std::numeric_limits<qint64>::min()) {
+            rejectTimingRange();
         }
         if (denominator < 0) {
             numerator = -numerator;
@@ -100,21 +134,30 @@ struct Rational {
 
 Rational operator+(const Rational& left, const Rational& right)
 {
-    return Rational(
-        left.numerator * right.denominator + right.numerator * left.denominator,
-        left.denominator * right.denominator);
+    const qint64 common = std::gcd(left.denominator, right.denominator);
+    const qint64 leftScale = right.denominator / common;
+    const qint64 rightScale = left.denominator / common;
+    qint64 numerator;
+    if (qAddOverflow(checkedProduct(left.numerator, leftScale),
+                     checkedProduct(right.numerator, rightScale), &numerator)) {
+        rejectTimingRange();
+    }
+    return Rational(numerator, checkedProduct(left.denominator, leftScale));
 }
 
 Rational operator-(const Rational& left, const Rational& right)
 {
-    return Rational(
-        left.numerator * right.denominator - right.numerator * left.denominator,
-        left.denominator * right.denominator);
+    Rational negated = right;
+    negated.numerator = -negated.numerator;
+    return left + negated;
 }
 
 bool operator<(const Rational& left, const Rational& right)
 {
-    return left.numerator * right.denominator < right.numerator * left.denominator;
+    if (left.denominator == right.denominator) return left.numerator < right.numerator;
+    const qint64 common = std::gcd(left.denominator, right.denominator);
+    return checkedProduct(left.numerator, right.denominator / common)
+        < checkedProduct(right.numerator, left.denominator / common);
 }
 
 bool operator>(const Rational& left, const Rational& right)
@@ -142,8 +185,10 @@ double toDouble(const Rational& value)
     return static_cast<double>(value.numerator) / static_cast<double>(value.denominator);
 }
 
-segment_policy::RationalValue toPolicyRational(const Rational& value)
+segment_policy::RationalValue toPolicyRational(const Rational& value, int scale = kSnap384Modulus)
 {
+    // The policy multiplies the numerator by this scale to check alignment.
+    checkedProduct(value.numerator, scale);
     return segment_policy::RationalValue{value.numerator, value.denominator};
 }
 
@@ -168,12 +213,12 @@ bool scaleRationalExact(const Rational& value, int scale, qint64* scaledValue = 
     if (scale <= 0) {
         return false;
     }
-    const qint64 scaledNumerator = value.numerator * static_cast<qint64>(scale);
-    if ((scaledNumerator % value.denominator) != 0) {
+    // Every rational is reduced, so exact scaling cancels the denominator first.
+    if (scale % value.denominator != 0) {
         return false;
     }
     if (scaledValue != nullptr) {
-        *scaledValue = scaledNumerator / value.denominator;
+        *scaledValue = checkedProduct(value.numerator, scale / value.denominator);
     }
     return true;
 }
@@ -228,7 +273,6 @@ struct ExplicitSubdivisionSegment {
     Rational endWhole;
     bool consumedComma = false;
     bool endedByControlBoundary = false;
-    QVector<Rational> relativeMomentPositions;
 };
 
 struct ActiveSubdivisionSegment {
@@ -263,6 +307,7 @@ struct NormalizationSeed {
     Rational startPhaseWhole;
     int currentBeats = 4;
     double currentBpm = 120.0;
+    int remainingExtraMeasures = miacode::simai::kMaxMeasureLinesPerStep;
 };
 
 bool isDigitLane(QChar ch)
@@ -422,6 +467,11 @@ QString normalizePlainDurationSignature(
 
     // q = largest divisor of 384 with q <= 4y; p = round(q*x / y).
     // Internally falls back to a 384-grid round when y > 384.
+    if (originalNumerator > std::numeric_limits<int>::max() / kSnap384Modulus) {
+        const qint64 q = snapXOverY(0, originalBeats).q;
+        if ((q * originalNumerator + originalBeats / 2) / originalBeats > std::numeric_limits<int>::max())
+            rejectTimingRange();
+    }
     const SnapResult snap = snapXOverY(originalNumerator, originalBeats);
     if (!snap.ok) {
         return signature;
@@ -862,17 +912,25 @@ Rational measureLengthWhole(int meterNumerator, int meterDenominator)
     return Rational(qMax(1, meterNumerator), qMax(1, meterDenominator));
 }
 
-Rational normalizeMeasurePhaseWhole(const Rational& phaseWhole, int meterNumerator, int meterDenominator)
+Rational normalizeMeasurePhaseWhole(const Rational& phaseWhole, int meterNumerator, int meterDenominator,
+                                    int* remainingExtraMeasures = nullptr)
 {
     const Rational measureLength = measureLengthWhole(meterNumerator, meterDenominator);
-    Rational normalized = phaseWhole;
-    while (normalized >= measureLength) {
-        normalized = normalized - measureLength;
+    if (phaseWhole.numerator >= 0 && phaseWhole < measureLength) return phaseWhole;
+    // A selection prefix only needs its phase, even when a comma crosses
+    // thousands of tiny measures. Compute the remainder on a common grid.
+    const qint64 common = std::gcd(phaseWhole.denominator, measureLength.denominator);
+    const qint64 phase = checkedProduct(phaseWhole.numerator, measureLength.denominator / common);
+    const qint64 length = checkedProduct(measureLength.numerator, phaseWhole.denominator / common);
+    if (remainingExtraMeasures && phase >= length) {
+        const qint64 count = phase / length;
+        if (count > miacode::simai::kMaxMeasureLinesPerStep || count - 1 > *remainingExtraMeasures)
+            rejectMeterRange();
+        *remainingExtraMeasures -= static_cast<int>(count - 1);
     }
-    while (normalized < Rational(0, 1)) {
-        normalized = normalized + measureLength;
-    }
-    return normalized;
+    const qint64 remainder = phase % length;
+    return Rational(remainder < 0 ? remainder + length : remainder,
+                    checkedProduct(phaseWhole.denominator, measureLength.denominator / common));
 }
 
 void appendBoundaryItems(QStringList* lines, const QVector<BoundaryItem>& items)
@@ -944,12 +1002,17 @@ QString renderMeasureLineApproximate(const RenderMeasure& measure, bool reduceDu
     QVector<int> momentAbsoluteGrids;
     momentAbsoluteGrids.reserve(measure.moments.size());
     for (const MeasureMoment& moment : measure.moments) {
-        momentAbsoluteGrids.append(
-            startPhaseGrid + qBound(0, measureGridLength, qRound(toDouble(moment.positionWhole) * 384.0)));
+        const int grid = startPhaseGrid + qRound(toDouble(moment.positionWhole) * 384.0);
+        if (grid < startPhaseGrid || grid >= endPhaseGrid) {
+            throw NormalizationFailure{QStringLiteral(
+                "A note would fall outside its measure on the 1/384 grid. Try exact timing instead.")};
+        }
+        momentAbsoluteGrids.append(grid);
     }
 
     QString line;
     int lastSegmentBeats = 0;
+    int nextMoment = 0;
     int segmentStartGrid = startPhaseGrid;
     while (segmentStartGrid < endPhaseGrid) {
         int segmentEndGrid = endPhaseGrid;
@@ -959,18 +1022,11 @@ QString renderMeasureLineApproximate(const RenderMeasure& measure, bool reduceDu
         }
         const int segmentLengthGrid = qMax(1, segmentEndGrid - segmentStartGrid);
 
-        QVector<Rational> segmentMomentPositions;
-        QVector<int> segmentMomentIndices;
-        segmentMomentPositions.reserve(measure.moments.size());
-        segmentMomentIndices.reserve(measure.moments.size());
-        for (int index = 0; index < momentAbsoluteGrids.size(); ++index) {
-            const int absoluteGrid = momentAbsoluteGrids.at(index);
-            if (absoluteGrid < segmentStartGrid || absoluteGrid >= segmentEndGrid) {
-                continue;
-            }
-            segmentMomentPositions.append(Rational(absoluteGrid - segmentStartGrid, 384));
-            segmentMomentIndices.append(index);
-        }
+        // Moments are emitted in time order. Walk each once instead of
+        // rescanning and reserving the entire measure at every beat.
+        const int firstMoment = nextMoment;
+        while (nextMoment < momentAbsoluteGrids.size() && momentAbsoluteGrids.at(nextMoment) < segmentEndGrid)
+            ++nextMoment;
 
         // Pick segment subdivision as LCM of each moment's snap q (q = largest
         // divisor of 384 with q <= 4y, applied per-moment using snapXOverY).
@@ -980,13 +1036,14 @@ QString renderMeasureLineApproximate(const RenderMeasure& measure, bool reduceDu
         int beats;
         {
             qint64 segmentQ = 0;
-            for (int momentIndex : segmentMomentIndices) {
+            for (int momentIndex = firstMoment; momentIndex < nextMoment; ++momentIndex) {
                 const MeasureMoment& m = measure.moments.at(momentIndex);
-                const SnapResult snap = snapXOverY(
-                    static_cast<int>(m.positionWhole.numerator),
-                    static_cast<int>(m.positionWhole.denominator));
-                if (!snap.ok || snap.q <= 0) continue;
-                segmentQ = (segmentQ == 0) ? snap.q : safeLcm(segmentQ, snap.q);
+                // Only q is used here. For a denominator above 384 it is
+                // always 384, including when the fraction no longer fits int.
+                const int q = m.positionWhole.denominator > kSnap384Modulus
+                    ? kSnap384Modulus
+                    : snapXOverY(0, static_cast<int>(m.positionWhole.denominator)).q;
+                segmentQ = (segmentQ == 0) ? q : safeLcm(segmentQ, q);
                 if (segmentQ <= 0 || segmentQ > kSnap384Modulus) {
                     segmentQ = kSnap384Modulus;
                     break;
@@ -1027,9 +1084,9 @@ QString renderMeasureLineApproximate(const RenderMeasure& measure, bool reduceDu
         }
         const int slotCount = qMax(1, static_cast<int>(qMin<qint64>(slotCount64, std::numeric_limits<int>::max())));
         QVector<MomentGroups> slotGroups(slotCount);
-        for (int localIndex = 0; localIndex < segmentMomentIndices.size(); ++localIndex) {
-            const int momentIndex = segmentMomentIndices.at(localIndex);
-            const qint64 scaled = scaleRationalRounded(segmentMomentPositions.at(localIndex), beats);
+        for (int momentIndex = firstMoment; momentIndex < nextMoment; ++momentIndex) {
+            const Rational localPosition(momentAbsoluteGrids.at(momentIndex) - segmentStartGrid, 384);
+            const qint64 scaled = scaleRationalRounded(localPosition, beats);
             const int slotIndex = qBound(0, slotCount - 1, static_cast<int>(scaled));
             appendMomentGroups(&slotGroups[slotIndex], measure.moments.at(momentIndex).groups);
         }
@@ -1058,9 +1115,9 @@ QVector<Rational> beatBoundaryPositions(const RenderMeasure& measure)
     const Rational absoluteStart = measure.startPhaseWhole;
     const Rational absoluteEnd = measure.startPhaseWhole + measure.lengthWhole;
 
-    qint64 beatIndex = (absoluteStart.numerator * beatLength.denominator)
-        / (absoluteStart.denominator * beatLength.numerator);
-    Rational candidate(static_cast<qint64>(beatIndex + 1) * beatLength.numerator, beatLength.denominator);
+    const qint64 beatIndex = checkedProduct(absoluteStart.numerator, beatLength.denominator)
+        / absoluteStart.denominator;
+    Rational candidate(beatIndex + 1, beatLength.denominator);
     while (candidate < absoluteEnd) {
         boundaries.append(candidate - absoluteStart);
         candidate = candidate + beatLength;
@@ -1068,31 +1125,56 @@ QVector<Rational> beatBoundaryPositions(const RenderMeasure& measure)
     return boundaries;
 }
 
-int chooseExactBeatsForRange(
-    const RenderMeasure& measure,
-    const Rational& start,
-    const Rational& end)
+auto firstMomentAtOrAfter(const RenderMeasure& measure, const Rational& start)
 {
-    qint64 beats = 1;
-    const Rational chunkLength = end - start;
-    beats = safeLcm(beats, chunkLength.denominator);
-    if (beats <= 0) {
-        return 0;
-    }
+    return std::lower_bound(measure.moments.cbegin(), measure.moments.cend(), start,
+        [](const MeasureMoment& moment, const Rational& position) {
+            return moment.positionWhole < position;
+        });
+}
 
-    for (const MeasureMoment& moment : measure.moments) {
-        if (moment.positionWhole < start || moment.positionWhole >= end) {
-            continue;
+// Candidates share a start and have increasing ends. Only the positions of
+// newly covered notes contribute to the running LCM. Each candidate's length
+// is independent, so never carry its denominator over to the next candidate.
+struct ExactRangeScan {
+    const RenderMeasure& measure;
+    Rational start;
+    QVector<MeasureMoment>::const_iterator next = firstMomentAtOrAfter(measure, start);
+    qint64 momentGrid = 1;
+    bool hasMoment = false;
+
+    int extendTo(const Rational& end)
+    {
+        while (next != measure.moments.cend() && next->positionWhole < end) {
+            momentGrid = safeLcm(momentGrid, (next->positionWhole - start).denominator);
+            if (momentGrid <= 0 || momentGrid > kMaximumExactSubdivisionBeats) {
+                tExactSubdivisionExceeded = true;
+                return 0;
+            }
+            ++next;
+            hasMoment = true;
         }
-        const Rational relativePosition = moment.positionWhole - start;
-        beats = safeLcm(beats, relativePosition.denominator);
-        if (beats <= 0 || beats > kMaximumExactSubdivisionBeats) {
+        const qint64 beats = safeLcm(momentGrid, (end - start).denominator);
+        if (beats <= 0 || (hasMoment && beats > kMaximumExactSubdivisionBeats)) {
             tExactSubdivisionExceeded = true;
             return 0;
         }
+        if (beats > std::numeric_limits<int>::max()) rejectTimingRange();
+        return static_cast<int>(beats);
     }
+};
 
-    return qMax<int>(1, static_cast<int>(beats));
+bool allExactCandidatesFit(const RenderMeasure& measure)
+{
+    qint64 grid = safeLcm(measure.meterDenominator, measure.startPhaseWhole.denominator);
+    if (grid <= 0 || grid > kMaximumExactSubdivisionBeats) return false;
+    grid = safeLcm(grid, measure.lengthWhole.denominator);
+    if (grid <= 0 || grid > kMaximumExactSubdivisionBeats) return false;
+    for (const auto& moment : measure.moments) {
+        grid = safeLcm(grid, moment.positionWhole.denominator);
+        if (grid <= 0 || grid > kMaximumExactSubdivisionBeats) return false;
+    }
+    return true;
 }
 
 QString renderExactChunk(
@@ -1111,12 +1193,15 @@ QString renderExactChunk(
         return QString();
     }
 
-    const int slotCount = static_cast<int>(qMin<qint64>(slotCount64, std::numeric_limits<int>::max()));
+    // A legal subdivision can still expand a very long measure into
+    // hundreds of millions of temporary slot vectors.
+    if (slotCount64 > miacode::simai::kMaxMeasureLinesPerStep + measure.moments.size())
+        rejectMeterRange();
+    const int slotCount = static_cast<int>(slotCount64);
     QVector<MomentGroups> slotGroups(slotCount);
-    for (const MeasureMoment& moment : measure.moments) {
-        if (moment.positionWhole < start || moment.positionWhole >= end) {
-            continue;
-        }
+    for (auto it = firstMomentAtOrAfter(measure, start);
+         it != measure.moments.cend() && it->positionWhole < end; ++it) {
+        const MeasureMoment& moment = *it;
         qint64 scaled = 0;
         if (!scaleRationalExact(moment.positionWhole - start, beats, &scaled)) {
             continue;
@@ -1139,8 +1224,8 @@ segment_policy::SpecialSegmentInput policyInputForSegment(
 {
     return segment_policy::SpecialSegmentInput{
         segment.beats,
-        toPolicyRational(measure.startPhaseWhole + segment.startWhole),
-        toPolicyRational(measure.startPhaseWhole + segment.endWhole),
+        toPolicyRational(measure.startPhaseWhole + segment.startWhole, 2 * measure.meterDenominator),
+        toPolicyRational(measure.startPhaseWhole + segment.endWhole, 2 * measure.meterDenominator),
         segment.consumedComma};
 }
 
@@ -1161,7 +1246,7 @@ QString renderExactRangeAsSingleChunk(
     if (end <= start) {
         return QString();
     }
-    const int beats = chooseExactBeatsForRange(measure, start, end);
+    const int beats = ExactRangeScan{measure, start}.extendTo(end);
     if (beats <= 0) {
         return QString();
     }
@@ -1224,34 +1309,39 @@ QString renderMeasureLineExact(const RenderMeasure& measure)
     Rational cursor(0, 1);
     const QVector<Rational> boundaries = beatBoundaryPositions(measure);
     int boundaryIndex = 0;
+    const bool allFit = allExactCandidatesFit(measure);
+    QBitArray validatedPhases(allFit ? 0 : measure.meterDenominator);
 
     while (cursor < measure.lengthWhole) {
         Rational chosenEnd = measure.lengthWhole;
         bool chosenEndsAtBeatBoundary = false;
         int chosenBeats = 0;
 
-        QVector<QPair<Rational, bool>> candidates;
-        candidates.reserve(boundaries.size() - boundaryIndex + 1);
-        for (int index = boundaryIndex; index < boundaries.size(); ++index) {
-            if (boundaries.at(index) <= cursor) {
-                continue;
-            }
-            candidates.append(qMakePair(boundaries.at(index), true));
+        // Preserve rejection of oversized later candidates. A start advanced
+        // by a whole unit has identical relative denominators for the remaining
+        // notes and endpoints, so a previously checked beat phase is also safe.
+        bool canStopEarly = allFit;
+        if (!allFit && boundaryIndex > 0) {
+            const int phase = boundaryIndex % measure.meterDenominator;
+            canStopEarly = validatedPhases.testBit(phase);
+            validatedPhases.setBit(phase);
         }
-        candidates.append(qMakePair(measure.lengthWhole, false));
-
+        ExactRangeScan scan{measure, cursor};
         int minimalBeats = std::numeric_limits<int>::max();
-        for (const auto& candidate : candidates) {
-            const int candidateBeats = chooseExactBeatsForRange(measure, cursor, candidate.first);
-            if (candidateBeats <= 0) {
-                continue;
-            }
+        for (int index = boundaryIndex; index <= boundaries.size(); ++index) {
+            const bool atBeat = index < boundaries.size();
+            const Rational& end = atBeat ? boundaries.at(index) : measure.lengthWhole;
+            const int candidateBeats = scan.extendTo(end);
+            if (candidateBeats <= 0) return QString();
             if (candidateBeats < minimalBeats) {
                 minimalBeats = candidateBeats;
-                chosenEnd = candidate.first;
-                chosenEndsAtBeatBoundary = candidate.second;
+                chosenEnd = end;
+                chosenEndsAtBeatBoundary = atBeat;
                 chosenBeats = candidateBeats;
             }
+            // All later candidates include at least this same note grid.
+            // A tie keeps the first endpoint, exactly as in the full search.
+            if (canStopEarly && scan.momentGrid >= minimalBeats) break;
         }
 
         if (chosenBeats <= 0) {
@@ -1312,12 +1402,18 @@ bool measureRequiresExactRendering(const RenderMeasure& measure)
 
 QString renderMeasureLine(const RenderMeasure& measure, const ChartNormalizationOptions& options)
 {
+    // All renderers emit half-open intervals. A fragment ending at a note
+    // instead of its comma otherwise reports success but loses that note.
+    if (!measure.moments.isEmpty() && measure.moments.constLast().positionWhole >= measure.lengthWhole) {
+        throw NormalizationFailure{QStringLiteral(
+            "The last note has no slot. Include the comma after it before normalizing.")};
+    }
     if (options.syntax == ChartNormalizationSyntax::CompactSingleLine) {
         // Compact-single-line syntax keeps one subdivision header per line whenever the
         // complete measure can be represented by one exact grid.  This is
         // the compact form of the same timing model; it does not change any
         // note positions.
-        const int beats = chooseExactBeatsForRange(measure, Rational(), measure.lengthWhole);
+        const int beats = ExactRangeScan{measure, Rational()}.extendTo(measure.lengthWhole);
         if (beats > 0) {
             const int compactBeats = beats == 2 ? 4 : beats;
             const QString compact = renderExactChunk(measure, Rational(), measure.lengthWhole, compactBeats);
@@ -1358,6 +1454,12 @@ QString summarizeValidationError(const SimaiValidationReport& report)
 
 NormalizationSeed seedFromTimingMetadata(const miacode::simai::SimaiTimingMetadata& timingMetadata)
 {
+    if (!timingMetadata.wholeTimeSignatureValid && !timingMetadata.wholeTimeSignatureText.isEmpty()) {
+        bool exceedsLimit = false;
+        miacode::simai::parseTimeSignatureText(
+            timingMetadata.wholeTimeSignatureText, nullptr, nullptr, nullptr, &exceedsLimit);
+        if (exceedsLimit) rejectMeterRange();
+    }
     NormalizationSeed seed;
     seed.meterNumerator = timingMetadata.wholeTimeSignatureValid
         ? timingMetadata.wholeTimeSignatureNumerator
@@ -1365,7 +1467,20 @@ NormalizationSeed seedFromTimingMetadata(const miacode::simai::SimaiTimingMetada
     seed.meterDenominator = timingMetadata.wholeTimeSignatureValid
         ? timingMetadata.wholeTimeSignatureDenominator
         : miacode::simai::kDefaultWholeTimeSignatureDenominator;
+    if (seed.meterNumerator <= 0 || seed.meterNumerator > miacode::simai::kMaxTimeSignatureComponent
+        || seed.meterDenominator <= 0 || seed.meterDenominator > miacode::simai::kMaxTimeSignatureComponent) {
+        rejectMeterRange();
+    }
     return seed;
+}
+
+bool parseNormalizationMeter(const QString& line, int index, int* numerator, int* denominator, QString* text)
+{
+    bool exceedsLimit = false;
+    const bool parsed = miacode::simai::parseInlineTimeSignatureComment(
+        line, index, numerator, denominator, text, &exceedsLimit);
+    if (exceedsLimit) rejectMeterRange();
+    return parsed;
 }
 
 NormalizationSeed scanNormalizationSeed(
@@ -1376,11 +1491,9 @@ NormalizationSeed scanNormalizationSeed(
     Rational currentPhase;
 
     const auto advanceByComma = [&]() {
-        currentPhase = currentPhase + Rational(1, qMax(1, seed.currentBeats));
-        const Rational measureLength = measureLengthWhole(seed.meterNumerator, seed.meterDenominator);
-        while (currentPhase >= measureLength) {
-            currentPhase = currentPhase - measureLength;
-        }
+        currentPhase = normalizeMeasurePhaseWhole(
+            currentPhase + Rational(1, qMax(1, seed.currentBeats)),
+            seed.meterNumerator, seed.meterDenominator, &seed.remainingExtraMeasures);
     };
 
     const QStringList lines = prefix.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
@@ -1397,7 +1510,7 @@ NormalizationSeed scanNormalizationSeed(
             if (ch == QLatin1Char('|') && index + 1 < line.size() && line.at(index + 1) == QLatin1Char('|')) {
                 int numerator = 0;
                 int denominator = 0;
-                if (miacode::simai::parseInlineTimeSignatureComment(
+                if (parseNormalizationMeter(
                         line,
                         index,
                         &numerator,
@@ -1509,6 +1622,7 @@ ChartNormalizationResult normalizeChartFragment(
 
     Rational currentPositionWhole;
     int currentBeats = qMax(1, seed.currentBeats);
+    int remainingExtraMeasures = seed.remainingExtraMeasures;
     ActiveSubdivisionSegment activeSegment;
     double currentBpm = seed.currentBpm;
     QString token;
@@ -1553,11 +1667,6 @@ ChartNormalizationResult normalizeChartFragment(
         segment.endWhole = endWhole;
         segment.consumedComma = activeSegment.consumedComma;
         segment.endedByControlBoundary = endedByControlBoundary;
-        for (const MeasureMoment& moment : currentMeasure.moments) {
-            if (moment.positionWhole >= segment.startWhole && moment.positionWhole < segment.endWhole) {
-                segment.relativeMomentPositions.append(moment.positionWhole - segment.startWhole);
-            }
-        }
         currentMeasure.explicitSegments.append(segment);
     };
     const auto closeActiveSegmentAt = [&](const Rational& endWhole, bool endedByControlBoundary) {
@@ -1632,7 +1741,12 @@ ChartNormalizationResult normalizeChartFragment(
             activeSegment.consumedComma = true;
         }
         currentPositionWhole = currentPositionWhole + Rational(1, qMax(1, currentBeats));
+        int crossed = 0;
         while (currentPositionWhole >= currentRemainingMeasureLength()) {
+            if (++crossed > miacode::simai::kMaxMeasureLinesPerStep
+                || (crossed > 1 && --remainingExtraMeasures < 0)) {
+                rejectMeterRange();
+            }
             const int carryMeterNumerator = currentMeasure.meterNumerator;
             const int carryMeterDenominator = currentMeasure.meterDenominator;
             const Rational completedLength = currentRemainingMeasureLength();
@@ -1669,7 +1783,7 @@ ChartNormalizationResult normalizeChartFragment(
                 int numerator = 0;
                 int denominator = 0;
                 QString normalizedText;
-                if (miacode::simai::parseInlineTimeSignatureComment(
+                if (parseNormalizationMeter(
                         line,
                         index,
                         &numerator,
@@ -1885,7 +1999,7 @@ ChartNormalizationResult normalizeChartText(
     const QString& input,
     const miacode::simai::SimaiTimingMetadata& timingMetadata,
     const ChartNormalizationOptions& options)
-{
+try {
     MC_OP("miacode::chart_transform::normalizeChartText");
     _mc_op_.note(QStringLiteral("input_len=%1").arg(input.size()));
     return normalizeChartFragment(
@@ -1896,6 +2010,8 @@ ChartNormalizationResult normalizeChartText(
         textHasTerminalMarker(input),
         false,
         false);
+} catch (const NormalizationFailure& failure) {
+    return failure.result();
 }
 
 ChartNormalizationResult normalizeChartSelectionText(
@@ -1904,7 +2020,7 @@ ChartNormalizationResult normalizeChartSelectionText(
     int selectionEnd,
     const miacode::simai::SimaiTimingMetadata& timingMetadata,
     const ChartNormalizationOptions& options)
-{
+try {
     MC_OP("miacode::chart_transform::normalizeChartSelectionText");
     _mc_op_.note(QStringLiteral("range=%1..%2 input_len=%3")
                      .arg(selectionStart).arg(selectionEnd).arg(fullText.size()));
@@ -1938,6 +2054,8 @@ ChartNormalizationResult normalizeChartSelectionText(
         selectedTextHasTerminalMarker,
         shouldInjectLeadingTimeSignature,
         appendTrailingBeatsMarker);
+} catch (const NormalizationFailure& failure) {
+    return failure.result();
 }
 
 }  // namespace miacode::chart_transform

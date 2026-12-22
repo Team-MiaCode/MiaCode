@@ -2342,6 +2342,77 @@ void runInlineSpecs(QTextStream& err, int* failed)
     }
 
     {
+        using namespace miacode::chart_transform;
+        const auto refused = [](const ChartNormalizationResult& result) {
+            return !result.ok && !result.errorMessage.isEmpty() && result.text.isEmpty()
+                && result.changedCount == 0;
+        };
+        const QString mixed = QStringLiteral(
+            "(120){383}1,{379}2,{373}3,{367}4,{359}5,{353}6,{349}7,{347}8,");
+        const QString withSuffix = mixed + QStringLiteral("{4}1,");
+        expectTrue(refused(normalizeChartText(mixed))
+                       && refused(normalizeChartText(mixed, {}, ChartNormalizationOptions{true, false}))
+                       && refused(normalizeChartSelectionText(withSuffix, mixed.size(), withSuffix.size())),
+                   QStringLiteral("unrepresentable combined denominators reject whole charts and selection prefixes"),
+                   failed, err);
+        const auto oversizedMetadata = miacode::simai::buildTimingMetadataFromRawText(
+            QStringLiteral("&whole_time_signature=1/9999999999999"), true);
+        const QString badMeter = QStringLiteral("|| 1/2147483647\n(120){1}1,\n");
+        const QString tail = badMeter + QStringLiteral("{4}2,");
+        expectTrue(refused(normalizeChartText(badMeter))
+                       && refused(normalizeChartText(QStringLiteral("{4}1,"), oversizedMetadata))
+                       && refused(normalizeChartSelectionText(tail, badMeter.size(), tail.size())),
+                   QStringLiteral("oversized inline and metadata meters cannot silently turn into ordinary comments"),
+                   failed, err);
+        const QString manyMeasures = QStringLiteral("|| 1/65536\n(120){1}1,2,\n");
+        const QString manyWithTail = manyMeasures + QStringLiteral("{4}3,");
+        expectTrue(refused(normalizeChartText(manyMeasures))
+                       && refused(normalizeChartSelectionText(
+                           manyWithTail, manyMeasures.size(), manyWithTail.size())),
+                   QStringLiteral("the cumulative extra measure budget applies to selection prefixes as well"),
+                   failed, err);
+        ChartNormalizationOptions compact;
+        compact.syntax = ChartNormalizationSyntax::CompactSingleLine;
+        const QString incomplete = QStringLiteral("|| 5/5\n(120){5}1,2");
+        const QString complete = incomplete + QStringLiteral(",\nE");
+        for (const auto& options : {ChartNormalizationOptions{}, ChartNormalizationOptions{true, false}, compact}) {
+            const auto normalized = normalizeChartText(complete, {}, options);
+            expectTrue(refused(normalizeChartText(incomplete + QStringLiteral("\nE"), {}, options))
+                           && refused(normalizeChartSelectionText(complete, 0, incomplete.size(), {}, options))
+                           && normalized.ok && SimaiParser::parseForTimeline(normalized.text).noteMarkers.size() == 2,
+                       QStringLiteral("a missing or unselected final comma cannot silently erase the last note"),
+                       failed, err);
+        }
+        const QString sparse = QStringLiteral("|| 256/1\n(120){4096}1,{1}2,") + QString(32, QLatin1Char(','));
+        expectTrue(refused(normalizeChartText(sparse, {}, compact)),
+                   QStringLiteral("compact output rejects huge empty grids before allocating slot storage"),
+                   failed, err);
+        const QString tiny = QStringLiteral("(120){600}1,2,");
+        const auto exactTiny = normalizeChartText(tiny, {}, ChartNormalizationOptions{true, false});
+        expectTrue(refused(normalizeChartText(tiny)) && exactTiny.ok
+                       && SimaiParser::parseForTimeline(exactTiny.text).noteMarkers.size() == 2,
+                   QStringLiteral("snapping cannot silently drop a note rounded to the end of a measure"),
+                   failed, err);
+        const QString longMeter = QStringLiteral("|| 1024/1\n(120)") + QStringLiteral("{1}1,").repeated(1024);
+        const auto longResult = normalizeChartText(longMeter);
+        expectTrue(longResult.ok && SimaiParser::parseForTimeline(longResult.text).noteMarkers.size() == 1024,
+                   QStringLiteral("many explicit segments in a long measure retain every note"), failed, err);
+        // Every endpoint ties on subdivision 5. The first endpoint must win
+        // without building and rescanning all remaining ranges at every beat.
+        const QString exactLong = QStringLiteral("|| 4096/5\n(120){5}") + QStringLiteral("1,").repeated(4096);
+        const auto exactLongResult = normalizeChartText(exactLong, {}, ChartNormalizationOptions{true, false});
+        const QString expectedLine = QStringLiteral("{5}1,") + QStringLiteral(" 1,").repeated(4095);
+        expectTrue(exactLongResult.ok && exactLongResult.text.contains(expectedLine)
+                       && SimaiParser::parseForTimeline(exactLongResult.text).noteMarkers.size() == 4096,
+                   QStringLiteral("exact normalization preserves every equal-grid boundary in a long measure"),
+                   failed, err);
+        const QString common = QStringLiteral("(120){16}1,2,3,4,");
+        const auto recovery = normalizeChartText(common);
+        expectTrue(recovery.ok && SimaiParser::parseForTimeline(recovery.text).noteMarkers.size() == 4,
+                   QStringLiteral("a rejected normalization leaves the next ordinary chart unaffected"), failed, err);
+    }
+
+    {
         // Durations outside the 384 family keep their exact text unless 1/384
         // alignment is on; ordinary measures used to approximate them anyway.
         const QString chart = QStringLiteral(
