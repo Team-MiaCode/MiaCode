@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/video/PreviewSkinConfig.h"
@@ -83,16 +84,14 @@ const QHash<QString, miacode::timeline::NoteMetrics>& fallbackSceneNoteMetrics()
     return metrics;
 }
 
-const QHash<QString, miacode::timeline::NoteMetrics>& sceneNoteMetrics(const BuildRequest& request)
+const QHash<QString, miacode::timeline::NoteMetrics>& sceneNoteMetrics(const QString& normalized)
 {
-    if (request.skinDirectory.trimmed().isEmpty()) {
+    if (normalized.isEmpty()) {
         return fallbackSceneNoteMetrics();
     }
 
     thread_local QString cachedSkinDirectory;
     thread_local QHash<QString, miacode::timeline::NoteMetrics> cachedMetrics;
-    const QString trimmed = request.skinDirectory.trimmed();
-    const QString normalized = trimmed.isEmpty() ? QString() : QDir::cleanPath(trimmed);
     if (cachedSkinDirectory != normalized) {
         cachedSkinDirectory = normalized;
         cachedMetrics = miacode::timeline::loadTimelineNoteMetrics(normalized);
@@ -353,7 +352,7 @@ void appendSprite(
     sprite.scale = scale;
     sprite.rotationDegrees = rotationDegrees;
     sprite.mirrorX = mirrorX;
-    sprites->append(sprite);
+    sprites->append(std::move(sprite));
 }
 
 Layout buildLayoutMetrics(const BuildRequest& request)
@@ -1072,12 +1071,22 @@ Scene SceneBuilder::build(const BuildRequest& request)
         return QStringLiteral("slide");
     };
 
+    // The skin is the same for the entire page. In particular, do not clean
+    // its path or look up the fallback icon for every individual note.
+    const QHash<QString, NoteMetrics> emptyMetrics;
+    const auto& noteMetrics = visibleNoteRefs.isEmpty() ? emptyMetrics : sceneNoteMetrics(state.skinDirectory);
+    const auto tapMetrics = noteMetrics.value(QStringLiteral("tap"));
+    state.noteSprites.reserve(visibleNoteRefs.size());
+
     const auto appendNoteForRef = [&](const miacode::timeline::model::VisibleNoteRef& visibleRef, bool trackLayer) {
         const miacode::timeline::model::Line& line = request.snapshot.lines.at(visibleRef.lineIndex);
         const miacode::timeline::model::Note& note = line.notes.at(visibleRef.noteIndex);
         if (note.lane < 1 || note.lane > state.laneCount) {
             return;
         }
+
+        const bool isSlideLike = note.kind == miacode::timeline::model::NoteKind::Slide || note.kind == miacode::timeline::model::NoteKind::Wifi;
+        if (trackLayer && (!request.showSlideTracks || !isSlideLike)) return;
 
         const double startSecond = noteSecond(line, note);
         const double endSecond = noteEndSecond(line, note);
@@ -1090,8 +1099,8 @@ Scene SceneBuilder::build(const BuildRequest& request)
         }
         const bool isHold = note.kind == miacode::timeline::model::NoteKind::Hold && endSecond >= startSecond;
         const bool isTouchHold = note.kind == miacode::timeline::model::NoteKind::TouchHold && endSecond > startSecond;
-        const bool isSlideLike = note.kind == miacode::timeline::model::NoteKind::Slide || note.kind == miacode::timeline::model::NoteKind::Wifi;
         const bool isSlideTrack = isSlideLike && traceSecond > startSecond && endSecond > traceSecond;
+        if (trackLayer && !isSlideTrack) return;
 
         const int x = secondToSceneX(state, startSecond);
         const int holdEndX = isHold ? secondToSceneX(state, endSecond) : x;
@@ -1122,6 +1131,82 @@ Scene SceneBuilder::build(const BuildRequest& request)
         const qint64 rightLimit = qint64(state.contentWidth) + noteCullPadding;
         if (extentRight < state.timelineLeft - noteCullPadding || extentLeft > rightLimit
             || (extentLeft == std::numeric_limits<int>::max() && secondToXExact(state, startSecond) > rightLimit)) {
+            return;
+        }
+
+        if (trackLayer) {
+            const int startLane = qBound(1, note.lane, kPlayableLaneCount);
+            const int endLane = qBound(1, note.endLane, kPlayableLaneCount);
+            const int startY =
+                state.timelineTop + (startLane - 1) * state.laneHeight + state.laneHeight / 2;
+            const int endY =
+                state.timelineTop + (endLane - 1) * state.laneHeight + state.laneHeight / 2;
+            // A saturated scroll range must not compress the rest of a slide
+            // into the final pixel or move its true halfway point.
+            const qreal trackStart = slideStartX == std::numeric_limits<int>::max()
+                ? std::round(secondToXExact(state, traceSecond)) : slideStartX;
+            const qreal trackEnd = slideEndX == std::numeric_limits<int>::max()
+                ? std::round(secondToXExact(state, endSecond)) : slideEndX;
+            const qreal dx = trackEnd - trackStart;
+            const qreal dy = static_cast<qreal>(endY - startY);
+            const qreal length = slideEndX == std::numeric_limits<int>::max()
+                ? std::hypot(dx, dy) : qSqrt(dx * dx + dy * dy);
+            if (!qIsFinite(length)) return;
+            const bool forward = dx >= 0.0;
+            QString baseTrackType = QStringLiteral("slide_track");
+            if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackMine)) {
+                baseTrackType = QStringLiteral("slide_track_mine");
+            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackBreak)) {
+                baseTrackType = QStringLiteral("slide_track_break");
+            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::SlideEach)) {
+                baseTrackType = QStringLiteral("slide_track_each");
+            }
+            const qreal zoomTrackScale = qBound<qreal>(0.25, request.zoomScale, 1.0);
+            const qreal zoomAdjustedTrackScale = request.zoomScale <= 0.25
+                ? 0.5
+                : qBound<qreal>(
+                    0.5,
+                    zoomTrackScale * static_cast<qreal>(state.contentScale),
+                    1.0);
+            const qreal trackScale = qMin<qreal>(state.contentScale, zoomAdjustedTrackScale);
+            const QSize trackTargetSize =
+                noteMetrics.value(baseTrackType, tapMetrics).targetSize(trackScale);
+            if (!trackTargetSize.isValid()) {
+                return;
+            }
+            const qreal angleDegrees = (!qFuzzyIsNull(dx) || !qFuzzyIsNull(dy))
+                ? qRadiansToDegrees(qAtan2(dy, dx))
+                : 0.0;
+            const qreal minSpacing = trackScale <= 0.5 ? 1.0 : 4.0;
+            const qreal spacing =
+                qMax<qreal>(minSpacing, static_cast<qreal>(trackTargetSize.width()) * 0.72 + 1.0);
+            const qreal estimatedSteps = length / spacing;
+            const qreal steps = estimatedSteps > kMaxTrackStepsPerPage
+                ? std::floor(estimatedSteps) : qMax(1, static_cast<int>(estimatedSteps));
+            qreal firstStep = 0.0;
+            qreal lastStep = steps;
+            if (steps > kMaxTrackStepsPerPage && dx > 0.0) {
+                // Keep the full track's arrow spacing and phase. Only emit
+                // arrows touching the padded page, including rotated ends.
+                const qreal guard = qMax(trackTargetSize.width(), trackTargetSize.height()) + 1.0;
+                const qreal stepX = dx / steps;
+                firstStep = qMax<qreal>(0.0, std::floor((pageLeft - guard - trackStart) / stepX));
+                lastStep = qMin(steps, std::ceil((pageRight + guard - trackStart) / stepX));
+                if (lastStep < firstStep) return;
+            }
+            const int visibleSteps = static_cast<int>(qMin<qreal>(kMaxTrackStepsPerPage, lastStep - firstStep));
+            for (int step = 0; step <= visibleSteps; ++step) {
+                const qreal t = (firstStep + step) / steps;
+                const qreal cx = trackStart + dx * t;
+                const qreal cy = static_cast<qreal>(startY) + dy * t;
+                appendSprite(
+                    &state.trackSprites,
+                    QPointF(cx, cy),
+                    baseTrackType,
+                    trackScale,
+                    angleDegrees,
+                    forward);
+            }
             return;
         }
 
@@ -1211,86 +1296,6 @@ Scene SceneBuilder::build(const BuildRequest& request)
             }
         }
 
-        if (trackLayer) {
-            if (!request.showSlideTracks || !isSlideTrack) {
-                return;
-            }
-            const auto& noteMetrics = sceneNoteMetrics(request);
-            const int startLane = qBound(1, note.lane, kPlayableLaneCount);
-            const int endLane = qBound(1, note.endLane, kPlayableLaneCount);
-            const int startY =
-                state.timelineTop + (startLane - 1) * state.laneHeight + state.laneHeight / 2;
-            const int endY =
-                state.timelineTop + (endLane - 1) * state.laneHeight + state.laneHeight / 2;
-            // A saturated scroll range must not compress the rest of a slide
-            // into the final pixel or move its true halfway point.
-            const qreal trackStart = slideStartX == std::numeric_limits<int>::max()
-                ? std::round(secondToXExact(state, traceSecond)) : slideStartX;
-            const qreal trackEnd = slideEndX == std::numeric_limits<int>::max()
-                ? std::round(secondToXExact(state, endSecond)) : slideEndX;
-            const qreal dx = trackEnd - trackStart;
-            const qreal dy = static_cast<qreal>(endY - startY);
-            const qreal length = slideEndX == std::numeric_limits<int>::max()
-                ? std::hypot(dx, dy) : qSqrt(dx * dx + dy * dy);
-            if (!qIsFinite(length)) return;
-            const bool forward = dx >= 0.0;
-            QString baseTrackType = QStringLiteral("slide_track");
-            if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackMine)) {
-                baseTrackType = QStringLiteral("slide_track_mine");
-            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackBreak)) {
-                baseTrackType = QStringLiteral("slide_track_break");
-            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::SlideEach)) {
-                baseTrackType = QStringLiteral("slide_track_each");
-            }
-            const qreal zoomTrackScale = qBound<qreal>(0.25, request.zoomScale, 1.0);
-            const qreal zoomAdjustedTrackScale = request.zoomScale <= 0.25
-                ? 0.5
-                : qBound<qreal>(
-                    0.5,
-                    zoomTrackScale * static_cast<qreal>(state.contentScale),
-                    1.0);
-            const qreal trackScale = qMin<qreal>(state.contentScale, zoomAdjustedTrackScale);
-            const QSize trackTargetSize =
-                noteMetrics.value(baseTrackType, noteMetrics.value(QStringLiteral("tap"))).targetSize(trackScale);
-            if (!trackTargetSize.isValid()) {
-                return;
-            }
-            const qreal angleDegrees = (!qFuzzyIsNull(dx) || !qFuzzyIsNull(dy))
-                ? qRadiansToDegrees(qAtan2(dy, dx))
-                : 0.0;
-            const qreal minSpacing = trackScale <= 0.5 ? 1.0 : 4.0;
-            const qreal spacing =
-                qMax<qreal>(minSpacing, static_cast<qreal>(trackTargetSize.width()) * 0.72 + 1.0);
-            const qreal estimatedSteps = length / spacing;
-            const qreal steps = estimatedSteps > kMaxTrackStepsPerPage
-                ? std::floor(estimatedSteps) : qMax(1, static_cast<int>(estimatedSteps));
-            qreal firstStep = 0.0;
-            qreal lastStep = steps;
-            if (steps > kMaxTrackStepsPerPage && dx > 0.0) {
-                // Keep the full track's arrow spacing and phase. Only emit
-                // arrows touching the padded page, including rotated ends.
-                const qreal guard = qMax(trackTargetSize.width(), trackTargetSize.height()) + 1.0;
-                const qreal stepX = dx / steps;
-                firstStep = qMax<qreal>(0.0, std::floor((pageLeft - guard - trackStart) / stepX));
-                lastStep = qMin(steps, std::ceil((pageRight + guard - trackStart) / stepX));
-                if (lastStep < firstStep) return;
-            }
-            const int visibleSteps = static_cast<int>(qMin<qreal>(kMaxTrackStepsPerPage, lastStep - firstStep));
-            for (int step = 0; step <= visibleSteps; ++step) {
-                const qreal t = (firstStep + step) / steps;
-                const qreal cx = trackStart + dx * t;
-                const qreal cy = static_cast<qreal>(startY) + dy * t;
-                appendSprite(
-                    &state.trackSprites,
-                    QPointF(cx, cy),
-                    baseTrackType,
-                    trackScale,
-                    angleDegrees,
-                    forward);
-            }
-            return;
-        }
-
         if (isHold) {
             state.holdSpans.append(HoldSpan{
                 extentLeft,
@@ -1343,9 +1348,8 @@ Scene SceneBuilder::build(const BuildRequest& request)
 
         const bool shouldDrawHead = !isSlideLike || miacode::timeline::model::flagSet(note, miacode::timeline::model::HasHeadStar);
         if (!isHold && shouldDrawHead) {
-            const auto& noteMetrics = sceneNoteMetrics(request);
             const QSize iconTargetSize = noteMetrics.value(
-                iconType, noteMetrics.value(QStringLiteral("tap"))).targetSize(baseIconScale);
+                iconType, tapMetrics).targetSize(baseIconScale);
             if (!iconTargetSize.isValid()) {
                 return;
             }
@@ -1384,8 +1388,10 @@ Scene SceneBuilder::build(const BuildRequest& request)
         }
     };
 
-    for (int refIndex = visibleNoteRefs.size() - 1; refIndex >= 0; --refIndex) {
-        appendNoteForRef(visibleNoteRefs.at(refIndex), true);
+    if (request.showSlideTracks) {
+        for (int refIndex = visibleNoteRefs.size() - 1; refIndex >= 0; --refIndex) {
+            appendNoteForRef(visibleNoteRefs.at(refIndex), true);
+        }
     }
     for (const TimelineHeadLayerNoteRef& ref : holdTapHeadRefs) {
         appendNoteForRef(ref.ref, false);
