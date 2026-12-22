@@ -91,7 +91,9 @@ void ChartDropBridge::setDragState(bool active, const QStringList& paths)
     dragActive_ = active;
     acceptedPaths_ = paths;
     if (pathsChanged) {
+        const QPointer<ChartDropBridge> guard(this);
         emit acceptedPathsChanged();
+        if (!guard) return;
     }
     if (activeChanged) {
         emit dragActiveChanged();
@@ -114,36 +116,44 @@ void ChartDropBridge::clearDragLeaveTimer()
 
 void ChartDropBridge::submitDrop(const QStringList& paths)
 {
+    const QPointer<ChartDropBridge> guard(this);
     clearDragLeaveTimer();
     setDragState(false);
+    if (!guard || released_) return;
     if (busy_) {
         emit dropBusy();
         return;
     }
 
     busy_ = true;
-    emit busyChanged();
     const quint64 requestId = ++nextRequestId_;
     const quint64 requestGeneration = generation_;
     activeRequestId_ = requestId;
-    const auto finished = [this, requestId, requestGeneration](const ChartDropResult& result) {
-        if (released_ || !busy_ || activeRequestId_ != requestId || generation_ != requestGeneration) {
+    emit busyChanged();
+    if (!guard || released_) return;
+    const auto finished = [guard, requestId, requestGeneration](const ChartDropResult& result) {
+        if (!guard || guard->released_ || !guard->busy_
+            || guard->activeRequestId_ != requestId || guard->generation_ != requestGeneration) {
             return;
         }
-        busy_ = false;
-        activeRequestId_ = 0;
-        emit busyChanged();
-        if (completion_) {
-            completion_(result);
+        guard->busy_ = false;
+        guard->activeRequestId_ = 0;
+        emit guard->busyChanged();
+        if (!guard || guard->released_) return;
+        // A synchronous completion may close the window and destroy its bridge.
+        const auto completion = guard->completion_;
+        if (completion) completion(result);
+        if (guard && !guard->released_) {
+            emit guard->dropCompleted(result);
         }
-        emit dropCompleted(result);
     };
 
-    if (!submit_) {
+    const auto submit = submit_;
+    if (!submit) {
         finished(ChartDropResult{requestId, requestGeneration, true, true, false, 0, 1, {}});
         return;
     }
-    submit_(paths, requestId, requestGeneration, finished);
+    submit(paths, requestId, requestGeneration, finished);
 }
 
 bool ChartDropBridge::eventFilter(QObject* watched, QEvent* event)
@@ -190,9 +200,10 @@ bool ChartDropBridge::eventFilter(QObject* watched, QEvent* event)
             return false;
         }
         if (busy_) {
-            setDragState(false);
-            emit dropBusy();
+            const QPointer<ChartDropBridge> guard(this);
             event->ignore();
+            setDragState(false);
+            if (guard && !guard->released_) emit guard->dropBusy();
             return true;
         }
         static_cast<QDropEvent*>(event)->acceptProposedAction();
@@ -215,14 +226,14 @@ void ChartDropBridge::release()
     if (window_ != nullptr) {
         window_->removeEventFilter(this);
     }
-    setDragState(false);
-    if (busy_) {
-        busy_ = false;
-        activeRequestId_ = 0;
-        emit busyChanged();
-    }
     submit_ = {};
     completion_ = {};
+    const bool wasBusy = busy_;
+    busy_ = false;
+    activeRequestId_ = 0;
+    const QPointer<ChartDropBridge> guard(this);
+    setDragState(false);
+    if (guard && wasBusy) emit guard->busyChanged();
 }
 
 } // namespace miacode::ui
