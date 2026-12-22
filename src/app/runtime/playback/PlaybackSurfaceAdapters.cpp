@@ -46,11 +46,6 @@ double PlaybackPreviewSurfaceAdapter::playbackRate() const
     return coordinator_ != nullptr ? coordinator_->playbackRate() : 1.0;
 }
 
-QString PlaybackPreviewSurfaceAdapter::playbackRateLabel() const
-{
-    return coordinator_ != nullptr ? coordinator_->playbackRateLabel() : QString();
-}
-
 QObject* PlaybackPreviewSurfaceAdapter::previewRuntimeObject() const
 {
     return coordinator_ != nullptr ? coordinator_->previewRuntimeObject() : nullptr;
@@ -66,9 +61,9 @@ double PlaybackPreviewSurfaceAdapter::canvasAspectRatio() const
     return coordinator_ != nullptr ? coordinator_->canvasAspectRatio() : 1.0;
 }
 
-QStringList PlaybackPreviewSurfaceAdapter::statsTexts() const
+std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> PlaybackPreviewSurfaceAdapter::objectStats() const
 {
-    return coordinator_ != nullptr ? coordinator_->statsTexts() : QStringList();
+    return coordinator_ != nullptr ? coordinator_->objectStats() : std::nullopt;
 }
 
 RenderMode PlaybackPreviewSurfaceAdapter::muriRenderMode() const

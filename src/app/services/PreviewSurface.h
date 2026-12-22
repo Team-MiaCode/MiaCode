@@ -4,6 +4,7 @@
 #include "audio/devices/OutputDevice.h"
 #include "audio/AudioSettings.h"
 #include "core/analysis/MuriRenderOptions.h"
+#include "core/scene/PreviewObjectStatsSnapshot.h"
 #include "core/video/PreviewRenderSettings.h"
 
 #include <QObject>
@@ -11,6 +12,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <QVariantMap>
+#include <optional>
 
 namespace miacode {
 
@@ -27,16 +29,13 @@ public:
     // Negative when 添加片头 is on: the intro occupies time before chart zero.
     virtual double lowerBoundSeconds() const = 0;
 
-    // The numeric rate is the domain observation; the label is presentation
-    // only and must not be parsed by transport consumers.
     virtual double playbackRate() const = 0;
-    virtual QString playbackRateLabel() const = 0;
 
     // ---- what QML binds to ----
     virtual QObject* previewRuntimeObject() const = 0;
     virtual QObject* stageMediaHostObject() const = 0;
     virtual double canvasAspectRatio() const = 0;
-    virtual QStringList statsTexts() const = 0;
+    virtual std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> objectStats() const = 0;
 
     // ---- 无理 overlay render mode ----
     virtual RenderMode muriRenderMode() const = 0;

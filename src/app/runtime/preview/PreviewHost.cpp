@@ -59,11 +59,6 @@ double PreviewHost::playbackRate() const
     return playbackSnapshot().playbackRate;
 }
 
-QString PreviewHost::playbackRateLabel() const
-{
-    return legacySurface_ != nullptr ? legacySurface_->playbackRateLabel() : QString();
-}
-
 QObject* PreviewHost::previewRuntimeObject() const
 {
     return legacySurface_ != nullptr ? legacySurface_->previewRuntimeObject() : nullptr;
@@ -79,9 +74,9 @@ double PreviewHost::canvasAspectRatio() const
     return legacySurface_ != nullptr ? legacySurface_->canvasAspectRatio() : 1.0;
 }
 
-QStringList PreviewHost::statsTexts() const
+std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> PreviewHost::objectStats() const
 {
-    return legacySurface_ != nullptr ? legacySurface_->statsTexts() : QStringList();
+    return legacySurface_ != nullptr ? legacySurface_->objectStats() : std::nullopt;
 }
 
 RenderMode PreviewHost::muriRenderMode() const

@@ -204,6 +204,7 @@ miacode_add_module(miacode_scene
         src/core/scene/PreviewPreparedSceneCache.cpp
         src/core/scene/PreviewPreparedSceneCache.h
         src/core/scene/PreviewProgressStatsCache.cpp
+        src/core/scene/PreviewObjectStatsSnapshot.h
         src/core/scene/PreviewProgressStatsCache.h
         src/core/scene/PreviewSceneConstants.h
         src/core/scene/PreviewSceneGeometry.cpp

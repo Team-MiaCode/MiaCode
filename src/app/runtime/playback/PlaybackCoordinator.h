@@ -14,9 +14,11 @@
 #include "audio/devices/OutputDeviceCutoff.h"
 #include "audio/devices/OutputDevice.h"
 #include "audio/runtime/AudioCommand.h"
+#include "core/scene/PreviewObjectStatsSnapshot.h"
 #include "app/runtime/playback/PlaybackIdentityGate.h"
 
 #include <QTimer>
+#include <optional>
 
 class QObject;
 
@@ -294,11 +296,10 @@ public:
     void repositionSilently(double second, const char* reason) override;
 
     double playbackRate() const;
-    QString playbackRateLabel() const;
     QObject* previewRuntimeObject() const;
     QObject* stageMediaHostObject() const;
     double canvasAspectRatio() const;
-    QStringList statsTexts() const;
+    std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> objectStats() const;
     RenderMode muriRenderMode() const;
     void setMuriRenderMode(RenderMode mode);
     void toggleMuriRenderMode();

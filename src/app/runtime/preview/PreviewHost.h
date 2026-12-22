@@ -27,11 +27,10 @@ public:
     double durationSeconds() const override;
     double lowerBoundSeconds() const override;
     double playbackRate() const override;
-    QString playbackRateLabel() const override;
     QObject* previewRuntimeObject() const override;
     QObject* stageMediaHostObject() const override;
     double canvasAspectRatio() const override;
-    QStringList statsTexts() const override;
+    std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> objectStats() const override;
     RenderMode muriRenderMode() const override;
     void setMuriRenderMode(RenderMode mode) override;
     void toggleMuriRenderMode() override;

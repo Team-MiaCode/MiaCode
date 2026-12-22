@@ -273,18 +273,6 @@ double miacode::runtime::PlaybackCoordinator::playbackRate() const
     return identity_.active() ? state_.previewPlaybackRate_ : 1.0;
 }
 
-QString miacode::runtime::PlaybackCoordinator::playbackRateLabel() const
-{
-    QString rateText = QString::number(state_.previewPlaybackRate_, 'f', 2);
-    while (rateText.endsWith('0')) {
-        rateText.chop(1);
-    }
-    if (rateText.endsWith('.')) {
-        rateText.chop(1);
-    }
-    return QStringLiteral("%1x").arg(rateText);
-}
-
 QObject* miacode::runtime::PlaybackCoordinator::previewRuntimeObject() const
 {
     return state_.scene_;
@@ -335,27 +323,10 @@ double miacode::runtime::PlaybackCoordinator::canvasAspectRatio() const
     return normalizedPreviewCanvasAspectRatio(state_.previewCanvasAspectRatio_);
 }
 
-QStringList miacode::runtime::PlaybackCoordinator::statsTexts() const
+std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> miacode::runtime::PlaybackCoordinator::objectStats() const
 {
-    if (state_.previewProgressStatsCache_ == nullptr) {
-        return {};
-    }
-    const miacode::preview::scene::PreviewObjectStatsSnapshot stats =
-        state_.previewProgressStatsCache_->snapshotAt(qMax(0.0, state_.pauseSecond_));
-    const auto fmt = [](const QString& name, int played, int total) {
-        return QString("%1  %2/%3")
-            .arg(name.leftJustified(5, QChar(' '), true))
-            .arg(played)
-            .arg(total);
-    };
-    return QStringList{
-        fmt(QStringLiteral("Tap"), stats.tapPlayed, stats.tapTotal),
-        fmt(QStringLiteral("Hold"), stats.holdPlayed, stats.holdTotal),
-        fmt(QStringLiteral("Slide"), stats.slidePlayed, stats.slideTotal),
-        fmt(QStringLiteral("Touch"), stats.touchPlayed, stats.touchTotal),
-        fmt(QStringLiteral("Break"), stats.breakPlayed, stats.breakTotal),
-        fmt(QStringLiteral("Total"), stats.totalPlayed, stats.totalCount),
-    };
+    if (!state_.previewProgressStatsCache_) return std::nullopt;
+    return state_.previewProgressStatsCache_->snapshotAt(qMax(0.0, state_.pauseSecond_));
 }
 
 RenderMode miacode::runtime::PlaybackCoordinator::muriRenderMode() const
