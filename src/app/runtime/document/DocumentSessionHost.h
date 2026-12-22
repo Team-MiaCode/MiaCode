@@ -182,6 +182,8 @@ private:
     Session& session_;
     RuntimeContext::Ui& ui_;
     RuntimeContext::State& state_;
+    QString autosaveReferenceText_;
+    QString unreadableRecoveryPath_;
 };
 
 }  // namespace miacode::runtime
