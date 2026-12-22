@@ -75,7 +75,6 @@ QHash<QString, SlideHeadRepresentative> buildSlideHeadRepresentatives(
     const QVector<TimelineNoteMarker>& noteMarkers)
 {
     QHash<QString, SlideHeadRepresentative> representatives;
-    representatives.reserve(noteMarkers.size());
 
     for (int markerIndex = 0; markerIndex < noteMarkers.size(); ++markerIndex) {
         const TimelineNoteMarker& marker = noteMarkers.at(markerIndex);
@@ -292,107 +291,44 @@ void PreviewPreparedSceneCache::rebuild(const PreviewFrameState& state)
         return previewTouchTimingForEffectiveFlowSpeed(
             static_cast<qreal>(state.render.touchFlowSpeed * qAbs(hsMultiplier)));
     };
+    const bool prepareMaimuriJudges = state.muriRenderOptions.renderMode == RenderMode::MaimuriDxStyle
+        && !state.muriAnalysisReport.judgeSpriteEvents.isEmpty();
     QHash<QString, int> markerIndexByKey;
-    markerIndexByKey.reserve(state.noteMarkers.size() * 2);
+    if (prepareMaimuriJudges) markerIndexByKey.reserve(state.noteMarkers.size());
     const QHash<QString, SlideHeadRepresentative> slideHeadRepresentatives =
         buildSlideHeadRepresentatives(state.noteMarkers);
 
     for (int markerIndex = 0; markerIndex < state.noteMarkers.size(); ++markerIndex) {
         const TimelineNoteMarker& marker = state.noteMarkers.at(markerIndex);
-        markerIndexByKey.insert(makeMarkerAnalysisKey(marker), markerIndex);
-        if ((marker.type == QLatin1String("slide") || marker.type == QLatin1String("wifi")) && marker.hasHeadStar) {
-            markerIndexByKey.insert(slideHeadEventKey(marker), markerIndex);
-        }
-
         const QString type = marker.type.toLower();
-        const PreviewTapTiming tapTiming = markerTapTiming(marker.hsMultiplier);
-        const PreviewSlideTrackTiming trackTiming = markerTrackTiming(marker.hsMultiplier);
-        const PreviewTouchTiming touchTiming = markerTouchTiming(marker.hsMultiplier);
-        int headRepresentativeMarkerIndex = markerIndex;
-        if ((type == QLatin1String("slide") || type == QLatin1String("wifi")) && marker.hasHeadStar) {
-            const auto it = slideHeadRepresentatives.constFind(slideHeadEventKey(marker));
-            if (it != slideHeadRepresentatives.constEnd()) {
-                headRepresentativeMarkerIndex = it->markerIndex;
+        const bool slide = type == QLatin1String("slide") || type == QLatin1String("wifi");
+        if (prepareMaimuriJudges) {
+            markerIndexByKey.insert(makeMarkerAnalysisKey(marker), markerIndex);
+        }
+        if (type == QLatin1String("tap") || type == QLatin1String("hold") || slide) {
+            int headIndex = markerIndex;
+            if (slide && marker.hasHeadStar) {
+                const QString key = slideHeadEventKey(marker);
+                if (prepareMaimuriJudges) markerIndexByKey.insert(key, markerIndex);
+                const auto it = slideHeadRepresentatives.constFind(key);
+                if (it != slideHeadRepresentatives.constEnd()) headIndex = it->markerIndex;
             }
-        }
-        if (type == QLatin1String("tap")) {
-            appendPreparedMarkerEntry(
-                &guideLayer_,
-                markerIndex,
-                marker.second - tapTiming.lifecycleDurationSeconds,
-                marker.second
-            );
-            appendPreparedMarkerEntry(
-                &headLayer_,
-                markerIndex,
-                marker.second - tapTiming.lifecycleDurationSeconds,
-                marker.second,
-                headRepresentativeMarkerIndex
-            );
-            appendPreparedMarkerEntry(
-                &judgeEffectLayer_,
-                markerIndex,
-                marker.second,
-                marker.second + miacode::preview_gameplay::kJudgeEffectDurationSeconds
-            );
-            continue;
-        }
-
-        if (type == QLatin1String("hold")) {
-            appendPreparedMarkerEntry(
-                &guideLayer_,
-                markerIndex,
-                marker.second - tapTiming.lifecycleDurationSeconds,
-                qMax(marker.second, marker.endSecond)
-            );
-            appendPreparedMarkerEntry(
-                &headLayer_,
-                markerIndex,
-                marker.second - tapTiming.lifecycleDurationSeconds,
-                qMax(marker.second, marker.endSecond),
-                headRepresentativeMarkerIndex
-            );
-            appendPreparedMarkerEntry(
-                &judgeEffectLayer_,
-                markerIndex,
-                marker.second,
-                qMax(marker.second, marker.endSecond) + miacode::preview_gameplay::kJudgeEffectDurationSeconds
-            );
-            continue;
-        }
-
-        if (type == QLatin1String("slide") || type == QLatin1String("wifi")) {
-            if (type == QLatin1String("slide") || type == QLatin1String("wifi")) {
-                appendPreparedMarkerEntry(
-                    &guideLayer_,
-                    markerIndex,
-                    marker.second - tapTiming.lifecycleDurationSeconds,
-                    marker.second,
-                    headRepresentativeMarkerIndex
-                );
-                appendPreparedMarkerEntry(
-                    &headLayer_,
-                    markerIndex,
-                    marker.second - tapTiming.lifecycleDurationSeconds,
-                    marker.second,
-                    headRepresentativeMarkerIndex
-                );
-                appendPreparedMarkerEntry(
-                    &slideLikeLayer_,
-                    markerIndex,
+            const double start = marker.second - markerTapTiming(marker.hsMultiplier).lifecycleDurationSeconds;
+            const double end = type == QLatin1String("hold") ? qMax(marker.second, marker.endSecond) : marker.second;
+            appendPreparedMarkerEntry(&guideLayer_, markerIndex, start, end, slide ? headIndex : -1);
+            appendPreparedMarkerEntry(&headLayer_, markerIndex, start, end, headIndex);
+            appendPreparedMarkerEntry(&judgeEffectLayer_, markerIndex, marker.second,
+                end + miacode::preview_gameplay::kJudgeEffectDurationSeconds);
+            if (slide) {
+                const auto trackTiming = markerTrackTiming(marker.hsMultiplier);
+                appendPreparedMarkerEntry(&slideLikeLayer_, markerIndex,
                     marker.second - trackTiming.appearLeadInSeconds,
-                    qMax(marker.second, qMax(marker.endSecond, marker.slideTraceSecond))
-                );
-                appendPreparedMarkerEntry(
-                    &judgeEffectLayer_,
-                    markerIndex,
-                    marker.second,
-                    marker.second + miacode::preview_gameplay::kJudgeEffectDurationSeconds
-                );
+                    qMax(marker.second, qMax(marker.endSecond, marker.slideTraceSecond)));
             }
             continue;
         }
 
+        const PreviewTouchTiming touchTiming = markerTouchTiming(marker.hsMultiplier);
         if (type == QLatin1String("touch")) {
             appendPreparedMarkerEntry(
                 &touchLayer_,
@@ -444,36 +380,39 @@ void PreviewPreparedSceneCache::rebuild(const PreviewFrameState& state)
         }
     }
 
-    const PreviewChartReviewPreparedEvents chartReviewEvents = buildPreviewChartReviewPreparedEvents(
-        state.noteMarkers,
-        state.muriRenderOptions.showChartReviewSlideJudgeOverlay,
-        state.muriRenderOptions.showChartReviewTapJudgeOverlay,
-        state.muriRenderOptions.showChartReviewBreakJudgeOverlay,
-        state.muriRenderOptions.showChartReviewTouchJudgeOverlay,
-        state.render.tapJudgeTextDistance
-    );
-    chartReviewLayer_.entries.reserve(chartReviewEvents.size());
-    for (const PreviewChartReviewPreparedEvent& event : chartReviewEvents) {
-        chartReviewLayer_.entries.append(PreviewPreparedChartReviewEntry{
-            event,
-            event.second,
-            event.second + kMaimuriDxJudgeMaxLifetimeSeconds
-        });
-    }
-
-    maimuriDxJudgeLayer_.entries.reserve(state.muriAnalysisReport.judgeSpriteEvents.size());
-    for (const MuriJudgeSpriteEvent& event : state.muriAnalysisReport.judgeSpriteEvents) {
-        PreviewPreparedMaimuriDxJudgeEntry entry;
-        entry.event = event;
-        entry.activeStart = qMax(event.second, event.spawnSecond);
-        entry.activeEnd = event.second + kMaimuriDxJudgeMaxLifetimeSeconds;
-        if (!event.markerKey.isEmpty()) {
-            const auto it = markerIndexByKey.constFind(event.markerKey);
-            if (it != markerIndexByKey.constEnd()) {
-                entry.markerIndices.append(*it);
-            }
+    // The two judge overlays are mutually exclusive. Render mode is part of the cache key.
+    if (state.muriRenderOptions.renderMode != RenderMode::MaimuriDxStyle) {
+        const PreviewChartReviewPreparedEvents chartReviewEvents = buildPreviewChartReviewPreparedEvents(
+            state.noteMarkers,
+            state.muriRenderOptions.showChartReviewSlideJudgeOverlay,
+            state.muriRenderOptions.showChartReviewTapJudgeOverlay,
+            state.muriRenderOptions.showChartReviewBreakJudgeOverlay,
+            state.muriRenderOptions.showChartReviewTouchJudgeOverlay,
+            state.render.tapJudgeTextDistance
+        );
+        chartReviewLayer_.entries.reserve(chartReviewEvents.size());
+        for (const PreviewChartReviewPreparedEvent& event : chartReviewEvents) {
+            chartReviewLayer_.entries.append(PreviewPreparedChartReviewEntry{
+                event,
+                event.second,
+                event.second + kMaimuriDxJudgeMaxLifetimeSeconds
+            });
         }
-        maimuriDxJudgeLayer_.entries.append(std::move(entry));
+    } else if (prepareMaimuriJudges) {
+        maimuriDxJudgeLayer_.entries.reserve(state.muriAnalysisReport.judgeSpriteEvents.size());
+        for (const MuriJudgeSpriteEvent& event : state.muriAnalysisReport.judgeSpriteEvents) {
+            PreviewPreparedMaimuriDxJudgeEntry entry;
+            entry.event = event;
+            entry.activeStart = qMax(event.second, event.spawnSecond);
+            entry.activeEnd = event.second + kMaimuriDxJudgeMaxLifetimeSeconds;
+            if (!event.markerKey.isEmpty()) {
+                const auto it = markerIndexByKey.constFind(event.markerKey);
+                if (it != markerIndexByKey.constEnd()) {
+                    entry.markerIndices.append(*it);
+                }
+            }
+            maimuriDxJudgeLayer_.entries.append(std::move(entry));
+        }
     }
 
     finalizePreparedLayerWindow(&guideLayer_);
