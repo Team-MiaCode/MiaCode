@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVector>
 
+#include "batch_cleaner/LineDiff.h"
 #include "core/chart/transform/ChartNormalization.h"
 
 class SimaiDocument;
@@ -63,10 +64,6 @@ struct DocumentCleanupReport {
 // not empty; chart-less slots keep whatever they had.
 DocumentCleanupReport cleanupDocument(SimaiDocument* document, const CleanupOptions& options);
 
-// Same decoding as the main application's chart open: UTF-8 (BOM stripped),
-// falling back to the system codec when the bytes are not valid UTF-8.
-QString decodeChartBytes(const QByteArray& bytes, bool* usedSystemEncoding = nullptr);
-
 struct ChartJob {
     QString chartPath;
     QString sourceDir;
@@ -106,15 +103,6 @@ struct JobResult {
     QStringList copiedFiles;
     bool written = false;
 };
-
-// Line-level diff for the preview: `removed[i]` marks left lines absent from
-// the right, `added[j]` marks right lines absent from the left. Inputs too
-// large for the LCS table fall back to a positional comparison.
-struct LineDiff {
-    QVector<bool> removed;
-    QVector<bool> added;
-};
-LineDiff diffLines(const QStringList& left, const QStringList& right);
 
 // Reads and cleans one chart. With `write`, creates the output folder, copies
 // the song's media (track, bg/pv, &video target, .miacode settings) the way the

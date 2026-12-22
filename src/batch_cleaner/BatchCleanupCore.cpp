@@ -1,4 +1,5 @@
 #include "batch_cleaner/BatchCleanupCore.h"
+#include "core/chart/document/ChartTextFile.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -6,11 +7,10 @@
 #include <QFileInfo>
 #include <QSaveFile>
 #include <QSet>
-#include <QStringConverter>
 
 #include <algorithm>
-#include <vector>
 
+#include "common/AtomicFileCopy.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "core/chart/document/SimaiDocument.h"
 #include "core/chart/document/SimaiTimingMetadata.h"
@@ -75,10 +75,9 @@ bool copyReplacing(const QString& source, const QString& target)
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
         return false;
     }
-    if (QFileInfo::exists(target) && !QFile::remove(target)) {
-        return false;
-    }
-    return QFile::copy(source, target);
+    // Never truncate an old export or follow an existing output link on failure.
+    if (QFileInfo(target).isSymLink()) return false;
+    return file_io::copyFileAtomically(source, target);
 }
 
 struct MediaCopy {
@@ -308,26 +307,6 @@ DocumentCleanupReport cleanupDocument(SimaiDocument* document, const CleanupOpti
     return report;
 }
 
-QString decodeChartBytes(const QByteArray& bytes, bool* usedSystemEncoding)
-{
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = false;
-    }
-    if (bytes.startsWith("\xEF\xBB\xBF")) {
-        return QString::fromUtf8(bytes.mid(3));
-    }
-    QStringDecoder utf8Decoder(QStringConverter::Utf8);
-    const QString text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) {
-        return text;
-    }
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = true;
-    }
-    QStringDecoder systemDecoder(QStringConverter::System);
-    return systemDecoder.decode(bytes);
-}
-
 JobCollection collectJobs(const QStringList& inputs, const QString& outputRoot)
 {
     JobCollection collection;
@@ -355,7 +334,12 @@ JobCollection collectJobs(const QStringList& inputs, const QString& outputRoot)
         for (int suffix = 2; usedOutputs.contains(collisionKey(outputDir)); ++suffix) {
             outputDir = QStringLiteral("%1 (%2)").arg(base).arg(suffix);
         }
-        if (collisionKey(identityPath(outputDir)) == collisionKey(sourceDir)) {
+        const QString destination = identityPath(outputDir);
+        if (!isSameOrUnder(destination, root)) {
+            collection.errors.append(QStringLiteral("目标路径超出输出目录，已跳过：%1").arg(outputDir));
+            return;
+        }
+        if (collisionKey(destination) == collisionKey(sourceDir)) {
             collection.errors.append(QStringLiteral("输出目录与源目录相同，已跳过：%1").arg(chart));
             return;
         }
@@ -412,65 +396,6 @@ QString defaultOutputRoot(const QStringList& inputs)
     return QDir::cleanPath(QDir::current().filePath(QStringLiteral("cleaned")));
 }
 
-LineDiff diffLines(const QStringList& left, const QStringList& right)
-{
-    LineDiff diff;
-    const qsizetype n = left.size();
-    const qsizetype m = right.size();
-    diff.removed.fill(true, n);
-    diff.added.fill(true, m);
-
-    // Trim the common head and tail so the table only covers the edited span.
-    qsizetype head = 0;
-    while (head < n && head < m && left.at(head) == right.at(head)) {
-        diff.removed[head] = diff.added[head] = false;
-        ++head;
-    }
-    qsizetype tail = 0;
-    while (tail < n - head && tail < m - head && left.at(n - 1 - tail) == right.at(m - 1 - tail)) {
-        diff.removed[n - 1 - tail] = diff.added[m - 1 - tail] = false;
-        ++tail;
-    }
-    const qsizetype rows = n - head - tail;
-    const qsizetype cols = m - head - tail;
-    if (rows == 0 || cols == 0) {
-        return diff;
-    }
-    constexpr qsizetype kMaxCells = 16 * 1024 * 1024;
-    if (rows * cols > kMaxCells) {
-        for (qsizetype i = 0; i < qMin(rows, cols); ++i) {
-            const bool same = left.at(head + i) == right.at(head + i);
-            diff.removed[head + i] = diff.added[head + i] = !same;
-        }
-        return diff;
-    }
-
-    std::vector<quint32> table(static_cast<size_t>((rows + 1) * (cols + 1)), 0);
-    const auto at = [&](qsizetype i, qsizetype j) -> quint32& {
-        return table[static_cast<size_t>(i * (cols + 1) + j)];
-    };
-    for (qsizetype i = rows - 1; i >= 0; --i) {
-        for (qsizetype j = cols - 1; j >= 0; --j) {
-            at(i, j) = left.at(head + i) == right.at(head + j) ? at(i + 1, j + 1) + 1
-                                                               : qMax(at(i + 1, j), at(i, j + 1));
-        }
-    }
-    qsizetype i = 0;
-    qsizetype j = 0;
-    while (i < rows && j < cols) {
-        if (left.at(head + i) == right.at(head + j)) {
-            diff.removed[head + i] = diff.added[head + j] = false;
-            ++i;
-            ++j;
-        } else if (at(i + 1, j) >= at(i, j + 1)) {
-            ++i;
-        } else {
-            ++j;
-        }
-    }
-    return diff;
-}
-
 JobResult processJob(const ChartJob& job, const CleanupOptions& options, bool write)
 {
     JobResult result;
@@ -480,7 +405,12 @@ JobResult processJob(const ChartJob& job, const CleanupOptions& options, bool wr
         return result;
     }
     bool usedSystemEncoding = false;
-    result.originalText = decodeChartBytes(file.readAll(), &usedSystemEncoding);
+    const auto decoded = chart_text::decode(file.readAll(), &usedSystemEncoding);
+    if (!decoded || file.error() != QFileDevice::NoError) {
+        result.error = QStringLiteral("无法完整读取谱面，请检查文件编码：%1").arg(job.chartPath);
+        return result;
+    }
+    result.originalText = *decoded;
     file.close();
 
     SimaiDocument document = SimaiDocument::fromText(result.originalText);
@@ -505,18 +435,28 @@ JobResult processJob(const ChartJob& job, const CleanupOptions& options, bool wr
         result.error = QStringLiteral("无法创建输出目录：%1").arg(job.outputDir);
         return result;
     }
+    const QString outputPath = target.filePath(QFileInfo(job.chartPath).fileName());
+    QSaveFile output(outputPath);
+    const QByteArray payload = result.cleanedText.toUtf8();
+    // Stage the chart before touching existing media. Never follow output links.
+    if (QFileInfo(outputPath).isSymLink() || !output.open(QIODevice::WriteOnly | QIODevice::Text)
+        || output.write(payload) != payload.size()) {
+        result.status = JobResult::Status::Failed;
+        result.error = QStringLiteral("写入谱面失败：%1").arg(output.errorString());
+        return result;
+    }
+    const QString root = identityPath(job.outputDir);
     for (const MediaCopy& copy : copies) {
-        if (!copyReplacing(copy.source, target.filePath(copy.relative))) {
+        const QString destination = target.filePath(copy.relative);
+        if (!isSameOrUnder(identityPath(destination), root)
+            || !copyReplacing(copy.source, destination)) {
             result.status = JobResult::Status::Failed;
             result.error = QStringLiteral("复制资源失败：%1").arg(copy.relative);
             return result;
         }
         result.copiedFiles.append(copy.relative);
     }
-    QSaveFile output(target.filePath(QFileInfo(job.chartPath).fileName()));
-    const QByteArray payload = QStringEncoder(QStringConverter::Utf8).encode(result.cleanedText);
-    if (!output.open(QIODevice::WriteOnly | QIODevice::Text) || output.write(payload) != payload.size()
-        || !output.commit()) {
+    if (!output.commit()) {
         result.status = JobResult::Status::Failed;
         result.error = QStringLiteral("写入谱面失败：%1").arg(output.errorString());
         return result;

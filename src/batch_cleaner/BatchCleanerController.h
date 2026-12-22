@@ -188,7 +188,7 @@ private:
     QVariantList previewOriginal_;
     QVariantList previewCleaned_;
     quint64 previewGeneration_ = 0;
-    QList<QThread*> previewThreads_;
+    QThread* previewThread_ = nullptr;
 };
 
 }  // namespace miacode::batch_cleaner
