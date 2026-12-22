@@ -68,6 +68,7 @@ struct ChartJob {
     QString chartPath;
     QString sourceDir;
     QString outputDir;
+    QString resolvedOutputDir;
 };
 
 struct JobCollection {

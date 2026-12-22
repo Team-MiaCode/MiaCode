@@ -9,6 +9,8 @@
 #include <QSet>
 
 #include <algorithm>
+#include <memory>
+#include <vector>
 
 #include "common/AtomicFileCopy.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -70,14 +72,24 @@ QString collisionKey(const QString& path)
     return QDir::cleanPath(path).toLower();
 }
 
-bool copyReplacing(const QString& source, const QString& target)
+std::unique_ptr<QSaveFile> stageMedia(const QString& sourcePath, const QString& targetPath)
 {
-    if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
-        return false;
-    }
-    // Never truncate an old export or follow an existing output link on failure.
-    if (QFileInfo(target).isSymLink()) return false;
-    return file_io::copyFileAtomically(source, target);
+    const QFileInfo destination(targetPath);
+    if (destination.isSymLink() || destination.isJunction()
+        || (destination.exists() && !destination.isFile())
+        || !QDir().mkpath(destination.absolutePath())) return {};
+    QFile input(sourcePath);
+    auto output = std::make_unique<QSaveFile>(targetPath);
+    output->setDirectWriteFallback(false);
+    if (!input.open(QIODevice::ReadOnly) || !output->open(QIODevice::WriteOnly)) return {};
+#ifdef Q_OS_UNIX
+    // Preserve the source mode, including private project settings. User bits
+    // describe the current process's access, not the owner's stored mode.
+    const auto mode = input.permissions() & ~(QFile::ReadUser | QFile::WriteUser | QFile::ExeUser);
+    if (!output->setPermissions(mode)) return {};
+#endif
+    if (!file_io::copyFileContents(input, *output) || !output->flush()) return {};
+    return output;
 }
 
 struct MediaCopy {
@@ -344,7 +356,7 @@ JobCollection collectJobs(const QStringList& inputs, const QString& outputRoot)
             return;
         }
         usedOutputs.insert(collisionKey(outputDir));
-        collection.jobs.append({chart, sourceDir, QDir::cleanPath(outputDir)});
+        collection.jobs.append({chart, sourceDir, QDir::cleanPath(outputDir), destination});
     };
 
     for (const QString& input : inputs) {
@@ -429,7 +441,15 @@ JobResult processJob(const ChartJob& job, const CleanupOptions& options, bool wr
         return result;
     }
 
-    const QDir target(job.outputDir);
+    // A junction can change between collecting jobs and clicking Write.
+    const QString root = identityPath(job.outputDir);
+    if ((!job.resolvedOutputDir.isEmpty() && root != job.resolvedOutputDir)
+        || collisionKey(root) == collisionKey(identityPath(job.sourceDir))) {
+        result.status = JobResult::Status::Failed;
+        result.error = QStringLiteral("输出路径已变化或与源目录相同，请重新选择输出目录");
+        return result;
+    }
+    const QDir target(root);
     if (!QDir().mkpath(target.absolutePath())) {
         result.status = JobResult::Status::Failed;
         result.error = QStringLiteral("无法创建输出目录：%1").arg(job.outputDir);
@@ -440,21 +460,35 @@ JobResult processJob(const ChartJob& job, const CleanupOptions& options, bool wr
     const QByteArray payload = result.cleanedText.toUtf8();
     // Stage the chart before touching existing media. Never follow output links.
     if (QFileInfo(outputPath).isSymLink() || !output.open(QIODevice::WriteOnly | QIODevice::Text)
-        || output.write(payload) != payload.size()) {
+        || output.write(payload) != payload.size() || !output.flush()) {
         result.status = JobResult::Status::Failed;
         result.error = QStringLiteral("写入谱面失败：%1").arg(output.errorString());
         return result;
     }
-    const QString root = identityPath(job.outputDir);
+    const QString chartKey = collisionKey(outputPath);
+    // A rejected later path or failed read must not publish an earlier track
+    // alongside the previous chart. Open all replacements before committing.
+    std::vector<std::unique_ptr<QSaveFile>> staged;
+    staged.reserve(copies.size());
     for (const MediaCopy& copy : copies) {
         const QString destination = target.filePath(copy.relative);
-        if (!isSameOrUnder(identityPath(destination), root)
-            || !copyReplacing(copy.source, destination)) {
+        const QString resolved = identityPath(destination);
+        auto media = isSameOrUnder(resolved, root) && collisionKey(resolved) != chartKey
+            ? stageMedia(copy.source, destination) : nullptr;
+        if (!media) {
             result.status = JobResult::Status::Failed;
             result.error = QStringLiteral("复制资源失败：%1").arg(copy.relative);
             return result;
         }
-        result.copiedFiles.append(copy.relative);
+        staged.push_back(std::move(media));
+    }
+    for (qsizetype i = 0; i < copies.size(); ++i) {
+        if (!staged[i]->commit()) {
+            result.status = JobResult::Status::Failed;
+            result.error = QStringLiteral("复制资源失败：%1").arg(copies[i].relative);
+            return result;
+        }
+        result.copiedFiles.append(copies[i].relative);
     }
     if (!output.commit()) {
         result.status = JobResult::Status::Failed;

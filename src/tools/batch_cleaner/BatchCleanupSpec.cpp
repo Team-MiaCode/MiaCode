@@ -86,11 +86,32 @@ bool verifyFiles()
     if (bad.status != JobResult::Status::Failed || bad.written || read(chart) != QStringLiteral("old-chart")
         || read(track) != QStringLiteral("old-track")) return false;
     if (!writeFile(job.chartPath, bom + data)) return false;
+    // A later resource with an invalid destination cannot replace the old track.
+    if (!writeFile(input.filePath("bg.jpg"), "cover") || !output.mkdir("bg.jpg")) return false;
+    const auto conflict = processJob(job, options, true);
+    if (conflict.status != JobResult::Status::Failed || conflict.written || !conflict.copiedFiles.isEmpty()
+        || read(chart) != QStringLiteral("old-chart") || read(track) != QStringLiteral("old-track")
+        || !output.rmdir("bg.jpg")) return false;
+    ChartJob redirected = job;
+    redirected.resolvedOutputDir = dir.filePath("different-destination");
+    if (processJob(redirected, options, true).status != JobResult::Status::Failed) return false;
+    redirected.outputDir = input.path();
+    redirected.resolvedOutputDir = input.canonicalPath();
+    if (processJob(redirected, options, true).status != JobResult::Status::Failed
+        || read(job.chartPath) != QString::fromUtf8(data)) return false;
+#ifdef Q_OS_UNIX
+    if (!QFile::setPermissions(input.filePath("track.wav"), QFile::ReadOwner | QFile::WriteOwner))
+        return false;
+#endif
     const auto preview = processJob(job, options, false);
     if (preview.written || preview.report.removedComments != 1 || read(chart) != QStringLiteral("old-chart")
         || read(track) != QStringLiteral("old-track")) return false;
     const auto saved = processJob(job, options, true);
+#ifdef Q_OS_UNIX
+    if (QFile::permissions(track) != QFile::permissions(input.filePath("track.wav"))) return false;
+#endif
     return saved.written && saved.status == JobResult::Status::Changed
+        && read(output.filePath("bg.jpg")) == QStringLiteral("cover")
         && saved.cleanedText == preview.cleanedText && read(chart) == saved.cleanedText
         && saved.title == QStringLiteral("测试") && saved.difficultyCount == 1
         && read(track) == QStringLiteral("new-track") && read(job.chartPath) == QString::fromUtf8(data);
