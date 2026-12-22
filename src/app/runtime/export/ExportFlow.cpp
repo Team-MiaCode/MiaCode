@@ -1,4 +1,5 @@
 #include "app/runtime/export/VideoExportHost.h"
+#include "core/chart/document/ChartTextFile.h"
 #include "app/runtime/Shared.h"
 #include "app/runtime/media/MediaJobsHost.h"
 #include "app/runtime/document/DocumentSessionHost.h"
@@ -118,35 +119,6 @@ QString resolveChartPathFromCliInput(const QString& inputPath)
         return QDir::cleanPath(dir.filePath(files.constFirst()));
     }
     return QString();
-}
-
-QString readTextFileWithFallbackEncoding(const QString& path, bool* usedSystemEncoding)
-{
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = false;
-    }
-
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return QString();
-    }
-
-    const QByteArray bytes = file.readAll();
-    if (bytes.startsWith("\xEF\xBB\xBF")) {
-        return QString::fromUtf8(bytes.mid(3));
-    }
-
-    QStringDecoder utf8Decoder(QStringConverter::Utf8);
-    const QString utf8Text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) {
-        return utf8Text;
-    }
-
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = true;
-    }
-    QStringDecoder systemDecoder(QStringConverter::System);
-    return systemDecoder.decode(bytes);
 }
 
 QString normalizeLanguageToken(QString token)
@@ -724,14 +696,14 @@ bool miacode::runtime::VideoExportHost::runBatchExport(
             continue;
         }
         bool usedSystemEncoding = false;
-        const QString chartText = readTextFileWithFallbackEncoding(chartPath, &usedSystemEncoding);
-        if (chartText.isNull()) {
+        const auto chartText = miacode::chart_text::read(chartPath, &usedSystemEncoding);
+        if (!chartText) {
             result->failedCharts.append(QDir::toNativeSeparators(chartDirectory) + QStringLiteral(" - ")
                 + qtTrId("dialog.batch_export.error.read_chart_failed")
                     .arg(QFileInfo(chartPath).fileName()));
             continue;
         }
-        const SimaiDocument document = SimaiDocument::fromText(chartText);
+        const SimaiDocument document = SimaiDocument::fromText(*chartText);
         int matchedDifficulties = 0;
         for (int difficultyId : selectedDifficultyIds) {
             if (document.difficulty(difficultyId) == nullptr) {

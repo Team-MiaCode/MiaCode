@@ -284,7 +284,9 @@ void Session::finishFrameBootstrap(const std::function<void(const QString&)>& lo
     }
     applyMuriRenderOptions();
     updatePauseButtonAppearance();
-    const bool restoredStartupDocument = restoreLastSessionFile();
+    // CLI exports read rendering preferences, but never open an unrelated GUI project.
+    const bool restoredStartupDocument = purpose_ == Purpose::Interactive
+        && state_.autoRestoreLastSessionFile_ && restoreLastSessionFile();
     if (!restoredStartupDocument) {
         logStartupStage("initial_welcome_page_applied");
     } else {

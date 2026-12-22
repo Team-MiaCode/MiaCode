@@ -1,4 +1,5 @@
 #include "app/runtime/export/VideoExportHost.h"
+#include "core/chart/document/ChartTextFile.h"
 #include "app/runtime/Shared.h"
 
 #include "app/services/PlaybackStateAuthority.h"
@@ -141,35 +142,6 @@ QString resolveChartPathFromCliInput(const QString& inputPath)
         return QDir::cleanPath(dir.filePath(files.constFirst()));
     }
     return QString();
-}
-
-QString readTextFileWithFallbackEncoding(const QString& path, bool* usedSystemEncoding)
-{
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = false;
-    }
-
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return QString();
-    }
-
-    const QByteArray bytes = file.readAll();
-    if (bytes.startsWith("\xEF\xBB\xBF")) {
-        return QString::fromUtf8(bytes.mid(3));
-    }
-
-    QStringDecoder utf8Decoder(QStringConverter::Utf8);
-    const QString utf8Text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) {
-        return utf8Text;
-    }
-
-    if (usedSystemEncoding != nullptr) {
-        *usedSystemEncoding = true;
-    }
-    QStringDecoder systemDecoder(QStringConverter::System);
-    return systemDecoder.decode(bytes);
 }
 
 QString normalizeLanguageToken(QString token)
@@ -590,15 +562,15 @@ bool miacode::runtime::VideoExportHost::buildVideoExportSnapshotForChartDirector
     }
 
     bool usedSystemEncoding = false;
-    const QString chartText = readTextFileWithFallbackEncoding(chartPath, &usedSystemEncoding);
-    if (chartText.isNull()) {
+    const auto chartText = miacode::chart_text::read(chartPath, &usedSystemEncoding);
+    if (!chartText) {
         if (errorMessage != nullptr) {
             *errorMessage = qtTrId("dialog.batch_export.error.read_chart_failed").arg(QFileInfo(chartPath).fileName());
         }
         return false;
     }
 
-    const SimaiDocument document = SimaiDocument::fromText(chartText);
+    const SimaiDocument document = SimaiDocument::fromText(*chartText);
     const SimaiDifficultyData* difficulty = document.difficulty(difficultyId);
     if (difficulty == nullptr) {
         if (errorMessage != nullptr) {
@@ -676,7 +648,7 @@ bool miacode::runtime::VideoExportHost::buildVideoExportSnapshotForChartDirector
     built.hudFontSettings = miacode::hud_preferences::load();
     built.jobId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     built.createdAtUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    built.chartTextUtf8 = chartText;
+    built.chartTextUtf8 = *chartText;
     built.difficultyId = difficultyId;
     built.difficultyName = difficultyToken;
     built.originalChartPath = chartPath;
@@ -798,17 +770,20 @@ bool miacode::runtime::VideoExportHost::exportPreviewVideoFromCli(
     }
 
     bool usedSystemEncoding = false;
-    const QString chartText = readTextFileWithFallbackEncoding(chartPath, &usedSystemEncoding);
-    if (chartText.isNull()) {
+    const auto chartText = miacode::chart_text::read(chartPath, &usedSystemEncoding);
+    if (!chartText) {
         return fail(qtTrId("cli.export.chart_read_failed"), chartPath);
     }
 
+    const int difficultyId = difficultyIdFromCliToken(request.difficulty);
     session_.setCurrentFilePath(chartPath);
-    session_.applicationServices_.workspace().openSource(chartText, chartPath);
+    // Only the requested chart will be published. CLI export does not consume
+    // the interactive syntax report for every unrelated difficulty.
+    session_.applicationServices_.workspace().openParsedDocument(
+        SimaiDocument::fromText(*chartText), chartPath, difficultyId);
     session_.loadDocument();
     session_.refreshWaveformCache();
 
-    const int difficultyId = difficultyIdFromCliToken(request.difficulty);
     if (!SimaiDocument::isDifficultyId(difficultyId)) {
         return fail(
             qtTrId("cli.export.difficulty_invalid"),
