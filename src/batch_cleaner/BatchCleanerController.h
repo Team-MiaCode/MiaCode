@@ -81,7 +81,7 @@ class BatchCleanerController : public QObject
     Q_PROPERTY(int progressTotal READ progressTotal NOTIFY progressChanged)
     Q_PROPERTY(QString summary READ summary NOTIFY summaryChanged)
     Q_PROPERTY(QStringList messages READ messages NOTIFY summaryChanged)
-    Q_PROPERTY(int selectedRow READ selectedRow WRITE setSelectedRow NOTIFY previewChanged)
+    Q_PROPERTY(int selectedRow READ selectedRow WRITE setSelectedRow NOTIFY selectedRowChanged)
     Q_PROPERTY(QStringList previewSections READ previewSections NOTIFY previewChanged)
     Q_PROPERTY(int previewSection READ previewSection WRITE setPreviewSection NOTIFY previewChanged)
     Q_PROPERTY(QVariantList previewOriginal READ previewOriginal NOTIFY previewChanged)
@@ -152,6 +152,7 @@ signals:
     void busyChanged();
     void progressChanged();
     void summaryChanged();
+    void selectedRowChanged();
     void previewChanged();
 
 private:
@@ -161,6 +162,7 @@ private:
     void finish(quint64 generation, bool write, bool cancelled);
     void optionsEdited();
     void invalidateResults();
+    void selectPreviewRow(int row);
     void refreshPreview();
     void saveSettings() const;
 
@@ -183,6 +185,7 @@ private:
     QThread* worker_ = nullptr;
 
     int selectedRow_ = -1;
+    QString previewChartPath_;
     QStringList previewSections_;
     int previewSection_ = 0;
     QVariantList previewOriginal_;

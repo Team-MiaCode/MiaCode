@@ -478,8 +478,7 @@ void BatchCleanerController::rebuildJobs()
     messages_ = collectErrors_;
     summary_.clear();
     emit summaryChanged();
-    selectedRow_ = nextSelected >= 0 ? nextSelected : (model_.rowCount() > 0 ? 0 : -1);
-    refreshPreview();
+    selectPreviewRow(nextSelected >= 0 ? nextSelected : (model_.rowCount() > 0 ? 0 : -1));
 }
 
 void BatchCleanerController::setChecked(int row, bool checked)
@@ -509,10 +508,7 @@ void BatchCleanerController::removeRow(int row)
     }
     removedCharts_.insert(chartKey(model_.entries().at(row).job.chartPath));
     model_.removeRows({row});
-    if (selectedRow_ >= model_.rowCount()) {
-        selectedRow_ = model_.rowCount() - 1;
-    }
-    refreshPreview();
+    selectPreviewRow(qMin(selectedRow_, model_.rowCount() - 1));
 }
 
 void BatchCleanerController::removeChecked()
@@ -528,8 +524,7 @@ void BatchCleanerController::removeChecked()
         }
     }
     model_.removeRows(rows);
-    selectedRow_ = model_.rowCount() > 0 ? 0 : -1;
-    refreshPreview();
+    selectPreviewRow(model_.rowCount() > 0 ? 0 : -1);
 }
 
 void BatchCleanerController::clear()
@@ -548,8 +543,7 @@ void BatchCleanerController::clear()
     messages_.clear();
     summary_.clear();
     emit summaryChanged();
-    selectedRow_ = -1;
-    refreshPreview();
+    selectPreviewRow(-1);
 }
 
 void BatchCleanerController::preflight()
@@ -723,8 +717,16 @@ void BatchCleanerController::setSelectedRow(int row)
     if (bounded == selectedRow_) {
         return;
     }
-    selectedRow_ = bounded;
     previewSection_ = 0;
+    selectPreviewRow(bounded);
+}
+
+void BatchCleanerController::selectPreviewRow(int row)
+{
+    if (row != selectedRow_) {
+        selectedRow_ = row;
+        emit selectedRowChanged();
+    }
     refreshPreview();
 }
 
@@ -740,13 +742,16 @@ void BatchCleanerController::setPreviewSection(int section)
 void BatchCleanerController::refreshPreview()
 {
     const quint64 generation = ++previewGeneration_;
-    if (selectedRow_ < 0 || selectedRow_ >= model_.rowCount()) {
+    const bool hasSelection = selectedRow_ >= 0 && selectedRow_ < model_.rowCount();
+    if (!hasSelection || (!previewChartPath_.isEmpty()
+                          && previewChartPath_ != model_.entries().at(selectedRow_).job.chartPath)) {
+        previewChartPath_.clear();
         previewSections_.clear();
         previewSection_ = 0;
         previewOriginal_.clear();
         previewCleaned_.clear();
         emit previewChanged();
-        return;
+        if (!hasSelection || generation != previewGeneration_) return;
     }
     // A busy worker will pick up only the latest UI state on completion.
     if (previewThread_ != nullptr) {
@@ -760,7 +765,7 @@ void BatchCleanerController::refreshPreview()
     previewThread_ = QThread::create([job, options, wantedSection, wantedIndex, data]() {
         *data = computePreview(job, options, wantedSection, wantedIndex);
     });
-    connect(previewThread_, &QThread::finished, this, [this, generation, data]() {
+    connect(previewThread_, &QThread::finished, this, [this, generation, data, path = job.chartPath]() {
         previewThread_->deleteLater();
         previewThread_ = nullptr;
         if (generation != previewGeneration_) {
@@ -769,6 +774,7 @@ void BatchCleanerController::refreshPreview()
             }
             return;
         }
+        previewChartPath_ = path;
         previewSections_ = data->sections;
         previewSection_ = data->section;
         previewOriginal_ = data->original;
