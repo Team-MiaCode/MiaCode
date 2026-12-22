@@ -922,6 +922,7 @@ qt_add_qml_module(MiaCode
         src/app/ui/chrome/EditorInputContext.h
         src/app/ui/export/ExportSession.cpp
         src/app/ui/export/ExportSession.h
+        src/app/ui/export/BatchChartDirectories.h
         src/app/ui/export/AnimatedImageClipboardService.cpp
         src/app/ui/export/AnimatedImageClipboardService.h
         src/app/ui/export/CoverExportSession.cpp

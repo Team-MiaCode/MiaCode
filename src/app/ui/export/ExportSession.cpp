@@ -2,6 +2,7 @@
 #include "common/LocalizedText.h"
 
 #include "app/ui/export/ExportSession.h"
+#include "app/ui/export/BatchChartDirectories.h"
 #include "app/ui/document/DifficultyOptions.h"
 
 #include "core/chart/document/SimaiDocument.h"
@@ -1204,24 +1205,15 @@ void ExportSession::addChartDirectories()
     }
     uiRequests_->requestFiles(request, [self = QPointer<ExportSession>(this)](const QStringList& paths) {
         if (!self || paths.isEmpty()) return;
-        for (const QString& path : paths) self->addChartDirectory(path);
+        if (appendBatchChartDirectories(self->chartDirectories_, paths)) {
+            emit self->batchChanged();
+        }
         // Open the containing directory next time so sibling charts can be
         // added without repeatedly navigating back out of a chart folder.
         QJsonObject preferences = miacode::app_preferences::loadDialogPreferences();
         preferences.insert(QStringLiteral("last_batch_chart_directory"), QFileInfo(paths.last()).absolutePath());
         miacode::app_preferences::saveDialogPreferences(preferences);
     });
-}
-
-void ExportSession::addChartDirectory(const QString& path)
-{
-    if (path.isEmpty() || !QFileInfo(path).isDir()) {
-        return;
-    }
-    const QString normalized = QFileInfo(path).canonicalFilePath();
-    if (chartDirectories_.contains(normalized)) return;
-    chartDirectories_.append(normalized);
-    emit batchChanged();
 }
 
 void ExportSession::removeChartDirectory(int index)
