@@ -62,8 +62,14 @@ miacode_add_dev_tool(visual_chart_workspace_spec TEST
 target_compile_definitions(visual_chart_workspace_spec PRIVATE
     "MIACODE_QML_SPEC_IMPORT_ROOT=\"${MIACODE_QML_SPEC_IMPORT_ROOT}\""
     "MIACODE_SOURCE_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
+add_dependencies(visual_chart_workspace_spec miacode_lrelease)
 set_tests_properties(visual_chart_workspace_spec PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_CONTROLS_STYLE=Basic")
+if(WIN32 AND IS_DIRECTORY "$ENV{SystemRoot}/Fonts")
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" _visual_font_dir)
+    set_property(TEST visual_chart_workspace_spec APPEND PROPERTY ENVIRONMENT
+        "QT_QPA_FONTDIR=${_visual_font_dir}")
+endif()
 if(APPLE)
     target_sources(visual_chart_workspace_spec PRIVATE src/app/ui/preferences/ApplicationMenuTranslationMac.mm)
     target_link_libraries(visual_chart_workspace_spec PRIVATE "-framework AppKit")
