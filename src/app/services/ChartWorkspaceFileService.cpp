@@ -194,8 +194,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::createEmptyDocument(
     if (!parent.exists() && !QDir().mkpath(parent.absolutePath())) {
         return {false, 0, QStringLiteral("mkpath_failed"), {}};
     }
-    const QByteArray payload =
-        QStringEncoder(QStringConverter::Utf8).encode(document.toText());
+    const QByteArray payload = encodeForTextMode(document.toText());
     QSaveFile file(normalizedPath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         return {false, 0, QStringLiteral("open_failed"), {}};
@@ -224,6 +223,14 @@ std::optional<QString> ChartWorkspaceFileService::decodeDocumentText(
     const QByteArray& bytes, bool* usedSystemEncoding)
 {
     return simai::decodeChartText(bytes, usedSystemEncoding);
+}
+
+QByteArray ChartWorkspaceFileService::encodeForTextMode(const QString& text)
+{
+    // QIODevice::Text expands LF to CRLF on Windows, even after an existing CR.
+    QByteArray bytes = text.toUtf8();
+    bytes.replace("\r\n", "\n");
+    return bytes;
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
@@ -274,7 +281,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
             return {false, before.revision, QStringLiteral("resource_copy_failed"), {}};
         }
     }
-    const QByteArray payload = QStringEncoder(QStringConverter::Utf8).encode(savedDocument.toText());
+    const QByteArray payload = encodeForTextMode(savedDocument.toText());
     if (file.write(payload) != payload.size()) {
         ChartWorkspaceFileResult result = fileFailure(QStringLiteral("write_failed"));
         file.cancelWriting();
