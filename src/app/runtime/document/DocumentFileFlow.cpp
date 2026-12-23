@@ -392,6 +392,7 @@ void miacode::runtime::DocumentSessionHost::syncRuntimeFromWorkspace()
         state_.documentDirty_ = false;
         state_.activeDifficultyId_ = 0;
         session_.setCurrentFilePath(QString(), true);
+        updateDirtyState();
         if (resetInheritedWorkingPosition) {
             resetWorkingPosition();
         }
@@ -441,9 +442,15 @@ void miacode::runtime::DocumentSessionHost::syncRuntimeFromWorkspace()
         resetAutosaveState(snapshot.sourceText);
     }
 
+    const bool dirtyChanged = state_.documentDirty_ != snapshot.dirty;
     state_.documentDirty_ = snapshot.dirty;
     if (snapshot.dirty) {
         noteDocumentEditedForAutosave();
+    }
+    // QML edits also need the history timer. Leave it running across
+    // successive keystrokes and stop it when undo reaches the save point.
+    if (dirtyChanged || documentIdentityChanged || pathChanged) {
+        updateDirtyState();
     }
     // Overlay audition pages deliberately keep their source outside the
     // workspace's active difficulty. A metadata-only workspace write must not
