@@ -611,6 +611,7 @@ file(READ "${MIACODE_THEME_PALETTE_DATA}" MIACODE_THEME_PALETTE_JSON)
 set(MIACODE_THEME_PALETTE_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/generated/ThemePalettes.js")
 file(WRITE "${MIACODE_THEME_PALETTE_SCRIPT}" ".pragma library\nvar catalog = ${MIACODE_THEME_PALETTE_JSON};\n")
 set_source_files_properties("${MIACODE_THEME_PALETTE_SCRIPT}" PROPERTIES QT_RESOURCE_ALIAS "ThemePalettes.js")
+set_source_files_properties(src/app/ui/editor/VisualChartCommands.js PROPERTIES QT_RESOURCE_ALIAS "VisualChartCommands.js")
 set(MIACODE_UI_QML_FILES
     src/app/ui/net/NetDownloadPage.qml
     src/app/ui/net/NetFormField.qml
@@ -959,6 +960,7 @@ qt_add_qml_module(MiaCode
         ${MIACODE_UI_ICON_FILES}
         ${MIACODE_PET_ASSET_FILES}
         ${MIACODE_THEME_PALETTE_SCRIPT}
+        src/app/ui/editor/VisualChartCommands.js
 )
 
 set(MIACODE_TRANSLATION_TS_FILES

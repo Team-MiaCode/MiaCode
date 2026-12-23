@@ -5,6 +5,7 @@ import QtQuick.Controls.impl as ControlsImpl
 import QtQuick.Layouts
 import QtQuick.Window
 import MiaCode.UI
+import "VisualChartCommands.js" as Commands
 
 FocusScope {
     id: root
@@ -335,13 +336,6 @@ FocusScope {
             }
         }
     }
-    function selectTool(slot) {
-        controller.boxSelectionMode = false
-        if (slot === 1) controller.tool = "tap"
-        else if (slot === 2) controller.tool = "hold"
-        else if (slot === 3) controller.tool = "slide"
-        else if (slot === 4) controller.tool = controller.tool === "touch" ? "touch_hold" : "touch"
-    }
     function shortcut(event) {
         const focusItem = root.Window.window?.activeFocusItem
         if (code.activeFocus || !visible || shortcutsVisible || focusItem instanceof TextInput) return ""
@@ -377,22 +371,13 @@ FocusScope {
         if (event.matches(StandardKey.Redo)) return "redo"
         if (event.modifiers !== Qt.NoModifier) return ""
         switch (event.key) {
-        case Qt.Key_Delete: case Qt.Key_Backspace: return "delete"
-        case Qt.Key_1: return "tool_1"
-        case Qt.Key_2: return "tool_2"
-        case Qt.Key_3: return "tool_3"
-        case Qt.Key_4: return "tool_4"
-        case Qt.Key_V: return "toggle_box"
         case Qt.Key_Up: return "step_up"
         case Qt.Key_Down: return "step_down"
         case Qt.Key_BracketLeft: return "div_down"
         case Qt.Key_BracketRight: return "div_up"
         case Qt.Key_Home: return Number.isFinite(tracks.pannedSecond) ? "return_playhead" : ""
-        case Qt.Key_B: return "b"
-        case Qt.Key_X: return "x"
-        case Qt.Key_F: return "f"
         }
-        return ""
+        return Commands.editKey(event.key)
     }
     Keys.onShortcutOverride: e => { if (shortcut(e)) e.accepted = true }
     Keys.onPressed: e => {
@@ -419,7 +404,7 @@ FocusScope {
         else if (action === "paste") beginPaste()
         else if (action === "select_all") controller.selectAllNotes()
         else if (action === "delete") controller.removeSelected()
-        else if (action.startsWith("tool_")) selectTool(Number(action.slice(5)))
+        else if (action.startsWith("tool_")) Commands.selectTool(controller, Number(action.slice(5)))
         else if (action === "toggle_box") controller.boxSelectionMode = !controller.boxSelectionMode
         else if (action === "step_up" || action === "step_down") {
             const direction = action === "step_up" ? 1 : -1
@@ -1124,7 +1109,7 @@ FocusScope {
                                 Accessible.checkable: true
                                 Accessible.checked: selected
                                 onClicked: {
-                                    root.selectTool(index + 1)
+                                    Commands.selectTool(root.controller, index + 1)
                                     tracks.forceActiveFocus()
                                 }
                                 contentItem: Item {
