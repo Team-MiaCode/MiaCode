@@ -2918,6 +2918,84 @@ private slots:
         QCOMPARE(controller.tool(), "slide");
     }
 
+    void shortInspectorJumpsToTempoAndBack()
+    {
+        document.setChartText("(120){4}1-3[4:1]*-5[4:1],,,,");
+        QTRY_VERIFY(controller.mapReady() && controller.notes().size() == 2);
+        controller.pressSlot(0, 0, 1);
+        controller.release(0);
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1080}, {"height", 500}});
+        auto window = createWindow();
+        QVERIFY(area && window);
+        window->resize(1080, 500);
+        area->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        auto* viewport = findItem(area.get(), "visualInspectorScroll");
+        auto* badge = findItem(area.get(), "visualPositionBadge");
+        auto* tracks = findItem(area.get(), "visualChartTracks");
+        auto* more = findItem(area.get(), "visualInspectorMore");
+        auto* field = findItem(area.get(), "visualPointBpm");
+        auto* title = findItem(area.get(), "visualInspectorTitle");
+        auto* heading = findItem(area.get(), "visualPropertyHeading");
+        auto* fold = findItem(area.get(), "visualFoldTransform");
+        auto* mirror = findItem(area.get(), "visualTransform_mirror_lr");
+        QVERIFY(viewport && badge && tracks && more && field && title && heading && fold && mirror);
+        QTRY_VERIFY(more->isVisible() && fold->isVisible());
+        QVERIFY(title->property("title").toString().contains("Tap"));
+        QVERIFY(heading->property("text").toString().contains("1/2"));
+        auto* flick = viewport->property("contentItem").value<QQuickItem*>();
+        QVERIFY(flick);
+        const auto click = [&](QQuickItem* button) {
+            QTest::mouseClick(window.get(), Qt::LeftButton, {}, button->mapToScene(button->boundingRect().center()).toPoint());
+        };
+        const auto revision = document.documentRevision();
+        flick->setProperty("contentY", 30.);
+        click(badge);
+        QTRY_VERIFY(field->hasActiveFocus());
+        QTRY_VERIFY(field->mapToItem(viewport, {0, field->height()}).y() <= viewport->height());
+        QVERIFY(flick->property("contentY").toReal() > 30.);
+        QTest::keyClick(window.get(), Qt::Key_9);
+        QTest::keyClick(window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(tracks->hasActiveFocus());
+        QCOMPARE(flick->property("contentY").toReal(), 30.);
+        QCOMPARE(field->property("text").toString(), "120");
+        click(more);
+        QTRY_VERIFY(flick->property("contentY").toReal() > 30.);
+        fold->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(window.get(), Qt::Key_Space);
+        QTRY_VERIFY(!mirror->isVisible());
+        QTest::keyClick(window.get(), Qt::Key_Space);
+        QTRY_VERIFY(mirror->isVisible());
+        QCOMPARE(controller.selectedNote(), 0);
+        QCOMPARE(controller.tool(), "tap");
+        QCOMPARE(document.documentRevision(), revision);
+    }
+
+    void emptyChartGuidanceFollowsTool()
+    {
+        document.setChartText("(120){4},,,,");
+        QTRY_VERIFY(controller.emptyChart());
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+            {"width", 1024}, {"height", 680}});
+        QVERIFY(area);
+        auto* hint = findItem(area.get(), "visualFirstNoteHint");
+        QVERIFY(hint && hint->isVisible());
+        QSet<QString> messages;
+        for (const auto& tool : {"tap", "hold", "slide", "touch", "touch_hold"}) {
+            controller.setTool(tool);
+            QVERIFY(hint->isVisible());
+            messages.insert(hint->property("text").toString());
+        }
+        QCOMPARE(messages.size(), 4);
+        document.setChartText("(120){4},,,A2,");
+        QTRY_VERIFY(controller.mapReady() && !controller.emptyChart());
+        QVERIFY(!hint->isVisible());
+    }
+
     void inspectorFocusAndDrafts()
     {
         timeline::view::State timeline;

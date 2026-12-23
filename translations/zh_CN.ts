@@ -3994,8 +3994,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>分支 %1</translation>
     </message>
     <message id="visual.slide_properties">
-        <source>Slide properties</source>
-        <translation>Slide 属性</translation>
+        <source>Selected Slide</source>
+        <translation>已选 Slide</translation>
     </message>
     <message id="visual.delete_slide">
         <source>Delete entire slide</source>
@@ -4198,8 +4198,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>从红线位置预览</translation>
     </message>
     <message id="visual.guide_delete">
-        <source>Delete a note</source>
-        <translation>删除音符</translation>
+        <source>Delete note or current branch</source>
+        <translation>删除音符或当前分支</translation>
     </message>
     <message id="visual.guide_cancel">
         <source>Cancel or deselect</source>
@@ -4336,6 +4336,50 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.preview_playhead">
         <source>Preview · Red line</source>
         <translation>预览 · 跟随红线</translation>
+    </message>
+    <message id="visual.next_note">
+        <source>Next · %1</source>
+        <translation>下次放置 %1</translation>
+    </message>
+    <message id="visual.selected_note">
+        <source>Selected %1</source>
+        <translation>已选 %1</translation>
+    </message>
+    <message id="visual.delete_whole">
+        <source>Delete slide</source>
+        <translation>删整条</translation>
+    </message>
+    <message id="visual.delete_this_branch">
+        <source>Delete branch</source>
+        <translation>删本支</translation>
+    </message>
+    <message id="visual.start_tap">
+        <source>Click a lane on a beat to place a Tap.</source>
+        <translation>点左侧键轨的拍线放 Tap</translation>
+    </message>
+    <message id="visual.start_hold">
+        <source>Click the start and end beats or drag up.</source>
+        <translation>点起拍、终拍，或向上拖出 Hold</translation>
+    </message>
+    <message id="visual.start_slide">
+        <source>Pick two keys or drag between them.</source>
+        <translation>点起点键和终点键，或拖动画 Slide</translation>
+    </message>
+    <message id="visual.start_touch">
+        <source>Pick a beat on T, then a pad on the disc.</source>
+        <translation>先点 T 轨定位，再点圆盘触区</translation>
+    </message>
+    <message id="visual.jump_rhythm">
+        <source>Edit tempo</source>
+        <translation>前往节奏设置</translation>
+    </message>
+    <message id="visual.scroll_top">
+        <source>↑ Back to top</source>
+        <translation>↑ 返回顶部</translation>
+    </message>
+    <message id="visual.more_below">
+        <source>↓ More controls</source>
+        <translation>↓ 还有更多设置</translation>
     </message>
     <message id="visual.paste_blocked">
         <source>Read-only at %1</source>

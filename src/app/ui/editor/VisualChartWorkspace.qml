@@ -161,7 +161,10 @@ FocusScope {
     onCanEditChanged: if (!canEdit) blockedSource = null
     onSelectedChanged: if (selected) blockedSource = null
     onHasBoxChanged: if (hasBox) blockedSource = null
-    onPastingChanged: if (pasting) blockedSource = null
+    onPastingChanged: if (pasting) {
+        blockedSource = null
+        tools.rhythmOrigin = NaN
+    }
     onChoosingEndChanged: if (choosingEnd) blockedSource = null
     function openBlockedSource() {
         const span = blockedSource
@@ -351,6 +354,7 @@ FocusScope {
         if (!canEdit) return ""
         if (event.matches(StandardKey.Undo) && (choosingEnd || pasting)) return "cancel"
         if (event.key === Qt.Key_Escape) {
+            if (Number.isFinite(tools.rhythmOrigin)) return "leave_rhythm"
             if (blockedSource) return "close_blocked"
             if (choosingEnd || pasting) return "cancel"
             if (hasBox || selected) return "deselect"
@@ -394,6 +398,7 @@ FocusScope {
         }
         if (focusedDisc?.pointerEditing) return
         if (action === "focus_tracks") tracks.forceActiveFocus()
+        else if (action === "leave_rhythm") tools.leaveRhythm()
         else if (action === "shortcuts") showShortcuts()
         else if (action === "close_blocked") blockedSource = null
         else if (action === "cancel") controller.cancelPlacement()
@@ -820,7 +825,7 @@ FocusScope {
         errorHint: allowNegative ? qsTrId("visual.input_offset") : qsTrId("visual.input_bpm")
         Keys.onEscapePressed: {
             resetValue()
-            tracks.forceActiveFocus()
+            tools.leaveRhythm()
         }
         implicitHeight: 26
         leftPadding: 8
@@ -914,33 +919,61 @@ FocusScope {
                             readonly property string fullLabel: root.controller?.playbackReadOnly
                                 ? qsTrId("visual.playback_readonly") : root.describePosition(root.position)
                             readonly property string label: root.controller?.playbackReadOnly ? fullLabel : root.positionText
-                            readonly property bool abbreviated: labelMetrics.advanceWidth + 14 > maxBadgeWidth
-                            width: Math.min(maxBadgeWidth, positionLabel.implicitWidth + 14)
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: fullLabel
+                            readonly property bool canJump: root.canEdit && !root.pasting && !root.choosingEnd
+                            readonly property int arrowWidth: canJump ? 14 : 0
+                            readonly property bool abbreviated: labelMetrics.advanceWidth + 14 + arrowWidth > maxBadgeWidth
+                            width: Math.min(maxBadgeWidth, positionLabel.implicitWidth + 14 + arrowWidth)
+                            activeFocusOnTab: canJump
+                            Accessible.role: canJump ? Accessible.Button : Accessible.StaticText
+                            Accessible.name: canJump ? fullLabel + " · " + qsTrId("visual.jump_rhythm") : fullLabel
+                            Accessible.onPressAction: if (canJump) tools.showRhythm()
+                            Keys.onPressed: event => {
+                                if (canJump && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)) {
+                                    tools.showRhythm()
+                                    event.accepted = true
+                                }
+                            }
+                            TapHandler {
+                                enabled: positionBadge.canJump
+                                onTapped: tools.showRhythm()
+                            }
                             TextMetrics {
                                 id: labelMetrics
                                 font.family: Theme.uiFont
                                 font.pixelSize: Theme.compactFontSize
                                 text: positionBadge.label
                             }
-                            HoverHandler { id: positionHover }
+                            HoverHandler {
+                                id: positionHover
+                                cursorShape: positionBadge.canJump ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            }
                             Tooltip {
-                                visible: positionHover.hovered && positionLabel.text !== positionBadge.fullLabel
-                                text: positionBadge.fullLabel
+                                visible: positionHover.hovered && (positionBadge.canJump || positionLabel.text !== positionBadge.fullLabel)
+                                text: positionBadge.Accessible.name
                             }
                             height: 22
                             radius: Theme.compactControlRadius
                             color: Theme.overlayColor(Theme.colors.background.control, Theme.darkTheme ? 0.72 : 0.85)
                             border.width: 1 / positionBadge.Screen.devicePixelRatio
                             border.color: root.controller?.playbackReadOnly
-                                ? Theme.colors.syntax.warning : Theme.colors.border.normal
-
+                                ? Theme.colors.syntax.warning : canJump && (positionHover.hovered || activeFocus)
+                                    ? root.selectionInk : Theme.colors.border.normal
+                            ControlsImpl.IconImage {
+                                visible: positionBadge.canJump
+                                anchors.right: parent.right
+                                anchors.rightMargin: 5
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 12
+                                height: 12
+                                color: positionLabel.color
+                                source: Theme.iconUrl("chevron-down.svg")
+                                sourceSize: Theme.iconSourceSize(width, height)
+                            }
                             Text {
                                 id: positionLabel
                                 anchors.fill: parent
                                 anchors.leftMargin: 7
-                                anchors.rightMargin: 7
+                                anchors.rightMargin: 7 + positionBadge.arrowWidth
                                 text: !positionBadge.abbreviated || !root.position ? positionBadge.label
                                     : root.controller?.playbackReadOnly ? qsTrId("editor.visual_chart.readonly")
                                     : root.formatBeat(root.position)
@@ -1028,9 +1061,12 @@ FocusScope {
 
                     PanelHeader {
                         id: inspectorHeader
+                        objectName: "visualInspectorTitle"
                         Layout.fillWidth: true
                         title: root.activeDragCount >= 0 ? root.tr1("visual.selection_count", root.activeDragCount)
-                            : qsTrId("visual.inspector")
+                            : root.canEdit && root.selected && !root.showingBoxMode && !root.pasting
+                                ? root.tr1("visual.next_note", root.noteName(root.controller.tool))
+                                : qsTrId("visual.inspector")
                         sidebarTitle: true
 
                         AppSegmentedControl {
@@ -1183,6 +1219,20 @@ FocusScope {
                                 }
                             }
                         }
+                    }
+
+                    HintText {
+                        objectName: "visualFirstNoteHint"
+                        visible: root.canEdit && !!root.controller?.emptyChart && !root.pasting
+                            && !root.choosingEnd && !root.showingBoxMode && !root.blockedSource
+                        Layout.leftMargin: root.panelInset
+                        Layout.rightMargin: root.panelInset
+                        Layout.bottomMargin: 6
+                        text: root.touchTool ? qsTrId("visual.start_touch")
+                            : root.controller?.tool === "hold" ? qsTrId("visual.start_hold")
+                            : root.controller?.tool === "slide" ? qsTrId("visual.start_slide")
+                            : qsTrId("visual.start_tap")
+                        font.pixelSize: Theme.secondaryFontSize
                     }
 
                     // Pending operations stay visible even when the inspector is scrolled.
@@ -1460,6 +1510,25 @@ FocusScope {
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
+                        property real rhythmOrigin: NaN
+                        readonly property real maxScroll: Math.max(0, contentHeight - availableHeight)
+                        function scrollTo(offset) {
+                            contentItem.cancelFlick()
+                            contentItem.contentY = Math.max(0, Math.min(maxScroll, offset))
+                        }
+                        function showRhythm() {
+                            if (!positionBadge.canJump) return
+                            if (!Number.isFinite(rhythmOrigin)) rhythmOrigin = contentItem.contentY
+                            scrollTo(maxScroll)
+                            pointBpm.forceActiveFocus()
+                            pointBpm.selectAll()
+                        }
+                        function leaveRhythm() {
+                            const previous = rhythmOrigin
+                            rhythmOrigin = NaN
+                            tracks.forceActiveFocus()
+                            if (Number.isFinite(previous)) scrollTo(previous)
+                        }
                         // Only follow focus inside the scrolling controls. The tool
                         // strip, track and simai drawer must not change this offset.
                         function revealFocus() {
@@ -1479,7 +1548,14 @@ FocusScope {
                         onAvailableHeightChanged: Qt.callLater(revealFocus)
                         Connections {
                             target: root.Window.window
-                            function onActiveFocusItemChanged() { Qt.callLater(tools.revealFocus) }
+                            function onActiveFocusItemChanged() {
+                                if (Number.isFinite(tools.rhythmOrigin)) {
+                                    let item = root.Window.window?.activeFocusItem
+                                    while (item && item !== rhythmSection) item = item.parent
+                                    if (!item) tools.rhythmOrigin = NaN
+                                }
+                                Qt.callLater(tools.revealFocus)
+                            }
                         }
 
                         ColumnLayout {
@@ -1583,9 +1659,12 @@ FocusScope {
                                         objectName: "visualPropertyHeading"
                                         text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                             : root.selected && !root.selected.editable ? qsTrId("editor.visual_chart.readonly")
-                                            : root.slideProperties && root.selected ? (branchCounter.visible && toolsPane.width < 304
-                                                ? "Slide" : qsTrId("visual.slide_properties"))
-                                            : root.selected ? root.noteName(root.selected.kind)
+                                            : root.slideProperties && root.selected
+                                                ? (root.selected.branchCount > 1 && toolsPane.width < 304 ? "Slide"
+                                                    : qsTrId("visual.slide_properties"))
+                                                    + (root.selected.branchCount > 1 && !branchCounter.visible
+                                                        ? " · " + (branchList.currentIndex + 1) + "/" + branchList.count : "")
+                                            : root.selected ? root.tr1("visual.selected_note", root.noteName(root.selected.kind))
                                                 + " " + (root.selected.sensorId || root.selected.key)
                                             : qsTrId("visual.defaults")
                                         fontSizeMode: Text.HorizontalFit
@@ -1630,7 +1709,8 @@ FocusScope {
                                         rightPadding: 6
                                         visible: root.slideProperties && !!root.selected?.editable
                                         enabled: root.canEdit
-                                        text: qsTrId("metadata.delete")
+                                        text: root.selected?.branchCount > 1
+                                            ? qsTrId("visual.delete_whole") : qsTrId("metadata.delete")
                                         Accessible.name: qsTrId("visual.delete_slide")
                                         onClicked: root.controller.removeSelectedSlideGroup()
                                     }
@@ -1692,7 +1772,7 @@ FocusScope {
                                         spacing: 3
                                         readonly property real chipWidth: Math.ceil(branchMetrics.advanceWidth) + 15
                                         readonly property bool overflow: branchList.count > 2
-                                            && (chipWidth + spacing) * branchList.count > width - (removeBranch.visible ? 25 : 0)
+                                            && (chipWidth + spacing) * branchList.count > width - (removeBranch.visible ? removeBranch.implicitWidth + spacing : 0)
                                         TextMetrics {
                                             id: branchMetrics
                                             font.family: Theme.uiFont
@@ -1814,10 +1894,9 @@ FocusScope {
                                             objectName: "visualRemoveBranch"
                                             visible: !!root.selected?.editable
                                             enabled: !branches.overflow || branchList.currentInView
-                                            Layout.preferredWidth: 24
-                                            text: "−"
-                                            Accessible.name: tooltip
-                                        tooltip: qsTrId("visual.remove_branch") + " " + (branchList.currentIndex + 1)
+                                            text: qsTrId("visual.delete_this_branch")
+                                            Accessible.name: qsTrId("visual.remove_branch") + " " + (branchList.currentIndex + 1)
+                                            tooltip: Accessible.name + " (Delete)"
                                             onClicked: root.controller.removeSelected()
                                         }
                                     }
@@ -2184,8 +2263,38 @@ FocusScope {
                             PanelSection {
                                 objectName: "visualTransformSection"
                                 visible: !root.pasting && (root.hasBox || !!root.selected?.editable)
-                                PanelCaption { text: qsTrId("visual.transform") }
+                                PanelCaption {
+                                    visible: !foldTransform.visible
+                                    text: qsTrId("visual.transform")
+                                }
+                                AbstractButton {
+                                    id: foldTransform
+                                    objectName: "visualFoldTransform"
+                                    Layout.fillWidth: true
+                                    visible: toolsPane.height < 660
+                                    implicitHeight: 22
+                                    checkable: true
+                                    text: qsTrId("visual.transform")
+                                    Accessible.name: text
+                                    contentItem: PanelCaption {
+                                        text: foldTransform.text
+                                        verticalAlignment: Text.AlignVCenter
+                                        color: foldTransform.hovered || foldTransform.visualFocus
+                                            ? root.selectionInk : root.panelColors.text.heading
+                                        ControlsImpl.IconImage {
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 14
+                                            height: width
+                                            color: parent.color
+                                            rotation: foldTransform.checked ? -90 : 0
+                                            source: Theme.iconUrl("chevron-down.svg")
+                                            sourceSize: Theme.iconSourceSize(width, height)
+                                        }
+                                    }
+                                }
                                 GridLayout {
+                                    visible: !foldTransform.visible || !foldTransform.checked
                                     columns: 2
                                     rowSpacing: 3
                                     columnSpacing: 4
@@ -2215,6 +2324,7 @@ FocusScope {
                             }
 
                             PanelSection {
+                                id: rhythmSection
                                 visible: !root.pasting
                                 PanelCaption { text: qsTrId("visual.rhythm") }
                                 GridLayout {
@@ -2288,6 +2398,21 @@ FocusScope {
 
 
                         }
+                    }
+                    // Reserve space only when the full viewport is too short.
+                    // Keeping the cue outside the Flickable leaves every control clickable.
+                    PanelButton {
+                        objectName: "visualInspectorMore"
+                        readonly property real room: toolsPane.height - tools.y
+                        readonly property bool atBottom: tools.contentItem.contentY >= tools.maxScroll - 1
+                        visible: room > 88 && tools.contentHeight > room + 1
+                        Layout.fillWidth: true
+                        Layout.leftMargin: root.panelInset
+                        Layout.rightMargin: root.panelInset
+                        Layout.bottomMargin: 3
+                        implicitHeight: 22
+                        text: atBottom ? qsTrId("visual.scroll_top") : qsTrId("visual.more_below")
+                        onClicked: tools.scrollTo(atBottom ? 0 : tools.contentItem.contentY + tools.availableHeight * 0.85)
                     }
                 }
             }

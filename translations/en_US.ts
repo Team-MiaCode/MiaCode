@@ -3994,8 +3994,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Branch %1</translation>
     </message>
     <message id="visual.slide_properties">
-        <source>Slide properties</source>
-        <translation>Slide properties</translation>
+        <source>Selected Slide</source>
+        <translation>Selected Slide</translation>
     </message>
     <message id="visual.delete_slide">
         <source>Delete entire slide</source>
@@ -4198,8 +4198,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>Preview at the playhead</translation>
     </message>
     <message id="visual.guide_delete">
-        <source>Delete a note</source>
-        <translation>Delete a note</translation>
+        <source>Delete note or current branch</source>
+        <translation>Delete note or current branch</translation>
     </message>
     <message id="visual.guide_cancel">
         <source>Cancel or deselect</source>
@@ -4336,6 +4336,50 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.preview_playhead">
         <source>Preview · Red line</source>
         <translation>Preview · Red line</translation>
+    </message>
+    <message id="visual.next_note">
+        <source>Next · %1</source>
+        <translation>Next · %1</translation>
+    </message>
+    <message id="visual.selected_note">
+        <source>Selected %1</source>
+        <translation>Selected %1</translation>
+    </message>
+    <message id="visual.delete_whole">
+        <source>Delete slide</source>
+        <translation>Delete slide</translation>
+    </message>
+    <message id="visual.delete_this_branch">
+        <source>Delete branch</source>
+        <translation>Delete branch</translation>
+    </message>
+    <message id="visual.start_tap">
+        <source>Click a lane on a beat to place a Tap.</source>
+        <translation>Click a lane on a beat to place a Tap.</translation>
+    </message>
+    <message id="visual.start_hold">
+        <source>Click the start and end beats or drag up.</source>
+        <translation>Click the start and end beats or drag up.</translation>
+    </message>
+    <message id="visual.start_slide">
+        <source>Pick two keys or drag between them.</source>
+        <translation>Pick two keys or drag between them.</translation>
+    </message>
+    <message id="visual.start_touch">
+        <source>Pick a beat on T, then a pad on the disc.</source>
+        <translation>Pick a beat on T, then a pad on the disc.</translation>
+    </message>
+    <message id="visual.jump_rhythm">
+        <source>Edit tempo</source>
+        <translation>Edit tempo</translation>
+    </message>
+    <message id="visual.scroll_top">
+        <source>↑ Back to top</source>
+        <translation>↑ Back to top</translation>
+    </message>
+    <message id="visual.more_below">
+        <source>↓ More controls</source>
+        <translation>↓ More controls</translation>
     </message>
     <message id="visual.paste_blocked">
         <source>Read-only at %1</source>

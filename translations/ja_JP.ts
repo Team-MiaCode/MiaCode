@@ -3994,8 +3994,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>分岐 %1</translation>
     </message>
     <message id="visual.slide_properties">
-        <source>Slide properties</source>
-        <translation>スライド属性</translation>
+        <source>Selected Slide</source>
+        <translation>選択中 Slide</translation>
     </message>
     <message id="visual.delete_slide">
         <source>Delete entire slide</source>
@@ -4198,8 +4198,8 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <translation>再生位置でプレビュー</translation>
     </message>
     <message id="visual.guide_delete">
-        <source>Delete a note</source>
-        <translation>ノーツを削除</translation>
+        <source>Delete note or current branch</source>
+        <translation>ノーツまたは選択中の分岐を削除</translation>
     </message>
     <message id="visual.guide_cancel">
         <source>Cancel or deselect</source>
@@ -4336,6 +4336,50 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="visual.preview_playhead">
         <source>Preview · Red line</source>
         <translation>プレビュー · 赤線に追従</translation>
+    </message>
+    <message id="visual.next_note">
+        <source>Next · %1</source>
+        <translation>次は %1</translation>
+    </message>
+    <message id="visual.selected_note">
+        <source>Selected %1</source>
+        <translation>選択中 %1</translation>
+    </message>
+    <message id="visual.delete_whole">
+        <source>Delete slide</source>
+        <translation>全体削除</translation>
+    </message>
+    <message id="visual.delete_this_branch">
+        <source>Delete branch</source>
+        <translation>分岐削除</translation>
+    </message>
+    <message id="visual.start_tap">
+        <source>Click a lane on a beat to place a Tap.</source>
+        <translation>左のレーンの拍線をクリックして Tap を配置</translation>
+    </message>
+    <message id="visual.start_hold">
+        <source>Click the start and end beats or drag up.</source>
+        <translation>始点と終点をクリック、または上へドラッグ</translation>
+    </message>
+    <message id="visual.start_slide">
+        <source>Pick two keys or drag between them.</source>
+        <translation>始点と終点のキーをクリック、またはドラッグ</translation>
+    </message>
+    <message id="visual.start_touch">
+        <source>Pick a beat on T, then a pad on the disc.</source>
+        <translation>T レーンで拍を決め、円盤のパッドをクリック</translation>
+    </message>
+    <message id="visual.jump_rhythm">
+        <source>Edit tempo</source>
+        <translation>テンポ設定へ</translation>
+    </message>
+    <message id="visual.scroll_top">
+        <source>↑ Back to top</source>
+        <translation>↑ 先頭へ戻る</translation>
+    </message>
+    <message id="visual.more_below">
+        <source>↓ More controls</source>
+        <translation>↓ 下に続く</translation>
     </message>
     <message id="visual.paste_blocked">
         <source>Read-only at %1</source>
