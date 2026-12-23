@@ -1053,14 +1053,19 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
     // sparse gaps. Never infer a match from two rounded playback times.
     const auto& beats = map_.beatSlots;
     auto target = beats.cbegin();
+    const auto& sections = map_.sections;
+    auto section = sections.cbegin();
     QVector<QPair<int, double>> tempoChanges;
     for (const auto& moment : std::as_const(paste.clip)) {
         const auto position = beat + moment.beat;
         if (!position.d) break;
-        const auto& section = headSection(map_, position);
-        if (tempoChanges.isEmpty() || section.bpm != tempoChanges.constLast().second)
-            tempoChanges.append({int(paste.rows.size()), section.bpm});
-        const double second = section.second + (position - section.beat).wholeNotes() * 240.0 / section.bpm;
+        if (section + 1 != sections.cend() && !(position < (section + 1)->beat)) {
+            section = std::prev(std::upper_bound(section + 1, sections.cend(), position,
+                [](auto pos, const auto& candidate) { return pos < candidate.beat; }));
+        }
+        if (paste.tempoSensitive && (tempoChanges.isEmpty() || section->bpm != tempoChanges.constLast().second))
+            tempoChanges.append({int(paste.rows.size()), section->bpm});
+        const double second = section->second + (position - section->beat).wholeNotes() * 240.0 / section->bpm;
         if (target != beats.cend() && target->beat < position) {
             ++target;
             if (target != beats.cend() && target->beat < position)
@@ -1082,7 +1087,7 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
         emit pastePreviewChanged();
         return;
     }
-    if (tempoChanges != paste.tempoChanges) {
+    if (paste.tempoSensitive && tempoChanges != paste.tempoChanges) {
         paste.tempoChanges = tempoChanges;
         QString source = QStringLiteral("{4}");
         auto change = tempoChanges.cbegin();
@@ -1098,6 +1103,15 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
         const auto parsed = SimaiParser::parseForTimeline(source, {}, paste.previewMap, 0);
         if (!parsed.ok) paste.previewMap = {};
         paste.previewSlides = playbackSlides(parsed);
+        // Plain heads have no tempo-dependent interval. The absolute target
+        // times above still follow every tempo change in the destination.
+        const auto& preview = paste.previewMap;
+        paste.tempoSensitive = !parsed.ok || std::any_of(preview.notes.cbegin(), preview.notes.cend(),
+            [&preview](const auto& note) {
+                return (note.kind != "tap" && note.kind != "touch")
+                    || note.slotId < 0 || note.slotId >= preview.beatSlots.size()
+                    || note.second != preview.beatSlots.at(note.slotId).second;
+            });
     }
     const auto& previewSlots = paste.previewMap.beatSlots;
     if (paste.rows.size() != previewSlots.size()) {

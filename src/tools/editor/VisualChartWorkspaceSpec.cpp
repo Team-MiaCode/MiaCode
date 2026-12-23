@@ -13,6 +13,7 @@
 #include <QFontDatabase>
 #include <QMimeData>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTranslator>
 #include <QInputMethodEvent>
@@ -583,6 +584,59 @@ private slots:
         QVERIFY(sd != provider->requestImage("tap", nullptr, {}));
         verifyHeads();
         QCOMPARE(document.documentRevision(), revision);
+    }
+
+    void scrollingReusesItemsWithoutStaleHitTargets()
+    {
+        QTest::failOnWarning(QRegularExpression(".*VisualChartTracks.qml.*"));
+        const auto chart = QStringLiteral("(120){4}")
+            + QStringLiteral("1,2,3,4,5,6,7,8,").repeated(5)
+            + QStringLiteral("4^6-2[4:1],2h[4:1],B4,Ch[4:1],5w1[4:1],6,7,8,")
+            + QStringLiteral("1,2,3,4,5,6,7,8,").repeated(5);
+        document.setChartText(chart);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        const auto revision = document.documentRevision();
+        timeline::view::State timeline;
+        auto tracks = surface("VisualChartTracks", {{"timeline", QVariant::fromValue(&timeline)},
+            {"pixelsPerSecond", 100}, {"width", 480}, {"height", 500}, {"ink", "white"},
+            {"muted", "gray"}, {"lineColor", "gray"}, {"panelColor", "black"}, {"accent", "cyan"}});
+        auto window = createWindow();
+        QVERIFY(tracks && window);
+        window->resize(480, 500);
+        tracks->setParentItem(window->contentItem());
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+        QPointer<QQuickItem> firstImage = findItem(tracks.get(), "visualNote_0");
+        QVERIFY(firstImage);
+        const auto pan = [&](int slot) {
+            tracks->setProperty("pannedSecond", 1.25 + 0.5 * slot);
+            QCoreApplication::processEvents();
+        };
+        pan(40);
+        QVERIFY(firstImage && firstImage->objectName() != "visualNote_0");
+        QVERIFY(!findItem(tracks.get(), "visualNote_0"));
+        QVERIFY(findItem(tracks.get(), "visualSlideLeg_40_1"));
+        QVERIFY(findItem(tracks.get(), "visualHoldBody_41"));
+        auto* pad = findItem(tracks.get(), "visualNote_42");
+        QVERIFY(pad);
+        const auto center = pad->mapToScene(pad->boundingRect().center());
+        QVERIFY(qAbs(center.y() - tracks->property("lockY").toReal() + 100) < 0.5);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, center.toPoint());
+        QTRY_COMPARE(controller.selectedNote(), 42);
+        pan(63);
+        QVERIFY(!findItem(tracks.get(), "visualSlideLeg_40_1"));
+        QVERIFY(!findItem(tracks.get(), "visualHoldBody_41"));
+        auto* tap = findItem(tracks.get(), "visualNote_63");
+        QVERIFY(tap);
+        const auto key = tap->mapToScene(tap->boundingRect().center());
+        QVERIFY(qAbs(key.x() - laneX(tracks.get(), 8)) <= 1);
+        QTest::mouseClick(window.get(), Qt::LeftButton, {}, key.toPoint());
+        QTRY_COMPARE(controller.selectedNote(), 63);
+        pan(0);
+        QVERIFY(firstImage && firstImage == findItem(tracks.get(), "visualNote_0"));
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(document.documentRevision(), revision);
+        QCOMPARE(document.chartText(), chart);
     }
 
     void gridAndHover()
@@ -1704,6 +1758,35 @@ private slots:
         QCOMPARE(document.documentRevision(), revision + 1);
         QTest::keySequence(window.get(), QKeySequence::Undo);
         QTRY_COMPARE(document.chartText(), chart);
+    }
+
+    void pastePlainHeadsFollowTempoWithoutMovingPlayhead()
+    {
+        const QString chart = "(120){8}1,A2,(240)1,A2,(90)1,A2,";
+        QVERIFY(workspace.openSource("&first=1.25\n&inote_5=" + chart, {}, 5).accepted);
+        QTRY_VERIFY(controller.mapReady() && controller.slotCount() == 6);
+        const int originalDivision = controller.division();
+        controller.setDivision(8);
+        controller.selectBox(controller.mapEpoch(), {0, 1});
+        controller.copyBox(false);
+        controller.pasteBox();
+        for (int slot : {2, 4, 1, 0}) {
+            const auto& beats = analysis.parsedSnapshot().editMap.beatSlots;
+            controller.updatePastePreview(controller.guideAt(beats.at(slot).second, 8));
+            const auto rows = controller.pasteRows();
+            QCOMPARE(rows.size(), 2);
+            QCOMPARE(controller.pasteInfo()["overlapCount"].toInt(), slot % 2 ? 0 : 2);
+            for (int i = 0; i < 2; ++i) {
+                const auto note = rows.at(i).toMap()["notes"].toList().first().toMap();
+                QCOMPARE(note["second"].toDouble(), beats.at(slot + i).second);
+                QCOMPARE(note["endSecond"].toDouble(), beats.at(slot + i).second);
+            }
+        }
+        controller.cancelPlacement();
+        controller.setDivision(originalDivision);
+        QCOMPARE(controller.playheadSecond(), 1.25);
+        QCOMPARE(document.chartText(), chart);
+        QVERIFY(!source->canUndo());
     }
 
     void pastePreviewTracksGridAndCancelsCleanly()

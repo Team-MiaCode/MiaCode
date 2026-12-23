@@ -214,6 +214,31 @@ Item {
             mipmap: true
         }
     }
+    // Replacing a JS array model destroys every delegate in a Repeater.
+    // Grow and shrink only at the end. Keep the list of indices independent
+    // of chart data so an edit or a scroll reuses the existing scene items.
+    component MarkerLayer: Repeater {
+        required property var batch
+        property var entries: []
+        model: ListModel { id: indices }
+        function sync() {
+            if (!indices || !batch) return
+            const size = batch.length
+            if (size < indices.count) indices.remove(size, indices.count - size)
+            entries = batch
+            if (size > indices.count) {
+                const added = []
+                for (let i = indices.count; i < size; ++i) added.push({markerIndex: i})
+                indices.append(added)
+            }
+        }
+        // Repeater detaches a delegate before Qt destroys its child bindings.
+        // Freeze its last marker while it is waiting for deferred deletion.
+        onItemRemoved: (index, item) => { if (item) item.modelData = entries[index] }
+        onBatchChanged: sync()
+        Component.onCompleted: sync()
+    }
+
     component HoldStrip: Item {
         id: strip
         required property string icon
@@ -268,7 +293,7 @@ Item {
                 readonly property point to: root.slidePoint(path.m, index + 1, !path.ghost)
                 readonly property real length: Math.hypot(to.x - from.x, to.y - from.y)
                 readonly property bool focusedLeg: path.selected
-                    && path.m.route[wing ? 1 : index + 1].segment === root.controller?.segmentIndex
+                    && path.m.route[wing ? 1 : index + 1]?.segment === root.controller?.segmentIndex
                 readonly property bool emphasized: focusedLeg || path.hovered || path.boxed
                 readonly property color traceColor: focusedLeg
                     ? path.note.segments.length > 1 ? "#ffdc87" : "#8fdcff"
@@ -486,6 +511,8 @@ Item {
         // share a start and duration, including when 8 and 1 straddle the grid.
         const wing = m.fan && index > 1 ? (index === 2 ? -1 : 1) : 0
         const node = m.route[wing ? 1 : index]
+        // A shorter chain can retire a leg during the same binding update.
+        if (!node) return Qt.point(0, 0)
         const end = draggable && holding && pointer.downId === m.note.noteId && Number.isFinite(pointer.draftEnd)
             ? pointer.draftEnd : m.note.endSecond
         // A V pivot is a shape parameter, never an editable path node.
@@ -736,7 +763,7 @@ Item {
             ctx.fillRect(gutter, y - 4, 3, 9)
         }
         drawSlideWaits(ctx, heads, muted, tracedHead)
-        drawSlideWaits(ctx, pasteMarkers, accent)
+        if (pastePaths) drawSlideWaits(ctx, pastePaths, accent)
         if (slideDraft) drawSlideWaits(ctx, [slideDraft], accent)
         ctx.globalAlpha = 1
         ctx.fillStyle = "#ef5364"
@@ -782,7 +809,13 @@ Item {
         updatePasteAt(pointer.pasteY)
         if (!holding) closeTouches()
     }
-    onPasteMarkersChanged: drawing.requestPaint()
+    // Moving plain paste ghosts changes scene items only. Repaint the grid
+    // and waveform for a change to the dashed wait lines, including removal.
+    readonly property var pastePaths: {
+        const paths = pasteMarkers.filter(m => m.slide)
+        return paths.length ? paths : null
+    }
+    onPastePathsChanged: drawing.requestPaint()
     // The wait line starts at the fixed head, independently of the moving endpoint.
     readonly property int draftHead: slideDraft?.note.key ?? 0
     onDraftHeadChanged: drawing.requestPaint()
@@ -913,10 +946,12 @@ Item {
         // Keep the active sustain above crossings, but underneath every note head.
         Item {
             anchors.fill: parent
-            Repeater {
-                model: root.tails.filter(m => !m.slide)
+            MarkerLayer {
+                id: sustainFocus
+                batch: root.tails.filter(m => !m.slide)
                 delegate: Rectangle {
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: sustainFocus.entries[markerIndex]
                     readonly property var m: modelData
                     readonly property bool selected: root.selectedId === m.note.noteId
                     readonly property bool boxed: m.members ? m.members.some(n => root.highlightedIds.has(n.noteId))
@@ -939,10 +974,12 @@ Item {
                         : Qt.alpha(border.color, selected || boxed ? 0.15 : 0.08)
                 }
             }
-            Repeater {
-                model: root.markers.filter(m => m.note.kind === "hold")
+            MarkerLayer {
+                id: holdBodies
+                batch: root.markers.filter(m => m.note.kind === "hold")
                 delegate: HoldStrip {
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: holdBodies.entries[markerIndex]
                     objectName: "visualHoldBody_" + noteId
                     noteId: modelData.note.noteId
                     z: root.sustainLayer(noteId)
@@ -954,22 +991,26 @@ Item {
                     opacity: modelData.note.editable ? 1 : 0.62
                 }
             }
-            Repeater {
-                model: root.markers.filter(m => m.slide)
+            MarkerLayer {
+                id: slidesLayer
+                batch: root.markers.filter(m => m.slide)
                 delegate: SlidePath {
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: slidesLayer.entries[markerIndex]
                     m: modelData
                     opacity: selected || boxed || hovered ? 1
                         : root.tracedHead >= 0 ? (m.note.groupFirst === root.tracedHead ? 0.70 : 0.52)
                         : !m.note.editable ? 0.62 : root.selectedId >= 0 || root.highlightedIds.size > 0 ? 0.78 : 1
                 }
             }
-            Repeater {
-                model: root.markers.filter(m => m.note.kind === "touch_hold")
+            MarkerLayer {
+                id: touchBodies
+                batch: root.markers.filter(m => m.note.kind === "touch_hold")
                 delegate: Item {
                     id: lengthBar
                     z: root.sustainLayer(m.note.noteId)
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: touchBodies.entries[markerIndex]
                     readonly property var m: modelData
                     readonly property color tint: m.note.isBreak ? "#ff7950" : m.row.notes.length > 1
                         ? "#ffe15b" : m.note.touchPad ? "#69dbcf" : "#fa89bf"
@@ -1058,11 +1099,13 @@ Item {
             border.color: "white"
             radius: 3
         }
-        Repeater {
-            model: root.heads
+        MarkerLayer {
+            id: headsLayer
+            batch: root.heads
             delegate: Item {
                 id: head
-                required property var modelData
+                required property int markerIndex
+                property var modelData: headsLayer.entries[markerIndex]
                 readonly property var note: modelData.note
                 readonly property string sprite: root.sprite(note.icon)
                 readonly property var notes: modelData.members ?? (modelData.slide && note.branchCount > 1
@@ -1146,10 +1189,12 @@ Item {
                 color: parent.border.color
             }
         }
-        Repeater {
-            model: root.tails
+        MarkerLayer {
+            id: tailCaps
+            batch: root.tails
             delegate: Rectangle {
-                required property var modelData
+                required property int markerIndex
+                property var modelData: tailCaps.entries[markerIndex]
                 objectName: "visualHoldTail_" + modelData.note.noteId
                 readonly property bool highlighted: modelData.note.editable
                     && (root.selectedId === modelData.note.noteId || root.hoverNoteId === modelData.note.noteId)
@@ -1310,19 +1355,23 @@ Item {
                 y: Math.round(pasteLayer.firstY)
                 color: pasteLayer.tint
             }
-            Repeater {
-                model: root.pasteMarkers.filter(m => m.slide)
+            MarkerLayer {
+                id: pasteSlides
+                batch: root.pastePaths ?? []
                 delegate: SlidePath {
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: pasteSlides.entries[markerIndex]
                     m: modelData
                     ghost: true
                 }
             }
-            Repeater {
-                model: root.pasteMarkers
+            MarkerLayer {
+                id: pasteHeads
+                batch: root.pasteMarkers
                 delegate: Item {
                     id: pastedNote
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: pasteHeads.entries[markerIndex]
                     readonly property var note: modelData.note
                     readonly property real head: root.yAt(note.second) - root.header
                     readonly property real tail: root.yAt(note.endSecond) - root.header
@@ -2055,11 +2104,13 @@ Item {
         Item {
             id: badges
             anchors.fill: parent
-            Repeater {
-                model: root.tempoGroups
+            MarkerLayer {
+                id: tempoBadges
+                batch: root.tempoGroups
                 delegate: Rectangle {
                     id: tempoBadge
-                    required property var modelData
+                    required property int markerIndex
+                    property var modelData: tempoBadges.entries[markerIndex]
                     objectName: "visualTempoBadge_" + modelData.index
                     visible: modelData.second >= root.startSecond && modelData.second <= root.endSecond
                     width: root.gutter - root.measureWidth - 3

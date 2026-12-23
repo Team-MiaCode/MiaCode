@@ -256,6 +256,7 @@ private:
         int overlapCount = 0;
         int firstOverlapKey = 0;
         QString firstOverlapPad;
+        bool tempoSensitive = true;
         QVector<QPair<int, double>> tempoChanges;
         simai::ChartEditMap previewMap;
         QHash<int, VisualSlideAppearance> previewSlides;
