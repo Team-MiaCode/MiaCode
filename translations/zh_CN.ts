@@ -55,6 +55,14 @@
         <source>The selected chart cannot be adjusted by this subdivision ratio</source>
         <translation>选中片段无法按此分音比例调整</translation>
     </message>
+    <message id="toast.normalize_missing_comma">
+        <source>Include the comma after the last note before normalizing.</source>
+        <translation>未整理，请将最后一个音符后的逗号也选入。若缺少逗号，请先补上。</translation>
+    </message>
+    <message id="toast.normalize_grid_rounding">
+        <source>A note would fall outside the measure. Turn off 1/384 snapping and try again.</source>
+        <translation>未整理，吸附会让音符超出小节。请关闭 1/384 吸附后重试。</translation>
+    </message>
     <message id="toast.subdivision_limit">
         <source>The subdivision value exceeds the supported range</source>
         <translation>分音数值超出支持范围</translation>

@@ -2263,6 +2263,12 @@ miacode::editor::SimaiTextEditResult DocumentModel::normalizeChartSelection(
         normalizeOptionsFromVariant(options));
     if (!normalized.ok) {
         result.error = normalized.errorMessage;
+        using BoundaryError = miacode::chart_transform::ChartNormalizationResult::BoundaryError;
+        if (uiRequests_ && normalized.boundaryError != BoundaryError::None) {
+            uiRequests_->postToast(miacode::NoticeSeverity::Error, miacode::localizedText(
+                normalized.boundaryError == BoundaryError::MissingComma
+                    ? "toast.normalize_missing_comma" : "toast.normalize_grid_rounding"));
+        }
         return result;
     }
 

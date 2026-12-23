@@ -55,6 +55,14 @@
         <source>The selected chart cannot be adjusted by this subdivision ratio</source>
         <translation>The selected chart cannot be adjusted by this subdivision ratio</translation>
     </message>
+    <message id="toast.normalize_missing_comma">
+        <source>Include the comma after the last note before normalizing.</source>
+        <translation>Include the comma after the last note before normalizing.</translation>
+    </message>
+    <message id="toast.normalize_grid_rounding">
+        <source>A note would fall outside the measure. Turn off 1/384 snapping and try again.</source>
+        <translation>A note would fall outside the measure. Turn off 1/384 snapping and try again.</translation>
+    </message>
     <message id="toast.subdivision_limit">
         <source>The subdivision value exceeds the supported range</source>
         <translation>The subdivision value exceeds the supported range</translation>

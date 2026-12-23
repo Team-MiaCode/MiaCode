@@ -150,6 +150,28 @@ private slots:
         QCOMPARE(source->editorText(), document.chartText());
     }
 
+    void normalizationPreservesIncompleteSelectionAndUndoStack()
+    {
+        controller.setEnabled(false);
+        const QString fragment = QStringLiteral("(120){4}1,2");
+        const QString chart = fragment + QStringLiteral(",\nE");
+        QVERIFY(workspace.openSource(QStringLiteral("&first=0\n&inote_5=") + chart, {}, 5).accepted);
+        QTRY_COMPARE(source->editorText(), chart);
+        const auto revision = document.documentRevision();
+        source->select(0, fragment.size());
+        QVERIFY(!source->applyNormalization({}));
+        QCOMPARE(source->selectedText(), fragment);
+        QCOMPARE(source->editorText(), chart);
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(!source->canUndo());
+        source->select(0, fragment.size() + 1);
+        QVERIFY(source->applyNormalization({}));
+        QVERIFY(source->canUndo());
+        source->undo();
+        QCOMPARE(document.chartText(), chart);
+        QVERIFY(!source->canUndo());
+    }
+
     void deferredChartDrop_data()
     {
         QTest::addColumn<bool>("dirty");

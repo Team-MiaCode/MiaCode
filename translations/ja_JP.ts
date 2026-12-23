@@ -55,6 +55,14 @@
         <source>The selected chart cannot be adjusted by this subdivision ratio</source>
         <translation>選択した部分はこの分音比率で調整できません</translation>
     </message>
+    <message id="toast.normalize_missing_comma">
+        <source>Include the comma after the last note before normalizing.</source>
+        <translation>最後の音符の後にカンマを付け、カンマまで選択してから整形してください。</translation>
+    </message>
+    <message id="toast.normalize_grid_rounding">
+        <source>A note would fall outside the measure. Turn off 1/384 snapping and try again.</source>
+        <translation>音符が小節の範囲外になるため、1/384 への丸めをオフにして再度整形してください。</translation>
+    </message>
     <message id="toast.subdivision_limit">
         <source>The subdivision value exceeds the supported range</source>
         <translation>分音の値が対応範囲を超えています</translation>
