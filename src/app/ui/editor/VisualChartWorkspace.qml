@@ -1351,7 +1351,9 @@ FocusScope {
                             HintText {
                                 objectName: "visualPasteOverlapWarning"
                                 visible: tracks.pasteOverlaps && !tracks.pasteBlocked
-                                color: root.panelColors.syntax.warning
+                                color: root.inkAgainst(root.panelColors.syntax.warning, root.selectionFill, 4.52)
+                                font.pixelSize: Theme.secondaryFontSize
+                                font.weight: Font.DemiBold
                                 text: !visible ? "" : root.tr1("visual.overlap_count", tracks.pasteInfo.overlapCount)
                                     + " · " + (tracks.pasteInfo.overlapPad
                                         || root.tr1("visual.overlap_key", tracks.pasteInfo.overlapKey))
@@ -1656,14 +1658,28 @@ FocusScope {
                                         mipmap: true
                                     }
                                     PanelCaption {
+                                        id: propertyHeading
                                         objectName: "visualPropertyHeading"
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredWidth: 1
+                                        readonly property bool showBranch: (root.selected?.branchCount ?? 0) > 1 && !branchCounter.visible
+                                        readonly property string fraction: (branchList.currentIndex + 1) + "/" + branchList.count
+                                        TextMetrics {
+                                            id: fullHeading
+                                            font: propertyHeading.font
+                                            text: qsTrId("visual.slide_properties") + " · " + root.tr1("visual.branch", propertyHeading.fraction)
+                                        }
+                                        TextMetrics {
+                                            id: shortHeading
+                                            font: propertyHeading.font
+                                            text: qsTrId("visual.slide_properties") + " · " + propertyHeading.fraction
+                                        }
                                         text: root.controller?.playbackReadOnly ? qsTrId("visual.playback_readonly")
                                             : root.selected && !root.selected.editable ? qsTrId("editor.visual_chart.readonly")
                                             : root.slideProperties && root.selected
-                                                ? (root.selected.branchCount > 1 && toolsPane.width < 304 ? "Slide"
-                                                    : qsTrId("visual.slide_properties"))
-                                                    + (root.selected.branchCount > 1 && !branchCounter.visible
-                                                        ? " · " + (branchList.currentIndex + 1) + "/" + branchList.count : "")
+                                                ? !showBranch ? qsTrId("visual.slide_properties")
+                                                    : fullHeading.advanceWidth <= width ? fullHeading.text
+                                                    : shortHeading.advanceWidth <= width ? shortHeading.text : "Slide · " + fraction
                                             : root.selected ? root.tr1("visual.selected_note", root.noteName(root.selected.kind))
                                                 + " " + (root.selected.sensorId || root.selected.key)
                                             : qsTrId("visual.defaults")
