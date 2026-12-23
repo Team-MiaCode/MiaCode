@@ -1212,7 +1212,7 @@ FocusScope {
                         implicitHeight: noticeContent.implicitHeight + 12
                         color: root.selectionFill
                         radius: Theme.controlRadius
-                        border.color: root.blockedSource || tracks.pasteBlocked
+                        border.color: root.blockedSource || tracks.pasteBlocked || tracks.pasteOverlaps
                             ? root.panelColors.syntax.warning : root.selectionInk
 
                         ColumnLayout {
@@ -1253,7 +1253,7 @@ FocusScope {
                             HintText {
                                 objectName: "visualPastePosition"
                                 visible: root.pasting
-                                text: root.pastePositionText
+                                text: root.tr1("visual.paste_target", root.pastePositionText)
                                 color: root.panelColors.text.active
                                 font.pixelSize: Theme.secondaryFontSize
                             }
@@ -1303,7 +1303,8 @@ FocusScope {
                                     objectName: "visualConfirmPaste"
                                     enabled: !tracks.pasteBlocked
                                     Layout.minimumWidth: 48
-                                    text: qsTrId("visual.box_paste")
+                                    text: tracks.pasteOverlaps && !tracks.pasteBlocked
+                                        ? qsTrId("visual.keep_overlap") : qsTrId("visual.box_paste")
                                     emphasized: true
                                     tooltip: text + " (Enter)"
                                     onClicked: {
@@ -1311,6 +1312,14 @@ FocusScope {
                                         tracks.forceActiveFocus()
                                     }
                                 }
+                            }
+                            HintText {
+                                objectName: "visualPasteOverlapWarning"
+                                visible: tracks.pasteOverlaps && !tracks.pasteBlocked
+                                color: root.panelColors.syntax.warning
+                                text: !visible ? "" : root.tr1("visual.overlap_count", tracks.pasteInfo.overlapCount)
+                                    + " · " + (tracks.pasteInfo.overlapPad
+                                        || root.tr1("visual.overlap_key", tracks.pasteInfo.overlapKey))
                             }
                             HintText {
                                 color: root.panelColors.text.active

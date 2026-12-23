@@ -4317,6 +4317,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move one grid step earlier</source>
         <translation>1 目盛り前へ</translation>
     </message>
+    <message id="visual.paste_target">
+        <source>Target · %1</source>
+        <translation>貼り付け先 · %1</translation>
+    </message>
+    <message id="visual.keep_overlap">
+        <source>Keep both</source>
+        <translation>重ねる</translation>
+    </message>
+    <message id="visual.overlap_count">
+        <source>Overlaps: %1</source>
+        <translation>重複 %1 か所</translation>
+    </message>
+    <message id="visual.overlap_key">
+        <source>Key %1</source>
+        <translation>キー %1</translation>
+    </message>
+    <message id="visual.preview_playhead">
+        <source>Preview · Red line</source>
+        <translation>プレビュー · 赤線に追従</translation>
+    </message>
     <message id="visual.paste_blocked">
         <source>Read-only at %1</source>
         <translation>%1 は読み取り専用</translation>

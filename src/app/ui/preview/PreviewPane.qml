@@ -86,7 +86,8 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        title: qsTrId("dialog.render_settings.preview_group")
+        title: root.visualWorkspace && root.visualChartEditor?.pastePending
+            ? qsTrId("visual.preview_playhead") : qsTrId("dialog.render_settings.preview_group")
         sidebarTitle: true
 
         IconButton {

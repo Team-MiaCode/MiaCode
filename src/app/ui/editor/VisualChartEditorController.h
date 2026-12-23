@@ -26,6 +26,7 @@ class VisualChartEditorController final : public QObject
     Q_PROPERTY(bool playbackReadOnly READ playbackReadOnly NOTIFY playbackReadOnlyChanged)
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(bool mapReady READ mapReady NOTIFY mapChanged)
+    Q_PROPERTY(bool emptyChart READ emptyChart NOTIFY mapChanged)
     Q_PROPERTY(bool playheadBlocked READ playheadBlocked NOTIFY placementAvailabilityChanged)
     Q_PROPERTY(int mapEpoch READ mapEpoch NOTIFY mapChanged)
     Q_PROPERTY(double initialBpm READ initialBpm NOTIFY mapChanged)
@@ -66,6 +67,7 @@ public:
     void setPlayhead(double second);
     double playheadSecond() const { return playhead_; }
     bool mapReady() const { return !map_.sections.isEmpty(); }
+    bool emptyChart() const { return mapReady() && map_.notes.isEmpty(); }
     bool playheadBlocked() const { return mapReady() && readOnlyInterval(currentBeat()).has_value(); }
     int mapEpoch() const { return mapEpoch_; }
     int division() const { return division_; }
@@ -251,13 +253,17 @@ private:
         simai::ChartBeat beat{0, 0};
         bool checkReadOnly = false;
         std::optional<double> blockedSecond;
-        QString previewSource;
+        int overlapCount = 0;
+        int firstOverlapKey = 0;
+        QString firstOverlapPad;
+        QVector<QPair<int, double>> tempoChanges;
         simai::ChartEditMap previewMap;
         QHash<int, VisualSlideAppearance> previewSlides;
         struct Row {
             double second;
             double endSecond;
             double latestEnd;
+            quint64 overlapHeads;
         };
         QVector<Row> rows;
     };

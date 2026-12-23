@@ -4317,6 +4317,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move one grid step earlier</source>
         <translation>Move one grid step earlier</translation>
     </message>
+    <message id="visual.paste_target">
+        <source>Target · %1</source>
+        <translation>Target · %1</translation>
+    </message>
+    <message id="visual.keep_overlap">
+        <source>Keep both</source>
+        <translation>Keep both</translation>
+    </message>
+    <message id="visual.overlap_count">
+        <source>Overlaps: %1</source>
+        <translation>Overlaps: %1</translation>
+    </message>
+    <message id="visual.overlap_key">
+        <source>Key %1</source>
+        <translation>Key %1</translation>
+    </message>
+    <message id="visual.preview_playhead">
+        <source>Preview · Red line</source>
+        <translation>Preview · Red line</translation>
+    </message>
     <message id="visual.paste_blocked">
         <source>Read-only at %1</source>
         <translation>Read-only at %1</translation>

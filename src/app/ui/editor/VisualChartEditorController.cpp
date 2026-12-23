@@ -14,12 +14,36 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace miacode::ui {
 namespace {
 constexpr int maxDivision = 384;
+
+// One bit per physical target. A shared Slide has one head, and C1/C2
+// share the center pad. A1 and outer key 1 are separate targets.
+quint64 headBit(const simai::ChartEditNote& note)
+{
+    if (!note.headless.isNull()) return 0;
+    const auto& pad = note.touchPad;
+    if (pad.isEmpty())
+        return note.key > 0 && note.key <= 8 ? quint64{1} << (note.key - 1) : 0;
+    if (!simai::isTouchSensor(pad)) return 0;
+    const int group = pad.front().unicode() - u'A' + 1;
+    const int index = pad.front() == u'C' ? 0 : pad.back().digitValue() - 1;
+    return quint64{1} << (8 * group + index);
+}
+
+quint64 slotHeads(const simai::ChartEditMap& map, const simai::BeatSlot& slot)
+{
+    quint64 heads = 0;
+    for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i)
+        heads |= headBit(map.notes.at(i));
+    return heads;
+}
 
 double lastNoteEnd(const simai::ChartEditMap& map, const simai::BeatSlot& slot)
 {
@@ -627,7 +651,7 @@ QString durationText(const simai::ChartEditMap& map, const simai::ChartEditNote&
 }
 
 QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& slot,
-                       const QHash<int, VisualSlideAppearance>& slides, double offset = 0)
+                       const QHash<int, VisualSlideAppearance>& slides, double offset = 0, quint64 overlaps = 0)
 {
     QVariantList result;
     for (int i = slot.firstNote; i < slot.firstNote + slot.noteCount; ++i) {
@@ -655,7 +679,7 @@ QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& sl
                                             {"shape", key.mid(1, key.size() - 2)}});
             }
         }
-        result.append(QVariantMap{{"segments", segments}, {"groupFirst", note.groupFirst}, {"branchCount", note.branchCount},
+        QVariantMap properties{{"segments", segments}, {"groupFirst", note.groupFirst}, {"branchCount", note.branchCount},
             {"slideShape", note.slideShape}, {"endKey", note.endKey},
             {"headBreak", note.headBreak}, {"slideBreak", note.trackBreak},
             {"slideEach", appearance.trackEach}, {"slideMine", note.trackMine},
@@ -665,7 +689,9 @@ QVariantList slotNotes(const simai::ChartEditMap& map, const simai::BeatSlot& sl
             {"touchPad", note.touchPad}, {"sensorId", note.touchPad.isEmpty() ? QString()
                 : map.source.mid(note.address.start, note.address.end - note.address.start)},
             {"second", note.second + offset}, {"endSecond", note.endSecond + offset}, {"firework", note.isFirework},
-            {"editable", note.editable}, {"isBreak", note.isBreak}, {"isEx", note.isEx}});
+            {"editable", note.editable}, {"isBreak", note.isBreak}, {"isEx", note.isEx}};
+        if (overlaps && (overlaps & headBit(note))) properties.insert("overlap", true);
+        result.append(std::move(properties));
     }
     return result;
 }
@@ -1017,46 +1043,86 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
     auto& paste = *paste_;
     paste.beat = beat;
     paste.blockedSecond.reset();
-    QString source = QStringLiteral("{4}");
-    QVector<double> positions;
-    double previousBpm = 0;
-    for (const auto& moment : paste.clip) {
+    paste.overlapCount = 0;
+    paste.firstOverlapKey = 0;
+    paste.firstOverlapPad.clear();
+    paste.rows.clear();
+    paste.rows.reserve(paste.clip.size());
+
+    // Both sequences are ordered. Walk adjacent heads directly and binary-search
+    // sparse gaps. Never infer a match from two rounded playback times.
+    const auto& beats = map_.beatSlots;
+    auto target = beats.cbegin();
+    QVector<QPair<int, double>> tempoChanges;
+    for (const auto& moment : std::as_const(paste.clip)) {
         const auto position = beat + moment.beat;
         if (!position.d) break;
-        const auto bpm = headSection(map_, position).bpm;
-        if (bpm != previousBpm) {
-            source += QStringLiteral("(%1)").arg(QString::number(bpm, 'f', QLocale::FloatingPointShortest));
-            previousBpm = bpm;
+        const auto& section = headSection(map_, position);
+        if (tempoChanges.isEmpty() || section.bpm != tempoChanges.constLast().second)
+            tempoChanges.append({int(paste.rows.size()), section.bpm});
+        const double second = section.second + (position - section.beat).wholeNotes() * 240.0 / section.bpm;
+        if (target != beats.cend() && target->beat < position) {
+            ++target;
+            if (target != beats.cend() && target->beat < position)
+                target = std::lower_bound(target, beats.cend(), position,
+                    [](const auto& slot, auto pos) { return slot.beat < pos; });
         }
-        source += moment.notes + u',';
-        positions.append(secondAtBeat(map_, position));
-        // The writer touches only the intervals receiving new heads, never
-        // a gap in the clip or a slot merely crossed by a sustain.
+        const auto occupied = target != beats.cend() && target->beat == position
+            ? slotHeads(map_, *target) : 0;
+        paste.rows.append({second, second, second, occupied});
+        // Read-only intervals block writing. Occupied keys only need a warning.
         if (paste.checkReadOnly && !paste.blockedSecond && readOnlyInterval(position))
-            paste.blockedSecond = positions.constLast();
+            paste.blockedSecond = second;
     }
 
-    // Only the clipboard chords need parsing, and their durations change only
-    // when a chord moves across a tempo boundary in the destination chart.
-    if (source != paste.previewSource) {
-        paste.previewSource = source;
+    // The clipboard cannot change during a preview. Only rebuild its source
+    // string and parse durations when a head crosses a tempo boundary.
+    if (paste.rows.size() != paste.clip.size()) {
+        paste.rows.clear();
+        emit pastePreviewChanged();
+        return;
+    }
+    if (tempoChanges != paste.tempoChanges) {
+        paste.tempoChanges = tempoChanges;
+        QString source = QStringLiteral("{4}");
+        auto change = tempoChanges.cbegin();
+        for (int i = 0; i < paste.rows.size(); ++i) {
+            if (change != tempoChanges.cend() && change->first == i) {
+                source += QStringLiteral("(%1)").arg(QString::number(change->second, 'f', QLocale::FloatingPointShortest));
+                ++change;
+            }
+            source += paste.clip.at(i).notes;
+            source += u',';
+        }
         paste.previewMap = {};
         const auto parsed = SimaiParser::parseForTimeline(source, {}, paste.previewMap, 0);
         if (!parsed.ok) paste.previewMap = {};
         paste.previewSlides = playbackSlides(parsed);
     }
-    // Index the full clip, but defer skin and segment data to the visible rows.
-    // An early sustain can cross the viewport long after its head has left it.
-    paste.rows.clear();
     const auto& previewSlots = paste.previewMap.beatSlots;
-    if (positions.size() == paste.clip.size() && positions.size() == previewSlots.size()) {
+    if (paste.rows.size() != previewSlots.size()) {
+        paste.rows.clear();
+    } else {
         double latest = -std::numeric_limits<double>::infinity();
-        paste.rows.reserve(positions.size());
         for (int i = 0; i < previewSlots.size(); ++i) {
             const auto& slot = previewSlots.at(i);
-            const double end = positions[i] + (lastNoteEnd(paste.previewMap, slot) - slot.second);
-            latest = std::max(latest, end);
-            paste.rows.append({positions[i], end, latest});
+            auto& row = paste.rows[i];
+            row.endSecond = row.second + (lastNoteEnd(paste.previewMap, slot) - slot.second);
+            row.latestEnd = latest = std::max(latest, row.endSecond);
+            if (!row.overlapHeads) continue;
+            row.overlapHeads &= slotHeads(paste.previewMap, slot);
+            if (!row.overlapHeads) continue;
+            if (!paste.overlapCount) {
+                for (int j = slot.firstNote; j < slot.firstNote + slot.noteCount; ++j) {
+                    const auto& note = paste.previewMap.notes.at(j);
+                    if (row.overlapHeads & headBit(note)) {
+                        paste.firstOverlapKey = note.key;
+                        paste.firstOverlapPad = note.touchPad;
+                        break;
+                    }
+                }
+            }
+            paste.overlapCount += std::popcount(row.overlapHeads);
         }
     }
     emit pastePreviewChanged();
@@ -1068,6 +1134,11 @@ QVariantMap VisualChartEditorController::pasteInfo() const
     QVariantMap info{{"second", paste_->rows.first().second}, {"endSecond", paste_->rows.last().latestEnd},
                      {"count", int(paste_->previewMap.notes.size())}};
     if (paste_->blockedSecond) info.insert("blockedSecond", *paste_->blockedSecond);
+    if (paste_->overlapCount) {
+        info.insert("overlapCount", paste_->overlapCount);
+        info.insert("overlapKey", paste_->firstOverlapKey);
+        info.insert("overlapPad", paste_->firstOverlapPad);
+    }
     return info;
 }
 
@@ -1088,7 +1159,7 @@ QVariantList VisualChartEditorController::visiblePasteRows(double start, double 
         if (it->endSecond < start) continue;
         const auto& slot = paste_->previewMap.beatSlots.at(it - rows.cbegin());
         result.append(QVariantMap{{"second", it->second}, {"notes", slotNotes(
-            paste_->previewMap, slot, paste_->previewSlides, it->second - slot.second)}});
+            paste_->previewMap, slot, paste_->previewSlides, it->second - slot.second, it->overlapHeads)}});
     }
     return result;
 }

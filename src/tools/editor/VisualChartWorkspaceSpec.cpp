@@ -5754,6 +5754,45 @@ private slots:
         QTRY_COMPARE(document.chartText(), chart);
     }
 
+    void pasteOverlapUsesExactHeads_data()
+    {
+        QTest::addColumn<QString>("chart");
+        QTest::addColumn<QByteArray>("clip");
+        QTest::addColumn<int>("overlaps");
+        QTest::addColumn<QString>("firstPad");
+        QTest::newRow("shared-head") << QString("(120){4}1-3[4:1]*-5[4:1],")
+            << QByteArray(R"([["0","1","1-3[4:1]*-5[4:1]"]])") << 1 << QString{};
+        QTest::newRow("separate-targets") << QString("(120){4}1/A2/C,")
+            << QByteArray(R"([["0","1","A1/2/B1"]])") << 0 << QString{};
+        QTest::newRow("center-alias") << QString("(120){4}C1,")
+            << QByteArray(R"([["0","1","C2h[4:1]"]])") << 1 << QString("C");
+        QTest::newRow("cross-tempo") << QString("(120){12}A4,2,(180)34,")
+            << QByteArray(R"([["0","1","A4f"],["1","12","1"],["1","6","3/4h[4:1]"]])") << 3 << QString("A4");
+        QTest::newRow("near-but-not-equal") << QString("(120){4}1,2,")
+            << QByteArray(R"([["0","1","5"],["250000001","1000000000","2"]])") << 0 << QString{};
+    }
+
+    void pasteOverlapUsesExactHeads()
+    {
+        QFETCH(QString, chart);
+        QFETCH(QByteArray, clip);
+        QFETCH(int, overlaps);
+        QFETCH(QString, firstPad);
+        QVERIFY(workspace.openSource("&first=1.25\n&inote_5=" + chart, {}, 5).accepted);
+        QTRY_VERIFY(controller.mapReady() && analysis.parsedSnapshot().editMap.source == chart);
+        auto* data = new QMimeData;
+        data->setData("application/x-miacode-chart-selection", clip);
+        QGuiApplication::clipboard()->setMimeData(data);
+        controller.pasteBox();
+        QVERIFY(controller.pastePending());
+        QCOMPARE(controller.pasteInfo()["overlapCount"].toInt(), overlaps);
+        QCOMPARE(controller.pasteInfo()["overlapPad"].toString(), firstPad);
+        QVERIFY(!controller.pasteInfo().contains("blockedSecond"));
+        controller.cancelPlacement();
+        QCOMPARE(document.chartText(), chart);
+        QVERIFY(!source->canUndo());
+    }
+
     void keyboardPasteDoesNotEditUntilConfirmed()
     {
         const QString original = "(120){4}1,2,3,4,";
@@ -5786,7 +5825,14 @@ private slots:
         QCOMPARE(history.count(), 0);
         QTest::keySequence(window.get(), QKeySequence::Paste);
         QTRY_VERIFY(controller.pastePending() && notice->isVisible());
+        auto* warning = findItem(area.get(), "visualPasteOverlapWarning");
+        QVERIFY(warning && warning->isVisible());
+        QCOMPARE(controller.pasteInfo()["overlapCount"].toInt(), 1);
+        QCOMPARE(controller.pasteInfo()["overlapKey"].toInt(), 1);
+        QTRY_VERIFY(findItem(tracks, "visualPasteOverlap_0"));
         QTest::keyClick(window.get(), Qt::Key_Up);
+        QVERIFY(!warning->isVisible());
+        QVERIFY(!controller.pasteInfo().contains("overlapCount"));
         QTest::keyClick(window.get(), Qt::Key_Up);
         QCOMPARE(target(), 2.25);
         QTest::keyClick(window.get(), Qt::Key_Down);
@@ -5816,6 +5862,15 @@ private slots:
         QVERIFY(document.chartText() != original);
         QTest::keySequence(window.get(), QKeySequence::Undo);
         QTRY_COMPARE(document.chartText(), original);
+        QTRY_VERIFY(controller.mapReady());
+        QTest::keySequence(window.get(), QKeySequence::Paste);
+        QTRY_VERIFY(warning->isVisible());
+        QTest::keyClick(window.get(), Qt::Key_Return);
+        QTRY_COMPARE(document.chartText(), QString("(120){4}1/1,2,3,4,"));
+        QCOMPARE(edits.size(), 2);
+        QTest::keySequence(window.get(), QKeySequence::Undo);
+        QTRY_COMPARE(document.chartText(), original);
+        QVERIFY(!source->canUndo());
     }
 
     void inspectorReusesControlsWithoutStaleState()

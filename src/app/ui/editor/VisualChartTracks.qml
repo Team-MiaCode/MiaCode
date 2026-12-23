@@ -27,6 +27,7 @@ Item {
     }
     readonly property var pasteInfo: controller?.pasteInfo ?? ({})
     readonly property bool pasteBlocked: pastePending && Number.isFinite(pasteInfo.blockedSecond)
+    readonly property bool pasteOverlaps: pastePending && !!pasteInfo.overlapCount
     property var viewBeforePaste: null
     property bool committingPaste: false
     function commitPaste() {
@@ -1325,16 +1326,18 @@ Item {
                     readonly property var note: modelData.note
                     readonly property real head: root.yAt(note.second) - root.header
                     readonly property real tail: root.yAt(note.endSecond) - root.header
+                    readonly property bool showHead: !modelData.slide || note.noteId === note.groupFirst
+                    readonly property bool overlap: showHead && (!!note.overlap || !!modelData.members?.some(n => n.overlap))
                     Rectangle {
-                        visible: !pastedNote.modelData.slide || pastedNote.note.noteId === pastedNote.note.groupFirst
+                        visible: pastedNote.showHead
                         x: pastedNote.modelData.x - width / 2
                         y: pastedNote.head - height / 2
                         width: pastedNote.modelData.size + 6
                         height: width
                         radius: width / 2
                         border.width: 2
-                        border.color: pasteLayer.tint
-                        color: Qt.alpha(pasteLayer.tint, 0.14)
+                        border.color: pastedNote.overlap ? "#ffbd63" : pasteLayer.tint
+                        color: Qt.alpha(border.color, 0.14)
                     }
                     HoldStrip {
                         visible: pastedNote.note.kind === "hold"
@@ -1368,6 +1371,26 @@ Item {
                             anchors.fill: parent
                             active: !!pastedNote.modelData.padWidth
                             sourceComponent: PadLabel { marker: pastedNote.modelData; ghost: true }
+                        }
+                    }
+                    Loader {
+                        active: pastedNote.overlap
+                        x: Math.min(root.width - 14, pastedNote.modelData.x + pastedNote.modelData.size * 0.28)
+                        y: pastedNote.head - pastedNote.modelData.size * 0.46 - 7
+                        sourceComponent: Rectangle {
+                            objectName: "visualPasteOverlap_" + pastedNote.note.noteId
+                            width: 14
+                            height: 14
+                            radius: 4
+                            color: "#ffcb78"
+                            border.color: "#482d01"
+                            Text {
+                                anchors.centerIn: parent
+                                text: "!"
+                                font.bold: true
+                                font.pixelSize: 11
+                                color: "#302006"
+                            }
                         }
                     }
                 }

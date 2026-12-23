@@ -4317,6 +4317,26 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Move one grid step earlier</source>
         <translation>向前移一格</translation>
     </message>
+    <message id="visual.paste_target">
+        <source>Target · %1</source>
+        <translation>目标拍 · %1</translation>
+    </message>
+    <message id="visual.keep_overlap">
+        <source>Keep both</source>
+        <translation>保留叠音</translation>
+    </message>
+    <message id="visual.overlap_count">
+        <source>Overlaps: %1</source>
+        <translation>%1 处同键重叠</translation>
+    </message>
+    <message id="visual.overlap_key">
+        <source>Key %1</source>
+        <translation>%1 键</translation>
+    </message>
+    <message id="visual.preview_playhead">
+        <source>Preview · Red line</source>
+        <translation>预览 · 跟随红线</translation>
+    </message>
     <message id="visual.paste_blocked">
         <source>Read-only at %1</source>
         <translation>%1 为只读拍位</translation>
