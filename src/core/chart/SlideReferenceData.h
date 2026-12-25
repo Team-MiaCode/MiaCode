@@ -12,5 +12,6 @@ namespace miacode::slide_reference {
 // Lazily parsed on first use (thread-safe); empty object if the resource is
 // missing or malformed. Holds the "slides", "wifi" and "config" sections.
 const QJsonObject& root();
+bool isStandardShape(int start, const QString& shape, int end);
 
 }  // namespace miacode::slide_reference

@@ -1,5 +1,6 @@
 #include "app/services/ChartWorkspace.h"
 
+#include <QElapsedTimer>
 #include <QTextStream>
 
 namespace {
@@ -518,11 +519,81 @@ bool verifyDocumentOpenGenerationAdvancesOnOpenAndClose(QTextStream& out)
                   QStringLiteral("open and close advance documentOpenGeneration; save, difficulty select, and source replace do not"), out);
 }
 
+bool verifyLargeChartPerformanceAndEquivalence(QTextStream& out, QTextStream& info)
+{
+    QString body;
+    body.reserve(60000);
+    body += QStringLiteral("(180){16}");
+    for (int m = 0; m < 1200; ++m) {
+        body += QStringLiteral("1,2,3h[16:3]/7,4,5^7[8:1],6,7/8,Cf,1b/5x,2,3-7[8:1],4,B2/B6,6,7,8,\n");
+    }
+    QString fullSource = QStringLiteral("&title=Large Benchmark\n&artist=MiaCode\n&first=0.35\n&des=Tester\n");
+    for (int id = 1; id <= 7; ++id) {
+        fullSource += QStringLiteral("&lv_%1=14+\n&des_%1=Charter %1\n&inote_%1=%2\n")
+                          .arg(id)
+                          .arg(body);
+    }
+
+    miacode::ChartWorkspace workspace;
+    int listenerNotifications = 0;
+    QObject::connect(&workspace, &miacode::ChartWorkspace::changed, [&](quint64) {
+        // Mirror the three main-thread listeners (AnalysisService, VisualChartEditorController, DocumentModel)
+        ++listenerNotifications;
+        volatile bool d1 = workspace.hasDocument();
+        volatile int d2 = workspace.activeDifficultyId();
+        volatile bool d3 = workspace.isDirty();
+        volatile int d4 = workspace.dirtyDifficultyIds().size();
+        Q_UNUSED(d1); Q_UNUSED(d2); Q_UNUSED(d3); Q_UNUSED(d4);
+    });
+
+    QElapsedTimer timer;
+    timer.start();
+    const auto opened = workspace.openSource(fullSource, QStringLiteral("large.txt"), 5);
+    const double openMs = timer.nsecsElapsed() / 1e6;
+
+    const QString originalMaster = workspace.document().difficulty(5)->chart;
+    const QString expectedSavedBytes = workspace.snapshot().sourceText;
+
+    timer.restart();
+    for (int i = 0; i < 200; ++i) {
+        workspace.replaceActiveDifficultyChart(originalMaster + QStringLiteral("%1,").arg((i % 8) + 1));
+    }
+    const double edit200Ms = timer.nsecsElapsed() / 1e6;
+
+    timer.restart();
+    for (int round = 0; round < 20; ++round) {
+        for (int id = 1; id <= 7; ++id) {
+            workspace.selectDifficulty(id);
+        }
+    }
+    const double switch140Ms = timer.nsecsElapsed() / 1e6;
+
+    // Switch back to Master and simulate undo back to originalMaster
+    workspace.selectDifficulty(5);
+    workspace.replaceActiveDifficultyChart(originalMaster);
+    const auto finalSnap = workspace.snapshot();
+
+    info << QStringLiteral("BENCHMARK (7x1200 bars, %1 KiB): open=%2 ms | 200 edits=%3 ms (%4 us/edit) | 140 switches=%5 ms")
+                .arg(fullSource.size() * 2 / 1024)
+                .arg(openMs, 0, 'f', 2)
+                .arg(edit200Ms, 0, 'f', 2)
+                .arg(edit200Ms * 1000.0 / 200.0, 0, 'f', 1)
+                .arg(switch140Ms, 0, 'f', 2)
+         << Qt::endl;
+
+    return expect(opened.accepted && opened.issues.isEmpty()
+                      && !finalSnap.dirty && finalSnap.dirtyDifficultyIds.isEmpty()
+                      && finalSnap.sourceText == expectedSavedBytes
+                      && listenerNotifications > 200,
+                  QStringLiteral("large multi-difficulty chart preserves exact bytes and clean undo state"), out);
+}
+
 }  // namespace
 
 int main()
 {
     QTextStream out(stderr);
+    QTextStream info(stdout);
     const bool ok = verifySingleOwnerRevisionAndSavePoint(out)
         && verifyRejectionDoesNotExposeIntermediateState(out)
         && verifyExplicitSavePoint(out)
@@ -539,9 +610,9 @@ int main()
         && verifyInlineSourceSpanWinsOverLaterLevel(out)
         && verifyOwnedFieldMutationsAndSavePointRebind(out)
         && verifyExtraFieldTransactionIsAtomic(out)
-        && verifyDocumentOpenGenerationAdvancesOnOpenAndClose(out);
+        && verifyDocumentOpenGenerationAdvancesOnOpenAndClose(out)
+        && verifyLargeChartPerformanceAndEquivalence(out, info);
     if (!ok) return 1;
-    QTextStream result(stdout);
-    result << "Chart workspace checks passed." << Qt::endl;
+    info << "Chart workspace checks passed." << Qt::endl;
     return 0;
 }

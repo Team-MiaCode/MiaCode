@@ -40,7 +40,7 @@ void miacode::runtime::DocumentSessionHost::updatePauseButtonAppearance()
 {
     // The play/pause presentation changed, and the QML transport's button reads
     // the same condition this one does — playing_ OR the export
-    // intro's lead-in. setPreviewPlayingFlag announces the first; nothing
+    // intro's lead-in. setPlayingFlag announces the first; nothing
     // announced the second, so the intro played with the transport still
     // showing a play button. The notification is queued for the same reason
     // that writer is: callers reach here from the middle of a transition.
@@ -77,7 +77,8 @@ quint64 miacode::runtime::DocumentSessionHost::appliedWorkspaceRevision() const
 
 void miacode::runtime::DocumentSessionHost::noteDocumentEditedForAutosave()
 {
-    if (session_.applicationServices_.workspace().isNetPreview()) return;
+    const auto& workspace = session_.applicationServices_.workspace();
+    if (!workspace.isDirty() || workspace.isNetPreview()) return;
     if (ui_.autosaveIdleTimer_ != nullptr) {
         ui_.autosaveIdleTimer_->start();
     }

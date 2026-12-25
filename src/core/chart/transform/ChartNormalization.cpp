@@ -944,8 +944,12 @@ QString renderMeasureLineApproximate(const RenderMeasure& measure, bool reduceDu
     QVector<int> momentAbsoluteGrids;
     momentAbsoluteGrids.reserve(measure.moments.size());
     for (const MeasureMoment& moment : measure.moments) {
-        momentAbsoluteGrids.append(
-            startPhaseGrid + qBound(0, measureGridLength, qRound(toDouble(moment.positionWhole) * 384.0)));
+        const int grid = qRound(toDouble(moment.positionWhole) * 384.0);
+        // A note on the exclusive right boundary has no output slot.
+        if (grid < 0 || grid >= measureGridLength) {
+            return {};
+        }
+        momentAbsoluteGrids.append(startPhaseGrid + grid);
     }
 
     QString line;
@@ -1815,11 +1819,25 @@ ChartNormalizationResult normalizeChartFragment(
         appendBoundaryItems(&outputLines, measure.leadingItems);
         bool renderedCompactUnitMeasure = false;
         if (!measure.lengthWhole.isZero() || !measure.moments.isEmpty()) {
+            // This also covers a selection that stops immediately before the final comma.
+            if (!measure.moments.isEmpty()
+                && measure.moments.constLast().positionWhole >= measure.lengthWhole) {
+                result.boundaryError = ChartNormalizationResult::BoundaryError::MissingComma;
+                result.errorMessage = QStringLiteral(
+                    "Include the comma after the final note before normalizing.");
+                return result;
+            }
             const QString renderedLine = renderMeasureLine(measure, options);
             if (tExactSubdivisionExceeded) {
                 result.errorMessage = QStringLiteral(
                     "A measure needs a subdivision finer than {%1}; normalization skipped.")
                                           .arg(kMaximumExactSubdivisionBeats);
+                return result;
+            }
+            if (!measure.moments.isEmpty() && renderedLine.isEmpty()) {
+                result.boundaryError = ChartNormalizationResult::BoundaryError::GridRounding;
+                result.errorMessage = QStringLiteral(
+                    "A note would fall outside the measure. Disable 1/384 snapping and try again.");
                 return result;
             }
             renderedCompactUnitMeasure = options.syntax == ChartNormalizationSyntax::CompactSingleLine

@@ -8,6 +8,7 @@ import MiaCode.UI
 // background 根上，否则轨道会变成整块色条。
 Slider {
     id: root
+    property var colorScheme: Theme.colors
 
     property bool rangeMarkersVisible: false
     property bool rangeHighlightVisible: false
@@ -53,14 +54,14 @@ Slider {
             anchors.verticalCenter: parent.verticalCenter
             height: 4
             radius: 2
-            color: Theme.overlayColor(Theme.colors.slider.rail)
+            color: Theme.overlayColor(root.colorScheme.slider.rail)
 
             Rectangle {
                 visible: !root.rangeHighlightVisible
                 width: root.visualPosition * parent.width
                 height: parent.height
                 radius: parent.radius
-                color: Theme.colors.slider.fill
+                color: root.colorScheme.slider.fill
             }
 
             Rectangle {
@@ -69,7 +70,7 @@ Slider {
                 width: Math.max(0, root.rangeEdgeX(root.rangeEndValue) - x)
                 height: parent.height
                 radius: parent.radius
-                color: Theme.colors.state.followHighlight
+                color: root.colorScheme.state.followHighlight
             }
 
             Rectangle {
@@ -79,7 +80,7 @@ Slider {
                     Math.min(root.value, root.rangeEndValue))) - x)
                 height: parent.height
                 radius: parent.radius
-                color: Theme.colors.accent.primary
+                color: root.colorScheme.accent.primary
             }
         }
 
@@ -90,7 +91,7 @@ Slider {
             width: 2
             height: 4
             radius: 1
-            color: Theme.colors.accent.primary
+            color: root.colorScheme.accent.primary
         }
 
         Rectangle {
@@ -100,7 +101,7 @@ Slider {
             width: 2
             height: 4
             radius: 1
-            color: Theme.colors.accent.primary
+            color: root.colorScheme.accent.primary
         }
     }
 
@@ -114,9 +115,9 @@ Slider {
         radius: 6
         transformOrigin: Item.Center
         scale: !root.enabled ? 1.0 : root.pressed ? 1.18 : root.hovered ? 1.1 : 1.0
-        color: Theme.colors.slider.handle
+        color: root.colorScheme.slider.handle
         border.width: Theme.controlBorderWidth
-        border.color: Theme.colors.toggle.knobBorder
+        border.color: root.colorScheme.toggle.knobBorder
 
         Behavior on scale {
             enabled: Theme.animationsEnabled
@@ -133,7 +134,7 @@ Slider {
             opacity: root.enabled && (root.hovered || root.pressed) ? 1 : 0
             visible: opacity > 0.005
             color: {
-                const c = Qt.color(Theme.colors.text.active)
+                const c = Qt.color(root.colorScheme.text.active)
                 return Qt.rgba(c.r, c.g, c.b, root.pressed ? 0.20 : 0.12)
             }
             Behavior on opacity {

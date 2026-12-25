@@ -1,7 +1,35 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/Shared.h"
+#include "app/services/ApplicationServices.h"
 
 namespace miacode::runtime {
+
+void PlaybackCoordinator::syncPlaybackEditLock()
+{
+    // Edit requests can arrive before the queued play/pause UI refresh.
+    const auto transport = state_.previewTransportState_;
+    const bool busy = state_.playing_ || state_.previewStartupSyncPending_
+        || transport == PlaybackTransportState::Playing || transport == PlaybackTransportState::Scrubbing;
+    services_.workspace().setPlaybackReadOnly(identity_.active() && busy);
+}
+
+void PlaybackCoordinator::setTransportState(PlaybackTransportState state)
+{
+    playbackState_.previewTransportState_ = state;
+    syncPlaybackEditLock();
+}
+
+void PlaybackCoordinator::setPlayingFlag(bool playing)
+{
+    if (playbackState_.playing_ == playing) return;
+    playbackState_.playing_ = playing;
+    const auto paused = state_.previewTransportState_ == PlaybackTransportState::Stopped
+        ? PlaybackTransportState::Stopped : PlaybackTransportState::Paused;
+    setTransportState(playing ? PlaybackTransportState::Playing : paused);
+    auto& notifications = services_.shellNotifications();
+    QMetaObject::invokeMethod(&notifications, [&notifications] { emit notifications.presentationChanged(); },
+        Qt::QueuedConnection);
+}
 
 void PlaybackCoordinator::setDocumentRevision(quint64 revision)
 {
@@ -13,6 +41,7 @@ void PlaybackCoordinator::invalidateSession()
     rangePlaybackStartSeconds_ = 0.0;
     rangePlaybackEndSeconds_ = 0.0;
     identity_.invalidate();
+    setTransportState(PlaybackTransportState::Stopped);
 }
 
 miacode::PlaybackSnapshot PlaybackCoordinator::playbackSnapshot() const

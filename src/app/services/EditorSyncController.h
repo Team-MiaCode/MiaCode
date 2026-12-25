@@ -58,6 +58,7 @@ public:
     void setPlaybackActive(bool active);
     Q_INVOKABLE qulonglong requestNavigation(int difficultyId, qulonglong revision,
                                              int start, int end, bool focus, bool reveal);
+    void setTouchPadReadOnly(bool readOnly);
     bool requestTouchPadAuthoring(const QString& pad, QChar separator);
     bool editorContextActive() const;
     EditorSelectionState editorSelection() const;
@@ -149,6 +150,7 @@ private:
     int readyDifficultyId_ = -1;
     quint64 readyRevision_ = 0;
     bool editorVisible_ = false;
+    bool touchPadReadOnly_ = false;
 
     int contextDifficultyId_ = -1;
     quint64 contextRevision_ = 0;

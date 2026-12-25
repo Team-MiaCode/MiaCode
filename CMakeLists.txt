@@ -611,6 +611,7 @@ file(READ "${MIACODE_THEME_PALETTE_DATA}" MIACODE_THEME_PALETTE_JSON)
 set(MIACODE_THEME_PALETTE_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/generated/ThemePalettes.js")
 file(WRITE "${MIACODE_THEME_PALETTE_SCRIPT}" ".pragma library\nvar catalog = ${MIACODE_THEME_PALETTE_JSON};\n")
 set_source_files_properties("${MIACODE_THEME_PALETTE_SCRIPT}" PROPERTIES QT_RESOURCE_ALIAS "ThemePalettes.js")
+set_source_files_properties(src/app/ui/editor/VisualChartCommands.js PROPERTIES QT_RESOURCE_ALIAS "VisualChartCommands.js")
 set(MIACODE_UI_QML_FILES
     src/app/ui/net/NetDownloadPage.qml
     src/app/ui/net/NetFormField.qml
@@ -640,6 +641,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/components/PanelHeader.qml
     src/app/ui/components/SidebarEdgePill.qml
     src/app/ui/components/SplitHandle.qml
+    src/app/ui/components/ChartNavigationGesture.qml
     src/app/ui/components/SplitSnapController.qml
     src/app/ui/components/ResizeSnapState.qml
     src/app/ui/components/CornerMask.qml
@@ -717,6 +719,11 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/editor/MetadataDifficultyCard.qml
     src/app/ui/editor/EditorTabBar.qml
     src/app/ui/editor/SourceEditor.qml
+    src/app/ui/editor/VisualChartCanvas.qml
+    src/app/ui/editor/VisualChartShortcuts.qml
+    src/app/ui/editor/VisualChartOverlay.qml
+    src/app/ui/editor/VisualChartWorkspace.qml
+    src/app/ui/editor/VisualChartTracks.qml
     src/app/ui/editor/CompletionPopup.qml
     src/app/ui/editor/NormalizeOptionsDialog.qml
     src/app/ui/editor/DesignerSlotsDialog.qml
@@ -847,6 +854,12 @@ set(MIACODE_UI_ICON_FILES
     src/app/ui/resources/icons/remove.svg
     src/app/ui/resources/icons/arrow-up.svg
     src/app/ui/resources/icons/arrow-down.svg
+    src/app/ui/resources/icons/locate-note.svg
+    src/app/ui/resources/icons/visual-editor.svg
+    src/app/ui/resources/icons/edit-cut.svg
+    src/app/ui/resources/icons/edit-paste.svg
+    src/app/ui/resources/icons/mirror-axis.svg
+    src/app/ui/resources/icons/rotate-step.svg
     src/app/ui/resources/icons/copy.svg
     src/app/ui/resources/icons/trash.svg
     src/app/ui/resources/icons/eye.svg
@@ -904,6 +917,9 @@ qt_add_qml_module(MiaCode
         src/app/ui/layout/PageHost.h
         src/app/ui/layout/ChartLibraryModel.cpp
         src/app/ui/layout/ChartLibraryModel.h
+        src/app/ui/editor/VisualChartEditorController.cpp
+        src/app/ui/editor/VisualChartEditorController.Selection.cpp
+        src/app/ui/editor/VisualChartEditorController.h
         src/app/ui/editor/EditorKeyInput.cpp
         src/app/ui/editor/EditorController.cpp
         src/app/ui/editor/EditorController.h
@@ -944,6 +960,7 @@ qt_add_qml_module(MiaCode
         ${MIACODE_UI_ICON_FILES}
         ${MIACODE_PET_ASSET_FILES}
         ${MIACODE_THEME_PALETTE_SCRIPT}
+        src/app/ui/editor/VisualChartCommands.js
 )
 
 set(MIACODE_TRANSLATION_TS_FILES

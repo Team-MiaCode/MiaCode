@@ -51,6 +51,7 @@ PreviewModel::PreviewModel(miacode::ShellNotifications& notifications,
     });
     connect(notifications_, &miacode::ShellNotifications::previewSkinDirectoryChanged, this, [this]() {
         refreshSkinDirectory();
+        emit iconSkinChanged();
         rebuildStatistics();
         emit statisticsChanged();
     });
@@ -116,7 +117,7 @@ void PreviewModel::rebuildStatistics()
         totalTimer.start();
     }
     QVariantList nextStatistics;
-    const QString skinRevision = QString::number(qHash(skinDirectory_));
+    const QString skinRevision = iconSkinRevision();
     for (qsizetype index = 0; index < static_cast<qsizetype>(kStatisticDescriptors.size()); ++index) {
         const StatisticDescriptor& descriptor = kStatisticDescriptors.at(static_cast<std::size_t>(index));
         const QString text = statisticsTexts_.value(index);
@@ -383,6 +384,11 @@ void PreviewModel::setSmoothStarErase(bool enabled)
 void PreviewModel::stop() { playbackControl()->stop(); }
 
 void PreviewModel::togglePlayback() { playbackControl()->togglePlayback(); }
+
+void PreviewModel::pauseForNavigation()
+{
+    if (auto* control = playbackControl()) control->pauseForNavigation();
+}
 
 void PreviewModel::stopOrPlay() { playbackControl()->stopOrPlay(); }
 

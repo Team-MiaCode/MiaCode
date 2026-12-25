@@ -41,9 +41,14 @@ void parseSlideToken(ParseState* state, const QString& token, int lineNumber, in
         const QChar startLane = token.at(0);
         const QStringList branches = noteCore.split(QChar('*'), Qt::KeepEmptyParts);
         bool flaggedInvalidBranch = false;
+        int nextBranchOffset = 0;
         for (int branchIndex = 0; branchIndex < branches.size(); ++branchIndex) {
             QString branch = branches.at(branchIndex);
+            const int start = nextBranchOffset;
+            const int length = branch.size() + (branchIndex == 0 ? modifierCount : 0);
+            nextBranchOffset += length + 1;
             if (branch.isEmpty()) {
+                if (state->editMap) state->editMap->notePart(start, length, nullptr);
                 if (state->strictMode && !flaggedInvalidBranch) {
                     appendTokenError(
                         state,
@@ -56,6 +61,8 @@ void parseSlideToken(ParseState* state, const QString& token, int lineNumber, in
                 }
                 continue;
             }
+            if (state->editMap && branchIndex > 0 && isDigitLane(branch.at(0)))
+                state->editMap->protectSlot();
             if (!isDigitLane(branch.at(0))) {
                 branch.prepend(startLane);
             } else if (branchIndex > 0 && state->strictMode && !flaggedInvalidBranch) {
@@ -75,7 +82,12 @@ void parseSlideToken(ParseState* state, const QString& token, int lineNumber, in
                 flaggedInvalidBranch = true;
             }
             const QString branchToken = prefix + branch.mid(1);
+            const int before = state->result.noteMarkers.size();
             parseSlideToken(state, branchToken, lineNumber, column, groupIndices);
+            if (state->editMap) {
+                state->editMap->notePart(start, length, state->result.noteMarkers.size() > before
+                    ? &state->result.noteMarkers.constLast() : nullptr);
+            }
         }
         return;
     }

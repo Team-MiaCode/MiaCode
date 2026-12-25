@@ -170,7 +170,7 @@ void miacode::runtime::PlaybackCoordinator::seekPreviewDiscreteToSecond(double s
     state_.qtPreviewPendingTimelineSecond_ = clampedSecond;
     state_.qtPreviewPendingTimelineCenterView_ = centerView;
     state_.qtPreviewTimelineDirty_ = true;
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
     services_.editorSync().setPlaybackActive(false);
     services_.analysis().setDiagnosticsDeferred(false);
     if (state_.scene_ != nullptr) {
@@ -506,6 +506,7 @@ bool miacode::runtime::PlaybackCoordinator::startQtPreviewPlayback(double second
     state_.pausedSeekMediaSubmittedGeneration_ = 0;
     state_.pausedSeekMediaAckGeneration_ = 0;
     playbackState_.previewStartupSyncPending_ = true;
+    syncPlaybackEditLock();
     playbackState_.previewLateVideoStartPending_ = false;
     state_.previewStartupAudioPrepared_ = false;
     state_.previewStartupCanvasPresented_ = state_.scene_ == nullptr;
@@ -651,7 +652,7 @@ void miacode::runtime::PlaybackCoordinator::finishQtPreviewPlaybackAndReturnToEn
             seekPreviewToSecond(rangePlaybackStartSeconds_, true);
         }
     }
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Stopped;
+    setTransportState(PlaybackTransportState::Stopped);
     publishPreviewPlayhead();
 }
 
@@ -699,7 +700,7 @@ void miacode::runtime::PlaybackCoordinator::stopQtPreviewPlayback(bool keepPosit
         state_.qtPreviewPendingTimelineCenterView_ = true;
         state_.qtPreviewTimelineDirty_ = true;
     }
-    miacode::runtime::shared::writePreviewPlayingFlag(playbackState_, services_.shellNotifications(), false);
+    setPlayingFlag(false);
     services_.editorSync().setPlaybackActive(false);
     services_.analysis().setDiagnosticsDeferred(false);
     if (state_.scene_ != nullptr) {

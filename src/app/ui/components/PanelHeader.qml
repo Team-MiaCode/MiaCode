@@ -8,6 +8,7 @@ Rectangle {
     property bool showMore: false
     property bool sidebarTitle: false
     default property alias trailing: trailingRow.data
+    readonly property real titleNaturalWidth: titleLabel.implicitWidth
 
     readonly property real titleInkCenter: {
         const sample = root.title.length > 0 ? root.title : "汉"
@@ -32,6 +33,9 @@ Rectangle {
 
         anchors.left: parent.left
         anchors.leftMargin: 10
+        width: trailingRow.width > 0
+            ? Math.max(0, trailingRow.x - x - 6)
+            : Math.max(0, parent.width - 20)
         y: root.sidebarTitle ? Theme.workspaceHeaderContentCenterY - root.titleInkCenter : 0
         anchors.verticalCenter: root.sidebarTitle ? undefined : parent.verticalCenter
         text: root.title
@@ -40,6 +44,7 @@ Rectangle {
         font.pixelSize: root.sidebarTitle ? Theme.headingFontSize : Theme.uiFontSize
         font.weight: root.sidebarTitle ? Font.DemiBold : Font.Normal
         verticalAlignment: Text.AlignTop
+        elide: Text.ElideRight
     }
 
     Row {

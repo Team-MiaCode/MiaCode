@@ -278,6 +278,7 @@ public:
     double lowerBoundSeconds() const;
     void togglePlayback() override;
     void pausePlayback();
+    void pauseForNavigation() override;
     void stopOrPlay() override;
     void setPlaybackRangeEnabled(bool enabled, double startSecond, double endSecond) override;
     void stop() override;
@@ -363,6 +364,10 @@ public:
     double authoritativeAudioClockSecond() const;
 
 private:
+    void pausePreviewTransport();
+    void syncPlaybackEditLock();
+    void setPlayingFlag(bool playing);
+    void setTransportState(PlaybackTransportState state);
     bool bottomTabsTabVisibleFromState(RuntimeContext::BottomTabsTabId tabId) const;
     static QString bottomTabsTabIdToString(RuntimeContext::BottomTabsTabId tabId);
     static RuntimeContext::BottomTabsTabId bottomTabsTabIdFromString(const QString& tabId);

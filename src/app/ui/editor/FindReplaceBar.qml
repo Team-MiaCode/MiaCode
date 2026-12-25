@@ -80,6 +80,7 @@ Rectangle {
             }
             AppTextField {
                 id: replacementField
+                enabled: !root.editor.readonly
                 Layout.fillWidth: true
                 Layout.minimumWidth: 110
                 placeholderText: qsTrId("metadata.replace")
@@ -124,12 +125,14 @@ Rectangle {
             AppButton {
                 minimumButtonWidth: 72
                 text: qsTrId("metadata.replace")
+                enabled: !root.editor.readonly
                 emphasized: true
                 onClicked: root.replaceOne()
             }
             AppButton {
                 minimumButtonWidth: 72
                 text: qsTrId("metadata.replace_all")
+                enabled: !root.editor.readonly
                 emphasized: true
                 onClicked: root.replaceEverything()
             }

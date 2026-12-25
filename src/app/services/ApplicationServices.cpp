@@ -28,5 +28,7 @@ ApplicationServices::ApplicationServices(QObject* parent)
     , previewAppearance_(this)
     , shellNotifications_(this)
 {
+    connect(&workspace_, &ChartWorkspace::playbackReadOnlyChanged,
+            &editorSync_, &EditorSyncController::setTouchPadReadOnly);
 }
 }  // namespace miacode

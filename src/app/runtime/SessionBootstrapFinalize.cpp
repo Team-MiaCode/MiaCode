@@ -77,6 +77,9 @@ int previewFrameSwapWatchdogTimeoutMs(qint64 frameIntervalNs)
 void Session::finishFrameBootstrap(const std::function<void(const QString&)>& logStartupStage)
 {
     autosaveTimer_ = new QTimer(this);
+    // An early coarse tick fails the minimum history age check and delays
+    // that backup by a full additional interval.
+    autosaveTimer_->setTimerType(Qt::PreciseTimer);
     autosaveTimer_->setInterval(kAutosaveIntervalMs);
     connect(autosaveTimer_, &QTimer::timeout, this, [this]() { runAutosaveCheck(true); });
     autosaveIdleTimer_ = new QTimer(this);

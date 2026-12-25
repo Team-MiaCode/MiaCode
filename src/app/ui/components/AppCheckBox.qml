@@ -5,6 +5,7 @@ import MiaCode.UI
 
 CheckBox {
     id: root
+    property var colorScheme: Theme.colors
 
     property bool compact: false
 
@@ -29,14 +30,14 @@ CheckBox {
             radius: Theme.smallControlRadius
             color: "transparent"
             border.width: 1
-            border.color: root.checkState !== Qt.Unchecked ? Theme.colors.accent.muted
-                : root.hovered ? Theme.colors.text.secondary
-                : Theme.colors.toggle.border
+            border.color: root.checkState !== Qt.Unchecked ? root.colorScheme.accent.muted
+                : root.hovered ? root.colorScheme.text.secondary
+                : root.colorScheme.toggle.border
 
             Rectangle {
                 anchors.fill: parent
                 radius: parent.radius
-                color: Theme.overlayColor(Theme.colors.accent.muted)
+                color: Theme.overlayColor(root.colorScheme.accent.muted)
                 opacity: root.checkState !== Qt.Unchecked ? 1 : 0
                 visible: opacity > 0.005
                 Behavior on opacity {
@@ -55,7 +56,7 @@ CheckBox {
             visible: opacity > 0.005
             source: "qrc:/icons/checkmark.svg"
             sourceSize: Theme.iconSourceSize(width, height)
-            color: Theme.colors.toggle.checkedKnob
+            color: root.colorScheme.toggle.checkedKnob
             Behavior on opacity {
                 enabled: Theme.animationsEnabled && root.visible
                 NumberAnimation { duration: Theme.hoverTransitionDuration; easing.type: Easing.OutCubic }
@@ -72,7 +73,7 @@ CheckBox {
             height: 2
             radius: height / 2
             visible: root.checkState === Qt.PartiallyChecked
-            color: Theme.colors.toggle.checkedKnob
+            color: root.colorScheme.toggle.checkedKnob
         }
 
         Rectangle {
@@ -82,7 +83,7 @@ CheckBox {
             radius: Theme.smallControlRadius + 2
             color: "transparent"
             border.width: 1
-            border.color: Theme.colors.accent.focus
+            border.color: root.colorScheme.accent.focus
         }
     }
 
@@ -92,7 +93,7 @@ CheckBox {
         rightPadding: root.indicator.width + root.spacing
         text: root.text
         font: root.font
-        color: root.enabled ? Theme.colors.text.primary : Theme.colors.text.disabled
+        color: root.enabled ? root.colorScheme.text.primary : root.colorScheme.text.disabled
         verticalAlignment: Text.AlignVCenter
     }
 }

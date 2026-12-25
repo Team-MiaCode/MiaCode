@@ -35,6 +35,7 @@ struct SimaiTextEditTransaction {
     int replacementEnd = 0;
     QString replacementText;
     int touchTokenStart = -1;
+    QString firstMetadata; // Non-null for a native undo action on the document offset.
 };
 
 struct SimaiCompletionSession {

@@ -58,6 +58,7 @@ public:
     ~PlaybackControl() override = default;
 
     virtual void togglePlayback() = 0;
+    virtual void pauseForNavigation() = 0;
     virtual void stopOrPlay() = 0;
     virtual void setPlaybackRangeEnabled(bool enabled, double startSecond, double endSecond) = 0;
     virtual void stop() = 0;

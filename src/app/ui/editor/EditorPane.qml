@@ -5,6 +5,7 @@ import MiaCode.UI
 
 Item {
     id: root
+    property var visualChartEditor: null
 
     required property var viewState
     required property var documentSession
@@ -260,6 +261,7 @@ Item {
 
     component DifficultyHeaderField: Item {
         id: fieldGroup
+        enabled: !root.documentSession.playbackReadOnly
 
         required property string labelText
         required property string value
@@ -297,8 +299,10 @@ Item {
                     ? Math.max(0, fieldGroup.width - x)
                     : editorWidth
             text: fieldGroup.value
+            onEnabledChanged: if (!enabled && root.documentSession.playbackReadOnly)
+                text = Qt.binding(() => fieldGroup.value)
             onTextEdited: if (!fieldGroup.commitOnEditingFinished) fieldGroup.committed(text)
-            onEditingFinished: if (fieldGroup.commitOnEditingFinished) fieldGroup.committed(text)
+            onEditingFinished: if (fieldGroup.commitOnEditingFinished && !root.documentSession.playbackReadOnly) fieldGroup.committed(text)
         }
     }
 
@@ -399,6 +403,7 @@ Item {
 
     SourceEditor {
         id: sourceEditor
+        ChartNavigationGesture { onNavigated: root.previewSession.pauseForNavigation() }
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: difficultyHeader.bottom
@@ -407,6 +412,7 @@ Item {
         navigationVisible: root.visible && root.viewState.difficultyEditorActive
         viewState: root.viewState
         documentSession: root.documentSession
+        visualChartEditor: root.visualChartEditor
         editorController: root.editorController
         syncController: root.editorSync
         analysisSession: root.analysisSession
@@ -428,6 +434,7 @@ Item {
 
         ColumnLayout {
             id: metadataColumn
+            enabled: !root.documentSession.playbackReadOnly
             x: Theme.dialogPadding
             y: Theme.dialogPadding
             width: Math.max(0, parent.width - 2 * Theme.dialogPadding)
@@ -719,7 +726,9 @@ Item {
                 backgroundColor: Theme.colors.background.panel
                 outlined: true
                 text: field.value
-                onEditingFinished: field.committed(text)
+                onEnabledChanged: if (!enabled && root.documentSession.playbackReadOnly)
+                    text = Qt.binding(() => field.value)
+                onEditingFinished: if (!root.documentSession.playbackReadOnly) field.committed(text)
             }
             RowLayout {
                 id: trailingSlot

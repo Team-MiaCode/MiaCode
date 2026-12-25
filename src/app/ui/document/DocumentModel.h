@@ -33,6 +33,7 @@ namespace miacode::ui {
 class DocumentModel final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool playbackReadOnly READ playbackReadOnly NOTIFY playbackReadOnlyChanged)
     Q_PROPERTY(QVariantList normalizationGridOptions READ normalizeGridOptions NOTIFY localeLabelsChanged)
     Q_PROPERTY(QVariantList normalizationSectionOptions READ normalizeSectionOptions NOTIFY localeLabelsChanged)
     Q_PROPERTY(QVariantList normalizationSyntaxOptions READ normalizeSyntaxOptions NOTIFY localeLabelsChanged)
@@ -85,6 +86,7 @@ class DocumentModel final : public QObject
     Q_PROPERTY(qulonglong bookmarkGeneration READ bookmarkGeneration NOTIFY bookmarksChanged)
 
 public:
+    bool playbackReadOnly() const { return workspace_->playbackReadOnly(); }
     explicit DocumentModel(
         miacode::ShellNotifications& notifications, miacode::ChartWorkspace& workspace,
         miacode::ChartWorkspaceFileService& fileService,
@@ -118,6 +120,7 @@ public:
     void setMetadataTitle(const QString& value);
     void setMetadataArtist(const QString& value);
     void setMetadataFirst(const QString& value);
+    void notifyOffsetHistoryOrder(int difficultyId, bool redo);
     void setMetadataDesigner(const QString& value);
     void setMetadataVideoPath(const QString& value);
     void setMetadataClockCount(const QString& value);
@@ -248,6 +251,8 @@ public:
     Q_INVOKABLE QVariantList normalizeSyntaxOptions() const;
 
 signals:
+    void playbackReadOnlyChanged();
+    void pauseForDiscardRequested();
     void localeLabelsChanged();
     void editingFinishedRequested();
     void chartTextChanged();

@@ -6,6 +6,7 @@ import MiaCode.UI
 
 Rectangle {
     id: root
+    property var visualChartEditor: null
     required property var viewState
     required property var documentSession
     required property var editorController
@@ -69,8 +70,8 @@ Rectangle {
     function focusEditor() { sourceArea.forceActiveFocus() }
     readonly property Item inputItem: sourceArea
     readonly property var bookmarks: sourceArea.bookmarks
-    readonly property bool canUndo: sourceArea.canUndo
-    readonly property bool canRedo: sourceArea.canRedo
+    readonly property bool canUndo: !sourceArea.readonly && sourceArea.canUndo
+    readonly property bool canRedo: !sourceArea.readonly && sourceArea.canRedo
     readonly property bool canCut: !sourceArea.readonly && sourceArea.selectionStart !== sourceArea.selectionEnd
     readonly property bool canCopy: sourceArea.selectionStart !== sourceArea.selectionEnd
     readonly property bool canPaste: !sourceArea.readonly && sourceArea.canPaste
@@ -438,6 +439,7 @@ Rectangle {
         anchors.top: findReplaceBar.bottom
         anchors.bottom: horizontalBar.top
         documentSession: root.documentSession
+        visualChartController: root.visualChartEditor
         controller: root.editorController
         syncController: root.syncController
         analysisSession: root.analysisSession

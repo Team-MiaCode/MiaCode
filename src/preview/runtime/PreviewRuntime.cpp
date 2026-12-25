@@ -6,6 +6,7 @@
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 #include "common/Mmcss.h"
+#include "core/video/AssetPaths.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/video/PreviewVideoGeometryConfig.h"
 #include "preview/quick_scene/PreviewTextureRepository.h"
@@ -792,6 +793,13 @@ void PreviewRuntime::setOutlineVariant(PreviewOutlineVariant variant)
     }
 }
 
+QUrl PreviewRuntime::outlineSensorLabelMask() const
+{
+    const auto path = miacode::assets::outlineRegionLabelsOverlayPath();
+    if (!QFileInfo::exists(path)) return {};
+    return path.startsWith(":/") ? QUrl("qrc" + path) : QUrl::fromLocalFile(path);
+}
+
 void PreviewRuntime::setOutlineImagePath(const QString& path)
 {
     if (assets_ != nullptr) {
@@ -830,7 +838,11 @@ void PreviewRuntime::setBackgroundBrightnessInner(double brightness)
 
 void PreviewRuntime::setLayoutSquareScale(double scale)
 {
-    frameState_.render.layoutSquareScale = miacode::preview_video::normalizedLayoutSquareScale(scale);
+    const double normalized = miacode::preview_video::normalizedLayoutSquareScale(scale);
+    if (normalized != layoutSquareScale()) {
+        frameState_.render.layoutSquareScale = normalized;
+        emit layoutSquareScaleChanged();
+    }
     update();
 }
 
@@ -2131,10 +2143,14 @@ void PreviewRuntime::refreshAssetStateFromRepository()
     if (assets_ == nullptr) {
         return;
     }
+    const bool hadLabels = outlineHasSensorLabels();
     frameState_.assets = assets_->assetState();
     frameState_.skin = assets_->skinAssets();
     frameState_.judgeOverlay = assets_->judgeOverlayAssets();
     frameState_.judgeEffect = assets_->judgeEffectAssets();
+    if (hadLabels != outlineHasSensorLabels()) {
+        emit outlineHasSensorLabelsChanged();
+    }
 }
 
 void PreviewRuntime::armFireworkPsoWarmupIfReady()

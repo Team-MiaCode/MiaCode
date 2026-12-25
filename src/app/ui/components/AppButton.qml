@@ -8,6 +8,7 @@ import MiaCode.UI
 // Shared push button — geometry mirrors v1 dialogPushButtonStyleSheet.
 Button {
     id: root
+    property var colorScheme: Theme.colors
 
     property bool emphasized: false
     property bool destructive: false
@@ -20,11 +21,11 @@ Button {
 
     readonly property bool filled: root.emphasized || root.destructive
     readonly property bool hasIcon: root.iconSource.toString().length > 0
-    readonly property color foregroundColor: !root.enabled ? Theme.colors.text.disabled
-        : root.destructive ? Theme.colors.text.onDanger
-        : root.emphasized ? Theme.colors.text.onAccent
+    readonly property color foregroundColor: !root.enabled ? root.colorScheme.text.disabled
+        : root.destructive ? root.colorScheme.text.onDanger
+        : root.emphasized ? root.colorScheme.text.onAccent
         : (root.hovered || root.down || root.selected || root.checked || root.visualFocus)
-            ? Theme.colors.text.active : Theme.colors.text.primary
+            ? root.colorScheme.text.active : root.colorScheme.text.primary
 
     font.family: Theme.uiFont
     font.pixelSize: Theme.uiFontSize
@@ -76,18 +77,18 @@ Button {
     background: HoverChrome {
         id: chrome
         emphasizedFill: root.enabled && root.filled
-        baseColor: !root.enabled ? Theme.colors.background.controlDisabled
-                   : root.destructive ? Theme.colors.danger.primary
-                   : root.emphasized ? Theme.colors.accent.primary
-                   : Theme.colors.background.elevated
-        borderColor: !root.enabled ? Theme.colors.border.normal
+        baseColor: !root.enabled ? root.colorScheme.background.controlDisabled
+                   : root.destructive ? root.colorScheme.danger.primary
+                   : root.emphasized ? root.colorScheme.accent.primary
+                   : root.colorScheme.background.elevated
+        borderColor: !root.enabled ? root.colorScheme.border.normal
                    : root.filled ? "transparent"
-                   : root.selected || root.checked ? Theme.colors.accent.primary
+                   : root.selected || root.checked ? root.colorScheme.accent.primary
                    : Theme.floatingBorderColor
         borderWidth: root.filled && root.enabled ? 0 : 1 / root.Screen.devicePixelRatio
-        stateColors: root.destructive ? Theme.colors.dangerState
-                   : root.emphasized ? Theme.colors.accentState
-                   : Theme.colors.buttonState
+        stateColors: root.destructive ? root.colorScheme.dangerState
+                   : root.emphasized ? root.colorScheme.accentState
+                   : root.colorScheme.buttonState
         selected: root.selected || root.checked
         hovered: root.hovered
         pressed: root.down
