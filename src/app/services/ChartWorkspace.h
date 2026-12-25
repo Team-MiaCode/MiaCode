@@ -150,6 +150,7 @@ public:
     const QString& filePath() const { return filePath_; }
     const QVector<int>& dirtyDifficultyIds() const { return dirtyDifficultyIds_; }
     QString serializedSource() const;
+    const QString& savedSourceText() const { return ensureSavedSourceText(); }
 
 signals:
     // Every accepted state transaction emits exactly once with its resulting

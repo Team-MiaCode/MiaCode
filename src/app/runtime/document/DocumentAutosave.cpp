@@ -96,19 +96,19 @@ QString decodeChartBackupText(const QByteArray& bytes)
 
 void miacode::runtime::DocumentSessionHost::resetAutosaveState(const QString& referenceText)
 {
-    state_.autosaveReferenceContentSignature_ = autosaveContentSignature(referenceText);
+    const auto& workspace = session_.applicationServices_.workspace();
+    const bool dirty = workspace.isDirty();
+    autosaveReferenceText_ = dirty ? workspace.savedSourceText() : referenceText;
+    state_.autosaveReferenceContentSignature_ = autosaveContentSignature(autosaveReferenceText_);
+    if (!state_.autosaveLastLatestContentSignature_.isEmpty() && !workspace.isNetPreview()) {
+        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_);
+    }
     state_.autosaveLastLatestContentSignature_.clear();
     state_.autosaveLastHistoryContentSignature_.clear();
     state_.autosaveLastHistorySnapshotMs_ = kAutosaveUnsetTimestampMs;
     state_.autosaveDirtySinceMs_ = kAutosaveUnsetTimestampMs;
 
-    // Crash-recovery: a fresh document state means the on-disk content
-    // is now the truth — clear any stale crash-recovery file and the
-    // in-memory snapshot. If the user was working on a different chart
-    // or just saved, we don't want a future crash to write a recovery
-    // file with the now-stale content. The next noteDocumentEditedForAutosave
-    // refills the snapshot.
-    cleanupCrashRecoveryForCleanExit();
+    if (!dirty) cleanupCrashRecoveryForCleanExit();
 }
 
 void miacode::runtime::DocumentSessionHost::cleanupCrashRecoveryForCleanExit()
@@ -227,12 +227,7 @@ void miacode::runtime::DocumentSessionHost::applyBackupFile(const QString& norma
     reconcileUnifiedDocumentDesigner(
         miacode::DocumentBridge::UnifiedDesignerReconcileReason::SourceReplaced);
     loadDocument();
-    state_.autosaveReferenceContentSignature_ = autosaveContentSignature(diskReferenceText);
-    state_.autosaveLastLatestContentSignature_.clear();
-    state_.autosaveLastHistoryContentSignature_.clear();
-    state_.autosaveLastHistorySnapshotMs_ = kAutosaveUnsetTimestampMs;
-    state_.documentDirty_ = workspace.snapshot().dirty;
-    updateDirtyState();
+    if (workspace.isDirty()) noteDocumentEditedForAutosave();
     session_.scheduleTimelineRefresh();
     // The status bar this used to write to is hidden under the QML shell, so
     // the confirmation of a successful restore goes to the shared notice
@@ -427,6 +422,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
         state_.autosaveLastLatestContentSignature_ = snapshotSignature;
+        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_, true);
     }
 
     const qint64 historyReferenceMs = state_.autosaveLastHistorySnapshotMs_ >= 0

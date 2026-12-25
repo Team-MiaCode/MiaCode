@@ -77,7 +77,8 @@ quint64 miacode::runtime::DocumentSessionHost::appliedWorkspaceRevision() const
 
 void miacode::runtime::DocumentSessionHost::noteDocumentEditedForAutosave()
 {
-    if (session_.applicationServices_.workspace().isNetPreview()) return;
+    const auto& workspace = session_.applicationServices_.workspace();
+    if (!workspace.isDirty() || workspace.isNetPreview()) return;
     if (ui_.autosaveIdleTimer_ != nullptr) {
         ui_.autosaveIdleTimer_->start();
     }

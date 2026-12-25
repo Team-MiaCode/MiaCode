@@ -147,14 +147,16 @@ void setSessionMarkerEnabled(bool enabled);
 // the abandoned markers other (dead) sessions left behind (see
 // consumeAbandonedSessionChartMatch) before writing. Concurrent live
 // instances are never touched. No-op while the mechanism is disabled.
-void updateSessionMarker(const QString& chartFilePath);
+// Only a successfully committed draft is eligible for automatic recovery.
+// A clean save point leaves old backups available in the manual history.
+void updateSessionMarker(const QString& chartFilePath, bool hasAutosave = false);
 
 // Delete THIS process's own marker. Called on clean app close, after
 // autosave/crash cleanup. Never touches other instances' markers. No-op
 // while the mechanism is disabled.
 void clearSessionMarker();
 
-// True once per abandoned chart: when chartFilePath matches a chart recorded
+// True once per abandoned chart with a pending autosave: the chart is recorded
 // by a marker that a NON-LIVE previous session left behind (that session
 // ended without a clean close while this chart was open). Markers belonging
 // to still-running instances are excluded. Callers use this to widen the
