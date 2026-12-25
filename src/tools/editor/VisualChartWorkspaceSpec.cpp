@@ -5020,6 +5020,145 @@ private slots:
         QCOMPARE(document.chartText(), "(120){4}");
     }
 
+    void sharedOffsetHistory_data()
+    {
+        QTest::addColumn<bool>("sameValue");
+        QTest::newRow("out-of-order") << false;
+        QTest::newRow("same-value-different-edit") << true;
+    }
+
+    void sharedOffsetHistory()
+    {
+        QFETCH(bool, sameValue);
+        QTemporaryDir dir;
+        const QString path = dir.filePath("maidata.txt");
+        const QString raw = "&first=0\n&inote_5=(120){4}1,\nE\n&inote_6=(120){4}2,\nE";
+        QVERIFY(workspace.openSource(raw, path, 5).accepted);
+        QVERIFY(files.save(0).accepted);
+        QSignalSpy warnings(&requests, &UiRequestService::toastRequested);
+        const auto select = [&](int id) {
+            document.selectDifficulty(id);
+            QTRY_COMPARE(workspace.activeDifficultyId(), id);
+            QTRY_VERIFY(controller.mapReady());
+        };
+        const auto check = [&](int value) {
+            QCOMPARE(document.metadataFirst(), QString::number(value));
+            QTRY_COMPARE(controller.firstSeconds(), double(value));
+            QTRY_VERIFY(!workspace.metadataDirty());
+            QFile disk(path);
+            QVERIFY(disk.open(QIODevice::ReadOnly));
+            QVERIFY(disk.readAll().replace("\r\n", "\n").contains("&first=" + QByteArray::number(value) + "\n"));
+        };
+        QTRY_VERIFY(controller.mapReady());
+        controller.setOffset(1);
+        check(1);
+        select(6);
+        controller.setOffset(2);
+        check(2);
+        if (sameValue) {
+            controller.setOffset(1);
+            check(1);
+        }
+        select(5);
+        const auto revision = document.documentRevision();
+        controller.requestHistory(false);
+        QCOMPARE(warnings.size(), 1);
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(source->canUndo() && !source->canRedo());
+        check(sameValue ? 1 : 2);
+        select(6);
+        if (sameValue) {
+            source->undo();
+            check(2);
+        }
+        source->undo();
+        check(1);
+        QVERIFY(!source->canUndo() && source->canRedo());
+        select(5);
+        source->undo();
+        check(0);
+        QVERIFY(!source->canUndo() && source->canRedo());
+        select(6);
+        source->redo();
+        check(0);
+        QCOMPARE(warnings.size(), 2);
+        QVERIFY(!source->canUndo() && source->canRedo());
+        select(5);
+        source->redo();
+        check(1);
+        select(6);
+        controller.requestHistory(true);
+        check(2);
+        QVERIFY(files.open(path, ChartDocumentOrigin::Local, 5).accepted);
+        check(2);
+        QVERIFY(!source->canUndo() && !source->canRedo());
+    }
+
+    void externalOffsetEditsInvalidateOldMarkers()
+    {
+        controller.setOffset(1);
+        QTRY_COMPARE(controller.firstSeconds(), 1.0);
+        document.setMetadataFirst("2");
+        document.setMetadataFirst("1");
+        source->undo();
+        QCOMPARE(document.metadataFirst(), "1");
+        source->redo();
+        QCOMPARE(document.metadataFirst(), "1");
+    }
+
+    void newTextBranchRetiresUnreachableOffsetRedos()
+    {
+        const QString raw = "&first=0\n&inote_5=(120){4}1,\nE\n&inote_6=(120){4}2,\nE";
+        QVERIFY(workspace.openSource(raw, {}, 5).accepted);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setOffset(1);
+        document.selectDifficulty(6);
+        QTRY_COMPARE(controller.firstSeconds(), 1.0);
+        controller.setOffset(2);
+        QTRY_COMPARE(controller.firstSeconds(), 2.0);
+        source->undo();
+        document.selectDifficulty(5);
+        source->undo();
+        QTRY_COMPARE(controller.firstSeconds(), 0.0);
+        // Discard the redo in difficulty 5 by editing the chart text there.
+        document.setChartText("(120){4}3,");
+        QVERIFY(!source->canRedo());
+        document.selectDifficulty(6);
+        QSignalSpy warnings(&requests, &UiRequestService::toastRequested);
+        source->redo();
+        QCOMPARE(warnings.size(), 0);
+        QCOMPARE(document.metadataFirst(), "0");
+        QVERIFY(!source->canRedo());
+    }
+
+    void difficultyTextEditsStayIndependentOfSharedOffset()
+    {
+        const QString raw = "&first=0\n&inote_5=(120){4}1,\nE\n&inote_6=(120){4}2,\nE";
+        QVERIFY(workspace.openSource(raw, {}, 5).accepted);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setOffset(1);
+        QTRY_COMPARE(controller.firstSeconds(), 1.0);
+        const auto original = document.chartText();
+        controller.pressSlot(0, -1, 6);
+        controller.release(6);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() != original);
+        document.selectDifficulty(6);
+        QTRY_VERIFY(controller.mapReady());
+        controller.setOffset(2);
+        QTRY_COMPARE(controller.firstSeconds(), 2.0);
+        document.selectDifficulty(5);
+        source->undo();
+        QCOMPARE(document.chartText(), original);
+        QCOMPARE(document.metadataFirst(), "2");
+        QVERIFY(source->canUndo() && source->canRedo());
+        source->undo();
+        QCOMPARE(document.metadataFirst(), "2");
+        QVERIFY(source->canUndo() && source->canRedo());
+        source->redo();
+        QVERIFY(document.chartText() != original);
+        QCOMPARE(document.metadataFirst(), "2");
+    }
+
     void freeGridMouseAndRhythmHistory()
     {
         document.setChartText("");

@@ -120,6 +120,7 @@ public:
     void setMetadataTitle(const QString& value);
     void setMetadataArtist(const QString& value);
     void setMetadataFirst(const QString& value);
+    void notifyOffsetHistoryOrder(int difficultyId, bool redo);
     void setMetadataDesigner(const QString& value);
     void setMetadataVideoPath(const QString& value);
     void setMetadataClockCount(const QString& value);

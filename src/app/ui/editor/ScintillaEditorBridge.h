@@ -198,6 +198,8 @@ private:
     void touchAuthoring(const QString& pad, QChar separator, int difficulty, qulonglong revision, int anchor, int position);
     void beginUserInteraction();
     void publishTouchUndoAnchor();
+    void stepHistory(bool redo);
+    void trimOffsetHistory(const QString& scope, bool resetUndo);
     void resetCaretTracking();
     ScintillaDocumentAdapter document_;
     ScintillaDslStyler styler_;
@@ -273,9 +275,11 @@ private:
         int position;
     };
     QHash<int, TouchUndoAnchor> touchUndoAnchors_;
-    struct OffsetUndo { QString scope, before, after; };
-    QHash<int, OffsetUndo> offsetUndo_;
-    int nextTouchToken_ = 1;
+    // Each difficulty owns its native text history, but &first is shared by all of them.
+    struct OffsetStep { int token, difficulty; QString before, after; };
+    QList<OffsetStep> offsetUndo_, offsetRedo_;
+    int pendingOffsetToken_ = 0;
+    int nextContainerToken_ = 1;
     int pendingTouchAnchor_ = -1;
 };
 }

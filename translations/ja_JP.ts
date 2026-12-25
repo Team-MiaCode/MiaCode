@@ -35,6 +35,14 @@
         <source>GIF export failed: %1</source>
         <translation>GIF出力に失敗しました：%1</translation>
     </message>
+    <message id="toast.offset_undo_first">
+        <source>Undo the offset change in %1 first.</source>
+        <translation>先に %1 で開始オフセットの変更を元に戻してください。</translation>
+    </message>
+    <message id="toast.offset_redo_first">
+        <source>Redo the offset change in %1 first.</source>
+        <translation>先に %1 で開始オフセットの変更をやり直してください。</translation>
+    </message>
     <message id="toast.visual_paste_too_large">
         <source>The selection is too large or too finely divided to transfer safely. Try a smaller selection or a closer destination.</source>
         <translation>選択範囲が広すぎるか、分割が細かすぎるため操作できません。範囲を狭くするか、より近い位置に貼り付けてください。</translation>

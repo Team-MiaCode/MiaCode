@@ -484,6 +484,13 @@ void DocumentModel::setMetadataFirst(const QString& value)
         })) return;
     publishWorkspaceCommit(WorkspaceCommitKind::Incremental);
 }
+void DocumentModel::notifyOffsetHistoryOrder(int difficultyId, bool redo)
+{
+    if (uiRequests_ == nullptr) return;
+    uiRequests_->postToast(miacode::NoticeSeverity::Warning,
+        miacode::localizedText(redo ? "toast.offset_redo_first" : "toast.offset_undo_first")
+            .arg(SimaiDocument::difficultyName(difficultyId)));
+}
 void DocumentModel::setMetadataDesigner(const QString& value)
 {
     if (workspace_ == nullptr) return;

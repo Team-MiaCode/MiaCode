@@ -35,6 +35,14 @@
         <source>GIF export failed: %1</source>
         <translation>GIF export failed: %1</translation>
     </message>
+    <message id="toast.offset_undo_first">
+        <source>Undo the offset change in %1 first.</source>
+        <translation>Undo the offset change in %1 first.</translation>
+    </message>
+    <message id="toast.offset_redo_first">
+        <source>Redo the offset change in %1 first.</source>
+        <translation>Redo the offset change in %1 first.</translation>
+    </message>
     <message id="toast.visual_paste_too_large">
         <source>The selection is too large or too finely divided to transfer safely. Try a smaller selection or a closer destination.</source>
         <translation>The selection is too large or too finely divided to transfer safely. Try a smaller selection or a closer destination.</translation>

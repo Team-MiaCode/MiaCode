@@ -35,6 +35,14 @@
         <source>GIF export failed: %1</source>
         <translation>GIF 生成失败：%1</translation>
     </message>
+    <message id="toast.offset_undo_first">
+        <source>Undo the offset change in %1 first.</source>
+        <translation>请先在 %1 撤销起始偏移的修改。</translation>
+    </message>
+    <message id="toast.offset_redo_first">
+        <source>Redo the offset change in %1 first.</source>
+        <translation>请先在 %1 重做起始偏移的修改。</translation>
+    </message>
     <message id="toast.visual_paste_too_large">
         <source>The selection is too large or too finely divided to transfer safely. Try a smaller selection or a closer destination.</source>
         <translation>选区过大或分音过细，无法安全复制、剪切或粘贴。请缩小选区或选择更近的位置。</translation>
