@@ -6057,6 +6057,48 @@ private slots:
         QVERIFY(!source->canUndo());
     }
 
+    void menuUndoCancelsPreviewBeforeRevertingAnEdit()
+    {
+        timeline::view::State timeline;
+        auto area = surface("VisualChartWorkspace", {{"timeline", QVariant::fromValue(&timeline)},
+                                                     {"width", 1040}, {"height", 680}});
+        QVERIFY(area);
+        const auto original = document.chartText();
+        controller.pressSlot(0, -1, 6);
+        controller.release(6);
+        QTRY_VERIFY(controller.mapReady() && document.chartText() != original);
+        const auto edited = document.chartText();
+        const auto revision = document.documentRevision();
+        controller.selectAllNotes();
+        controller.copyBox(false);
+        controller.pasteBox();
+        QVERIFY(controller.pastePending());
+        QVERIFY(area->property("undoCancelsGesture").toBool());
+        QSignalSpy history(&controller, &VisualChartEditorController::historyRequested);
+        QVERIFY(QMetaObject::invokeMethod(area.get(), "undo"));
+        QVERIFY(!controller.pastePending());
+        QVERIFY(!area->property("undoCancelsGesture").toBool());
+
+        controller.setTool("hold");
+        controller.pressSlot(0, -1, 4);
+        controller.parkHoldStart();
+        QCOMPARE(controller.placementStartKey(), 4);
+        QVERIFY(QMetaObject::invokeMethod(area.get(), "undo"));
+        QCOMPARE(controller.placementStartKey(), 0);
+        controller.setTool("slide");
+        controller.beginSlideStroke(4, -1);
+        QCOMPARE(controller.slideStrokeStart(), 4);
+        QVERIFY(QMetaObject::invokeMethod(area.get(), "undo"));
+        QCOMPARE(controller.slideStrokeStart(), 0);
+        QCOMPARE(history.count(), 0);
+        QCOMPARE(document.chartText(), edited);
+        QCOMPARE(document.documentRevision(), revision);
+        QVERIFY(source->canUndo());
+        QVERIFY(QMetaObject::invokeMethod(area.get(), "undo"));
+        QCOMPARE(history.count(), 1);
+        QCOMPARE(document.chartText(), original);
+    }
+
     void keyboardPasteDoesNotEditUntilConfirmed()
     {
         const QString original = "(120){4}1,2,3,4,";

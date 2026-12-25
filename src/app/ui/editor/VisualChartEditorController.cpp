@@ -1482,7 +1482,11 @@ bool VisualChartEditorController::submit(const editor::SimaiTextEditTransaction&
 
 void VisualChartEditorController::requestHistory(bool redo)
 {
-    if (enabled_ && !playbackReadOnly()) { cancelPlacement(); cancelGesture(); emit historyRequested(redo); }
+    if (!enabled_ || playbackReadOnly()) return;
+    const bool cancelOnly = !redo && (paste_ || pending_ || press_);
+    cancelPlacement();
+    cancelGesture();
+    if (!cancelOnly) emit historyRequested(redo);
 }
 
 QRectF VisualChartEditorController::playfield(QSizeF size, double scale) const

@@ -122,7 +122,7 @@ Item {
             ? bottomPanel.minimumHeight + Theme.splitDividerThickness : 0),
         root.previewDetached ? 0 : preview.minimumHeight)
     readonly property var inputContext: editorPane.inputContext
-    readonly property bool canUndo: editorPane.canUndo
+    readonly property bool canUndo: editorPane.canUndo || (visualCommandTarget && visualArea.undoCancelsGesture)
     readonly property bool canRedo: editorPane.canRedo
     readonly property bool visualCommandTarget: visualWorkspaceActive && !visualArea.editingCode
     readonly property bool canCut: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCut
@@ -236,7 +236,8 @@ Item {
     }
 
     function undo() {
-        editorPane.undo()
+        if (visualCommandTarget) visualArea.undo()
+        else editorPane.undo()
     }
 
     function redo() {

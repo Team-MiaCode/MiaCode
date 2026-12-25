@@ -8,6 +8,10 @@ Item {
     objectName: "visualChartOverlay"
     readonly property bool visualChartCanvas: true
     readonly property bool pointerEditing: pointer.pressed
+    function cancelPointerEdit() {
+        pointer.cancelPointer()
+        controller?.cancelPlacement()
+    }
     required property var controller
     required property real layoutScale
     property real renderScale: 1
@@ -1136,10 +1140,7 @@ Item {
         if (!op) return
         event.accepted = true
         if (event.isAutoRepeat || (pointer.pressed && op !== "cancel")) return
-        if (op === "cancel") {
-            pointer.cancelPointer()
-            controller.cancelPlacement()
-        }
+        if (op === "cancel") cancelPointerEdit()
         else if (op === "undo" || op === "redo") controller.requestHistory(op === "redo")
         else if (op === "delete") controller.removeSelected()
         else if (op.startsWith("tool_")) Commands.selectTool(controller, Number(op.slice(5)))

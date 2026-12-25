@@ -135,6 +135,13 @@ FocusScope {
     }
     readonly property bool pasting: controller?.pastePending ?? false
     readonly property bool choosingEnd: (controller?.placementStartKey ?? 0) > 0
+    readonly property bool undoCancelsGesture: canEdit && (pasting || choosingEnd
+        || tracks.pointerEditing || !!focusedDisc?.pointerEditing)
+    function undo() {
+        if (tracks.pointerEditing) tracks.cancelPointerEdit()
+        else if (focusedDisc?.pointerEditing) focusedDisc.cancelPointerEdit()
+        else controller.requestHistory(false)
+    }
     readonly property bool hasBox: (controller?.boxNotes.length ?? 0) > 0
     readonly property int activeDragCount: {
         if (tracks.draggingBox) return tracks.dragSelectionCount
@@ -352,7 +359,6 @@ FocusScope {
         if ((event.key === Qt.Key_Question && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
                 || (event.key === Qt.Key_Slash && event.modifiers === Qt.ShiftModifier)) return "shortcuts"
         if (!canEdit) return ""
-        if (event.matches(StandardKey.Undo) && (choosingEnd || pasting)) return "cancel"
         if (event.key === Qt.Key_Escape) {
             if (Number.isFinite(tools.rhythmOrigin)) return "leave_rhythm"
             if (blockedSource) return "close_blocked"
@@ -391,9 +397,12 @@ FocusScope {
         const repeatable = action === "step_up" || action === "step_down"
         if (e.isAutoRepeat && !repeatable) return
         if (action === "ignore") return
-        // Never send an unfinished drag to the source editor's undo stack.
+        if (action === "undo") {
+            root.undo()
+            return
+        }
         if (tracks.pointerEditing) {
-            if (action === "undo" || action === "cancel") tracks.cancelPointerEdit()
+            if (action === "cancel") tracks.cancelPointerEdit()
             return
         }
         if (focusedDisc?.pointerEditing) return
@@ -404,7 +413,7 @@ FocusScope {
         else if (action === "cancel") controller.cancelPlacement()
         else if (action === "deselect") clearSelection()
         else if (action === "confirm_paste") tracks.commitPaste()
-        else if (action === "undo" || action === "redo") controller.requestHistory(action === "redo")
+        else if (action === "redo") controller.requestHistory(true)
         else if (action === "copy" || action === "cut") controller.copyBox(action === "cut")
         else if (action === "paste") beginPaste()
         else if (action === "select_all") controller.selectAllNotes()
