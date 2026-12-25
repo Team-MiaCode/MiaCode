@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -289,6 +290,23 @@ int judgeTickForNoteExpiry(double momentSecond, double availableSeconds)
 double tickToSecond(int tick)
 {
     return tick / miacode::muri::kJudgeTps;
+}
+
+int nextRuntimeEventTick(int tick, int maxTick, double eventSecond)
+{
+    // The start check uses an epsilon in SECONDS, unlike the pad-window
+    // helpers above. Search the original samples so borderline starts keep
+    // exactly the same tick even after long gaps.
+    if (!(tickToSecond(tick) + kPadTimeEpsilon < eventSecond)) return tick;
+    while (tick < maxTick) {
+        const int mid = tick + (maxTick - tick) / 2;
+        if (tickToSecond(mid) + kPadTimeEpsilon < eventSecond) {
+            tick = mid + 1;
+        } else {
+            maxTick = mid;
+        }
+    }
+    return tick;
 }
 
 void addPadWindow(
@@ -1214,6 +1232,30 @@ QMap<int, QMap<QString, RuntimePadEvent>> buildRuntimePadEvents(
 // MuriAnalyzer::analyze orchestrator defined below.
 using namespace miacode::muri::detail;
 
+namespace {
+
+bool representableJudgeTime(double second)
+{
+    // Leave room for release, late judgment, and an inclusive final tick.
+    constexpr double limit = std::numeric_limits<int>::max() / miacode::muri::kJudgeTps - 1.0;
+    return std::isfinite(second) && std::abs(second) <= limit;
+}
+
+bool representableMarker(const TimelineNoteMarker& marker)
+{
+    if (!representableJudgeTime(marker.second) || !representableJudgeTime(marker.endSecond)
+        || !representableJudgeTime(marker.slideTraceSecond) || !representableJudgeTime(marker.availableSecond))
+        return false;
+    for (qsizetype i = 0; i < marker.slideSegmentShootSeconds.size(); ++i) {
+        const double start = marker.slideSegmentShootSeconds.at(i);
+        if (!representableJudgeTime(start)
+            || !representableJudgeTime(start + marker.slideSegmentDurations.value(i))) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 MuriAnalysisReport MuriAnalyzer::analyze(
     const QVector<TimelineNoteMarker>& noteMarkers,
     const MuriRenderOptions& renderOptions)
@@ -1230,6 +1272,16 @@ MuriAnalysisReport MuriAnalyzer::analyze(
     double staticTapOnSlideThresholdSeconds,
     QVector<MuriStaticReference>* staticReferences)
 {
+    // Never convert out-of-range seconds into integer ticks, or let a corrupt
+    // duration discard the diagnostics of the remaining playable notes.
+    const auto invalid = std::find_if_not(sourceMarkers.cbegin(), sourceMarkers.cend(), representableMarker);
+    if (invalid != sourceMarkers.cend()) {
+        QVector<TimelineNoteMarker> playable;
+        playable.reserve(sourceMarkers.size() - 1);
+        std::copy_if(sourceMarkers.cbegin(), sourceMarkers.cend(),
+                     std::back_inserter(playable), representableMarker);
+        return analyze(playable, renderOptions, staticTapOnSlideThresholdSeconds, staticReferences);
+    }
     QVector<MuriStaticReference> references = miacode::muri::buildStaticMuriReferences(
         sourceMarkers, staticTapOnSlideThresholdSeconds);
     MuriAnalysisReport report;

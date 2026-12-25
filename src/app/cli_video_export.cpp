@@ -373,7 +373,7 @@ int runCliVideoExport(QGuiApplication& app, QString* errorMessage)
     request.skinLoadWaitMs = skinWaitMs;
 
     miacode::ApplicationServices applicationServices;
-    Session window(applicationServices);
+    Session window(applicationServices, nullptr, Session::Purpose::VideoExport);
     QString resolvedOutputPath;
     QString exportError;
     QString exportDetails;

@@ -450,6 +450,7 @@ add_executable(MiaCode WIN32 MACOSX_BUNDLE
     src/app/runtime/document/DocumentFileFlow.cpp
     src/app/runtime/document/DocumentDesignerFlow.cpp
     src/app/runtime/document/DocumentAutosave.cpp
+    src/app/runtime/document/DocumentRecovery.h
     src/app/runtime/document/DocumentEditorState.cpp
     src/app/runtime/document/DocumentTransforms.cpp
     src/app/runtime/document/DocumentPages.cpp
@@ -921,6 +922,7 @@ qt_add_qml_module(MiaCode
         src/app/ui/chrome/EditorInputContext.h
         src/app/ui/export/ExportSession.cpp
         src/app/ui/export/ExportSession.h
+        src/app/ui/export/BatchChartDirectories.h
         src/app/ui/export/AnimatedImageClipboardService.cpp
         src/app/ui/export/AnimatedImageClipboardService.h
         src/app/ui/export/CoverExportSession.cpp

@@ -755,6 +755,54 @@ bool verifyTouchholdOwnershipSegments(QTextStream& err)
             err)) {
         return false;
     }
+    QVector<TouchholdSpan> separate;
+    for (int i = 0; i < 256; ++i) separate.append(span(i, i + ((i % 2) ? 0.5 : 1.0)));
+    const auto straight = buildTouchholdOwnershipSegments(separate);
+    if (!require(straight.size() == separate.size(),
+                 QStringLiteral("disjoint holds retain every restart"), err)) return false;
+    for (int i = 0; i < straight.size(); ++i) {
+        const auto& segment = straight.at(i);
+        if (!require(segment.startSecond == separate.at(i).startSecond
+                     && segment.endSecond == separate.at(i).endSecond
+                     && segment.spanIndex == i && segment.sourceOffsetSecond == 0.0,
+                     QStringLiteral("seamless and gapped holds keep exact owner and source offset"), err))
+            return false;
+    }
+
+    // Exercise the large-chart sweep with unsorted, tied and nested spans.
+    // Check every sampled interval against the single-time voice lookup.
+    QVector<TouchholdSpan> mixed;
+    QVector<double> boundaries;
+    for (int group = 7; group >= 0; --group) {
+        const double base = group * 10.0;
+        mixed.append(span(base + 2, base + 6));
+        mixed.append(span(base + 1, base + 8));
+        mixed.append(span(base + 2, base + 4));
+        mixed.append(span(base + 3, base + 3.5));
+        mixed.append(span(base + 5, base + 5.5));
+        mixed.append(span(base + 5 + 0.8e-6, base + 5 + 1.2e-6));
+    }
+    constexpr double epsilon = miacode::preview_sfx_timeline::kTimelineEpsilonSeconds;
+    for (const auto& s : mixed) {
+        if (s.endSecond <= s.startSecond + epsilon) continue;
+        boundaries.append(s.startSecond);
+        boundaries.append(s.endSecond);
+    }
+    std::sort(boundaries.begin(), boundaries.end());
+    const auto swept = buildTouchholdOwnershipSegments(mixed);
+    int segmentIndex = 0;
+    for (int i = 0; i + 1 < boundaries.size(); ++i) {
+        const double t = boundaries.at(i);
+        if (boundaries.at(i + 1) <= t + epsilon) continue;
+        while (segmentIndex < swept.size() && swept.at(segmentIndex).endSecond <= t) ++segmentIndex;
+        const int actual = segmentIndex < swept.size() && swept.at(segmentIndex).startSecond <= t
+            ? swept.at(segmentIndex).spanIndex : -1;
+        const int expectedOwner = miacode::preview_sfx_timeline::touchholdOwnerSpanIndexAt(mixed, t);
+        if (!require(actual == expectedOwner,
+                     QStringLiteral("touch-hold sweep must match the original latest-wins lookup at %1").arg(t), err)) {
+            return false;
+        }
+    }
     return true;
 }
 

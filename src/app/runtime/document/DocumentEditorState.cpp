@@ -1,4 +1,5 @@
 #include "app/runtime/document/DocumentSessionHost.h"
+#include "app/runtime/document/DocumentRecovery.h"
 #include "app/runtime/Shared.h"
 
 #include "common/CrashRecovery.h"
@@ -77,21 +78,14 @@ quint64 miacode::runtime::DocumentSessionHost::appliedWorkspaceRevision() const
 
 void miacode::runtime::DocumentSessionHost::noteDocumentEditedForAutosave()
 {
-    if (session_.applicationServices_.workspace().isNetPreview()) return;
+    // Legacy callers may arrive again after an undo has already cleared the snapshot.
+    const auto state = session_.applicationServices_.workspace().state();
+    if (!document_detail::needsRecoverySnapshot(state)) return;
     if (ui_.autosaveIdleTimer_ != nullptr) {
         ui_.autosaveIdleTimer_->start();
     }
-    // Crash-time autosave — push the current document text into the
-    // crash-handler's snapshot mailbox so an abnormal exit (segfault,
-    // abort, std::terminate) within the next ~milliseconds still
-    // produces a recovery file. Cheap: bounded memcpy + atomic store,
-    // no disk I/O. The 2-second debounced .bak write above is for
-    // routine autosave; this is the per-edit safety net.
-    if (!state_.currentFilePath_.isEmpty()) {
-        miacode::crash_recovery::updateSnapshot(
-            state_.currentFilePath_,
-            currentDocumentTextForAutosave());
-    }
+    // The idle timer writes a .bak later. Crash recovery needs each edit now.
+    miacode::crash_recovery::updateSnapshot(state.filePath, currentDocumentTextForAutosave());
 }
 
 void miacode::runtime::DocumentSessionHost::clearDeletedDifficultyUndoState()

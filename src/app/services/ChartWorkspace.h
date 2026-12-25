@@ -30,8 +30,7 @@ struct ChartWorkspacePreflightResult {
     bool accepted = false;
 };
 
-struct ChartWorkspaceSnapshot {
-    QString sourceText;
+struct ChartWorkspaceState {
     QString filePath;
     int activeDifficultyId = 0;
     quint64 revision = 0;
@@ -42,6 +41,10 @@ struct ChartWorkspaceSnapshot {
     // 打开一份工程或关闭当前工程时递增。同一工程内的保存、改路径、换难度保持不变。
     quint64 documentOpenGeneration = 0;
     ChartDocumentOrigin origin = ChartDocumentOrigin::Local;
+};
+
+struct ChartWorkspaceSnapshot : ChartWorkspaceState {
+    QString sourceText;
 };
 
 struct ChartWorkspaceResult {
@@ -84,6 +87,11 @@ public:
     // can never reset dirty state.
     ChartWorkspaceResult openSource(
         const QString& source, const QString& filePath = QString(),
+        int preferredDifficultyId = 0, ChartDocumentOrigin origin = ChartDocumentOrigin::Local);
+    // The interactive editor diagnoses the active difficulty via AnalysisService.
+    // Callers needing synchronous issues for every difficulty use openSource().
+    ChartWorkspaceResult openParsedDocument(
+        const SimaiDocument& document, const QString& filePath,
         int preferredDifficultyId = 0, ChartDocumentOrigin origin = ChartDocumentOrigin::Local);
     bool isNetPreview() const { return origin_ == ChartDocumentOrigin::NetPreview; }
     ChartWorkspaceResult replaceSource(const QString& source);
@@ -137,8 +145,12 @@ public:
     ChartWorkspaceResult revertDifficultyChart(int difficultyId);
     bool metadataDirty() const;
     bool rebindSavePoint(const QString& savedSourceText);
+    bool restoreDraft(const QString& draftSource, const QString& savedSource);
 
+    // Reading revision / dirty state on each keystroke must not serialize every difficulty.
+    ChartWorkspaceState state() const;
     ChartWorkspaceSnapshot snapshot() const;
+    const QString& savedSourceText() const { return savedSourceText_; }
     const SimaiDocument& document() const;
 
 signals:
@@ -151,12 +163,16 @@ private:
     ChartWorkspaceResult commit();
     ChartWorkspaceResult acceptWithoutChange() const;
     void refreshSourceAndDirty();
+    void changeChart(SimaiDifficultyData& difficulty, const QString& chartText);
+    const QString& serializedSource() const;
 
     SimaiDocument document_;
     QVector<int> computeDirtyDifficultyIds() const;
     QVector<int> dirtyDifficultyIds_;
 
-    QString sourceText_;
+    mutable QString sourceText_;
+    qsizetype sourceLength_ = 0;
+    bool onlyChartsChanged_ = true;
     QString savedSourceText_;
     // The save point as a document, not just as text, so a per-difficulty
     // comparison is a field lookup rather than a re-parse.

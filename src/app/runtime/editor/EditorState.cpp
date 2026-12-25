@@ -86,6 +86,7 @@ void Session::loadProjectRenderState()
 
 void Session::saveProjectRenderState() const
 {
+    if (purpose_ != Purpose::Interactive) return;
     editor_->saveProjectRenderState();
 }
 

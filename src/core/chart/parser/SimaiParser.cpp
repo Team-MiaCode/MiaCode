@@ -1,4 +1,5 @@
 #include "core/chart/parser/SimaiParser.h"
+#include "core/chart/parser/SimaiGridTiming.h"
 
 #include "common/TaskCancellation.h"
 
@@ -14,6 +15,7 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <optional>
 
@@ -47,6 +49,7 @@ struct ParseState {
     int meterNumerator = kDefaultMeterNumerator;
     int meterDenominator = kDefaultMeterDenominator;
     double currentMeasureStartSecond = 0.0;
+    int extraMeasureLines = 0;
     // Strict-mode tracking for the explicit subdivision required after each
     // valid BPM directive. The source range stays attached to the BPM so the
     // resulting warning points at the directive that opened the state.
@@ -133,7 +136,7 @@ bool tokenContainsSlideShape(const QString& token)
 // outside the ring; hold/touch/slide take the magnitude). Zero is ALWAYS
 // rejected. An opt-out escape hatch (MIACODE_PREVIEW_REJECT_NEGATIVE_HS) can
 // restore the strict "reject hs<=0" stance at app boot; CTest sets it directly.
-bool g_allowNegativeHs = true;
+std::atomic_bool g_allowNegativeHs{true};
 
 bool containsUppercaseTapBreakOrExModifier(const QString& modifiers)
 {

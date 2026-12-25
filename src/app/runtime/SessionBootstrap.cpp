@@ -66,9 +66,10 @@ void appendPreviewFramePacingDiagLog(const QString& action, const QString& paylo
 
 }  // namespace
 
-Session::Session(miacode::ApplicationServices& services, QObject* parent)
+Session::Session(miacode::ApplicationServices& services, QObject* parent, Purpose purpose)
     : QObject(parent)
     , applicationServices_(services)
+    , purpose_(purpose)
 {
     editorSyncController_ = &applicationServices_.editorSync();
     connect(editorSyncController_, &miacode::EditorSyncController::editorContextChanged,

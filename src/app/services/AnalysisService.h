@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QVector>
 
+#include <memory>
 #include <optional>
 
 #include "app/services/ChartWorkspace.h"
@@ -106,6 +107,9 @@ private:
     AnalysisSnapshot snapshot_;
     std::optional<ParsedChartSnapshot> pendingParse_;
     QTimer diagnosticsTimer_;
+    // Workers post to this retained receiver. Only the owner thread ever
+    // resolves the weak service pointer, even during concurrent shutdown.
+    const std::shared_ptr<QObject> deliveryContext_{new QObject, [](QObject* receiver) { receiver->deleteLater(); }};
     miacode::task::CancellationFlag parseCancellation_;
     miacode::task::CancellationFlag diagnosticsCancellation_;
     quint64 diagnosticsGeneration_ = 0;

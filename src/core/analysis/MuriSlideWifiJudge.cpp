@@ -690,15 +690,23 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
         maxActionTick = qMax(maxActionTick, actionEndTick);
     }
 
-    static const QStringList allPads = []() {
-        QStringList pads;
+    struct PadGeometry {
+        QString name;
+        QPointF center;
+        double radius;
+    };
+    static const QVector<PadGeometry> allPads = []() {
+        QVector<PadGeometry> pads;
         pads.reserve(33);
+        const auto appendPad = [&pads](const QString& name) {
+            pads.append({name, miacode::muri::padCenter(name), miacode::muri::padRadius(name)});
+        };
         for (const QChar ring : {QLatin1Char('A'), QLatin1Char('B'), QLatin1Char('D'), QLatin1Char('E')}) {
             for (int lane = 1; lane <= 8; ++lane) {
-                pads.append(QStringLiteral("%1%2").arg(ring).arg(lane));
+                appendPad(QStringLiteral("%1%2").arg(ring).arg(lane));
             }
         }
-        pads.append(QStringLiteral("C"));
+        appendPad(QStringLiteral("C"));
         return pads;
     }();
 
@@ -723,6 +731,24 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
     int actionPointer = 0;
     for (int tick = 0; tick <= maxActionTick; ++tick) {
         miacode::task::CancellationScope::checkpoint();
+        if (activeSlides.isEmpty() && activeWifis.isEmpty()
+            && nextSlide >= slideStarts.size() && nextWifi >= wifiStarts.size()) break;
+        // Never skip a pending pad-up, a live judgment or a moving hand.
+        // A slide can become available before its hand action starts.
+        if (activeActionIndices.isEmpty() && previousPadStates.isEmpty()
+            && activeSlides.isEmpty() && activeWifis.isEmpty()) {
+            double nextSecond = tickToSecond(maxActionTick);
+            if (actionPointer < actions.size()) {
+                nextSecond = qMin(nextSecond, actions.at(actionPointer).startSecond);
+            }
+            if (nextSlide < slideStarts.size()) {
+                nextSecond = qMin(nextSecond, slideNotes.at(slideStarts.at(nextSlide)).availableSecond);
+            }
+            if (nextWifi < wifiStarts.size()) {
+                nextSecond = qMin(nextSecond, wifiNotes.at(wifiStarts.at(nextWifi)).availableSecond);
+            }
+            tick = nextRuntimeEventTick(tick, maxActionTick, nextSecond);
+        }
         const double nowSecond = tickToSecond(tick);
         while (actionPointer < actions.size()) {
             miacode::task::CancellationScope::checkpoint();
@@ -752,15 +778,15 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
             event.line = action.line;
             event.col = action.col;
 
-            for (const QString& pad : allPads) {
+            for (const PadGeometry& pad : allPads) {
                 miacode::task::CancellationScope::checkpoint();
-                if (pointDistance(touchPoint.center, miacode::muri::padCenter(pad))
-                    > touchPoint.radius + miacode::muri::padRadius(pad) + kPadTimeEpsilon) {
+                if (pointDistance(touchPoint.center, pad.center)
+                    > touchPoint.radius + pad.radius + kPadTimeEpsilon) {
                     continue;
                 }
 
-                event.pad = pad;
-                padStates.insert(pad, event);
+                event.pad = pad.name;
+                padStates.insert(pad.name, event);
             }
         }
 

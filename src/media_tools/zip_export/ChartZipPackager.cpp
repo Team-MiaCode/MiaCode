@@ -5,13 +5,24 @@
 #include <miniz.h>
 
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 
-#include <cstring>
+#include <limits>
 
 namespace miacode::zip_export {
 namespace {
+
+size_t writeArchive(void* context, mz_uint64 offset, const void* data, size_t count)
+{
+    auto& file = *static_cast<QSaveFile*>(context);
+    constexpr auto maxPosition = std::numeric_limits<qint64>::max();
+    if (offset > maxPosition || count > maxPosition - offset) return 0;
+    const auto position = static_cast<qint64>(offset);
+    if (file.pos() != position && !file.seek(position)) return 0;
+    const auto size = static_cast<qint64>(count);
+    return file.write(static_cast<const char*>(data), size) == size ? count : 0;
+}
 
 // One thing to write into the archive. `sourcePath` empty means the
 // payload is supplied inline via `inlineBytes` (used for maidata.txt).
@@ -111,24 +122,22 @@ ChartZipResult packChartToZip(const ChartZipInput& input, const ChartZipProgress
 
     const int total = static_cast<int>(jobs.size());
 
-    mz_zip_archive zip;
-    std::memset(&zip, 0, sizeof(zip));
-    const QByteArray outUtf8 = QDir::toNativeSeparators(input.outputZipPath).toUtf8();
-    if (!mz_zip_writer_init_file(&zip, outUtf8.constData(), 0)) {
+    // Stream directly to the staged file. Only a complete archive replaces a previous export.
+    QSaveFile output(input.outputZipPath);
+    output.setDirectWriteFallback(false);
+    mz_zip_archive zip{};
+    zip.m_pIO_opaque = &output;
+    zip.m_pWrite = writeArchive;
+    if (!output.open(QIODevice::WriteOnly) || !mz_zip_writer_init(&zip, 0)) {
         result.errorMessage = QStringLiteral("Could not create the .zip file:\n%1").arg(input.outputZipPath);
         return result;
     }
-
-    const auto abortAndRemove = [&]() {
-        mz_zip_writer_end(&zip);
-        QFile::remove(input.outputZipPath);
-    };
 
     for (int index = 0; index < jobs.size(); ++index) {
         const ZipJob& job = jobs.at(index);
 
         if (progress && !progress(index + 1, total, job.archiveName)) {
-            abortAndRemove();
+            mz_zip_writer_end(&zip);
             result.canceled = true;
             return result;
         }
@@ -157,19 +166,22 @@ ChartZipResult packChartToZip(const ChartZipInput& input, const ChartZipProgress
         }
 
         if (!added) {
-            abortAndRemove();
+            mz_zip_writer_end(&zip);
             result.errorMessage = QStringLiteral("Failed to add to the archive:\n%1").arg(job.archiveName);
             return result;
         }
         result.includedEntries.append(job.archiveName);
     }
 
-    if (!mz_zip_writer_finalize_archive(&zip)) {
-        abortAndRemove();
+    const bool finalized = mz_zip_writer_finalize_archive(&zip);
+    if (!mz_zip_writer_end(&zip) || !finalized) {
         result.errorMessage = QStringLiteral("Failed to finalize the .zip archive.");
         return result;
     }
-    mz_zip_writer_end(&zip);
+    if (!output.commit()) {
+        result.errorMessage = QStringLiteral("Failed to save the .zip file:\n%1").arg(output.errorString());
+        return result;
+    }
 
     result.ok = true;
     return result;

@@ -494,6 +494,10 @@ void collectSimpleNoteMultiTouchDiagnostics(
     int actionPointer = 0;
     for (int tick = 0; tick <= maxTick; ++tick) {
         miacode::task::CancellationScope::checkpoint();
+        if (activeActionIndices.isEmpty() && previousMergedSlidePairs.isEmpty()) {
+            if (actionPointer >= actions.size()) break;
+            tick = nextRuntimeEventTick(tick, maxTick, actions.at(actionPointer).startSecond);
+        }
         const double nowSecond = tickToSecond(tick);
         while (actionPointer < actions.size()) {
             miacode::task::CancellationScope::checkpoint();
@@ -680,12 +684,18 @@ void collectSimpleNoteMultiTouchDiagnostics(
 
         QVector<int> finishedActionIndices;
         finishedActionIndices.reserve(activeActionIndices.size());
+        double nextBoundary = actionPointer < actions.size()
+            ? actions.at(actionPointer).startSecond : tickToSecond(maxTick);
+        bool stationary = true;
         for (int actionIndex : activeActionIndices) {
             miacode::task::CancellationScope::checkpoint();
             if (actionIndex < 0 || actionIndex >= actions.size()) {
                 continue;
             }
-            if (nowSecond + kPadTimeEpsilon >= actions.at(actionIndex).endSecond) {
+            const auto& action = actions.at(actionIndex);
+            stationary &= action.kind == RuntimeHandActionKind::Press;
+            nextBoundary = qMin(nextBoundary, action.endSecond);
+            if (nowSecond + kPadTimeEpsilon >= action.endSecond) {
                 finishedActionIndices.append(actionIndex);
             }
         }
@@ -694,6 +704,13 @@ void collectSimpleNoteMultiTouchDiagnostics(
             activeActionIndices.removeAll(actionIndex);
         }
         previousMergedSlidePairs.swap(currentMergedSlidePairs);
+        // Unchanged presses produce the same clusters and diagnostic signature.
+        // Re-evaluate the tick before a boundary too, for end-epsilon rounding.
+        if (stationary && !activeActionIndices.isEmpty() && finishedActionIndices.isEmpty()
+            && previousMergedSlidePairs.isEmpty() && nextBoundary > nowSecond + 3.0 / kJudgeTps) {
+            const int boundaryTick = nextRuntimeEventTick(tick, maxTick, nextBoundary);
+            tick = qMax(tick, boundaryTick - 2);
+        }
     }
 }
 

@@ -155,16 +155,15 @@ void appendNote(ParseState* state, const TimelineNoteMarker& marker, QVector<int
     if (state == nullptr) {
         return;
     }
-    TimelineNoteMarker stored = marker;
-    stored.parseOrder = state->result.noteMarkers.size();
+    auto& stored = state->result.noteMarkers.emplaceBack(marker);
+    stored.parseOrder = state->result.noteMarkers.size() - 1;
     stored.hsMultiplier = state->hs;
-    state->result.noteMarkers.append(stored);
     if (groupIndices != nullptr) {
         groupIndices->append(state->result.noteMarkers.size() - 1);
     }
     state->result.durationSeconds = qMax(
         state->result.durationSeconds,
-        qMax(marker.second, qMax(marker.endSecond, marker.slideTraceSecond))
+        qMax(stored.second, qMax(stored.endSecond, stored.slideTraceSecond))
     );
 }
 

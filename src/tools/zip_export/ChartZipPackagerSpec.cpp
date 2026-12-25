@@ -169,6 +169,44 @@ int main(int argc, char** argv)
         check(!QFile::exists(input.outputZipPath), "case3 writes no file on failure");
     }
 
+    {
+        ChartZipInput input;
+        input.chartPath = chartPath;
+        input.chartText = QString::fromUtf8(chartBody);
+        input.outputZipPath = QDir(dir).filePath(QStringLiteral("旧谱面 素材.zip"));
+        const auto stopBeforeMedia = [](int index, int, const QString&) { return index < 2; };
+        check(packChartToZip(input, stopBeforeMedia).canceled && !QFile::exists(input.outputZipPath),
+              "canceling a new archive publishes no partial file");
+        check(packChartToZip(input).ok, "can save a ZIP to a Unicode path");
+        QFile file(input.outputZipPath);
+        const auto contents = [&file]() {
+            if (!file.open(QIODevice::ReadOnly)) return QByteArray();
+            const auto bytes = file.readAll();
+            file.close();
+            return bytes;
+        };
+        const auto original = contents();
+        check(!original.isEmpty(), "original ZIP is readable");
+        input.chartText = QStringLiteral("&title=更新\n&first=0\n");
+        const auto canceled = packChartToZip(input, stopBeforeMedia);
+        check(canceled.canceled && !canceled.ok && contents() == original,
+              "canceling after the chart entry preserves the original ZIP byte for byte");
+
+        const QString track = QDir(dir).filePath(QStringLiteral("track.mp3"));
+        const QString moved = track + QStringLiteral(".moved");
+        const auto failed = packChartToZip(input, [&](int, int, const QString& name) {
+            if (name == QLatin1String("track.mp3")) check(QFile::rename(track, moved), "move pending track");
+            return true;
+        });
+        check(!failed.ok && !failed.canceled && !failed.errorMessage.isEmpty() && contents() == original,
+              "losing a source file during packaging preserves the original ZIP");
+        check(QFile::rename(moved, track), "restore source track");
+        check(packChartToZip(input).ok
+                  && readZipEntry(input.outputZipPath, QStringLiteral("maidata.txt")) == input.chartText.toUtf8()
+                  && readZipEntry(input.outputZipPath, QStringLiteral("track.mp3")) == "MP3",
+              "successful overwrite commits the new body and media together");
+    }
+
     QTextStream(stdout) << (g_failures == 0 ? "ALL PASS\n" : QStringLiteral("%1 FAILURES\n").arg(g_failures));
     return g_failures == 0 ? 0 : 1;
 }

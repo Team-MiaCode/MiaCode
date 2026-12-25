@@ -92,6 +92,18 @@ void parseTouchToken(ParseState* state, const QString& token, int lineNumber, in
     appendNote(state, marker, groupIndices);
 }
 
+TimelineNoteMarker makeTapMarker(double second, QChar key, int lineNumber, int column)
+{
+    TimelineNoteMarker marker;
+    marker.second = second;
+    marker.sourceLine = lineNumber;
+    marker.sourceCol = qMax(1, column);
+    marker.lane = key.digitValue();
+    marker.endLane = marker.lane;
+    marker.type = QStringLiteral("tap");
+    return marker;
+}
+
 void parseTapOrHoldToken(ParseState* state, const QString& token, int lineNumber, int column, QVector<int>* groupIndices)
 {
     if (state == nullptr || token.isEmpty() || !isDigitLane(token.at(0))) {
@@ -108,13 +120,7 @@ void parseTapOrHoldToken(ParseState* state, const QString& token, int lineNumber
         return;
     }
 
-    TimelineNoteMarker marker;
-    marker.second = state->second;
-    marker.sourceLine = lineNumber;
-    marker.sourceCol = qMax(1, column);
-    marker.lane = token.at(0).digitValue();
-    marker.endLane = marker.lane;
-    marker.type = "tap";
+    TimelineNoteMarker marker = makeTapMarker(state->second, token.at(0), lineNumber, column);
     const QString suffix = token.mid(1);
     const int openBracket = suffix.indexOf('[');
     const int closeBracket = suffix.indexOf(']');

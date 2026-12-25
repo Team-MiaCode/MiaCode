@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace miacode::preview::scene {
 
@@ -82,6 +83,11 @@ struct PreviewPreparedLayerWindow {
     QVector<int> drawOrder;
     QVector<int> drawOrderRanks;
 
+    // A binary tree over consecutive blocks of activationOrder. A long hold
+    // keeps its own block live without forcing a seek to scan the whole song.
+    static constexpr int kBlockSize = 32;
+    QVector<double> blockMaxEnds;
+
     void clear()
     {
         entries.clear();
@@ -89,6 +95,7 @@ struct PreviewPreparedLayerWindow {
         deactivationOrder.clear();
         drawOrder.clear();
         drawOrderRanks.clear();
+        blockMaxEnds.clear();
     }
 };
 
@@ -200,6 +207,22 @@ inline void finalizePreparedLayerWindow(PreviewPreparedLayerWindow<EntryT>* laye
     };
     sortByTime(layer->activationOrder, &EntryT::activeStart);
     sortByTime(layer->deactivationOrder, &EntryT::activeEnd);
+
+    constexpr int blockSize = PreviewPreparedLayerWindow<EntryT>::kBlockSize;
+    layer->blockMaxEnds.clear();
+    if (layer->entries.size() <= blockSize) return;
+    const qsizetype blocks = (layer->entries.size() + blockSize - 1) / blockSize;
+    int leaves = 1;
+    while (leaves < blocks) leaves *= 2;
+    layer->blockMaxEnds.fill(-std::numeric_limits<double>::infinity(), 2 * leaves);
+    auto* ends = layer->blockMaxEnds.data();
+    for (int i = 0; i < layer->activationOrder.size(); ++i) {
+        double& end = ends[leaves + i / blockSize];
+        end = std::max(end, layer->entries.at(layer->activationOrder.at(i)).activeEnd);
+    }
+    for (int i = leaves - 1; i > 0; --i) {
+        ends[i] = std::max(ends[2 * i], ends[2 * i + 1]);
+    }
 }
 
 template <typename EntryT>
@@ -220,11 +243,11 @@ inline void syncPreviewLayerWindowCursor(
         return;
     }
 
-    const double kEpsilon = 1e-6;
+    constexpr double kEpsilon = 1e-6;
     const auto resetForTime = [&layer, &cursor, playheadSeconds]() {
         cursor->activePreparedIndices.clear();
         cursor->activePreparedMembership.fill(false, layer.entries.size());
-        const double activationTarget = playheadSeconds + 1e-6;
+        const double activationTarget = playheadSeconds + kEpsilon;
         const int startedCount = static_cast<int>(std::upper_bound(
             layer.activationOrder.begin(),
             layer.activationOrder.end(),
@@ -232,21 +255,40 @@ inline void syncPreviewLayerWindowCursor(
             [&layer](double value, int preparedIndex) {
                 return value < layer.entries[preparedIndex].activeStart;
             }) - layer.activationOrder.begin());
-        const int endedCount = static_cast<int>(std::upper_bound(
+        // An entry on the inclusive end boundary is still visible. Its
+        // deactivation must remain queued for the next forward frame.
+        const int endedCount = static_cast<int>(std::lower_bound(
             layer.deactivationOrder.begin(),
             layer.deactivationOrder.end(),
-            playheadSeconds - 1e-6,
-            [&layer](double value, int preparedIndex) {
-                return value < layer.entries[preparedIndex].activeEnd;
+            playheadSeconds,
+            [&layer](int preparedIndex, double value) {
+                return layer.entries[preparedIndex].activeEnd + kEpsilon < value;
             }) - layer.deactivationOrder.begin());
         cursor->nextActivationIndex = startedCount;
         cursor->nextDeactivationIndex = endedCount;
-        for (int i = 0; i < startedCount; ++i) {
-            const int preparedIndex = layer.activationOrder[i];
-            if (layer.entries[preparedIndex].activeEnd + 1e-6 >= playheadSeconds) {
-                cursor->activePreparedIndices.append(preparedIndex);
-                cursor->activePreparedMembership.setBit(preparedIndex, true);
+        constexpr int blockSize = PreviewPreparedLayerWindow<EntryT>::kBlockSize;
+        const auto collectRange = [&](int first, int last) {
+            for (int i = first; i < last; ++i) {
+                const int preparedIndex = layer.activationOrder[i];
+                if (layer.entries[preparedIndex].activeEnd + kEpsilon >= playheadSeconds) {
+                    cursor->activePreparedIndices.append(preparedIndex);
+                    cursor->activePreparedMembership.setBit(preparedIndex, true);
+                }
             }
+        };
+        if (layer.blockMaxEnds.isEmpty()) {
+            collectRange(0, startedCount);
+        } else {
+            const auto visit = [&](const auto& self, int node, int first, int blocks) -> void {
+                if (first >= startedCount || layer.blockMaxEnds[node] + kEpsilon < playheadSeconds) return;
+                if (blocks == 1) {
+                    collectRange(first, first + std::min(blockSize, startedCount - first));
+                    return;
+                }
+                self(self, 2 * node, first, blocks / 2);
+                self(self, 2 * node + 1, first + (blocks / 2) * blockSize, blocks / 2);
+            };
+            visit(visit, 1, 0, static_cast<int>(layer.blockMaxEnds.size() / 2));
         }
         std::sort(cursor->activePreparedIndices.begin(), cursor->activePreparedIndices.end());
         cursor->valid = true;
@@ -260,7 +302,19 @@ inline void syncPreviewLayerWindowCursor(
         return;
     }
 
-    if (!cursor->valid || playheadSeconds + kEpsilon < cursor->lastPlayhead) {
+    if (!cursor->valid || playheadSeconds < cursor->lastPlayhead) {
+        resetForTime();
+        return;
+    }
+
+    // A large forward seek crosses both starts and ends. Avoid replaying
+    // every skipped event, but keep the cheaper incremental path for playback.
+    constexpr int seekThreshold = 512;
+    const qsizetype probe = qsizetype(cursor->nextActivationIndex) + seekThreshold;
+    const qsizetype retireProbe = qsizetype(cursor->nextDeactivationIndex) + seekThreshold;
+    if (probe < layer.activationOrder.size() && retireProbe < layer.deactivationOrder.size()
+        && layer.entries[layer.activationOrder[probe]].activeStart <= playheadSeconds + kEpsilon
+        && layer.entries[layer.deactivationOrder[retireProbe]].activeEnd + kEpsilon < playheadSeconds) {
         resetForTime();
         return;
     }
@@ -268,7 +322,7 @@ inline void syncPreviewLayerWindowCursor(
     bool removed = false;
     while (cursor->nextDeactivationIndex < layer.deactivationOrder.size()) {
         const int preparedIndex = layer.deactivationOrder[cursor->nextDeactivationIndex];
-        if (layer.entries[preparedIndex].activeEnd >= playheadSeconds - kEpsilon) break;
+        if (layer.entries[preparedIndex].activeEnd + kEpsilon >= playheadSeconds) break;
         removed |= cursor->activePreparedMembership.testBit(preparedIndex);
         cursor->activePreparedMembership.setBit(preparedIndex, false);
         ++cursor->nextDeactivationIndex;

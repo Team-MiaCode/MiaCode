@@ -30,6 +30,7 @@
 #include <QHash>
 #include <QImage>
 #include <QJsonDocument>
+#include <QSaveFile>
 #include <QUrl>
 
 #include <iterator>
@@ -1404,19 +1405,20 @@ void CoverExportSession::saveLayout()
     request.startPath = QDir(directory).filePath(QStringLiteral("cover-layout.miacover"));
     request.nameFilters = {miacode::localizedText("cover.cover_layout_miacover")};
     request.saveMode = true;
-    uiRequests_->requestFile(request, [this](QString path) {
-        if (path.isEmpty()) return;
+    uiRequests_->requestFile(request, [self = QPointer<CoverExportSession>(this)](QString path) {
+        if (!self || path.isEmpty()) return;
         if (!path.endsWith(QStringLiteral(".miacover"), Qt::CaseInsensitive)) path += QStringLiteral(".miacover");
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)
-            || file.write(QJsonDocument(sharedCompositionJson()).toJson(QJsonDocument::Indented)) < 0) {
-            notifyError(miacode::localizedText("cover.save_layout_2"),
-                        miacode::localizedText("cover.could_not_write_the_layout"), path);
+        const auto bytes = QJsonDocument(self->sharedCompositionJson()).toJson(QJsonDocument::Indented);
+        QSaveFile file(path);
+        file.setDirectWriteFallback(false);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+            self->notifyError(miacode::localizedText("cover.save_layout_2"),
+                              miacode::localizedText("cover.could_not_write_the_layout"), path);
             return;
         }
         miacode::file_dialog_preferences::rememberFile(miacode::file_dialog_preferences::Purpose::CoverLayout, path);
         miacode::app_preferences::coverExportPreferences().pushRecentFile(path);
-        refreshSavedLists();
+        self->refreshSavedLists();
     });
 }
 

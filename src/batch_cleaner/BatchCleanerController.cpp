@@ -46,9 +46,8 @@ QString metadataText(const QString& text)
     return SimaiDocument::serializeRawFields(fields);
 }
 
-QString difficultyChart(const QString& text, int id)
+QString difficultyChart(const SimaiDocument& document, int id)
 {
-    const SimaiDocument document = SimaiDocument::fromText(text);
     const SimaiDifficultyData* difficulty = document.difficulty(id);
     return difficulty != nullptr ? difficulty->chart : QString();
 }
@@ -106,8 +105,11 @@ PreviewData computePreview(const ChartJob& job, const CleanupOptions& options, c
         return data;
     }
 
-    QVector<int> ids = SimaiDocument::fromText(result.originalText).difficultyIds();
-    for (int id : SimaiDocument::fromText(result.cleanedText).difficultyIds()) {
+    const SimaiDocument original = SimaiDocument::fromText(result.originalText);
+    const SimaiDocument cleaned = result.status == JobResult::Status::Unchanged
+        ? original : SimaiDocument::fromText(result.cleanedText);
+    QVector<int> ids = original.difficultyIds();
+    for (int id : cleaned.difficultyIds()) {
         if (!ids.contains(id)) {
             ids.append(id);
         }
@@ -127,8 +129,8 @@ PreviewData computePreview(const ChartJob& job, const CleanupOptions& options, c
         right = metadataText(result.cleanedText);
     } else {
         const int id = ids.at(data.section - 1);
-        left = difficultyChart(result.originalText, id);
-        right = difficultyChart(result.cleanedText, id);
+        left = difficultyChart(original, id);
+        right = difficultyChart(cleaned, id);
     }
     const QStringList leftLines = left.split(QLatin1Char('\n'));
     const QStringList rightLines = right.split(QLatin1Char('\n'));
@@ -252,9 +254,9 @@ BatchCleanerController::~BatchCleanerController()
         worker_->wait();
         delete worker_;
     }
-    for (QThread* thread : std::as_const(previewThreads_)) {
-        thread->wait();
-        delete thread;
+    if (previewThread_ != nullptr) {
+        previewThread_->wait();
+        delete previewThread_;
     }
 }
 
@@ -476,8 +478,7 @@ void BatchCleanerController::rebuildJobs()
     messages_ = collectErrors_;
     summary_.clear();
     emit summaryChanged();
-    selectedRow_ = nextSelected >= 0 ? nextSelected : (model_.rowCount() > 0 ? 0 : -1);
-    refreshPreview();
+    selectPreviewRow(nextSelected >= 0 ? nextSelected : (model_.rowCount() > 0 ? 0 : -1));
 }
 
 void BatchCleanerController::setChecked(int row, bool checked)
@@ -507,10 +508,7 @@ void BatchCleanerController::removeRow(int row)
     }
     removedCharts_.insert(chartKey(model_.entries().at(row).job.chartPath));
     model_.removeRows({row});
-    if (selectedRow_ >= model_.rowCount()) {
-        selectedRow_ = model_.rowCount() - 1;
-    }
-    refreshPreview();
+    selectPreviewRow(qMin(selectedRow_, model_.rowCount() - 1));
 }
 
 void BatchCleanerController::removeChecked()
@@ -526,8 +524,7 @@ void BatchCleanerController::removeChecked()
         }
     }
     model_.removeRows(rows);
-    selectedRow_ = model_.rowCount() > 0 ? 0 : -1;
-    refreshPreview();
+    selectPreviewRow(model_.rowCount() > 0 ? 0 : -1);
 }
 
 void BatchCleanerController::clear()
@@ -546,8 +543,7 @@ void BatchCleanerController::clear()
     messages_.clear();
     summary_.clear();
     emit summaryChanged();
-    selectedRow_ = -1;
-    refreshPreview();
+    selectPreviewRow(-1);
 }
 
 void BatchCleanerController::preflight()
@@ -721,8 +717,16 @@ void BatchCleanerController::setSelectedRow(int row)
     if (bounded == selectedRow_) {
         return;
     }
-    selectedRow_ = bounded;
     previewSection_ = 0;
+    selectPreviewRow(bounded);
+}
+
+void BatchCleanerController::selectPreviewRow(int row)
+{
+    if (row != selectedRow_) {
+        selectedRow_ = row;
+        emit selectedRowChanged();
+    }
     refreshPreview();
 }
 
@@ -738,37 +742,46 @@ void BatchCleanerController::setPreviewSection(int section)
 void BatchCleanerController::refreshPreview()
 {
     const quint64 generation = ++previewGeneration_;
-    if (selectedRow_ < 0 || selectedRow_ >= model_.rowCount()) {
+    const bool hasSelection = selectedRow_ >= 0 && selectedRow_ < model_.rowCount();
+    if (!hasSelection || (!previewChartPath_.isEmpty()
+                          && previewChartPath_ != model_.entries().at(selectedRow_).job.chartPath)) {
+        previewChartPath_.clear();
         previewSections_.clear();
         previewSection_ = 0;
         previewOriginal_.clear();
         previewCleaned_.clear();
         emit previewChanged();
+        if (!hasSelection || generation != previewGeneration_) return;
+    }
+    // A busy worker will pick up only the latest UI state on completion.
+    if (previewThread_ != nullptr) {
         return;
     }
     const ChartJob job = model_.entries().at(selectedRow_).job;
     const CleanupOptions options = options_;
     const QString wantedSection = previewSections_.value(previewSection_);
     const int wantedIndex = previewSection_;
-    QThread* thread = QThread::create([this, generation, job, options, wantedSection, wantedIndex]() {
-        const PreviewData data = computePreview(job, options, wantedSection, wantedIndex);
-        QMetaObject::invokeMethod(this, [this, generation, data]() {
-            if (generation != previewGeneration_) {
-                return;
+    const auto data = std::make_shared<PreviewData>();
+    previewThread_ = QThread::create([job, options, wantedSection, wantedIndex, data]() {
+        *data = computePreview(job, options, wantedSection, wantedIndex);
+    });
+    connect(previewThread_, &QThread::finished, this, [this, generation, data, path = job.chartPath]() {
+        previewThread_->deleteLater();
+        previewThread_ = nullptr;
+        if (generation != previewGeneration_) {
+            if (selectedRow_ >= 0 && selectedRow_ < model_.rowCount()) {
+                refreshPreview();
             }
-            previewSections_ = data.sections;
-            previewSection_ = data.section;
-            previewOriginal_ = data.original;
-            previewCleaned_ = data.cleaned;
-            emit previewChanged();
-        }, Qt::QueuedConnection);
-    });
-    previewThreads_.append(thread);
-    connect(thread, &QThread::finished, this, [this, thread]() {
-        previewThreads_.removeOne(thread);
-        thread->deleteLater();
-    });
-    thread->start();
+            return;
+        }
+        previewChartPath_ = path;
+        previewSections_ = data->sections;
+        previewSection_ = data->section;
+        previewOriginal_ = data->original;
+        previewCleaned_ = data->cleaned;
+        emit previewChanged();
+    }, Qt::QueuedConnection);
+    previewThread_->start();
 }
 
 }  // namespace miacode::batch_cleaner

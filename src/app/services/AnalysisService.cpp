@@ -16,7 +16,7 @@ constexpr int kDiagnosticsIdleDelayMs = 180;
 
 ParsedChartSnapshot parseRequest(const ChartWorkspace& workspace)
 {
-    const ChartWorkspaceSnapshot identity = workspace.snapshot();
+    const ChartWorkspaceState identity = workspace.state();
     ParsedChartSnapshot request;
     request.revision = identity.revision;
     request.documentOpenGeneration = identity.documentOpenGeneration;
@@ -60,7 +60,7 @@ AnalysisService::AnalysisService(
     connect(workspace_, &ChartWorkspace::changed, this, [this](quint64) {
         requestAnalysis();
     });
-    if (workspace_->snapshot().hasDocument) requestAnalysis();
+    if (workspace_->state().hasDocument) requestAnalysis();
 }
 
 AnalysisSnapshot AnalysisService::snapshot() const
@@ -134,13 +134,19 @@ void AnalysisService::requestAnalysis()
     const bool reuseParse = sameParseSource(parsedSnapshot_, request);
     const bool reuseDiagnostics = reuseParse && snapshot_.available;
     cancelPendingAnalysis();
+    // A direct listener can replace the chart before this signal returns.
+    // Never overwrite its newer pending request with the previous revision.
+    const auto current = [guard = QPointer<AnalysisService>(this), generation = diagnosticsGeneration_] {
+        return guard && generation == guard->diagnosticsGeneration_;
+    };
 
     if (reuseDiagnostics) {
         parsedSnapshot_.revision = request.revision;
         snapshot_.revision = request.revision;
         emit snapshotChanged(snapshot_.difficultyId, snapshot_.revision);
+        if (!current()) return;
         emit parseReady(parsedSnapshot_.difficultyId, parsedSnapshot_.revision);
-        if (snapshot_.available && snapshot_.revision == request.revision)
+        if (current() && snapshot_.available && snapshot_.revision == request.revision)
             emit analysisReady(snapshot_.difficultyId, snapshot_.revision);
         return;
     }
@@ -152,12 +158,12 @@ void AnalysisService::requestAnalysis()
     snapshot_.pending = request.difficultyId > 0;
     if (!reuseParse) parsedSnapshot_ = ParsedChartSnapshot();
     emit snapshotChanged(snapshot_.difficultyId, snapshot_.revision);
-    if (!snapshot_.pending) return;
+    if (!current() || !snapshot_.pending) return;
 
     if (reuseParse) {
         parsedSnapshot_.revision = request.revision;
         emit parseReady(parsedSnapshot_.difficultyId, parsedSnapshot_.revision);
-        requestDiagnostics();
+        if (current()) requestDiagnostics();
     } else {
         pendingParse_ = std::move(request);
         dispatchPendingParse();
@@ -235,7 +241,8 @@ void AnalysisService::dispatchPendingParse()
     parseCancellation_ = std::make_shared<std::atomic_bool>(false);
     const auto cancellation = parseCancellation_;
     QPointer<AnalysisService> guard(this);
-    QThreadPool::globalInstance()->start([guard, cancellation, request = std::move(request)]() mutable {
+    QThreadPool::globalInstance()->start([guard, receiver = deliveryContext_, cancellation,
+                                           request = std::move(request)]() mutable {
         std::optional<ParsedChartSnapshot> result;
         miacode::task::CancellationScope scope(cancellation);
         try {
@@ -246,17 +253,16 @@ void AnalysisService::dispatchPendingParse()
             result.reset();
         }
         request = ParsedChartSnapshot();
-        if (guard.isNull()) return;
-        QMetaObject::invokeMethod(guard.data(), [guard, cancellation, result = std::move(result)]() mutable {
+        QMetaObject::invokeMethod(receiver.get(), [guard, cancellation, result = std::move(result)]() mutable {
             if (guard.isNull()) return;
             guard->parseWorkerRunning_ = false;
             if (result && !cancellation->load(std::memory_order_relaxed)
                 && guard->identityIsCurrent(result->difficultyId, result->revision)) {
                 guard->parsedSnapshot_ = std::move(*result);
                 emit guard->parseReady(guard->parsedSnapshot_.difficultyId, guard->parsedSnapshot_.revision);
-                guard->requestDiagnostics();
+                if (guard && !cancellation->load(std::memory_order_relaxed)) guard->requestDiagnostics();
             }
-            guard->dispatchPendingParse();
+            if (guard) guard->dispatchPendingParse();
         }, Qt::QueuedConnection);
     });
 }
@@ -273,8 +279,10 @@ void AnalysisService::requestDiagnostics()
     snapshot_.difficultyId = parsedSnapshot_.difficultyId;
     snapshot_.locale = locale_;
     snapshot_.pending = true;
+    const QPointer<AnalysisService> guard(this);
+    const quint64 generation = diagnosticsGeneration_;
     emit snapshotChanged(snapshot_.difficultyId, snapshot_.revision);
-    if (!diagnosticsDeferred_) diagnosticsTimer_.start();
+    if (guard && generation == diagnosticsGeneration_ && !diagnosticsDeferred_) diagnosticsTimer_.start();
 }
 
 void AnalysisService::dispatchDiagnostics()
@@ -288,17 +296,17 @@ void AnalysisService::dispatchDiagnostics()
     const quint64 generation = diagnosticsGeneration_;
     QPointer<AnalysisService> guard(this);
     QThreadPool::globalInstance()->start([
-        guard, parsed = parsedSnapshot_, locale = locale_, renderOptions = renderOptions_,
+        guard, receiver = deliveryContext_, parsed = parsedSnapshot_, locale = locale_, renderOptions = renderOptions_,
         threshold = staticTapOnSlideThresholdSeconds_, generation, cancellation]() mutable {
         std::optional<AnalysisSnapshot> result;
         miacode::task::CancellationScope scope(cancellation);
         try {
             miacode::task::CancellationScope::check();
-            const auto publishValidation = [guard, cancellation, generation,
+            const auto publishValidation = [guard, receiver, cancellation, generation,
                                             difficultyId = parsed.difficultyId, revision = parsed.revision](
                                                const SimaiValidationReport& validation) {
-                if (guard.isNull()) return;
-                QMetaObject::invokeMethod(guard.data(),
+                if (cancellation->load(std::memory_order_relaxed)) return;
+                QMetaObject::invokeMethod(receiver.get(),
                     [guard, cancellation, generation, difficultyId, revision, report = validation]() mutable {
                         if (guard.isNull() || cancellation->load(std::memory_order_relaxed)
                             || generation != guard->diagnosticsGeneration_
@@ -315,8 +323,7 @@ void AnalysisService::dispatchDiagnostics()
             result.reset();
         }
         parsed = ParsedChartSnapshot();
-        if (guard.isNull()) return;
-        QMetaObject::invokeMethod(guard.data(), [guard, cancellation, result = std::move(result), generation]() mutable {
+        QMetaObject::invokeMethod(receiver.get(), [guard, cancellation, result = std::move(result), generation]() mutable {
             if (guard.isNull()) return;
             guard->diagnosticsWorkerRunning_ = false;
             if (result && !cancellation->load(std::memory_order_relaxed) && generation == guard->diagnosticsGeneration_
@@ -325,16 +332,17 @@ void AnalysisService::dispatchDiagnostics()
                 SimaiParser::localizeValidationReport(result->validation, result->locale);
                 guard->snapshot_ = std::move(*result);
                 emit guard->snapshotChanged(guard->snapshot_.difficultyId, guard->snapshot_.revision);
-                emit guard->analysisReady(guard->snapshot_.difficultyId, guard->snapshot_.revision);
+                if (guard && generation == guard->diagnosticsGeneration_)
+                    emit guard->analysisReady(guard->snapshot_.difficultyId, guard->snapshot_.revision);
             }
-            guard->dispatchDiagnostics();
+            if (guard) guard->dispatchDiagnostics();
         }, Qt::QueuedConnection);
     });
 }
 
 bool AnalysisService::identityIsCurrent(int difficultyId, quint64 revision) const
 {
-    const ChartWorkspaceSnapshot current = workspace_->snapshot();
+    const ChartWorkspaceState current = workspace_->state();
     return current.hasDocument && current.activeDifficultyId == difficultyId
         && current.revision == revision;
 }

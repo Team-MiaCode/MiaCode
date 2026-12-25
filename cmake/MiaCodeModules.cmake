@@ -71,6 +71,7 @@ miacode_add_module(miacode_chart
         src/core/chart/SlideReferenceData.h
         src/core/chart/document/ChartClockCount.h
         src/core/chart/document/SimaiDocument.cpp
+        src/core/chart/document/ChartTextFile.h
         src/core/chart/document/SimaiDocument.h
         src/core/chart/document/SimaiTimingMetadata.cpp
         src/core/chart/document/SimaiTimingMetadata.h
@@ -78,6 +79,7 @@ miacode_add_module(miacode_chart
         src/core/chart/model/TimelineMarkerOffset.h
         src/core/chart/parser/SimaiCommentScan.cpp
         src/core/chart/parser/SimaiCommentScan.h
+        src/core/chart/parser/SimaiGridTiming.h
         src/core/chart/parser/SimaiParser.Driver.cpp
         src/core/chart/parser/SimaiParser.Slide.cpp
         src/core/chart/parser/SimaiParser.StrictChecks.cpp
@@ -512,6 +514,7 @@ miacode_add_module(miacode_stage_media
         src/preview/stage_media/PreviewStageMediaHost_Backend.cpp
         src/preview/stage_media/PreviewStageMediaHost_Diagnostics.cpp
         src/preview/stage_media/PreviewStageMediaHost_Media.cpp
+        src/preview/stage_media/PreviewVideoFrameQueue.h
         src/preview/stage_media/PreviewStageMediaHost_Playback.cpp
         src/preview/stage_media/PreviewStageMediaHost_Timeout.cpp
         src/preview/stage_media/PvMemoryDiagnostics.cpp
@@ -674,6 +677,7 @@ miacode_add_module(miacode_media_tools
         src/media_tools/net/NetProvider.cpp
         src/media_tools/net/NetProvider.h
         src/media_tools/net/NetResourceOperation.cpp
+        src/media_tools/net/NetDirectoryChecks.h
         src/media_tools/net/NetUploadOperation.cpp
         src/media_tools/net/NetUploadDiagnostics.cpp
         src/media_tools/net/NetUploadDiagnostics.h

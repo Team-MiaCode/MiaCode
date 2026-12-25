@@ -1,4 +1,4 @@
-// Simulation spec for the preview audio/stage-media cache mechanism.
+// Simulation spec for the preview media cache and prepared scene windows.
 //
 // What it proves (against REAL production code + the real filesystem):
 //   1. miacode::fs::fileContentStamp — the exact function the BGM/stage-media
@@ -18,18 +18,24 @@
 // resolved-path cache and switched the skip decision to a content stamp.
 
 #include "core/chart/ChartAssetPaths.h"
+#include "core/scene/PreviewPreparedSceneCache.h"
 #include "common/FileContentStamp.h"
+#include "preview/stage_media/PreviewVideoFrameQueue.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QVector>
 
 #include <chrono>
 #include <filesystem>
+#include <limits>
+#include <memory>
 #include <system_error>
 
 namespace {
@@ -41,6 +47,56 @@ void check(bool condition, const QString& label)
     QTextStream(stdout) << (condition ? "[ok]   " : "[FAIL] ") << label << '\n';
     if (!condition) {
         ++g_failures;
+    }
+}
+
+void testPreparedWindowSeeks()
+{
+    using namespace miacode::preview::scene;
+    PreviewPreparedLayerWindow<PreviewPreparedMarkerEntry> layer;
+    PreviewLayerWindowCursor cursor;
+    layer.entries.append({0, -1.0, 0.0});
+    finalizePreparedLayerWindow(&layer);
+    syncPreviewLayerWindowCursor(layer, 1e-6, &cursor);
+    check(cursor.activePreparedIndices == QVector<int>{0}, "end tolerance includes the exact boundary");
+    syncPreviewLayerWindowCursor(layer, 1.5e-6, &cursor);
+    check(cursor.activePreparedIndices.isEmpty(), "a seek to the end boundary still retires the note");
+    syncPreviewLayerWindowCursor(layer, 1e-6, &cursor);
+    check(cursor.activePreparedIndices == QVector<int>{0}, "a sub-microsecond rewind restores the note");
+
+    for (int count : {0, 1, 31, 32, 33, 64, 65, 2053}) {
+        layer.clear();
+        cursor.reset();
+        for (int i = 0; i < count; ++i) {
+            // Shuffle activation order, keep simultaneous starts, and span
+            // most of the chart with a hold in the earliest block.
+            const double start = ((i * 71 % count) / 2) * 0.125;
+            const double end = i == 0 ? 120.0 : start + (i % 7) * 0.125;
+            layer.entries.append({i, start, end});
+        }
+        finalizePreparedLayerWindow(&layer);
+        const auto matchesScan = [&](double t) {
+            syncPreviewLayerWindowCursor(layer, t, &cursor);
+            QVector<int> expected;
+            QBitArray membership(count);
+            for (int i = 0; i < count; ++i) {
+                const auto& entry = layer.entries.at(i);
+                if (entry.activeStart <= t + 1e-6 && entry.activeEnd + 1e-6 >= t) {
+                    expected.append(i);
+                    membership.setBit(i);
+                }
+            }
+            return cursor.valid && cursor.activePreparedIndices == expected
+                && cursor.activePreparedMembership == membership;
+        };
+        bool ok = matchesScan(-1.0) && matchesScan(110.0) && matchesScan(0.0);
+        for (int step = 0; ok && step < 200; ++step) {
+            const double time = ((step * 137) % 2101) / 16.0;
+            ok = matchesScan(time) && matchesScan(time + 1e-6) && matchesScan(time + 0.01);
+        }
+        syncPreviewLayerWindowCursor(layer, std::numeric_limits<double>::quiet_NaN(), &cursor);
+        ok = ok && !cursor.valid && matchesScan(2.0);
+        check(ok, QStringLiteral("seek and playback match a full visibility scan for %1 entries").arg(count));
     }
 }
 
@@ -224,12 +280,67 @@ void testInPlaceRewriteDecision(const QString& dir)
     check(gate.consider(resolved(), stamp()), "track re-added -> reload");
 }
 
+void testPendingVideoFrames()
+{
+    struct Frame {
+        int timestamp;
+        std::shared_ptr<int> file;
+        int pts() const { return timestamp; }
+    };
+    struct Delivery : miacode::preview::PreviewVideoFrameQueue<Frame> {};
+    QObject receiver;
+    QVector<int> delivered;
+    const auto file = std::make_shared<int>(0);
+    const auto consume = [&](const Frame& frame) { delivered.append(frame.pts()); };
+    const auto queue = std::make_shared<Delivery>();
+    const auto post = [&](int pts) { queue->post(&receiver, Frame{pts, file}, consume); };
+    queue->setCoalescing(true);
+    post(1);
+    post(2);
+    queue->seal();
+    QMetaObject::invokeMethod(&receiver, [&] { delivered.append(-1); }, Qt::QueuedConnection);
+    post(3);
+    post(4);
+    queue->setCoalescing(true);
+    post(7);
+    post(5);
+    post(6);
+    check(delivered.isEmpty() && file.use_count() == 6,
+          "five queued frames retain one source reference each across a seek");
+    QCoreApplication::sendPostedEvents(&receiver, QEvent::MetaCall);
+    check(delivered == QVector<int>{2, -1, 3, 4, 7, 6} && file.use_count() == 1,
+          "seek order, non-coalesced frames and decreasing timestamps survive delivery");
+
+    delivered.clear();
+    post(8);
+    queue->seal();
+    post(9);
+    queue->setCoalescing(true);
+    post(10);
+    check(file.use_count() == 4, "sealed, unmerged and pending frames still refer to the file");
+    queue->retire();
+    post(11);
+    check(file.use_count() == 1, "retiring releases every file reference before the GUI queue drains");
+    QCoreApplication::sendPostedEvents(&receiver, QEvent::MetaCall);
+    check(delivered.isEmpty(), "retired source cannot reach the consumer");
+
+    {
+        auto transient = std::make_shared<Delivery>();
+        transient->post(&receiver, Frame{12, file}, consume);
+    }
+    check(file.use_count() == 1, "queued callbacks do not own the frame queue");
+    QCoreApplication::sendPostedEvents(&receiver, QEvent::MetaCall);
+    check(delivered.isEmpty(), "destroying the frame queue invalidates queued calls");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
 
+    testPendingVideoFrames();
+    testPreparedWindowSeeks();
     QTemporaryDir tmp;
     if (!tmp.isValid()) {
         QTextStream(stdout) << "[FAIL] could not create temp dir\n";

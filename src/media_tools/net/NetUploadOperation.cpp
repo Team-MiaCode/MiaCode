@@ -1,4 +1,5 @@
 #include "media_tools/net/NetProvider.h"
+#include "media_tools/net/NetDirectoryChecks.h"
 #include "media_tools/net/NetUploadDiagnostics.h"
 #include "common/DebugLog.h"
 #include <QCryptographicHash>
@@ -13,6 +14,7 @@
 #include <QtConcurrentRun>
 #include <atomic>
 #include <limits>
+#include <utility>
 
 namespace miacode::net {
 namespace {
@@ -156,7 +158,7 @@ public:
             }
         }
         const auto cancelled = cancelled_;
-        worker_.setFuture(QtConcurrent::run([grant, cancelled] {
+        const auto scanFuture = QtConcurrent::run([grant, cancelled] {
             ScanResult result;
             QList<NetUploadScanRejection> rejected;
             const auto candidates = scanNetUploadFolders(grant.path, &rejected);
@@ -182,15 +184,17 @@ public:
                 else result.rejectedEntries.append(QJsonObject{{"displayName", job.displayName}, {"reason", reason}});
             }
             return result;
-        }));
+        });
         connect(&worker_, &QFutureWatcher<ScanResult>::finished, this, [this] {
             if (cancelled_->load()) { finish({{}, failure("job.cancelled")}); return; }
             const auto scan = worker_.result();
             if (scan.tooMany) { finish({{}, failure("request.too_large")}); return; }
+            QSet<QString> seen;
+            for (const auto& material : std::as_const(materials_)) {
+                rememberUploadDirectory(seen, material.files.directoryPath);
+            }
             for (const auto& material : scan.materials) {
-                bool duplicate = false;
-                for (const auto& existing : materials_) if (QFileInfo(existing.files.directoryPath).canonicalFilePath() == QFileInfo(material.files.directoryPath).canonicalFilePath()) duplicate = true;
-                if (!duplicate) materials_.append(material);
+                if (rememberUploadDirectory(seen, material.files.directoryPath)) materials_.append(material);
             }
             if (materials_.size() > 500) { finish({{}, failure("request.too_large")}); return; }
             const auto planRef = reference("plan_");
@@ -200,6 +204,7 @@ public:
             finish({QJsonObject{{"uploadPlanRef", planRef}, {"items", items}, {"rejectedEntries", scan.rejectedEntries},
                 {"expiresAt", QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs)}}, {}});
         });
+        worker_.setFuture(scanFuture);
     }
 private:
     void finish(NetTaskResult result) { if (!done_) return; auto done = std::move(done_); done(std::move(result)); deleteLater(); }
@@ -270,7 +275,7 @@ private:
         emitItem("running", "validate");
         const auto material = materials_[index_];
         const auto cancelled = cancelled_;
-        validation_.setFuture(QtConcurrent::run([material, cancelled] {
+        const auto validationFuture = QtConcurrent::run([material, cancelled] {
             FrozenUpload result;
             result.directory = std::make_shared<QTemporaryDir>();
             if (!result.directory->isValid()) return result;
@@ -302,7 +307,7 @@ private:
             }
             result.valid = true;
             return result;
-        }));
+        });
         connect(&validation_, &QFutureWatcher<FrozenUpload>::finished, this, [this] {
             disconnect(&validation_, nullptr, this, nullptr);
             if (cancelled_->load()) { finish(failure("job.cancelled")); return; }
@@ -310,6 +315,7 @@ private:
             if (!frozen_.valid) { emitItem("failed", "validate", failure("file.changed")); ++failed_; QTimer::singleShot(0, this, [this] { next(); }); return; }
             send();
         });
+        validation_.setFuture(validationFuture);
     }
     void send() {
         if (!done_ || cancelled_->load()) return;

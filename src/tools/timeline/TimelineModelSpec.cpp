@@ -1,10 +1,13 @@
 #include "timeline/model/Model.h"
 #include "timeline/model/Internals.h"
+#include "timeline/scene/SceneBuilder.h"
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/chart/parser/SimaiParser.h"
 
 #include <QApplication>
+#include <QImage>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextStream>
@@ -673,6 +676,37 @@ bool sameIntVector(const QVector<int>& left, const QVector<int>& right)
     return left == right;
 }
 
+bool sameGridAndHeaders(const miacode::timeline::Scene& a, const miacode::timeline::Scene& b)
+{
+    if (a.gridLines.size() != b.gridLines.size()
+        || a.headerLabels.size() != b.headerLabels.size()
+        || a.headerMarkers.size() != b.headerMarkers.size()) {
+        return false;
+    }
+    for (int i = 0; i < a.gridLines.size(); ++i) {
+        const auto& x = a.gridLines.at(i);
+        const auto& y = b.gridLines.at(i);
+        if (x.start != y.start || x.end != y.end || x.width != y.width || x.color != y.color) {
+            return false;
+        }
+    }
+    for (int i = 0; i < a.headerLabels.size(); ++i) {
+        const auto& x = a.headerLabels.at(i);
+        const auto& y = b.headerLabels.at(i);
+        if (x.text != y.text || x.topLeft != y.topLeft) {
+            return false;
+        }
+    }
+    for (int i = 0; i < a.headerMarkers.size(); ++i) {
+        const auto& x = a.headerMarkers.at(i);
+        const auto& y = b.headerMarkers.at(i);
+        if (x.a != y.a || x.b != y.b || x.c != y.c) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool sameSnapshot(const miacode::timeline::model::Snapshot& left, const miacode::timeline::model::Snapshot& right)
 {
     if (!nearlyEqual(left.durationSeconds, right.durationSeconds)
@@ -695,6 +729,31 @@ bool sameSnapshot(const miacode::timeline::model::Snapshot& left, const miacode:
     for (int i = 0; i < left.lines.size(); ++i) {
         if (!sameLine(left.lines.at(i), right.lines.at(i))) {
             return false;
+        }
+    }
+    return true;
+}
+
+bool sameEditingLookups(
+    const miacode::timeline::model::Model& a,
+    const miacode::timeline::model::Model& b)
+{
+    using Model = miacode::timeline::model::Model;
+    for (double t = 0.0; t <= 3.0; t += 0.0625) {
+        Model::FollowBinding x;
+        Model::FollowBinding y;
+        if (a.resolvePreviewFollowBinding(t, &x) != b.resolvePreviewFollowBinding(t, &y)
+            || !bindingsEquivalent(x, y)) {
+            return false;
+        }
+        for (int lane = 0; lane <= 9; ++lane) {
+            int l1 = 0, c1 = 0, l2 = 0, c2 = 0;
+            double s1 = 0.0, s2 = 0.0;
+            const bool found1 = lane == 0 ? a.resolveTimelineNavigateCursor(t, &l1, &c1, &s1)
+                : a.resolveNearestTimelineNote(t, lane, &l1, &c1, &s1);
+            const bool found2 = lane == 0 ? b.resolveTimelineNavigateCursor(t, &l2, &c2, &s2)
+                : b.resolveNearestTimelineNote(t, lane, &l2, &c2, &s2);
+            if (found1 != found2 || l1 != l2 || c1 != c2 || !nearlyEqual(s1, s2)) return false;
         }
     }
     return true;
@@ -747,6 +806,50 @@ int main(int argc, char** argv)
         err << "[FAIL] " << message << '\n';
         ++failed;
     };
+
+    {
+        const bool previous = SimaiParser::allowNegativeHsEnabled();
+        for (bool allow : {false, true}) {
+            SimaiParser::setAllowNegativeHsEnabled(allow);
+            const QString chart = QStringLiteral("(120){4}<HS*2>1,<HS*-3>2,<HS*0>3,<HS*1>4,\nE");
+            const auto parsed = SimaiParser::parseForTimeline(chart);
+            miacode::timeline::model::Model model;
+            model.rebuildFromText(chart, 0.0);
+            QVector<double> quick;
+            for (const auto& line : model.snapshot().lines) {
+                for (const auto& note : line.notes) quick.append(note.hsMultiplier);
+            }
+            QVector<double> full;
+            for (const auto& note : parsed.noteMarkers) full.append(note.hsMultiplier);
+            const double reverse = allow ? -3.0 : 2.0;
+            expect(quick == full && full == QVector<double>{2.0, reverse, reverse, 1.0},
+                   QStringLiteral("quick parser shares HS compatibility, including invalid zero"));
+        }
+        SimaiParser::setAllowNegativeHsEnabled(previous);
+    }
+
+    {
+        for (const auto& chart : {QStringLiteral("(1e308){4}1,\nE"),
+                                   QStringLiteral("(1e18){4}1,\nE"),
+                                   QStringLiteral("(1e-308){4}1,\nE"),
+                                   QStringLiteral("(120){4}1,(1e25){4}2,\nE"),
+                                   QStringLiteral("|| 1/2147483647\n(120){1}1,\nE")}) {
+            const auto full = SimaiParser::parseForTimeline(chart);
+            miacode::timeline::model::Model model;
+            model.rebuildFromText(chart, 0.0);
+            const auto& quick = model.snapshot();
+            expect(!full.noteMarkers.isEmpty() && qIsFinite(full.durationSeconds)
+                       && full.measureLineSeconds.size() < 10 && quick.measureLineSeconds.size() < 10,
+                   QStringLiteral("extreme tempo and meter cannot stall or flood either parser"));
+        }
+        const auto chart = QStringLiteral("|| 1/65536\n(120){1}1,\n2,3,\nE");
+        const auto full = SimaiParser::validateSyntax(chart);
+        miacode::timeline::model::Model model;
+        model.rebuildFromText(chart, 0.0);
+        expect(!full.errors.isEmpty() && full.measureLineSeconds.size() <= 65540
+                   && model.snapshot().measureLineSeconds.size() <= 65541,
+               QStringLiteral("extra measure-line budget applies across source rows"));
+    }
 
     {
         const QString hsDirective = QStringLiteral("<HS*1.5>");
@@ -2019,6 +2122,248 @@ int main(int argc, char** argv)
             expect(slideCount == 2, QStringLiteral("quick model emits two slides for hashed-duration slash each repro"));
             expect(slideEachCount == 2, QStringLiteral("quick model marks slash-paired slides as yellow tracks despite # timing"));
         }
+    }
+
+    {
+        using namespace miacode::timeline::model;
+        const QString original = QStringLiteral(
+            "1w5[4:1]/2-6[4:1],\n"
+            "8-3[8:1]*-5[4:1],\n"
+            "1-4[4:1]/8m-4[4:1]/8-4m[4:1],3-6[4:1]`4-7[4:1],\nE");
+        Model model;
+        model.rebuildFromText(original, -0.5);
+        const Snapshot before = model.snapshot();
+        const QString branch = QStringLiteral("*-5[4:1]");
+        const int pos = original.indexOf(branch);
+        QString edited = original;
+        edited.remove(pos, branch.size());
+        model.applyTextChange(edited, pos, branch.size(), 0, -0.5);
+        const Snapshot& after = model.snapshot();
+        Model rebuilt;
+        rebuilt.rebuildFromText(edited, -0.5);
+        expect(sameSnapshot(after, rebuilt.snapshot()),
+               QStringLiteral("incremental slide branch removal matches a full parse"));
+        const auto eachFlags = [](const Line& line) {
+            QString flags;
+            for (const Note& note : line.notes) {
+                flags += flagSet(note, SlideEach) ? QLatin1Char('1') : QLatin1Char('0');
+            }
+            return flags;
+        };
+        expect(before.lines.size() == 4 && after.lines.size() == 4
+                   && eachFlags(before.lines.at(1)) == QStringLiteral("11")
+                   && eachFlags(after.lines.at(1)) == QStringLiteral("0")
+                   && eachFlags(after.lines.at(0)) == QStringLiteral("11")
+                   && eachFlags(after.lines.at(2)) == QStringLiteral("00000"),
+               QStringLiteral("tracks count wifi and shared heads but exclude mines and separate backtick groups"));
+        expect(before.lines.size() == 4 && after.lines.size() == 4
+                   && before.lines.at(0).notes.constData() == after.lines.at(0).notes.constData()
+                   && before.lines.at(2).notes.constData() == after.lines.at(2).notes.constData(),
+               QStringLiteral("unchanged rows keep their published note buffers across an edit"));
+    }
+
+    {
+        using namespace miacode::timeline::model;
+        const QString chart = QStringLiteral(
+            "(120){8}1/2,|| comment\n\n"
+            "3h[4:2],A2f/B3h[8:1],\n"
+            "8-3[8:1]*-5[4:1]/7-4[4:1],\n"
+            "|| 3/4\n"
+            "(180){12}<HS*1.5>12,1,"); // No E: the published last row has an extra beat.
+        constexpr double first = -0.25;
+        Model original;
+        original.rebuildFromText(chart, first);
+        const auto compareEdit = [&](const QString& token, int offset, char key, bool reuse) {
+            const int start = chart.indexOf(token);
+            if (start < 0) return false;
+            const int position = start + offset;
+            QString changed = chart;
+            changed[position] = QLatin1Char(key);
+            Model incremental;
+            incremental.rebuildFromText(chart, first);
+            const Snapshot before = incremental.snapshot();
+            if (!incremental.updateFromText(changed, first, {})) return false;
+            const Snapshot& after = incremental.snapshot();
+            Model rebuilt;
+            rebuilt.rebuildFromText(changed, first);
+            const bool shared = before.measureLineSeconds.constData() == after.measureLineSeconds.constData()
+                && before.noteVisualEndPrefixMaxWithSlideTracks.constData()
+                    == after.noteVisualEndPrefixMaxWithSlideTracks.constData()
+                && before.noteVisualEndPrefixMaxWithoutSlideTracks.constData()
+                    == after.noteVisualEndPrefixMaxWithoutSlideTracks.constData();
+            return shared == reuse && sameSnapshot(before, original.snapshot())
+                && after.hasOrderedGrid() == rebuilt.snapshot().hasOrderedGrid()
+                && sameSnapshot(after, rebuilt.snapshot()) && sameEditingLookups(incremental, rebuilt);
+        };
+        expect(compareEdit(QStringLiteral("1/2"), 0, '5', true)
+                   && compareEdit(QStringLiteral("3h[4:2]"), 0, '8', true)
+                   && compareEdit(QStringLiteral("A2f"), 1, '4', true)
+                   && compareEdit(QStringLiteral("B3h"), 1, '7', true)
+                   && compareEdit(QStringLiteral("8-3["), 0, '7', true)
+                   && compareEdit(QStringLiteral("*-5"), 2, '6', true)
+                   && compareEdit(QStringLiteral("12,1"), 1, '5', true)
+                   && compareEdit(QStringLiteral("12,1"), 3, '6', true),
+               QStringLiteral("lane edits share grid and visual prefixes, preserve previous snapshots and match all fresh playback lookups"));
+        expect(compareEdit(QStringLiteral("3h[4:2]"), 5, '3', false)
+                   && compareEdit(QStringLiteral("120"), 0, '2', false)
+                   && compareEdit(QStringLiteral("{8}"), 1, '4', false)
+                   && compareEdit(QStringLiteral("HS*1.5"), 3, '2', false)
+                   && compareEdit(QStringLiteral("|| 3/4"), 3, '2', false)
+                   && compareEdit(QStringLiteral("1/2"), 1, ',', false),
+               QStringLiteral("duration, tempo, subdivision, HS, meter and comma changes refresh the dependent indices"));
+
+        Model successive;
+        successive.rebuildFromText(chart, first);
+        QString next = chart;
+        const int position = next.indexOf(QStringLiteral("3h["));
+        next[position] = QLatin1Char('6');
+        successive.applyTextChange(next, position, 1, 1, first);
+        next[position] = QLatin1Char('7');
+        successive.applyTextChange(next, position, 1, 1, 1.5);
+        Model rebuilt;
+        rebuilt.rebuildFromText(next, 1.5);
+        expect(sameSnapshot(successive.snapshot(), rebuilt.snapshot()) && sameEditingLookups(successive, rebuilt),
+               QStringLiteral("a first-offset change alongside a later lane edit invalidates preceding rows"));
+    }
+
+    {
+        using namespace miacode::timeline;
+        const QString chart = QStringLiteral("(120){16}1h[1:40],\n")
+            + QStringLiteral(",,\n\n2,\n").repeated(36)
+            + QStringLiteral("(180){24}|| 6/8\n")
+            + QStringLiteral(",").repeated(1024)
+            + QStringLiteral("\n(120){8}3,4,\n\nE");
+        bool matches = true;
+        bool populated = false;
+        for (double first : {-9000.25, -0.375, 0.0, 12500.625}) {
+            model::Model model;
+            model.rebuildFromText(chart, first);
+            BuildRequest request;
+            request.snapshot = model.snapshot();
+            request.viewportSize = QSize(482, 248);
+            request.headerLeftLimit = 80;
+            request.headerRightLimit = 390;
+            request.headerMarkerRightLimit = 448;
+            request.zoomScale = 1.25;
+            const auto layout = SceneBuilder::layoutMetrics(request);
+            const double start = SceneBuilder::secondToSceneXExact(layout, first);
+            BuildRequest reference = request;
+            // Identical detached data uses the full traversal instead of a validated index.
+            reference.snapshot.lines.detach();
+            matches &= request.snapshot.hasOrderedGrid() && !reference.snapshot.hasOrderedGrid();
+            for (int padding : {0, 1, 250}) {
+                request.horizontalCullPaddingPx = reference.horizontalCullPaddingPx = padding;
+                for (double x : {0.0, start - 50.125, start + 1721.25, start + 3950.75, start + 10700.5}) {
+                    request.horizontalScrollValue = reference.horizontalScrollValue = x;
+                    const auto scene = SceneBuilder::build(request);
+                    populated |= !scene.gridLines.isEmpty() && !scene.headerLabels.isEmpty();
+                    matches &= sameGridAndHeaders(scene, SceneBuilder::build(reference));
+                }
+            }
+            if (request.snapshot.measureLineSeconds.size() > 1) {
+                request.snapshot.measureLineSeconds.swapItemsAt(0, 1);
+                matches &= !request.snapshot.hasOrderedGrid();
+            }
+        }
+        expect(matches && populated,
+               QStringLiteral("indexed grid, header labels and markers match full traversal across offsets, long rows, meter changes and fractional scroll"));
+    }
+
+    {
+        using namespace miacode::timeline;
+        const auto hasLineAt = [](const Scene& scene, double x) {
+            for (const auto& line : scene.gridLines) {
+                if (nearlyEqual(line.start.x(), x)) return true;
+            }
+            return false;
+        };
+        BuildRequest request;
+        request.viewportSize = QSize(320, 260);
+        request.horizontalCullPaddingPx = 128;
+        request.zoomScale = 5.0;
+        model::Model model;
+        model.rebuildFromText(QStringLiteral("(0.5){4}|| 65536/4\n1,\nE"), 0.0);
+        request.snapshot = model.snapshot();
+        // Supply real image metrics even when tests run outside a packaged app.
+        QTemporaryDir skin;
+        QImage icon(14, 14, QImage::Format_ARGB32_Premultiplied);
+        icon.fill(Qt::white);
+        expect(skin.isValid() && icon.save(skin.filePath(QStringLiteral("tap.png")))
+                   && icon.save(skin.filePath(QStringLiteral("slide.png"))),
+               QStringLiteral("temporary timeline skin is available"));
+        BuildRequest firstPage = request;
+        firstPage.skinDirectory = skin.path();
+        firstPage.viewportSize = QSize(720, 260);
+        const auto first = SceneBuilder::build(firstPage);
+        expect(first.contentWidth == std::numeric_limits<int>::max() && first.noteSprites.size() == 1
+                   && first.noteSprites.constFirst().spriteType == QStringLiteral("tap")
+                   && nearlyEqual(first.noteSprites.constFirst().center.x(), 360.0),
+               QStringLiteral("a saturated scroll width still draws the first tap at the visible origin"));
+        auto layout = SceneBuilder::layoutMetrics(request);
+        const double farBeat = SceneBuilder::secondToSceneXExact(layout, 25000.0 * 120.0);
+        request.horizontalScrollValue = farBeat - 160.0;
+        const auto far = SceneBuilder::build(request);
+        expect(layout.contentWidth == std::numeric_limits<int>::max()
+                   && SceneBuilder::secondToSceneX(layout, layout.maxNavigableSecond) == layout.contentWidth
+                   && far.gridLines.size() < 10 && hasLineAt(far, farBeat),
+               QStringLiteral("slow large meters saturate the scroll width without losing a distant beat"));
+        layout.viewportSize = QSize();
+        expect(SceneBuilder::maxHorizontalScrollValue(layout) == std::numeric_limits<int>::max(),
+               QStringLiteral("an uninitialized viewport does not overflow a saturated scroll range"));
+
+        model.rebuildFromText(QStringLiteral("(0.00001){4}1,2,\nE"), 0.0);
+        firstPage.snapshot = model.snapshot();
+        const auto sparse = SceneBuilder::build(firstPage);
+        expect(sparse.noteSprites.size() == 1 && nearlyEqual(sparse.noteSprites.constFirst().center.x(), 360.0),
+               QStringLiteral("notes beyond the scroll range do not pile up at the last representable pixel"));
+        model.rebuildFromText(QStringLiteral("(120){4}1-5[4:1],\nE"), 0.0);
+        firstPage.snapshot = model.snapshot();
+        const auto shortSlide = SceneBuilder::build(firstPage);
+        expect(!shortSlide.trackSprites.isEmpty()
+                   && nearlyEqual(shortSlide.trackSprites.constFirst().center.x(), 660.0)
+                   && nearlyEqual(shortSlide.trackSprites.constLast().center.x(), 960.0),
+               QStringLiteral("ordinary slides keep both endpoints even when one is outside the padded page"));
+        model.rebuildFromText(QStringLiteral("(120){4}1-5[120#4000000],\nE"), 0.0);
+        firstPage.snapshot = model.snapshot();
+        const auto longSlide = SceneBuilder::build(firstPage);
+        expect(!longSlide.trackSprites.isEmpty() && longSlide.trackSprites.size() < 1024
+                   && nearlyEqual(longSlide.trackSprites.constFirst().center.x(), 660.0),
+               QStringLiteral("a very long slide starts after the wait and emits only nearby arrows"));
+        const double middle = SceneBuilder::secondToSceneXExact(longSlide, 2000000.5);
+        firstPage.horizontalScrollValue = middle - firstPage.viewportSize.width() / 2.0;
+        const auto middlePage = SceneBuilder::build(firstPage);
+        bool onPath = false;
+        for (const auto& arrow : middlePage.trackSprites) {
+            if (qAbs(arrow.center.x() - middle) < 16.0
+                && nearlyEqual(arrow.center.y(), middlePage.timelineTop + 2.5 * middlePage.laneHeight, 1e-4)) {
+                onPath = true;
+            }
+        }
+        expect(onPath && middlePage.trackSprites.size() < 1024,
+               QStringLiteral("a distant page preserves the true track slope across the scroll limit"));
+
+        // Also accept old/manual snapshots which predate the input meter limit.
+        request.snapshot = {};
+        request.snapshot.measureLineSeconds = {0.0, 1073741823.5};
+        request.snapshot.measureLineMeterNumerators = {std::numeric_limits<int>::max(), 4};
+        request.snapshot.measureLineMeterDenominators = {4, 4};
+        request.snapshot.measureLineBeatStepSeconds = {0.5, 0.5};
+        request.snapshot.maximumSecond = request.snapshot.measureLineSeconds.constLast();
+        request.zoomScale = 0.5;
+        layout = SceneBuilder::layoutMetrics(request);
+        request.horizontalScrollValue = 900000000.0;
+        const auto legacy = SceneBuilder::build(request);
+        expect(legacy.gridLines.size() < 32
+                   && hasLineAt(legacy, SceneBuilder::secondToSceneXExact(layout, 15000000.0)),
+               QStringLiteral("legacy huge measures visit only the visible subdivisions"));
+
+        model.rebuildFromText(QStringLiteral("(2400){65536}|| 1/65536\n,\nE"), 0.0);
+        request.snapshot = model.snapshot();
+        request.playheadUpperLimitSeconds = 300.0;
+        request.horizontalScrollValue = 264.0 * 60.0;
+        const auto dense = SceneBuilder::build(request);
+        expect(!dense.gridLines.isEmpty() && dense.gridLines.size() <= 552,
+               QStringLiteral("subpixel trailing measures are bounded by the padded viewport even far into a song"));
     }
 
     {
