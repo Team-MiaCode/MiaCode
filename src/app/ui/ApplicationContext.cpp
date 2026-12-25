@@ -90,6 +90,8 @@ ApplicationContext::ApplicationContext(miacode::ApplicationServices& services,
             &analysis_, &AnalysisModel::refreshPreferences);
     connect(&services.shellNotifications(), &miacode::ShellNotifications::audioOutputDevicesChanged,
             &audioSettings_, &AudioSettingsModel::refreshOutputDevices);
+    connect(&document_, &DocumentModel::pauseForDiscardRequested,
+            &preview_, &PreviewModel::pauseForNavigation);
     connect(&document_, &DocumentModel::metadataChanged,
             this, [this] { editor_.setWholeBpm(document_.wholeBpm()); });
     connect(&document_, &DocumentModel::documentReplaced,

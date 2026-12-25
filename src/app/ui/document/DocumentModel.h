@@ -251,6 +251,7 @@ public:
 
 signals:
     void playbackReadOnlyChanged();
+    void pauseForDiscardRequested();
     void localeLabelsChanged();
     void editingFinishedRequested();
     void chartTextChanged();

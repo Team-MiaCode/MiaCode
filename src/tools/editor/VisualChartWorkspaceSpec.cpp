@@ -321,6 +321,51 @@ private slots:
         }
     }
 
+    void discardDuringPlayback_data()
+    {
+        QTest::addColumn<bool>("wholeDocument");
+        QTest::addColumn<QString>("choice");
+        QTest::addColumn<QString>("pauseResult");
+        QTest::newRow("discard-document") << true << QString("discard") << QString("paused");
+        QTest::newRow("discard-tab") << false << QString("discard") << QString("paused");
+        QTest::newRow("keep-playing") << true << QString("cancel") << QString("playing");
+        QTest::newRow("still-locked") << true << QString("discard") << QString("playing");
+        QTest::newRow("edited-during-pause") << false << QString("discard") << QString("changed");
+    }
+
+    void discardDuringPlayback()
+    {
+        QFETCH(bool, wholeDocument);
+        QFETCH(QString, choice);
+        QFETCH(QString, pauseResult);
+        const auto saved = document.chartText();
+        document.setChartText("(120){4}8,");
+        QVERIFY(workspace.isDirty());
+        workspace.setPlaybackReadOnly(true);
+        QObject transport;
+        connect(&document, &DocumentModel::pauseForDiscardRequested, &transport, [&] {
+            if (pauseResult == "playing") return;
+            workspace.setPlaybackReadOnly(false);
+            if (pauseResult == "changed") document.setChartText("(120){4}6,");
+        });
+        QSignalSpy pauses(&document, &DocumentModel::pauseForDiscardRequested);
+        QSignalSpy ask(&requests, &UiRequestService::choiceRequested);
+        QSignalSpy closed(&document, &DocumentModel::difficultyCloseAccepted);
+        int leave = -1;
+        if (wholeDocument) document.requestLeaveDocument([&](bool ok) { leave = int(ok); });
+        else document.requestCloseDifficulty(5);
+        QCOMPARE(ask.size(), 1);
+        requests.submitChoiceResult(ask.first().first().toString(), choice);
+        if (!wholeDocument) leave = closed.count();
+        const bool discarded = pauseResult == "paused";
+        QCOMPARE(leave, int(discarded));
+        QCOMPARE(pauses.count(), int(choice == "discard"));
+        QCOMPARE(document.playbackReadOnly(), pauseResult == "playing");
+        QCOMPARE(workspace.isDirty(), !discarded);
+        QCOMPARE(document.chartText(), discarded ? saved : pauseResult == "changed"
+            ? QStringLiteral("(120){4}6,") : QStringLiteral("(120){4}8,"));
+    }
+
     void playbackDiscardsQueuedTouchPadClick()
     {
         EditorSyncController sync;

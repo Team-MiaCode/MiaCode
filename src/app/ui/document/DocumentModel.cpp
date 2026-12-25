@@ -1658,6 +1658,10 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
     }
     const qulonglong generation = documentGeneration_;
     const auto revision = workspace_->revision();
+    const auto stillCurrent = [this, generation, revision, active = currentDifficultyId()] {
+        return generation == documentGeneration_ && revision == workspace_->revision()
+            && active == currentDifficultyId();
+    };
     uiRequests_->requestChoice(
         miacode::localizedText(wholeDocument ? "dialog.unsaved_changes.title" : "dialog.unsaved_tab_changes.title"),
         wholeDocument ? miacode::localizedText("dialog.unsaved_changes.message")
@@ -1665,8 +1669,8 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
                             .arg(SimaiDocument::difficultyName(difficultyId)),
         unsavedSectionChoices(),
         QStringLiteral("cancel"),
-        [this, difficultyId, wholeDocument, generation, revision, finish](const QString& choiceId) {
-            if (generation != documentGeneration_ || revision != workspace_->revision()) {
+        [this, difficultyId, wholeDocument, stillCurrent, finish](const QString& choiceId) {
+            if (!stillCurrent()) {
                 finish(false);
                 return;
             }
@@ -1675,6 +1679,12 @@ void DocumentModel::requestLeaveSection(int difficultyId, std::function<void(boo
                 return;
             }
             if (choiceId == QLatin1String("discard")) {
+                // Pausing is synchronous, but the transport can notify other document observers.
+                if (playbackReadOnly()) emit pauseForDiscardRequested();
+                if (playbackReadOnly() || !stillCurrent()) {
+                    finish(false);
+                    return;
+                }
                 finish(wholeDocument ? discardChanges() : revertDifficultyChart(difficultyId));
                 return;
             }
