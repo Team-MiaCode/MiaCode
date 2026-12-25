@@ -316,23 +316,14 @@ void miacode::runtime::DocumentSessionHost::applyOpenedDocumentState(
         // Opening the chart must finish first so the restore prompt appears over
         // the fully loaded window and the old on-disk content remains the restore
         // baseline, exactly like a manual menu action.
-        const bool previousSessionAbandoned =
-            miacode::crash_recovery::consumeAbandonedSessionChartMatch(normalizedPath);
-        const QString crashRecoveryPath = miacode::crash_recovery::crashRecoveryFilePath(normalizedPath);
-        const bool crashRecoveryFileExists =
-            !crashRecoveryPath.isEmpty() && QFileInfo(crashRecoveryPath).exists();
-        if (previousSessionAbandoned || crashRecoveryFileExists) {
-            state_.pendingAbnormalExitBackupRestorePath_ =
-                latestBackupRestoreFilePathForChart(normalizedPath);
-            state_.pendingAbnormalExitBackupRestoreChartPath_ =
-                state_.pendingAbnormalExitBackupRestorePath_.isEmpty() ? QString() : normalizedPath;
-            if (!state_.pendingAbnormalExitBackupRestorePath_.isEmpty()) {
-                miacode::debug_log::appendLine(
-                    miacode::debug_log::Channel::Runtime,
-                    QStringLiteral("crash_recovery"),
-                    QStringLiteral("action=defer_restore_backup path=%1 chart=%2")
-                        .arg(state_.pendingAbnormalExitBackupRestorePath_, normalizedPath));
-            }
+        const auto draft = takeInterruptedDraft(normalizedPath, latestAutosavePathForChart(normalizedPath));
+        if (!draft.isEmpty()) {
+            state_.pendingAbnormalExitBackupRestorePath_ = draft;
+            state_.pendingAbnormalExitBackupRestoreChartPath_ = normalizedPath;
+            miacode::debug_log::appendLine(
+                miacode::debug_log::Channel::Runtime,
+                QStringLiteral("crash_recovery"),
+                QStringLiteral("action=defer_restore_backup path=%1 chart=%2").arg(draft, normalizedPath));
         }
     }
     miacode::ChartWorkspace& workspace = session_.applicationServices_.workspace();
@@ -418,22 +409,11 @@ void miacode::runtime::DocumentSessionHost::syncRuntimeFromWorkspace()
             flushPendingUnifiedDesignerPreference();
             session_.addRecentFilePath(snapshot.filePath);
             miacode::crash_recovery::prepareForChart(snapshot.filePath);
-            const bool previousSessionAbandoned =
-                miacode::crash_recovery::consumeAbandonedSessionChartMatch(snapshot.filePath);
-            const QString crashRecoveryPath =
-                miacode::crash_recovery::crashRecoveryFilePath(snapshot.filePath);
-            const bool crashRecoveryFileExists =
-                !crashRecoveryPath.isEmpty() && QFileInfo(crashRecoveryPath).exists();
-            if (previousSessionAbandoned || crashRecoveryFileExists) {
-                state_.pendingAbnormalExitBackupRestorePath_ =
-                    latestBackupRestoreFilePathForChart(snapshot.filePath);
-                state_.pendingAbnormalExitBackupRestoreChartPath_ =
-                    state_.pendingAbnormalExitBackupRestorePath_.isEmpty()
-                        ? QString()
-                        : snapshot.filePath;
-                if (!state_.pendingAbnormalExitBackupRestorePath_.isEmpty()) {
-                    schedulePendingAbnormalExitBackupRestore();
-                }
+            const auto draft = takeInterruptedDraft(snapshot.filePath, latestAutosavePathForChart(snapshot.filePath));
+            if (!draft.isEmpty()) {
+                state_.pendingAbnormalExitBackupRestorePath_ = draft;
+                state_.pendingAbnormalExitBackupRestoreChartPath_ = snapshot.filePath;
+                schedulePendingAbnormalExitBackupRestore();
             }
         }
         // The workspace path is authoritative for the document, while the
@@ -452,7 +432,11 @@ void miacode::runtime::DocumentSessionHost::syncRuntimeFromWorkspace()
         resetAutosaveState(savedSource);
     }
     // Both QML and bridge edits reach this signal. Encode the recovery copy once.
-    if (needsRecoverySnapshot(snapshot)) noteDocumentEditedForAutosave();
+    if (needsRecoverySnapshot(snapshot)) {
+        noteDocumentEditedForAutosave();
+        // A partial save may leave other difficulties dirty. Refresh their fallback now.
+        if (wasDirty && reset && !documentIdentityChanged && !pathChanged) runAutosaveCheck(false);
+    }
     if (reset || wasDirty != snapshot.dirty) updateDirtyState();
     // Overlay audition pages deliberately keep their source outside the
     // workspace's active difficulty. A metadata-only workspace write must not

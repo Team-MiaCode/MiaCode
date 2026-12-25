@@ -97,11 +97,10 @@ inline QList<BackupRestoreEntry> backupRestoreEntriesForAutosaveDirectory(const 
     return entries;
 }
 
-inline QString latestBackupRestoreFilePathForChart(const QString& chartFilePath)
+inline QString latestAutosavePathForChart(const QString& chartPath)
 {
-    const QList<BackupRestoreEntry> entries =
-        backupRestoreEntriesForAutosaveDirectory(autosaveEntryDirectoryPathForFile(chartFilePath));
-    return entries.isEmpty() ? QString() : entries.constFirst().filePath;
+    const QString dir = autosaveEntryDirectoryPathForFile(chartPath);
+    return dir.isEmpty() ? QString() : autosaveLatestFilePath(dir);
 }
 
 }  // namespace miacode::runtime::document_detail

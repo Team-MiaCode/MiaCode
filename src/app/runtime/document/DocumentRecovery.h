@@ -1,8 +1,10 @@
 #pragma once
 
 #include "app/services/ChartWorkspace.h"
+#include "common/CrashRecovery.h"
 #include "core/chart/document/ChartTextFile.h"
 
+#include <QFileInfo>
 #include <optional>
 
 namespace miacode::runtime::document_detail {
@@ -30,6 +32,17 @@ inline RestoreResult restoreBackup(ChartWorkspace& workspace, const QString& cha
 
     return workspace.restoreDraft(*backup, *reference)
         ? RestoreResult::Loaded : RestoreResult::ChartReadFailed;
+}
+
+// History is for manual restore. A crash snapshot includes keystrokes newer
+// than the debounced backup. Only a pending draft may fall back to that backup.
+inline QString takeInterruptedDraft(const QString& chartPath, const QString& latest)
+{
+    const bool pending = crash_recovery::consumeAbandonedSessionChartMatch(chartPath);
+    const QString crash = crash_recovery::crashRecoveryFilePath(chartPath);
+    if (!crash.isEmpty() && QFileInfo(crash).isFile()) return crash;
+    if (pending && !latest.isEmpty() && QFileInfo(latest).isFile()) return latest;
+    return {};
 }
 
 inline bool needsRecoverySnapshot(const ChartWorkspaceState& state)

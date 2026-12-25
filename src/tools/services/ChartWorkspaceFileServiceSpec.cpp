@@ -3,7 +3,11 @@
 #include "core/chart/document/ChartTextFile.h"
 #include "core/chart/ChartAssetPaths.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 
@@ -519,12 +523,95 @@ bool verifyInteractiveOpenAndDecoding(QTextStream& out)
     return true;
 }
 
+// Leave two real per-process markers for the parent to claim after this process exits.
+int writeInterruptedSession(const QString& config, const QString& saved, const QString& draft)
+{
+    using namespace miacode::crash_recovery;
+    QCoreApplication::setApplicationName(config);
+    setSessionMarkerEnabled(true);
+    const QDir sessions(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+                        + QStringLiteral("/sessions"));
+    const auto marker = sessions.filePath(QStringLiteral("session-%1.marker")
+                                         .arg(QCoreApplication::applicationPid()));
+    using namespace miacode;
+    using namespace miacode::runtime::document_detail;
+    ChartWorkspace workspace;
+    ChartWorkspaceFileService files(workspace);
+    const QString raw = "&inote_5=(120){4}1,2,\nE\n&inote_6=(120){4}4,5,\nE";
+    if (!workspace.openSource(raw, saved, 5).accepted || !files.save(0).accepted) return 1;
+    const QString baseline = workspace.savedSourceText();
+    workspace.replaceDifficultyChart(5, "(120){4}6,1,");
+    updateSessionMarker(saved, true);
+    // Save a newer edit before the debounced backup runs again.
+    workspace.replaceDifficultyChart(5, "(120){4}6,2,");
+    if (!files.save(0).accepted || needsRecoverySnapshot(workspace.snapshot())
+        || !needsAutosaveReset(workspace.snapshot(), true, false, baseline, workspace.savedSourceText())) return 2;
+    updateSessionMarker(saved);
+    if (!QFile::copy(marker, sessions.filePath(QStringLiteral("session-saved.marker")))) return 3;
+
+    // Save only difficulty 6. Keep 5 in the fallback, then undo it back to disk.
+    if (!workspace.openSource(raw, draft, 5).accepted || !files.save(0).accepted) return 4;
+    const QString original = workspace.document().difficulty(5)->chart;
+    const QString prior = workspace.savedSourceText();
+    workspace.replaceDifficultyChart(5, "(120){4}6,1,");
+    workspace.replaceDifficultyChart(6, "(120){4}7,7,");
+    if (!files.save(6).accepted) return 5;
+    const auto partial = workspace.snapshot();
+    const QString reference = workspace.savedSourceText();
+    if (!needsAutosaveReset(partial, true, false, prior, reference) || !needsRecoverySnapshot(partial)
+        || partial.dirtyDifficultyIds != QVector<int>{5} || !reference.contains("7,7,")
+        || !partial.sourceText.contains("6,1,") || !partial.sourceText.contains("7,7,")) return 6;
+    workspace.replaceDifficultyChart(5, original);
+    if (needsRecoverySnapshot(workspace.snapshot())
+        || !needsAutosaveReset(workspace.snapshot(), true, false, reference, workspace.savedSourceText())) return 7;
+    // Redo leaves the pending draft recoverable again.
+    workspace.replaceDifficultyChart(5, "(120){4}6,1,");
+    if (!needsRecoverySnapshot(workspace.snapshot())) return 8;
+    updateSessionMarker(draft, true);
+    return QFileInfo::exists(marker) ? 0 : 9;
+}
+
+bool verifyInterruptedSession(QTextStream& out)
+{
+    using namespace miacode::crash_recovery;
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    const QString saved = dir.filePath(QStringLiteral("saved.txt"));
+    const QString draft = dir.filePath(QStringLiteral("draft.txt"));
+    const QString config = QStringLiteral("MiaCode-recovery-") + QDir(dir.path()).dirName();
+    QCoreApplication::setApplicationName(config);
+    if (!expect(QProcess::execute(QCoreApplication::applicationFilePath(),
+                                 {QStringLiteral("--write-session"), config, saved, draft}) == 0,
+                QStringLiteral("write interrupted session"), out)) return false;
+    using miacode::runtime::document_detail::takeInterruptedDraft;
+    const QString latest = dir.filePath(QStringLiteral("latest.bak"));
+    if (!writeBytes(latest, "(120){4}1,")) return false;
+    setSessionMarkerEnabled(true);
+    const bool ok = takeInterruptedDraft(saved, latest).isEmpty()
+        && takeInterruptedDraft(draft, latest) == latest
+        && takeInterruptedDraft(draft, latest).isEmpty()
+        && prepareForChart(saved) && writeBytes(crashRecoveryFilePath(saved), "(120){4}2,")
+        && takeInterruptedDraft(saved, latest) == crashRecoveryFilePath(saved)
+        && QFileInfo::exists(latest);
+    setSessionMarkerEnabled(false);
+    QDir profile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+    profile.rmdir(QStringLiteral("sessions"));
+    QDir().rmdir(profile.path());
+    return expect(ok, QStringLiteral("only the pending autosave can be recovered, once"), out);
+}
+
 }  // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    QCoreApplication app(argc, argv);
+    QStandardPaths::setTestModeEnabled(true);
+    const auto args = app.arguments();
+    if (args.size() == 5 && args[1] == QStringLiteral("--write-session"))
+        return writeInterruptedSession(args[2], args[3], args[4]);
     QTextStream out(stderr);
-    if (!verifyOpenSaveAndSaveAs(out)
+    if (!verifyInterruptedSession(out)
+        || !verifyOpenSaveAndSaveAs(out)
         || !verifyInteractiveOpenAndDecoding(out)
         || !verifyRecoveryTransitions(out)
         || !verifySavedLineEndings(out)

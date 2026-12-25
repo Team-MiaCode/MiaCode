@@ -85,6 +85,9 @@ void miacode::runtime::DocumentSessionHost::resetAutosaveState(const QString& re
     // loadDocument() supplies the live text, which can be a restored draft.
     autosaveReferenceText_ = dirty ? workspace.savedSourceText() : referenceText;
     state_.autosaveReferenceContentSignature_ = autosaveContentSignature(autosaveReferenceText_);
+    if (!state_.autosaveLastLatestContentSignature_.isEmpty() && !workspace.isNetPreview()) {
+        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_);
+    }
     state_.autosaveLastLatestContentSignature_.clear();
     state_.autosaveLastHistoryContentSignature_.clear();
     state_.autosaveLastHistorySnapshotMs_ = kAutosaveUnsetTimestampMs;
@@ -385,6 +388,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
         state_.autosaveLastLatestContentSignature_ = snapshotSignature;
+        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_, true);
     }
 
     const qint64 historyReferenceMs = state_.autosaveLastHistorySnapshotMs_ >= 0
