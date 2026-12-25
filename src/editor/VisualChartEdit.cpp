@@ -290,17 +290,10 @@ SimaiTextEditTransaction VisualChartEdit::removeTempo(simai::ChartBeat beat) con
 SimaiTextEditTransaction VisualChartEdit::insertMoment(simai::ChartBeat beat, int division,
                                                        const QString& tap, const QString& tempo) const
 {
-    if (!current() || !beat.d || !map.endBeat.d || division <= 0) return {};
-    const auto& slotsInSource = map.beatSlots;
-    const auto next = std::lower_bound(slotsInSource.begin(), slotsInSource.end(), beat,
-        [](const auto& slot, auto target) { return slot.beat < target; });
-    const bool append = !(beat < map.endBeat);
-    const simai::BeatSlot* slot = nullptr;
-    if (!append) {
-        if (next != slotsInSource.end() && next->beat == beat) slot = &*next;
-        else if (next != slotsInSource.begin()) slot = &*(next - 1);
-        else return {};
-    }
+    if (!current() || division <= 0) return {};
+    const int index = map.intervalAt(beat);
+    if (index < 0) return {};
+    const auto* slot = index == map.beatSlots.size() ? nullptr : &map.beatSlots.at(index);
     return insertInterval(slot, division, {{beat, tempo.isEmpty() ? tap : tempo}}, !tempo.isEmpty());
 }
 

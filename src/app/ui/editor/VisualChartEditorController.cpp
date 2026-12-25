@@ -23,6 +23,12 @@ namespace miacode::ui {
 namespace {
 constexpr int maxDivision = 384;
 
+// An unrepresentable tempo change and all later changes are outside the exact prefix.
+bool beforeSection(simai::ChartBeat beat, const simai::ChartGridSection& section)
+{
+    return !section.beat.d || beat < section.beat;
+}
+
 // One bit per physical target. A shared Slide has one head, and C1/C2
 // share the center pad. A1 and outer key 1 are separate targets.
 quint64 headBit(const simai::ChartEditNote& note)
@@ -397,18 +403,21 @@ QVariantMap VisualChartEditorController::guideData(GridIndex index, int div) con
 
 std::optional<simai::ChartSourceRange> VisualChartEditorController::readOnlyInterval(simai::ChartBeat beat) const
 {
-    if (!beat.d || !map_.endBeat.d) return {};
     const auto& slotsInSource = map_.beatSlots;
-    if (!(beat < map_.endBeat)) {
+    const int index = map_.intervalAt(beat);
+    if (index < 0) {
+        const auto first = std::partition_point(slotsInSource.cbegin(), slotsInSource.cend(),
+            [](const auto& slot) { return slot.beat.d != 0; });
+        const int start = first == slotsInSource.cbegin() ? 0 : (first - 1)->range.start;
+        return simai::ChartSourceRange{start, int(map_.source.size())};
+    }
+    if (index == slotsInSource.size()) {
         if (map_.tailEditable) return {};
         const int start = slotsInSource.isEmpty() ? 0 : slotsInSource.last().range.end + 1;
         return simai::ChartSourceRange{start, int(map_.source.size())};
     }
-    // A finer subdivision belongs to the interval after the preceding real comma.
-    const auto next = std::upper_bound(slotsInSource.cbegin(), slotsInSource.cend(), beat,
-        [](auto value, const auto& slot) { return value < slot.beat; });
-    if (next == slotsInSource.cbegin() || (next - 1)->editable) return {};
-    const auto& slot = *(next - 1);
+    const auto& slot = slotsInSource.at(index);
+    if (slot.editable) return {};
     auto range = slot.range;
     if (slot.noteCount)
         range.start = std::clamp(map_.notes.at(slot.firstNote).token.start, range.start, range.end);
@@ -478,7 +487,7 @@ double VisualChartEditorController::stepSecond(double second, int div, int steps
 
 void VisualChartEditorController::beginGridPress(simai::ChartBeat beat, double second, int key, const QString& sensor)
 {
-    if (playbackReadOnly() || !beat.d || !placementKey(key) || !enabled_ || map_.version != liveVersion()) return;
+    if (playbackReadOnly() || !placementKey(key) || !enabled_ || map_.version != liveVersion()) return;
     cancelPlacement();
     const auto version = map_.version;
     seekGrid(second);
@@ -637,8 +646,7 @@ QString durationText(const simai::ChartEditMap& map, const simai::ChartEditNote&
 
     // Absolute durations in simai are equivalent to a fraction at the head BPM,
     // even if the tail lies in another tempo section.
-    const auto after = std::upper_bound(map.sections.cbegin(), map.sections.cend(), slot.beat,
-        [](auto beat, const auto& section) { return beat < section.beat; });
+    const auto after = std::upper_bound(map.sections.cbegin(), map.sections.cend(), slot.beat, beforeSection);
     if (after == map.sections.cbegin()) return {};
     bool explicitSeconds = false;
     const double seconds = body.startsWith(u'#') ? body.sliced(1).toDouble(&explicitSeconds) : 0;
@@ -734,7 +742,7 @@ void VisualChartEditorController::press(int id, int key, const QString& sensor)
         }
     }
     selected_ = id;
-    if (id >= 0 || slot.editable) press_ = Press{map_.version, slot_, id, key, slot.beat, division_, sensor};
+    if (id >= 0 || (slot.editable && slot.beat.d)) press_ = Press{map_.version, slot_, id, key, slot.beat, division_, sensor};
     else reportBlockedPlacement(slot.beat);
     emit selectionChanged();
 }
@@ -960,8 +968,7 @@ void VisualChartEditorController::move(int key)
 namespace {
 const simai::ChartGridSection& headSection(const simai::ChartEditMap& map, simai::ChartBeat beat)
 {
-    return *std::prev(std::upper_bound(map.sections.cbegin(), map.sections.cend(), beat,
-        [](auto pos, const auto& section) { return pos < section.beat; }));
+    return *std::prev(std::upper_bound(map.sections.cbegin(), map.sections.cend(), beat, beforeSection));
 }
 double secondAtBeat(const simai::ChartEditMap& map, simai::ChartBeat beat)
 {
@@ -1059,9 +1066,8 @@ void VisualChartEditorController::rebuildPastePreview(simai::ChartBeat beat)
     for (const auto& moment : std::as_const(paste.clip)) {
         const auto position = beat + moment.beat;
         if (!position.d) break;
-        if (section + 1 != sections.cend() && !(position < (section + 1)->beat)) {
-            section = std::prev(std::upper_bound(section + 1, sections.cend(), position,
-                [](auto pos, const auto& candidate) { return pos < candidate.beat; }));
+        if (section + 1 != sections.cend() && !beforeSection(position, section[1])) {
+            section = std::prev(std::upper_bound(section + 1, sections.cend(), position, beforeSection));
         }
         if (paste.tempoSensitive && (tempoChanges.isEmpty() || section->bpm != tempoChanges.constLast().second))
             tempoChanges.append({int(paste.rows.size()), section->bpm});

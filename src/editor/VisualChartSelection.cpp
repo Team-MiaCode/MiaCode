@@ -45,14 +45,21 @@ ChartClip VisualChartEdit::copySelection(QVector<int> ids) const
 {
     ChartClip clip;
     ChartBeat origin;
+    qsizetype remaining = maxPasteCharacters;
     int previousSlot = -1;
     int previousId = -1;
     for (int id : selectedOperands(std::move(ids))) {
         const auto& n = map.notes.at(id);
         const auto beat = map.beatSlots.at(n.slotId).beat;
+        const auto r = n.groupFirst >= 0 ? n.token : n.range;
+        // Each operand also needs a separator or a terminating comma.
+        if (r.end - r.start >= remaining) return {};
+        remaining -= r.end - r.start + 1;
         if (clip.isEmpty()) origin = beat;
         if (n.slotId != previousSlot) {
-            clip.append({beat - origin, {}});
+            const auto offset = beat - origin;
+            if (!offset.d || (!clip.isEmpty() && !(clip.last().beat < offset))) return {};
+            clip.append({offset, {}});
         } else {
             // Keep distinct simultaneous groups distinct when intervening notes were omitted.
             QChar separator = u'/';
@@ -62,7 +69,6 @@ ChartClip VisualChartEdit::copySelection(QVector<int> ids) const
             }
             clip.last().notes += separator;
         }
-        const auto r = n.groupFirst >= 0 ? n.token : n.range;
         clip.last().notes += QStringView(currentText).sliced(r.start, r.end - r.start);
         previousSlot = n.slotId;
         previousId = id;
@@ -328,7 +334,7 @@ SimaiTextEditTransaction VisualChartEdit::pasteSelection(ChartBeat beat, int div
                                                         PasteError* error) const
 {
     if (error) *error = PasteError::None;
-    if (!current() || !beat.d || !map.endBeat.d || clip.isEmpty() || clip.first().beat != ChartBeat{}) return {};
+    if (!current() || !beat.d || clip.isEmpty() || clip.first().beat != ChartBeat{}) return {};
     QVector<SimaiTextEditTransaction> changes;
     QStringList chords;
     qsizetype inputSize = 0;
@@ -359,9 +365,9 @@ SimaiTextEditTransaction VisualChartEdit::pasteSelection(ChartBeat beat, int div
         const auto at = beat + entry.beat;
         if (!at.d) return tooLarge(error);
         if (entry.notes.isEmpty()) return {};
-        const auto next = std::upper_bound(map.beatSlots.cbegin(), map.beatSlots.cend(), at,
-            [](auto b, const auto& slot) { return b < slot.beat; });
-        const int index = at < map.endBeat ? int(next - map.beatSlots.cbegin()) - 1 : -1;
+        const int target = map.intervalAt(at);
+        if (target < 0) return {};
+        const int index = target == map.beatSlots.size() ? -1 : target;
         if (index != interval && !moments.isEmpty() && !flush()) return {};
         interval = index;
         moments.append({at, entry.notes});

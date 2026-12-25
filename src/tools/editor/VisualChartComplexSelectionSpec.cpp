@@ -53,6 +53,19 @@ private slots:
         QCOMPARE(text, prefix + "1b!-5b[8:3]/C,");
     }
 
+    void exactPrefixSurvivesFractionOverflow() {
+        parse("(120){379}1,{373}2,{367}3,{359}4,{353}5,{349}6,{347}7,{337}8,{4}1,2,3,\nE");
+        QVERIFY(!map.endBeat.d);
+        QVERIFY(edit().copySelection({0, 10}).isEmpty());
+        QVERIFY(!edit().addGridTap({1, 2}, 16, 7).hasEdit);
+        QVERIFY(!edit().pasteSelection({1, 2}, 16, {{{}, "7"}}).hasEdit);
+        const auto original = text;
+        apply(edit().addGridTap({}, 16, 7));
+        QCOMPARE(text, QString(original).replace("{379}1,", "{379}1/7,"));
+        apply(edit().pasteSelection({}, 16, {{{}, "6"}}));
+        QCOMPARE(text, QString(original).replace("{379}1,", "{379}1/7/6,"));
+    }
+
     void densePaste() {
         parse("(120){12}12,3h[4:1]/B4,1^3-5[8:3]*p8b[4:1],");
         auto clip = edit().copySelection({0,2,3,4,5});

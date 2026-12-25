@@ -223,6 +223,64 @@ private slots:
         QVERIFY(!bridge || !bridge->busy());
     }
 
+    void unusableSelectionKeepsSourceAndClipboard_data()
+    {
+        QTest::addColumn<QString>("chart");
+        QTest::addColumn<int>("count");
+        QTest::newRow("unrepresentable relative beat")
+            << QStringLiteral("(120){379}1,{373}2,{367}3,{359}4,{353}5,{349}6,{347}7,{337}8,{4}1,2,3,\nE") << 11;
+        QTest::newRow("paste budget")
+            << QStringLiteral("(120){16}") + QStringLiteral("1h[16:1],2h[16:1],3h[16:1],4h[16:1],").repeated(1821)
+                + QStringLiteral("\nE") << 7284;
+    }
+
+    void unusableSelectionKeepsSourceAndClipboard()
+    {
+        QFETCH(QString, chart);
+        QFETCH(int, count);
+        QVERIFY(workspace.openSource("&first=0\n&inote_5=" + chart, {}, 5).accepted);
+        QTRY_COMPARE(controller.slotCount(), count);
+        controller.selectAllNotes();
+        const auto ids = controller.boxNotes();
+        QCOMPARE(ids.size(), count);
+        const auto revision = document.documentRevision();
+        auto* clipboard = QGuiApplication::clipboard();
+        clipboard->setText("keep");
+        QSignalSpy warning(&controller, &VisualChartEditorController::pasteTooLarge);
+        for (bool cut : {false, true}) {
+            controller.copyBox(cut);
+            QCOMPARE(warning.size(), 1);
+            warning.clear();
+            QCOMPARE(clipboard->text(), "keep");
+            QCOMPARE(controller.boxNotes(), ids);
+            QCOMPARE(document.chartText(), chart);
+            QCOMPARE(document.documentRevision(), revision);
+            QVERIFY(!source->canUndo());
+        }
+    }
+
+    void invalidTailTempoDoesNotAffectTheEditablePrefix()
+    {
+        const QString chart = "(120){379}1,{373}2,{367}3,{359}4,{353}5,{349}6,{347}7,{337}8,(180){4}1,2,3,\nE";
+        QVERIFY(workspace.openSource("&first=0\n&inote_5=" + chart, {}, 5).accepted);
+        QTRY_COMPARE(controller.slotCount(), 11);
+        controller.seekSlot(0);
+        controller.selectBox(controller.mapEpoch(), {0});
+        controller.copyBox(false);
+        controller.pasteBox();
+        QVERIFY(controller.pastePending());
+        QCOMPARE(controller.pasteRows().size(), 1);
+        QCOMPARE(controller.pasteRows().first().toMap()["second"].toDouble(), 0.0);
+        controller.cancelPlacement();
+        controller.pressSlot(10, 10, 3);
+        controller.release(3);
+        QSignalSpy blocked(&controller, &VisualChartEditorController::placementBlocked);
+        controller.copyBox(true);
+        QCOMPARE(blocked.size(), 1);
+        QCOMPARE(document.chartText(), chart);
+        QVERIFY(!source->canUndo());
+    }
+
     void sparsePasteIsOneUndoOrNoEdit_data()
     {
         QTest::addColumn<bool>("extreme");

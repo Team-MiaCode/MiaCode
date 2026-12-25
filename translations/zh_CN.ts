@@ -36,8 +36,8 @@
         <translation>GIF 生成失败：%1</translation>
     </message>
     <message id="toast.visual_paste_too_large">
-        <source>The selection spans too many beats or subdivisions to paste. Try a shorter range or a closer destination.</source>
-        <translation>选区跨度过大或分音过细，无法粘贴。请缩小选区或选择更近的粘贴位置。</translation>
+        <source>The selection is too large or too finely divided to transfer safely. Try a smaller selection or a closer destination.</source>
+        <translation>选区过大或分音过细，无法安全复制、剪切或粘贴。请缩小选区或选择更近的位置。</translation>
     </message>
     <message id="toast.operation_failed">
         <source>%1 failed: %2.</source>

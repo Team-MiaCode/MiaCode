@@ -2,6 +2,7 @@
 
 #include "core/chart/model/ChartBeat.h"
 
+#include <algorithm>
 #include <QString>
 #include <QVector>
 
@@ -105,6 +106,20 @@ struct ChartEditMap {
     bool hasExplicitDivision = false;
     QVector<BeatSlot> beatSlots;
     QVector<ChartEditNote> notes;
+
+    // Return size() for the writable tail and -1 for an unrepresentable interval.
+    // Once an accumulated fraction overflows, earlier slots retain their exact beats.
+    int intervalAt(ChartBeat beat) const
+    {
+        if (!beat.d) return -1;
+        if (endBeat.d && !(beat < endBeat)) return int(beatSlots.size());
+        const auto next = std::upper_bound(beatSlots.cbegin(), beatSlots.cend(), beat,
+            [](ChartBeat at, const BeatSlot& slot) { return !slot.beat.d || at < slot.beat; });
+        if (next == beatSlots.cbegin()) return -1;
+        if (!endBeat.d && (next == beatSlots.cend() || !next->beat.d) && (next - 1)->beat != beat)
+            return -1;
+        return int(next - beatSlots.cbegin()) - 1;
+    }
 };
 
 } // namespace miacode::simai

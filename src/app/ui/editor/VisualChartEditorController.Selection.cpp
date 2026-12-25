@@ -134,20 +134,32 @@ void VisualChartEditorController::copyBox(bool cut)
     if (press_ || !enabled_ || playbackReadOnly() || !mapReady() || pastePending() || pending_) return;
     const editor::VisualChartEdit edit{map_, map_.source, liveVersion()};
     editor::ChartClip clip;
-    editor::SimaiTextEditTransaction tx;
     if (boxNotes_.isEmpty()) {
         if (!inSlot(selected_) || !map_.notes.at(selected_).editable) return;
+        if (cut && reportBlockedPlacement(map_.beatSlots.at(slot_).beat)) return;
         const auto text = selectedSource().value("text").toString();
         if (text.isEmpty()) return;
         clip.append({{}, text});
-        if (cut) tx = map_.notes.at(selected_).branchCount > 1
-            ? edit.removeSlide(selected_) : edit.removeSelection({selected_});
     } else {
         clip = edit.copySelection(boxNotes_);
-        if (cut) tx = edit.removeSelection(boxNotes_);
+    }
+    // Preflight the actual paste engine on an empty score, including sparse gaps,
+    // before replacing the clipboard or constructing a destructive transaction.
+    const simai::ChartEditMap empty;
+    if (clip.isEmpty() || !editor::VisualChartEdit{empty, empty.source, empty.version}
+                              .pasteSelection({}, division_, clip).hasEdit) {
+        emit pasteTooLarge();
+        return;
     }
     auto* clipboard = QGuiApplication::clipboard();
-    if (clip.isEmpty() || !clipboard || (cut && !tx.hasEdit)) return;
+    if (!clipboard) return;
+    editor::SimaiTextEditTransaction tx;
+    if (cut) {
+        if (!boxNotes_.isEmpty()) tx = edit.removeSelection(boxNotes_);
+        else if (map_.notes.at(selected_).branchCount > 1) tx = edit.removeSlide(selected_);
+        else tx = edit.removeSelection({selected_});
+        if (!tx.hasEdit) return;
+    }
     QJsonArray rows;
     for (const auto& moment : clip)
         rows.append(QJsonArray{QString::number(moment.beat.n), QString::number(moment.beat.d), moment.notes});
@@ -176,7 +188,7 @@ void VisualChartEditorController::pasteBox()
     paste_->version = version;
     paste_->clip = std::move(clip);
     // A valid document needs no per-head interval checks during pointer motion.
-    paste_->checkReadOnly = !map_.tailEditable || std::any_of(map_.beatSlots.cbegin(), map_.beatSlots.cend(),
+    paste_->checkReadOnly = !map_.endBeat.d || !map_.tailEditable || std::any_of(map_.beatSlots.cbegin(), map_.beatSlots.cend(),
         [](const auto& slot) { return !slot.editable; });
     rebuildPastePreview(beat);
     if (paste_ && paste_->rows.isEmpty()) cancelPaste();
