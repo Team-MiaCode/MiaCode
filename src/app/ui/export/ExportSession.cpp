@@ -266,18 +266,24 @@ QVariantList ExportSession::introSoundOptions() const
          qtTrId("dialog.render_settings.music.default_intro_sound")},
         {QStringLiteral("fileName"), QString()},
     });
-    const QString musicDirectory = miacode::preview_sfx::assetMusicDirectory();
-    if (!musicDirectory.isEmpty()) {
-        const QFileInfoList entries = QDir(musicDirectory).entryInfoList(
-            miacode::preview_sfx::supportedIntroSoundFileExtensions(),
-            QDir::Files,
-            QDir::Name | QDir::IgnoreCase);
-        for (const QFileInfo& entry : entries) {
-            list.append(QVariantMap{
-                {QStringLiteral("label"), entry.fileName()},
-                {QStringLiteral("fileName"), entry.fileName()},
-            });
+
+    // Earlier directories shadow later ones, matching introSoundFilePath().
+    QStringList fileNames;
+    for (const QString& directory : miacode::preview_sfx::introSoundDirectories()) {
+        const QStringList entries = QDir(directory).entryList(
+            miacode::preview_sfx::supportedIntroSoundFileExtensions(), QDir::Files);
+        for (const QString& fileName : entries) {
+            if (!fileNames.contains(fileName)) {
+                fileNames.append(fileName);
+            }
         }
+    }
+    fileNames.sort(Qt::CaseInsensitive);
+    for (const QString& fileName : std::as_const(fileNames)) {
+        list.append(QVariantMap{
+            {QStringLiteral("label"), fileName},
+            {QStringLiteral("fileName"), fileName},
+        });
     }
     introSoundOptionsCache_ = list;
     introSoundOptionsCacheValid_ = true;
@@ -1126,25 +1132,27 @@ void ExportSession::applyIntroSoundImport(const QString& selectedPath)
                                 miacode::localizedText("dialog.render_settings.music.intro_sound"),
                                 miacode::localizedText("video_export.intro_music_copy_failed"));
     };
-    const QString musicDirectory = miacode::preview_sfx::assetMusicDirectory();
-    if (musicDirectory.isEmpty() || !QDir().mkpath(musicDirectory)) {
-        reportCopyFailure();
-        return;
-    }
-
     const QFileInfo sourceInfo(selectedPath);
     QString importedName = sourceInfo.fileName();
-    QString importedPath = QDir(musicDirectory).filePath(importedName);
-    if (QFileInfo(selectedPath).canonicalFilePath() != QFileInfo(importedPath).canonicalFilePath()) {
+    // A file already in a lookup folder resolves to itself; select it without copying.
+    const QString existingPath = miacode::preview_sfx::introSoundFilePath(importedName);
+    const bool alreadyAvailable = !existingPath.isEmpty()
+        && QFileInfo(existingPath).canonicalFilePath() == sourceInfo.canonicalFilePath();
+    if (!alreadyAvailable) {
+        const QString musicDirectory = miacode::preview_sfx::userMusicDirectory();
+        if (musicDirectory.isEmpty() || !QDir().mkpath(musicDirectory)) {
+            reportCopyFailure();
+            return;
+        }
+        // Avoid names that any lookup folder already provides, so nothing gets shadowed.
         int suffix = 2;
-        while (QFileInfo::exists(importedPath)) {
+        while (!miacode::preview_sfx::introSoundFilePath(importedName).isEmpty()) {
             importedName = QStringLiteral("%1_%2.%3")
                 .arg(sourceInfo.completeBaseName())
                 .arg(suffix++)
                 .arg(sourceInfo.suffix());
-            importedPath = QDir(musicDirectory).filePath(importedName);
         }
-        if (!QFile::copy(selectedPath, importedPath)) {
+        if (!QFile::copy(selectedPath, QDir(musicDirectory).filePath(importedName))) {
             reportCopyFailure();
             return;
         }
@@ -1157,7 +1165,7 @@ void ExportSession::applyIntroSoundImport(const QString& selectedPath)
 
 void ExportSession::openIntroSoundDirectory()
 {
-    const QString musicDirectory = miacode::preview_sfx::assetMusicDirectory();
+    const QString musicDirectory = miacode::preview_sfx::userMusicDirectory();
     if (!musicDirectory.isEmpty() && QDir().mkpath(musicDirectory)) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(musicDirectory));
     }
