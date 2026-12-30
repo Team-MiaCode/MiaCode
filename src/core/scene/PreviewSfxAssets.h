@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QStandardPaths>
 #include <QString>
 #include <QStringList>
@@ -28,20 +29,30 @@ inline QString normalizeIntroSoundFileName(const QString& fileName)
     return QFileInfo(fileName.trimmed()).fileName();
 }
 
-inline QString& selectedIntroSoundFileNameStorage()
+// The UI updates the selection while the audio thread resolves each audition.
+struct IntroSoundSelection {
+    QMutex mutex;
+    QString fileName;
+};
+
+inline IntroSoundSelection& introSoundSelection()
 {
-    static QString selected;
+    static IntroSoundSelection selected;
     return selected;
 }
 
 inline void setSelectedIntroSoundFileName(const QString& fileName)
 {
-    selectedIntroSoundFileNameStorage() = normalizeIntroSoundFileName(fileName);
+    auto& selection = introSoundSelection();
+    const QMutexLocker lock(&selection.mutex);
+    selection.fileName = normalizeIntroSoundFileName(fileName);
 }
 
 inline QString selectedIntroSoundFileName()
 {
-    return selectedIntroSoundFileNameStorage();
+    auto& selection = introSoundSelection();
+    const QMutexLocker lock(&selection.mutex);
+    return selection.fileName;
 }
 
 inline QStringList assetFileNamesForKind(const QString& kind)

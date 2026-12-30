@@ -109,7 +109,8 @@ private:
     void pruneUnusedCachedAssets();
     bool ensureOutput(bool refreshVoices = false);
     void attachVoices();
-    void openVoicesLocked(std::array<int, kSoundCount>& voiceErrors);
+    int openVoiceLocked(std::size_t index);
+    void refreshIntroVoice();
     void ensureMusicLocked();
     void clearVoices();
     void pauseAllSfxVoicesLocked();
