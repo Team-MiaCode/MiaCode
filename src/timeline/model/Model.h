@@ -117,12 +117,15 @@ private:
         int meterNumerator = 4;
         int meterDenominator = 4;
         double currentMeasureStartSecond = 0.0;
+        int extraMeasureLines = 0;
         double hsMultiplier = 1.0;
         // Whether the chart-start measure line has been emitted yet. Mirrors the
         // strict parser's `initializedMeasureLines`: the very first NON-terminal
         // line seeds it, so a leading terminal `E` line no longer suppresses the
         // chart-start grid.
         bool initialMeasureLineEmitted = false;
+
+        bool operator==(const ParseState&) const = default;
     };
 
     struct AbsoluteCursorAnchor {
@@ -136,10 +139,14 @@ private:
             int anchorCol = 1;
             int startCol = 1;
             int endCol = 1;
+
+            bool operator==(const FollowSelectionRange&) const = default;
         };
 
         QVector<miacode::timeline::model::CursorAnchor> segmentStarts;
         QVector<FollowSelectionRange> followSelectionRanges;
+
+        bool operator==(const LineCursorCache&) const = default;
     };
 
     struct LineState {
@@ -159,9 +166,9 @@ private:
     };
 
     int lineIndexForStoredPosition(int position) const;
+    static bool canReuseLaneEditIndices(const LineState& before, const LineState& after, int offset);
     bool parseLine(LineState* lineState, const ParseState& startState);
     void shiftLineTiming(LineState* lineState, double deltaSeconds) const;
-    void rebuildSlideDerivedFlags();
     void rebuildSnapshotDuration();
     void resequenceLineMetadata(int startIndex);
     void rebuildAnchorLineIndices();

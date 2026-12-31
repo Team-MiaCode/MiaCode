@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include "timeline/model/Internals.h"
@@ -45,6 +46,7 @@ void Model::clear(bool releaseStorage)
     nextEachGroupId_ = 0;
     lines_.clear();
     sourceText_.clear();
+    snapshot_.orderedGrid_ = {};
     snapshot_.lines.clear();
     snapshot_.measureLineSeconds.clear();
     snapshot_.measureLineMeterNumerators.clear();
@@ -95,7 +97,6 @@ bool Model::rebuildFromText(
         lines_.append(line);
     }
 
-    rebuildSlideDerivedFlags();
     rebuildAnchorLineIndices();
     rebuildFollowSelectionSpans();
     rebuildSnapshotDuration();
@@ -130,6 +131,48 @@ bool Model::rebuildFromDocument(
     return rebuildFromText(document->toPlainText(), firstSeconds, timingMetadata);
 }
 
+bool Model::canReuseLaneEditIndices(const LineState& before, const LineState& after, int offset)
+{
+    // A lane digit cannot change the whitespace/comment/control boundaries
+    // used by cross-line follow spans. Still require an exact local parse,
+    // including both edges of the row (no epsilon for reusing time indices).
+    const Line& a = before.render;
+    const Line& b = after.render;
+    if (before.startState != after.startState || before.endState != after.endState
+        || before.cursorCache != after.cursorCache
+        || before.isTerminalE != after.isTerminalE || before.terminalSecond != after.terminalSecond
+        || before.hasNotes != after.hasNotes || before.firstNoteSecond != after.firstNoteSecond
+        || before.lastNoteSecond != after.lastNoteSecond
+        || a.startSecond != b.startSecond || a.endSecond != b.endSecond
+        || a.beats != b.beats || a.measureLineSecondOffsets != b.measureLineSecondOffsets
+        || a.measureLineMeterNumerators != b.measureLineMeterNumerators
+        || a.measureLineMeterDenominators != b.measureLineMeterDenominators
+        || a.measureLineBeatStepSeconds != b.measureLineBeatStepSeconds
+        || a.notes.size() != b.notes.size()) {
+        return false;
+    }
+
+    bool changedKey = false;
+    for (int i = 0; i < a.notes.size(); ++i) {
+        const Note& oldNote = a.notes.at(i);
+        const Note& newNote = b.notes.at(i);
+        if (oldNote.kind != newNote.kind || oldNote.sourceCol != newNote.sourceCol
+            || oldNote.secondOffset != newNote.secondOffset || oldNote.endSecondOffset != newNote.endSecondOffset
+            || oldNote.slideTraceSecondOffset != newNote.slideTraceSecondOffset
+            || oldNote.hsMultiplier != newNote.hsMultiplier) {
+            return false;
+        }
+        // Touch sensors share lane 9. The digit after the sensor letter
+        // has a zero-based offset equal to the token's one-based column.
+        changedKey |= oldNote.lane != newNote.lane || oldNote.endLane != newNote.endLane
+            || ((oldNote.kind == NoteKind::Touch || oldNote.kind == NoteKind::TouchHold)
+                && oldNote.sourceCol == offset);
+    }
+    return changedKey
+        && lineVisualEndSecond(a, true) == lineVisualEndSecond(b, true)
+        && lineVisualEndSecond(a, false) == lineVisualEndSecond(b, false);
+}
+
 bool Model::applyTextChange(
     const QString& text,
     int position,
@@ -138,7 +181,7 @@ bool Model::applyTextChange(
     double firstSeconds,
     const miacode::simai::SimaiTimingMetadata& timingMetadata)
 {
-    if (lines_.isEmpty()) {
+    if (lines_.isEmpty() || firstSeconds != firstSeconds_ || timingMetadata != timingMetadata_) {
         return rebuildFromText(text, firstSeconds, timingMetadata);
     }
 
@@ -154,6 +197,14 @@ bool Model::applyTextChange(
         replacementStart, replacementEnd - replacementStart).split(QLatin1Char('\n'));
 
     const int replaceCount = qMax(0, oldEndLineIndex - startLineIndex + 1);
+    std::optional<LineState> previousLaneRow;
+    if (charsRemoved == 1 && charsAdded == 1 && replaceCount == 1 && replacementLines.size() == 1
+        && sourceText_.size() == text.size() && position >= 0 && position < text.size()
+        && isDigitLane(sourceText_.at(position)) && isDigitLane(text.at(position))
+        && sourceText_.at(position) != text.at(position)
+        && lines_.at(startLineIndex).text.size() == replacementLines.constFirst().size()) {
+        previousLaneRow = lines_.at(startLineIndex);
+    }
     if (replacementLines.size() > replaceCount) {
         lines_.insert(startLineIndex + replaceCount, replacementLines.size() - replaceCount, LineState());
     } else if (replacementLines.size() < replaceCount) {
@@ -166,7 +217,13 @@ bool Model::applyTextChange(
         line.lineId = allocateLineId();
         line.text = replacementLines.at(insertIndex);
     }
-    resequenceLineMetadata(startLineIndex);
+    if (previousLaneRow) {
+        // Same UTF-16 length, same row count: no following position moved.
+        lines_[startLineIndex].lineNumber = previousLaneRow->lineNumber;
+        lines_[startLineIndex].startPosition = previousLaneRow->startPosition;
+    } else {
+        resequenceLineMetadata(startLineIndex);
+    }
 
     ParseState currentState;
     if (startLineIndex > 0) {
@@ -197,11 +254,18 @@ bool Model::applyTextChange(
             || currentState.subdivisionIndex != oldStartState.subdivisionIndex
             || currentState.meterNumerator != oldStartState.meterNumerator
             || currentState.meterDenominator != oldStartState.meterDenominator
+            || currentState.extraMeasureLines != oldStartState.extraMeasureLines
             || qAbs(currentState.hsMultiplier - oldStartState.hsMultiplier) > kTimelineEpsilon
             || qAbs(secondShift - measureShift) > kTimelineEpsilon;
 
         if (mustReparse) {
             parseLine(&line, currentState);
+            if (previousLaneRow && index == startLineIndex
+                && canReuseLaneEditIndices(*previousLaneRow, line, position - replacementStart)) {
+                snapshot_.replaceLineNotes(index, line.render);
+                sourceText_ = text;
+                return true;
+            }
         } else {
             shiftLineTiming(&line, secondShift);
             line.startState = currentState;
@@ -218,7 +282,6 @@ bool Model::applyTextChange(
         }
     }
 
-    rebuildSlideDerivedFlags();
     rebuildAnchorLineIndices();
     sourceText_ = text;
     rebuildFollowSelectionSpans();
@@ -751,6 +814,7 @@ bool Model::parseStatesEqual(const ParseState& a, const ParseState& b)
         && a.subdivisionIndex == b.subdivisionIndex
         && a.meterNumerator == b.meterNumerator
         && a.meterDenominator == b.meterDenominator
+        && a.extraMeasureLines == b.extraMeasureLines
         && qAbs(a.currentMeasureStartSecond - b.currentMeasureStartSecond) <= kTimelineEpsilon
         && qAbs(a.hsMultiplier - b.hsMultiplier) <= kTimelineEpsilon
         && a.initialMeasureLineEmitted == b.initialMeasureLineEmitted;
