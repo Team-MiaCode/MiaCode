@@ -1185,6 +1185,10 @@ SimaiParseResult parseInternal(
     for (int i = 0; i < state.result.noteMarkers.size(); ++i) {
         miacode::task::CancellationScope::checkpoint();
         const TimelineNoteMarker& marker = state.result.noteMarkers.at(i);
+        // Dodged tracks must not suppress a tap, touch or release on a real note.
+        if (marker.isMine || marker.trackMine) {
+            continue;
+        }
         if (marker.type == "tap") {
             tapsByLane[marker.lane].append(TimedMarkerRef{i, marker.second});
             continue;
@@ -1206,7 +1210,7 @@ SimaiParseResult parseInternal(
         if (marker.slideTraceSecond >= 0.0) {
             traceByLane[marker.lane].append(TimedMarkerRef{i, marker.slideTraceSecond});
             traceQueriesByLane[marker.lane].append(TimedMarkerRef{i, marker.slideTraceSecond});
-            if (marker.hasHeadStar) {
+            if (marker.hasHeadStar && !marker.headMine) {
                 tapsByLane[marker.lane].append(TimedMarkerRef{i, marker.second});
             }
 
