@@ -8,7 +8,7 @@
 #include "core/chart/ChartAssetPaths.h"
 #include "common/AtomicFileCopy.h"
 #include "common/DebugLog.h"
-#include <QStringConverter>
+#include "core/chart/document/ChartTextFile.h"
 #include <memory>
 #include <vector>
 
@@ -153,7 +153,8 @@ ChartWorkspaceFileService::ChartWorkspaceFileService(ChartWorkspace& workspace)
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::open(
-    const QString& path, ChartDocumentOrigin origin, int preferredDifficultyId) const
+    const QString& path, ChartDocumentOrigin origin, int preferredDifficultyId,
+    OpenDiagnostics diagnostics) const
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
     QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
@@ -178,7 +179,10 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(
     if (!text || file.error() != QFileDevice::NoError) {
         return {false, workspace_->snapshot().revision, QStringLiteral("decode_failed"), {}};
     }
-    const ChartWorkspaceResult result = workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin);
+    const ChartWorkspaceResult result = diagnostics == OpenDiagnostics::CollectAll
+        ? workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin)
+        : workspace_->openParsedDocument(
+            SimaiDocument::fromText(*text), normalizedPath, preferredDifficultyId, origin);
     return {result.accepted, result.revision,
             result.accepted ? QString() : QStringLiteral("open_failed"), result.issues,
             usedSystemEncoding};
@@ -226,17 +230,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::saveAs(const QString& path, 
 std::optional<QString> ChartWorkspaceFileService::decodeDocumentText(
     const QByteArray& bytes, bool* usedSystemEncoding)
 {
-    if (usedSystemEncoding != nullptr) *usedSystemEncoding = false;
-    QStringDecoder utf8Decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
-    const QString text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) return text;
-    if (bytes.startsWith("\xEF\xBB\xBF")) return std::nullopt;
-
-    QStringDecoder systemDecoder(QStringConverter::System, QStringConverter::Flag::Stateless);
-    const QString systemText = systemDecoder.decode(bytes);
-    if (systemDecoder.hasError()) return std::nullopt;
-    if (usedSystemEncoding != nullptr) *usedSystemEncoding = true;
-    return systemText;
+    return chart_text::decode(bytes, usedSystemEncoding);
 }
 
 QByteArray ChartWorkspaceFileService::encodeForTextMode(const QString& text)

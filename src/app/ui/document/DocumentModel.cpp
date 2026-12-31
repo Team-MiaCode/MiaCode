@@ -14,6 +14,7 @@
 #include "app/services/ChartBannerData.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
+#include "common/DebugOptions.h"
 #include "common/FileWriteFailure.h"
 #include "app/services/Id3TagReader.h"
 #include "app/services/ProjectPreferences.h"
@@ -1470,7 +1471,12 @@ bool DocumentModel::openFileWithOrigin(const QUrl& fileUrl, ChartDocumentOrigin 
     if (fileService_ == nullptr) return false;
     miacode::ChartWorkspaceFileResult result;
     if (!runWorkspaceMutation([&] {
-            result = fileService_->open(path, origin, preferredDifficultyId);
+            // Only the optional open log consumes the cross-difficulty issue count.
+            // AnalysisService still parses and diagnoses each selected chart.
+            using Diagnostics = miacode::ChartWorkspaceFileService::OpenDiagnostics;
+            const auto diagnostics = miacode::debug_options::runtimeDebugOutputEnabled()
+                ? Diagnostics::CollectAll : Diagnostics::AnalyzeOnSelection;
+            result = fileService_->open(path, origin, preferredDifficultyId, diagnostics);
             return result.accepted;
         })) {
         uiRequests_->postNotice(miacode::NoticeSeverity::Error,
