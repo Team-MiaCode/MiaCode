@@ -25,12 +25,14 @@ QString normalizePath(const QString& path)
     return path.isEmpty() ? QString() : QDir::cleanPath(path);
 }
 
-bool noteMarkerTimestampInRange(const TimelineNoteMarker& marker, double startSecond, double endSecond)
+bool noteMarkerOverlapsRange(const TimelineNoteMarker& marker, double startSecond, double endSecond)
 {
     if (endSecond <= startSecond) {
         return true;
     }
-    return marker.second + kTimelineEpsilonSeconds >= startSecond
+    // Keep the original timing of notes that span the cut, including their SFX.
+    const double noteEnd = marker.endSecond < 0.0 ? marker.second : qMax(marker.second, marker.endSecond);
+    return noteEnd + kTimelineEpsilonSeconds >= startSecond
         && marker.second <= endSecond + kTimelineEpsilonSeconds;
 }
 
@@ -43,7 +45,7 @@ QVector<TimelineNoteMarker> filteredMarkersForRange(
     QVector<TimelineNoteMarker> filtered;
     filtered.reserve(markers.size());
     for (const TimelineNoteMarker& marker : markers) {
-        if (noteMarkerTimestampInRange(marker, startSecond, endSecond)) {
+        if (noteMarkerOverlapsRange(marker, startSecond, endSecond)) {
             filtered.append(marker);
         }
     }
