@@ -42,6 +42,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QTimer>
+#include <QUuid>
 #include <QVariant>
 #include <QtMath>
 
@@ -470,6 +471,10 @@ QString PreviewStageMediaHost::resolveStageMediaPath(
 void PreviewStageMediaHost::loadImageMedia(const QString& path)
 {
     imageSource_ = miacode::chart_assets::displayBackgroundImageUrl(path);
+    if (imageSource_.isLocalFile()) {
+        // A same-path replacement needs a fresh Qt Quick cache key even when size and mtime match.
+        imageSource_.setQuery(QUuid::createUuid().toString(QUuid::Id128));
+    }
     mediaKind_ = MediaKind::Image;
     ++videoSourceGeneration_;
     pausedSeekCompletionPending_ = false;
