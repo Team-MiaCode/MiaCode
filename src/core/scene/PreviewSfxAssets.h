@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 
@@ -27,20 +29,30 @@ inline QString normalizeIntroSoundFileName(const QString& fileName)
     return QFileInfo(fileName.trimmed()).fileName();
 }
 
-inline QString& selectedIntroSoundFileNameStorage()
+// The UI updates the selection while the audio thread resolves each audition.
+struct IntroSoundSelection {
+    QMutex mutex;
+    QString fileName;
+};
+
+inline IntroSoundSelection& introSoundSelection()
 {
-    static QString selected;
+    static IntroSoundSelection selected;
     return selected;
 }
 
 inline void setSelectedIntroSoundFileName(const QString& fileName)
 {
-    selectedIntroSoundFileNameStorage() = normalizeIntroSoundFileName(fileName);
+    auto& selection = introSoundSelection();
+    const QMutexLocker lock(&selection.mutex);
+    selection.fileName = normalizeIntroSoundFileName(fileName);
 }
 
 inline QString selectedIntroSoundFileName()
 {
-    return selectedIntroSoundFileNameStorage();
+    auto& selection = introSoundSelection();
+    const QMutexLocker lock(&selection.mutex);
+    return selection.fileName;
 }
 
 inline QStringList assetFileNamesForKind(const QString& kind)
@@ -105,26 +117,55 @@ inline QString assetMusicDirectory()
     return miacode::assets::assetPath(QStringLiteral("music"));
 }
 
-inline QString introTrackStartFilePath(const QString& selectedFileName = QString())
+// Folder that receives imported intro sounds and that "open folder" shows.
+inline QString userMusicDirectory()
 {
-    const QString musicDir = assetMusicDirectory();
-    if (!musicDir.isEmpty()) {
-        const QDir dir(musicDir);
-        const QString normalizedSelected = normalizeIntroSoundFileName(
-            selectedFileName.trimmed().isEmpty() ? selectedIntroSoundFileName() : selectedFileName
-        );
-        if (!normalizedSelected.isEmpty()) {
-            const QString selectedPath = QDir::cleanPath(dir.filePath(normalizedSelected));
-            if (QFileInfo::exists(selectedPath)) {
-                return selectedPath;
-            }
+#ifdef Q_OS_MACOS
+    // On macOS the bundled assets sit inside the signed .app, which is read-only
+    // under App Translocation or a mounted image and must not be modified anyway.
+    const QString dataRoot = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    return dataRoot.isEmpty() ? QString() : QDir::cleanPath(QDir(dataRoot).filePath(QStringLiteral("music")));
+#else
+    return assetMusicDirectory();
+#endif
+}
+
+// Intro sound lookup order: the user's import folder, then the bundled assets/music.
+inline QStringList introSoundDirectories()
+{
+    QStringList directories;
+    for (const QString& directory : {userMusicDirectory(), assetMusicDirectory()}) {
+        if (!directory.isEmpty() && !directories.contains(directory)) {
+            directories.append(directory);
         }
-        const QString legacyPath = QDir::cleanPath(dir.filePath(QStringLiteral("track_start.wav")));
-        if (QFileInfo::exists(legacyPath)) {
-            return legacyPath;
+    }
+    return directories;
+}
+
+inline QString introSoundFilePath(const QString& fileName)
+{
+    const QString normalized = normalizeIntroSoundFileName(fileName);
+    if (normalized.isEmpty()) {
+        return QString();
+    }
+    for (const QString& directory : introSoundDirectories()) {
+        const QString path = QDir::cleanPath(QDir(directory).filePath(normalized));
+        if (QFileInfo::exists(path)) {
+            return path;
         }
     }
     return QString();
+}
+
+inline QString introTrackStartFilePath(const QString& selectedFileName = QString())
+{
+    const QString selectedPath = introSoundFilePath(
+        selectedFileName.trimmed().isEmpty() ? selectedIntroSoundFileName() : selectedFileName
+    );
+    if (!selectedPath.isEmpty()) {
+        return selectedPath;
+    }
+    return introSoundFilePath(QStringLiteral("track_start.wav"));
 }
 
 inline QString assetFilePathForKind(const QString& sfxDir, const QString& kind, const QString& introSoundFileName = QString())

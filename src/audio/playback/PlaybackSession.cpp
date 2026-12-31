@@ -463,11 +463,16 @@ bool PlaybackSession::audition(const QString& kind, double gain) {
         return false;
     }
 
+    const SoundKind sound = soundKindFromName(kind);
+    if (sound == SoundKind::Intro && !refreshVoices) {
+        refreshIntroVoice();
+    }
+
     const BassMixer::Lock lock(mixer_);
     if (!cutoff_->allowsPlayback(playbackGeneration_)) {
         return false;
     }
-    auto* targetVoice = voice(soundKindFromName(kind));
+    auto* targetVoice = voice(sound);
     return targetVoice != nullptr && targetVoice->trigger(gain);
 }
 
@@ -694,7 +699,9 @@ void PlaybackSession::attachVoices() {
         const BassMixer::Lock lock(mixer_);
         scheduler_.cancelLocked();
         clearVoices();
-        openVoicesLocked(voiceErrors);
+        for (std::size_t index = 0; index < kSoundCount; ++index) {
+            voiceErrors[index] = openVoiceLocked(index);
+        }
         ensureMusicLocked();
     }
 
@@ -708,20 +715,35 @@ void PlaybackSession::attachVoices() {
     }
 }
 
-void PlaybackSession::openVoicesLocked(std::array<int, kSoundCount>& voiceErrors) {
-    for (std::size_t index = 0; index < kSoundCount; ++index) {
-        if (!soundAssets_[index]) {
-            continue;
-        }
-        auto sfxVoice = std::make_unique<BassVoice>();
-        if (sfxVoice->open(soundAssets_[index], mixer_.handle(), false)) {
-            voices_[index] = std::move(sfxVoice);
-        } else {
-            voiceErrors[index] = sfxVoice->errorCode();
-        }
+int PlaybackSession::openVoiceLocked(std::size_t index) {
+    voices_[index].reset();
+    if (!soundAssets_[index]) {
+        return 0;
+    }
+    auto sfxVoice = std::make_unique<BassVoice>();
+    if (!sfxVoice->open(soundAssets_[index], mixer_.handle(), false)) {
+        return sfxVoice->errorCode();
+    }
+    const QString kindName = soundKindName(static_cast<SoundKind>(index));
+    sfxVoice->setGain(previewSfxVolumeForKind(settings_, kindName));
+    voices_[index] = std::move(sfxVoice);
+    return 0;
+}
+
+void PlaybackSession::refreshIntroVoice() {
+    // Both audition and preview can reuse a voice after its file was moved or restored.
+    constexpr auto index = static_cast<std::size_t>(SoundKind::Intro);
+    const QString path = preview_sfx::assetFilePathForKind(
+        preview_sfx::resolveSfxDirectory(), soundKindName(SoundKind::Intro));
+    auto asset = loadAsset(path, false);
+    if (asset == soundAssets_[index] && voices_[index]) {
+        return;
     }
 
-    applyGainsLocked();
+    soundAssets_[index] = std::move(asset);
+    pruneUnusedCachedAssets();
+    const BassMixer::Lock lock(mixer_);
+    openVoiceLocked(index);
 }
 
 void PlaybackSession::ensureMusicLocked() {
