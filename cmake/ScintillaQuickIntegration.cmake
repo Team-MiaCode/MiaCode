@@ -140,6 +140,15 @@ void ScintillaQuick_item::captureFrame()
     set(display_layout_connection "    connect(m_core, SIGNAL(notifyChange()), this, SIGNAL(notifyChange()));")
     string(REPLACE "${display_layout_connection}" "    connect(m_core, &ScintillaQuick_core::displayLayoutChanged, this, &ScintillaQuick_item::displayLayoutChanged);\n\n${display_layout_connection}" patched_code "${patched_code}")
     file(CONFIGURE OUTPUT "${generated_include}/scintillaquick/scintillaquick_item.h" CONTENT "${item_header}" @ONLY)
+    # source_preview -> occurrences -> item uses quoted sibling includes.
+    # Keep the public headers together so AUTOMOC sees the same declaration
+    # regardless of the order in which it includes the generated moc files.
+    set(sibling_headers)
+    foreach(header scintillaquick_occurrences.h scintillaquick_source_preview.h)
+        configure_file("${CMAKE_CURRENT_SOURCE_DIR}/include/scintillaquick/${header}"
+            "${generated_include}/scintillaquick/${header}" COPYONLY)
+        list(APPEND sibling_headers "${generated_include}/scintillaquick/${header}")
+    endforeach()
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/core/scintillaquick_core.h" core_header)
     string(REPLACE "public:\n" "public:\n    void prepare_layout() { RefreshStyleData(); WrapLines(WrapScope::wsVisible); }\n" core_header "${core_header}")
     string(REPLACE "${display_layout_signal}" "${display_layout_signal}\n    void displayLayoutChanged();" core_header "${core_header}")
@@ -162,12 +171,15 @@ void ScintillaQuick_item::captureFrame()
     file(CONFIGURE OUTPUT "${patched_source}" CONTENT "${patched_code}" @ONLY)
     get_target_property(sources ScintillaQuick SOURCES)
     list(REMOVE_ITEM sources src/public/scintillaquick_item.cpp src/core/scintillaquick_core.cpp
-        src/core/scintillaquick_core.h include/scintillaquick/scintillaquick_item.h)
+        src/core/scintillaquick_core.h include/scintillaquick/scintillaquick_item.h
+        include/scintillaquick/scintillaquick_occurrences.h
+        include/scintillaquick/scintillaquick_source_preview.h)
     set_property(TARGET ScintillaQuick PROPERTY SOURCES "${sources}")
     target_sources(ScintillaQuick PRIVATE "${patched_source}"
         "${CMAKE_CURRENT_BINARY_DIR}/miacode_scintillaquick_core.cpp"
         "${CMAKE_CURRENT_BINARY_DIR}/scintillaquick_core.h"
-        "${generated_include}/scintillaquick/scintillaquick_item.h")
+        "${generated_include}/scintillaquick/scintillaquick_item.h"
+        ${sibling_headers})
 endfunction()
 cmake_language(DEFER CALL miacode_scintillaquick_surface_background)
 
