@@ -1222,6 +1222,28 @@ int main(int argc, char** argv)
                     token + QStringLiteral(" shows one multi-touch prompt at the first Wifi contact"));
                 expect(countVisibleEntries(chart.visibleEntries, MuriKind::Overlap) == (separator == u"*" ? 0 : 1),
                     token + QStringLiteral(" keeps independent head overlap separate"));
+
+                const auto mixed = analyzeChart(QStringLiteral("(120){16}%1,,,,,3,,4,,,,,,,,E").arg(token));
+                QStringList actions;
+                QVector<double> times;
+                for (const auto& prompt : mixed.visibleEntries) {
+                    if (prompt.kind != MuriKind::MultiTouch) continue;
+                    actions.append(prompt.detailArgs.actions);
+                    times.append(prompt.occurrenceSecond);
+                }
+                expect(mixed.parsed.ok && countDiagnostics(mixed.report.diagnostics, MuriKind::MultiTouch) == 4
+                           && actions == QStringList{QStringLiteral("wifi 1w5, wifi 1w5, wifi 1w5"),
+                                                     QStringLiteral("wifi 1w5, wifi 1w5, wifi 1w5, tap 3"),
+                                                     QStringLiteral("wifi 1w5, wifi 1w5, tap 4")},
+                    token + QStringLiteral(" keeps both independent presses at the same Wifi anchor"));
+                expect(times.size() == 3 && nearlyEqual(times[0], 92.0 / 180.0)
+                           && nearlyEqual(times[1], 113.0 / 180.0) && nearlyEqual(times[2], 158.0 / 180.0),
+                    token + QStringLiteral(" keeps the actual occurrence time of each Wifi prompt"));
+
+                const auto sustained = analyzeChart(QStringLiteral("(120){16}%1,,,,,3h[1:1],,,,,,,,,,,E").arg(token));
+                expect(sustained.parsed.ok && countDiagnostics(sustained.report.diagnostics, MuriKind::MultiTouch) == 4
+                           && countVisibleEntries(sustained.visibleEntries, MuriKind::MultiTouch) == 2,
+                    token + QStringLiteral(" finishing Wifi branches do not repeat the same held press"));
             }
         } while (std::next_permutation(branches.begin(), branches.end()));
 
@@ -1233,6 +1255,9 @@ int main(int argc, char** argv)
             "(120){16}3w7[8:1]/3w7[2:1]/3w7[1:1],,,,,3,,,,,,,,,,,,E"));
         expect(withTap.parsed.ok && countVisibleEntries(withTap.visibleEntries, MuriKind::MultiTouch) == 2,
             QStringLiteral("an independent tap during the same Wifi motion keeps its own prompt"));
+        const auto sameKey = analyzeChart(QStringLiteral("(120){16}1w5[1:1],,,,,3,,3,,,,,,,,E"));
+        expect(sameKey.parsed.ok && countVisibleEntries(sameKey.visibleEntries, MuriKind::MultiTouch) == 2,
+            QStringLiteral("two presses on the same key during a Wifi keep separate prompts"));
     }
 
     {

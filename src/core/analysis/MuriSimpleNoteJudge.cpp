@@ -4,7 +4,10 @@
 #include "core/analysis/MuriTimeIndex.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
+#include <tuple>
+#include <utility>
 
 #include <QHash>
 #include <QMap>
@@ -448,23 +451,38 @@ QVector<MultiTouchActionCluster> buildMultiTouchActionClusters(
     return clusters;
 }
 
-static int sharedWifiLane(const QVector<int>& indices, const QVector<RuntimeHandAction>& actions,
-                          const QHash<QString, const TimelineNoteMarker*>& markerLookup)
+// One panel prompt per simultaneous Wifi path and set of independent presses.
+// Press indices identify the actual notes, even when two taps use the same key.
+using WifiPanelGroups = std::map<std::tuple<double, int, int, QVector<int>>, int>;
+
+static int wifiPanelGroup(const QVector<int>& indices, const QVector<RuntimeHandAction>& actions,
+                          const QHash<QString, const TimelineNoteMarker*>& markerLookup,
+                          WifiPanelGroups& groups)
 {
-    if (indices.size() < 2) return 0;
-    const auto& first = actions.at(indices.first());
-    if (first.sourceType != QLatin1String("wifi")) return 0;
-    const auto* path = markerLookup.value(first.markerKey);
-    if (!path) return 0;
+    const auto first = std::find_if(indices.cbegin(), indices.cend(), [&actions](int i) {
+        return actions.at(i).sourceType == QLatin1String("wifi");
+    });
+    if (first == indices.cend()) return -1;
+    const auto& wifi = actions.at(*first);
+    const auto* path = markerLookup.value(wifi.markerKey);
+    if (!path) return -1;
+
+    QVector<int> presses;
     for (int index : indices) {
         const auto& action = actions.at(index);
+        if (action.kind == RuntimeHandActionKind::Press) {
+            presses.append(index);
+            continue;
+        }
         const auto* marker = markerLookup.value(action.markerKey);
-        if (!marker || action.sourceType != first.sourceType || marker->lane != path->lane
-            || marker->endLane != path->endLane || action.startSecond != first.startSecond) {
-            return 0;
+        if (!marker || action.sourceType != wifi.sourceType || marker->lane != path->lane
+            || marker->endLane != path->endLane || action.startSecond != wifi.startSecond) {
+            return -1;
         }
     }
-    return path->lane;
+    // The caller has already sorted the actions and removed duplicate sources.
+    auto key = std::make_tuple(wifi.startSecond, path->lane, path->endLane, std::move(presses));
+    return groups.try_emplace(std::move(key), static_cast<int>(groups.size())).first->second;
 }
 
 void collectSimpleNoteMultiTouchDiagnostics(
@@ -508,6 +526,7 @@ void collectSimpleNoteMultiTouchDiagnostics(
     }
     QVector<int> activeActionIndices;
     QHash<QString, int> diagnosticIndexBySignature;
+    WifiPanelGroups wifiPanelGroups;
     QSet<quint64> previousMergedSlidePairs;
     QSet<QPair<QString, QString>> initiallyMergedSameHeadSlides;
     int actionPointer = 0;
@@ -675,7 +694,8 @@ void collectSimpleNoteMultiTouchDiagnostics(
 
                 MuriDiagnostic diagnostic;
                 diagnostic.kind = MuriKind::MultiTouch;
-                diagnostic.sharedWifiLane = sharedWifiLane(causeActionIndices, actions, markerLookup);
+                diagnostic.wifiPanelGroup = wifiPanelGroup(
+                    causeActionIndices, actions, markerLookup, wifiPanelGroups);
                 diagnostic.second = nowSecond;
                 diagnostic.anchorSecond = anchorInfo.valid ? anchorInfo.second : diagnostic.second;
                 diagnostic.line = anchorInfo.valid ? anchorInfo.line : 1;
