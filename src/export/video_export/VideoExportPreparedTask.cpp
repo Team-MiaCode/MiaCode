@@ -20,7 +20,6 @@
 #include "core/scene/PreviewSceneGeometry.h"
 #include "core/scene/PreviewSfxTimeline.h"
 #include "preview/runtime/PreviewSceneAssetLoader.h"
-#include "core/analysis/MuriAnalyzer.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -516,12 +515,6 @@ VideoExportResult VideoExportController::exportPreparedTask(
         : QString();
     const bool hasTrack = !trackPath.isEmpty();
     const QVector<TimelineNoteMarker>& exportMarkers = audioRenderPlan.exportMarkers;
-    const MuriAnalysisReport exportMuriAnalysisReport = exportMarkers.isEmpty()
-        ? MuriAnalysisReport{}
-        : MuriAnalyzer::analyze(
-              exportMarkers,
-              task.muriRenderOptions,
-              task.staticTapOnSlideThresholdSeconds);
     appendVideoExportLog(
         QStringLiteral("input_probe"),
         QStringLiteral("media=%1 hasMedia=%2 mediaIsImage=%3 track=%4 hasTrack=%5 segmentStart=%6 segmentEnd=%7 leadIn=%8 timelineOrigin=%9 fullRange=%10 markerFilter=note overlaps simulatedWindow frameWindow=%11..%12 visibleWindow=%13..%14 totalSeconds=%15 alignedSeconds=%16 frameCount=%17 size=%18x%19")
@@ -881,7 +874,8 @@ VideoExportResult VideoExportController::exportPreparedTask(
             task,
             mediaPath,
             exportMarkers,
-            exportMuriAnalysisReport,
+            // Earlier notes outside the clip can already have judged a visible slide.
+            task.muriAnalysisReport,
             frameSize,
             &quickBootstrapError)) {
         result.message = QStringLiteral("Failed to load export skin assets.");
