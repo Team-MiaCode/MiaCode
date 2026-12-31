@@ -28,6 +28,7 @@
 
 #include <algorithm>
 
+#include <QScopedValueRollback>
 #include <QtCore>
 #include <QtGui>
 
@@ -297,50 +298,14 @@ void miacode::runtime::DocumentSessionHost::applyOpenedDocumentState(
                      .arg(normalizedPath)
                      .arg(knownTrackDurationSeconds, 0, 'f', 3));
     state_.currentEncoding_ = encodingUsed;
-    session_.applyWaveformData(
-        miacode::waveform::makeWaveformPlaceholder(
-            knownTrackDurationSeconds > 0.0 ? knownTrackDurationSeconds : 0.0));
-    session_.setCurrentFilePath(normalizedPath, true);
-    if (!session_.applicationServices_.workspace().isNetPreview()) {
-        session_.addRecentFilePath(normalizedPath);
-
-        // Eagerly create the crash-recovery directory BEFORE the user can
-        // edit. Without this, a crash in the first ~1 ms after a keystroke
-        // (before the lazy mkpath inside updateSnapshot has run) would find
-        // the parent directory missing and fail CreateFileW. mkpath is
-        // re-entrant and cheap on warm runs (one stat()).
-        miacode::crash_recovery::prepareForChart(normalizedPath);
-
-        // Abnormal-exit recovery intentionally reuses File -> Restore Backup.
-        // Opening the chart must finish first so the restore prompt appears over
-        // the fully loaded window and the old on-disk content remains the restore
-        // baseline, exactly like a manual menu action.
-        const bool previousSessionAbandoned =
-            miacode::crash_recovery::consumeAbandonedSessionChartMatch(normalizedPath);
-        const QString crashRecoveryPath = miacode::crash_recovery::crashRecoveryFilePath(normalizedPath);
-        const bool crashRecoveryFileExists =
-            !crashRecoveryPath.isEmpty() && QFileInfo(crashRecoveryPath).exists();
-        if (previousSessionAbandoned || crashRecoveryFileExists) {
-            state_.pendingAbnormalExitBackupRestorePath_ =
-                latestBackupRestoreFilePathForChart(normalizedPath);
-            state_.pendingAbnormalExitBackupRestoreChartPath_ =
-                state_.pendingAbnormalExitBackupRestorePath_.isEmpty() ? QString() : normalizedPath;
-            if (!state_.pendingAbnormalExitBackupRestorePath_.isEmpty()) {
-                miacode::debug_log::appendLine(
-                    miacode::debug_log::Channel::Runtime,
-                    QStringLiteral("crash_recovery"),
-                    QStringLiteral("action=defer_restore_backup path=%1 chart=%2")
-                        .arg(state_.pendingAbnormalExitBackupRestorePath_, normalizedPath));
-            }
-        }
-    }
     miacode::ChartWorkspace& workspace = session_.applicationServices_.workspace();
-    const QString source = document.toText();
     const miacode::ChartWorkspaceSnapshot snapshot = workspace.snapshot();
-    if (!snapshot.hasDocument
-        || snapshot.filePath != normalizedPath
-        || workspace.document().toText() != source) {
-        workspace.openSource(source, normalizedPath);
+    {
+        // The workspace publishes the open synchronously. Reuse the duration already probed by the loader.
+        QScopedValueRollback preparedDuration(preparedOpenTrackDuration_, std::optional{knownTrackDurationSeconds});
+        const auto origin = snapshot.filePath == normalizedPath
+            ? snapshot.origin : miacode::ChartDocumentOrigin::Local;
+        workspace.openSource(document.toText(), normalizedPath, 0, origin);
     }
     // Reads the project preference and reconciles it with what was just
     // loaded. Never writes a document field: the chart stays byte for byte
@@ -348,10 +313,6 @@ void miacode::runtime::DocumentSessionHost::applyOpenedDocumentState(
     reconcileUnifiedDocumentDesigner(
         miacode::DocumentBridge::UnifiedDesignerReconcileReason::DocumentOpened);
     loadDocument();
-    session_.refreshWaveformCache(knownTrackDurationSeconds);
-    if (!state_.pendingAbnormalExitBackupRestorePath_.isEmpty()) {
-        schedulePendingAbnormalExitBackupRestore();
-    }
 }
 
 void miacode::runtime::DocumentSessionHost::resetWorkingPosition()
@@ -406,7 +367,10 @@ void miacode::runtime::DocumentSessionHost::syncRuntimeFromWorkspace()
     }
 
     const bool pathChanged = snapshot.filePath != state_.currentFilePath_;
-    if (pathChanged) {
+    if (pathChanged || (documentIdentityChanged && !snapshot.filePath.isEmpty())) {
+        if (!pathChanged && !resetInheritedWorkingPosition) {
+            session_.clearPreviewStageMediaRoute();
+        }
         session_.setCurrentFilePath(snapshot.filePath, true);
         if (!snapshot.filePath.isEmpty() && snapshot.origin == miacode::ChartDocumentOrigin::Local) {
             // An untitled document had nowhere to record a shared-designer
@@ -428,16 +392,21 @@ void miacode::runtime::DocumentSessionHost::syncRuntimeFromWorkspace()
                         ? QString()
                         : snapshot.filePath;
                 if (!state_.pendingAbnormalExitBackupRestorePath_.isEmpty()) {
+                    miacode::debug_log::appendLine(
+                        miacode::debug_log::Channel::Runtime,
+                        QStringLiteral("crash_recovery"),
+                        QStringLiteral("action=defer_restore_backup path=%1 chart=%2")
+                            .arg(state_.pendingAbnormalExitBackupRestorePath_, snapshot.filePath));
                     schedulePendingAbnormalExitBackupRestore();
                 }
             }
         }
-        // The workspace path is authoritative for the document, while the
-        // preview duration still needs the media length before the user can
-        // start playback. Keep the same eager duration handoff as the native
-        // open path; waveform extraction remains asynchronous below it.
-        const double knownTrackDurationSeconds =
-            probeAudioDurationSeconds(state_.lastTrackPath_);
+        // Publish the track length before the asynchronous waveform is ready.
+        const double knownTrackDurationSeconds = preparedOpenTrackDuration_
+            ? *preparedOpenTrackDuration_ : probeAudioDurationSeconds(state_.lastTrackPath_);
+        if (state_.timeline_.stateBridge_ == nullptr) {
+            session_.applyWaveformData(miacode::waveform::makeWaveformPlaceholder(knownTrackDurationSeconds));
+        }
         session_.refreshWaveformCache(knownTrackDurationSeconds);
         resetAutosaveState(snapshot.sourceText);
     }

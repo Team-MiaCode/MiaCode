@@ -181,18 +181,6 @@ WaveformDataPtr buildWaveformData(
     return data;
 }
 
-miacode::audio_decode::DecodedMonoAudio decodeMonoSamples(
-    const QString& trackPath,
-    const miacode::audio_decode::AudioFileDecoder* decoder)
-{
-    if (decoder == nullptr) {
-        return {};
-    }
-    return decoder->decodeFileToMono(
-        trackPath,
-        kWaveformDecodeSampleRate);
-}
-
 }  // namespace
 
 double WaveformLevel::columnsPerSecond() const
@@ -328,17 +316,22 @@ WaveformDataPtr buildWaveformDataFromSamples(
         durationSeconds);
 }
 
-WaveformDataPtr buildWaveformDataFromFile(
-    const QString& trackPath,
+namespace {
+
+WaveformDataPtr decodeWaveform(
+    const QByteArray& bytes,
+    const QString& normalizedTrackPath,
     qint64 fileSize,
     qint64 lastModifiedMs,
     const miacode::audio_decode::AudioFileDecoder* decoder)
 {
     QElapsedTimer timer;
     timer.start();
-    const miacode::audio_decode::DecodedMonoAudio decoded = decodeMonoSamples(trackPath, decoder);
+    const auto decoded = decoder != nullptr && !bytes.isEmpty()
+        ? decoder->decodeToMono(bytes, kWaveformDecodeSampleRate)
+        : miacode::audio_decode::DecodedMonoAudio{};
     WaveformDataPtr data = buildWaveformData(
-        normalizeTrackPath(trackPath),
+        normalizedTrackPath,
         fileSize,
         lastModifiedMs,
         decoded.samples,
@@ -356,7 +349,8 @@ WaveformDataPtr readWaveformDataCache(
     const QString& cacheFilePath,
     const QString& normalizedTrackPath,
     qint64 expectedFileSize,
-    qint64 expectedLastModifiedMs)
+    qint64 expectedLastModifiedMs,
+    const QByteArray& sourceHash)
 {
     QFile file(cacheFilePath);
     if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
@@ -374,6 +368,7 @@ WaveformDataPtr readWaveformDataCache(
     double durationSeconds = 0.0;
     quint32 levelCount = 0;
     stream >> magic >> version >> storedFileSize >> storedLastModifiedMs >> durationSeconds >> levelCount;
+    QByteArray storedHash(QCryptographicHash::hashLength(QCryptographicHash::Sha256), Qt::Uninitialized);
     if (stream.status() != QDataStream::Ok
         || magic != kWaveformCacheMagic
         || version != kWaveformCacheCurrentVersion
@@ -381,7 +376,9 @@ WaveformDataPtr readWaveformDataCache(
         || storedLastModifiedMs != expectedLastModifiedMs
         || !qIsFinite(durationSeconds)
         || levelCount == 0
-        || levelCount > kMaximumWaveformCacheLevelCount) {
+        || levelCount > kMaximumWaveformCacheLevelCount
+        || stream.readRawData(storedHash.data(), storedHash.size()) != storedHash.size()
+        || storedHash != sourceHash) {
         return {};
     }
 
@@ -435,12 +432,9 @@ WaveformDataPtr readWaveformDataCache(
     return data;
 }
 
-bool writeWaveformDataCache(const QString& cacheFilePath, const WaveformData& data)
+bool writeWaveformDataCache(
+    const QString& cacheFilePath, const WaveformData& data, const QByteArray& sourceHash)
 {
-    if (cacheFilePath.isEmpty() || data.levels.isEmpty()) {
-        return false;
-    }
-
     const QFileInfo cacheInfo(cacheFilePath);
     if (!QDir().mkpath(cacheInfo.absolutePath())) {
         return false;
@@ -460,6 +454,7 @@ bool writeWaveformDataCache(const QString& cacheFilePath, const WaveformData& da
            << data.lastModifiedMs
            << data.durationSeconds
            << static_cast<quint32>(data.levels.size());
+    stream.writeRawData(sourceHash.constData(), sourceHash.size());
 
     for (const WaveformLevel& level : data.levels) {
         stream << static_cast<qint32>(level.columns.size()) << level.secondsPerColumn;
@@ -473,6 +468,8 @@ bool writeWaveformDataCache(const QString& cacheFilePath, const WaveformData& da
     }
     return file.commit();
 }
+
+}  // namespace
 
 const WaveformLevel* selectWaveformLevelForVisibleRange(
     const WaveformData& data,
@@ -603,25 +600,39 @@ void WaveformCacheService::requestWaveform(
         timer.start();
         WaveformDataPtr data;
         QString source = QStringLiteral("disk_miss");
-        if (!request->cacheFilePath.isEmpty()) {
+        // Hash and decode the same snapshot even if the track is replaced mid-request.
+        QFile track(request->trackPath);
+        QByteArray bytes;
+        if (track.open(QIODevice::ReadOnly)) {
+            bytes = track.readAll();
+            if (track.error() != QFileDevice::NoError) {
+                bytes.clear();
+            }
+            track.close();
+        }
+        QByteArray sourceHash;
+        if (!request->cacheFilePath.isEmpty() && !bytes.isEmpty()) {
+            sourceHash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
             data = readWaveformDataCache(
                 request->cacheFilePath,
                 request->normalizedTrackPath,
                 request->fileSize,
-                request->lastModifiedMs);
+                request->lastModifiedMs,
+                sourceHash);
             if (data) {
                 source = QStringLiteral("disk");
             }
         }
         if (!data) {
             source = QStringLiteral("build");
-            data = buildWaveformDataFromFile(
-                request->trackPath,
+            data = decodeWaveform(
+                bytes,
+                request->normalizedTrackPath,
                 request->fileSize,
                 request->lastModifiedMs,
                 decoder.get());
-            if (data && !data->levels.isEmpty() && !request->cacheFilePath.isEmpty()) {
-                const bool wrote = writeWaveformDataCache(request->cacheFilePath, *data);
+            if (data && !data->levels.isEmpty() && !sourceHash.isEmpty()) {
+                const bool wrote = writeWaveformDataCache(request->cacheFilePath, *data, sourceHash);
                 appendWaveformDebugLog(
                     QStringLiteral("event=cache_write ok=%1 cache_file=1 %2")
                         .arg(wrote ? 1 : 0)
@@ -681,7 +692,7 @@ void WaveformCacheService::finishPendingRequest(
     }
 
     pendingRequests_.erase(it);
-    if (data) {
+    if (data && !data->isEmpty()) {
         memoryCache_.insert(request->cacheKey, data);
     }
     for (const RequestCallback& callback : request->callbacks) {

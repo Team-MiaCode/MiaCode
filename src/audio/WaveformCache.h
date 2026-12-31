@@ -17,9 +17,8 @@ class AudioFileDecoder;
 
 namespace miacode::waveform {
 
-// The density change keeps schema 3 because the serialized pyramid layout is
-// identical. New readers rebuild sparse v3 caches; old readers accept dense v3 caches.
-inline constexpr quint32 kWaveformCacheSchemaVersion = 3;
+// Version 4 binds the on-disk waveform to the encoded audio bytes.
+inline constexpr quint32 kWaveformCacheSchemaVersion = 4;
 inline constexpr int kWaveformMinTopLevelColumns = 2048;
 // Mixxx stores its detailed waveform near 441 visual frames per second. Keep a
 // power-of-two-friendly target above that rate so editor zoom does not stretch
@@ -65,18 +64,6 @@ WaveformDataPtr buildWaveformDataFromSamples(
     qint64 lastModifiedMs,
     const QVector<float>& samples,
     double durationSeconds);
-// Decodes through `decoder`; without one the result carries no samples.
-WaveformDataPtr buildWaveformDataFromFile(
-    const QString& trackPath,
-    qint64 fileSize,
-    qint64 lastModifiedMs,
-    const miacode::audio_decode::AudioFileDecoder* decoder);
-WaveformDataPtr readWaveformDataCache(
-    const QString& cacheFilePath,
-    const QString& normalizedTrackPath,
-    qint64 expectedFileSize,
-    qint64 expectedLastModifiedMs);
-bool writeWaveformDataCache(const QString& cacheFilePath, const WaveformData& data);
 const WaveformLevel* selectWaveformLevelForVisibleRange(
     const WaveformData& data,
     double visibleDurationSeconds,

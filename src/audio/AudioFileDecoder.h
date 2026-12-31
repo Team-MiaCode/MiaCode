@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QVector>
 
@@ -23,7 +24,7 @@ public:
 
     // Short backend label written to diagnostics ("bass").
     virtual QString decoderName() const = 0;
-    virtual DecodedMonoAudio decodeFileToMono(const QString& path, int targetSampleRate) const = 0;
+    virtual DecodedMonoAudio decodeToMono(const QByteArray& bytes, int targetSampleRate) const = 0;
 
 protected:
     AudioFileDecoder() = default;

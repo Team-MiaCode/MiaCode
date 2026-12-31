@@ -181,10 +181,11 @@ void miacode::runtime::StageMediaHost::applyPreviewMediaWarmupToStageMediaRoute(
 {
     ensurePreviewStageMediaHostInitialized();
     state_.deferredQuickShellStartupStageMediaChartPath_ = chartPath;
+    state_.deferredQuickShellStartupStageMediaVideoOverride_ = session_.applicationServices_.workspace().document().videoPath;
     state_.deferredQuickShellStartupStageMediaPending_ = true;
     if (!shouldDeferQuickShellStartupStageMediaLoad()) {
         state_.deferredQuickShellStartupStageMediaPending_ = false;
-        state_.previewStageMediaHost_->setChartPath(chartPath);
+        state_.previewStageMediaHost_->setChartPath(chartPath, state_.deferredQuickShellStartupStageMediaVideoOverride_);
     }
 
     applyPreviewStageMediaRoutePlaybackRate(state_.previewPlaybackRate_, "media_warmup_result");

@@ -86,22 +86,17 @@ QVector<float> resampleLinear(
     return result;
 }
 
-DecodedMonoAudio decodeWithBass(const QString& path, int targetSampleRate)
+DecodedMonoAudio decodeWithBass(const QByteArray& bytes, int targetSampleRate)
 {
     DecodedMonoAudio decoded;
+    if (bytes.isEmpty() || targetSampleRate <= 0) {
+        return decoded;
+    }
     ScopedBassDecodeDevice device;
     if (!device.available()) {
         return decoded;
     }
     miacode::audio::ensureBassFlacPluginLoaded();
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return decoded;
-    }
-    const QByteArray bytes = file.readAll();
-    if (bytes.isEmpty()) {
-        return decoded;
-    }
 
     const HSTREAM stream = BASS_StreamCreateFile(
         BASS_FILE_MEM,
@@ -162,10 +157,11 @@ DecodedMonoAudio decodeFileToMono(
     const QString& path,
     int targetSampleRate)
 {
-    if (path.isEmpty() || targetSampleRate <= 0 || !QFileInfo::exists(path)) {
+    QFile file(path);
+    if (path.isEmpty() || targetSampleRate <= 0 || !file.open(QIODevice::ReadOnly)) {
         return {};
     }
-    return decodeWithBass(path, targetSampleRate);
+    return decodeWithBass(file.readAll(), targetSampleRate);
 }
 
 double probeFileDurationSeconds(const QString& path)
@@ -208,9 +204,9 @@ class BassAudioFileDecoder final : public AudioFileDecoder
 {
 public:
     QString decoderName() const override { return QStringLiteral("bass"); }
-    DecodedMonoAudio decodeFileToMono(const QString& path, int targetSampleRate) const override
+    DecodedMonoAudio decodeToMono(const QByteArray& bytes, int targetSampleRate) const override
     {
-        return miacode::audio_decode::decodeFileToMono(path, targetSampleRate);
+        return decodeWithBass(bytes, targetSampleRate);
     }
 };
 

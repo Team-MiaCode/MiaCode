@@ -6,6 +6,8 @@
 #include "app/services/EditorPageRouter.h"
 #include "app/services/PlaybackDocumentPort.h"
 
+#include <optional>
+
 class QTextCursor;
 
 namespace miacode::runtime {
@@ -184,6 +186,7 @@ private:
     Session& session_;
     RuntimeContext::Ui& ui_;
     RuntimeContext::State& state_;
+    std::optional<double> preparedOpenTrackDuration_;
 };
 
 }  // namespace miacode::runtime
