@@ -1159,12 +1159,8 @@ if (MSVC)
     target_compile_options(MiaCode PRIVATE /FS)
 endif()
 
-# Tiny launcher exe that lives at the dist-package root and forwards
-# execution to app/MiaCode.exe. Lets the package keep the ~40 Qt/BASS/
-# Qt6Multimedia-ffmpeg/D3D DLLs inside app/ rather than scattering them
-# across the root the user sees in File Explorer. Built only on Windows
-# — other platforms ship MiaCode.exe at the bundle root directly.
-if (WIN32)
+# The distribution channel is independent of the compiler's Release configuration.
+if (WIN32 AND MIACODE_RELEASE_CHANNEL STREQUAL "release")
     set(MIACODE_WINDOWS_UPDATE_PUBLIC_KEY "$ENV{MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}" CACHE STRING
         "Base64 DER RSA public key for Windows updates")
     if (NOT MIACODE_WINDOWS_UPDATE_PUBLIC_KEY MATCHES "^[A-Za-z0-9+/]*=*$")
@@ -1177,6 +1173,7 @@ if (WIN32)
         src/app/services/update/WindowsUpdate.h
     )
     target_compile_definitions(MiaCode PRIVATE
+        MIACODE_WINDOWS_UPDATES
         MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
 
     add_library(MiaCodeRevisions STATIC src/wrapper/WindowsRevisions.cpp)
@@ -1205,7 +1202,10 @@ if (WIN32)
         target_link_options(MiaCodeUpdater PRIVATE -municode -static -static-libgcc -static-libstdc++)
     endif()
     add_dependencies(MiaCode MiaCodeUpdater)
+endif()
 
+# Both channels launch app/MiaCode.exe. Only a release can select a cached revision.
+if (WIN32)
     add_executable(MiaCodeLauncher WIN32
         src/wrapper/MiaCodeLauncher.cpp
         # P2 — export the same NVIDIA Optimus / AMD PowerXpress high-performance
@@ -1213,7 +1213,10 @@ if (WIN32)
         # app, so the preference is declared whichever binary the OS inspects.
         src/app/gpu_high_performance_hint.cpp
     )
-    target_link_libraries(MiaCodeLauncher PRIVATE MiaCodeRevisions)
+    if (TARGET MiaCodeRevisions)
+        target_compile_definitions(MiaCodeLauncher PRIVATE MIACODE_WINDOWS_UPDATES)
+        target_link_libraries(MiaCodeLauncher PRIVATE MiaCodeRevisions)
+    endif()
     set_target_properties(MiaCodeLauncher PROPERTIES
         OUTPUT_NAME "MiaCodeLauncher"
         # Static-link the MSVC runtime so the launcher itself has zero

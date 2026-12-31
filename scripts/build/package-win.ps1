@@ -162,7 +162,8 @@ function Ensure-PackageBuildReady {
         [string]$BuildDir,
         [string]$Config,
         [int]$BuildJobs,
-        [object]$ExpectedVersionInfo
+        [object]$ExpectedVersionInfo,
+        [bool]$IncludeUpdater
     )
 
     $cmakeFilePath = Join-Path $RepoRoot "CMakeLists.txt"
@@ -185,8 +186,12 @@ function Ensure-PackageBuildReady {
     }
     if (!(Test-Path $launcherExePath)) {
         $needsBuildReasons.Add("MiaCodeLauncher executable is missing")
+    } elseif ((Test-Path $generatedHeaderPath) -and
+              ((Get-Item $launcherExePath).LastWriteTimeUtc -lt (Get-Item $generatedHeaderPath).LastWriteTimeUtc)) {
+        # A channel switch may have rebuilt only the editor, leaving the other channel's launcher.
+        $needsBuildReasons.Add("MiaCodeLauncher predates the configured version or channel")
     }
-    if (!(Test-Path $updaterExePath)) {
+    if ($IncludeUpdater -and !(Test-Path $updaterExePath)) {
         $needsBuildReasons.Add("MiaCodeUpdater executable is missing")
     }
 
@@ -338,7 +343,9 @@ $releaseChannel = [regex]::Match($headerContent, '#define MIACODE_RELEASE_CHANNE
 if ($releaseChannel -notin @("nightly", "release")) {
     throw "Configure the build with MIACODE_RELEASE_CHANNEL=nightly or release before packaging."
 }
-$packageChannel = if ($releaseChannel -eq "release") { "" } else { $releaseChannel }
+# A package name override must never change the capabilities compiled into the binaries.
+$includeUpdater = $releaseChannel -eq "release"
+$packageChannel = if ($includeUpdater) { "" } else { $releaseChannel }
 if (![string]::IsNullOrWhiteSpace($env:MIACODE_PACKAGE_CHANNEL)) {
     $packageChannel = $env:MIACODE_PACKAGE_CHANNEL
 }
@@ -366,7 +373,8 @@ $exePath = Ensure-PackageBuildReady `
     -BuildDir $BuildDir `
     -Config $Config `
     -BuildJobs $BuildJobs `
-    -ExpectedVersionInfo $versionInfo
+    -ExpectedVersionInfo $versionInfo `
+    -IncludeUpdater $includeUpdater
 
 $deployTool = ""
 if (![string]::IsNullOrWhiteSpace($QtRoot)) {
@@ -426,15 +434,17 @@ if (!(Test-Path $launcherExe)) {
     throw "MiaCodeLauncher.exe not found after build: $launcherExe"
 }
 Copy-Item $launcherExe (Join-Path $DistDir "MiaCode.exe") -Force
-$packagedUpdater = Join-Path $DistDir "MiaCodeUpdater.exe"
-Copy-Item (Join-Path $buildOutputDir "MiaCodeUpdater.exe") $packagedUpdater -ErrorAction Stop
-if ($UpdaterCertificateThumbprint) {
-    if ($UpdaterCertificateThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
-        throw "UpdaterCertificateThumbprint must be a 40-digit certificate thumbprint."
+if ($includeUpdater) {
+    $packagedUpdater = Join-Path $DistDir "MiaCodeUpdater.exe"
+    Copy-Item (Join-Path $buildOutputDir "MiaCodeUpdater.exe") $packagedUpdater -ErrorAction Stop
+    if ($UpdaterCertificateThumbprint) {
+        if ($UpdaterCertificateThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+            throw "UpdaterCertificateThumbprint must be a 40-digit certificate thumbprint."
+        }
+        Invoke-NativeCommand -FilePath "signtool.exe" -Arguments @(
+            "sign", "/sha1", $UpdaterCertificateThumbprint, "/fd", "SHA256", $packagedUpdater
+        ) | Out-Host
     }
-    Invoke-NativeCommand -FilePath "signtool.exe" -Arguments @(
-        "sign", "/sha1", $UpdaterCertificateThumbprint, "/fd", "SHA256", $packagedUpdater
-    ) | Out-Host
 }
 
 $debugLauncherSrc = Join-Path $repoRoot "scripts\\debug\\Start_MiaCode_Debug.bat"
@@ -658,16 +668,13 @@ if (Test-Path $ffmpegSrc) {
     throw "Missing required ffmpeg binary: $ffmpegSrc"
 }
 
-# The manual archive includes the stable updater and its installed file inventory.
-$updateArgs = @(
-    (Join-Path $repoRoot "scripts\release\update-manifest.py"),
-    "prepare-windows", "--directory", $DistDir, "--version", $versionInfo.PackageVersion,
-    "--public-key", (Join-Path $BuildDir "generated\WindowsUpdateKey.txt")
-)
-if ($releaseChannel -eq "release") {
-    $updateArgs += "--zip"
+if ($includeUpdater) {
+    Invoke-NativeCommand -FilePath "python" -Arguments @(
+        (Join-Path $repoRoot "scripts\release\update-manifest.py"),
+        "prepare-windows", "--directory", $DistDir, "--version", $versionInfo.PackageVersion,
+        "--public-key", (Join-Path $BuildDir "generated\WindowsUpdateKey.txt"), "--zip"
+    ) | Out-Host
 }
-Invoke-NativeCommand -FilePath "python" -Arguments $updateArgs | Out-Host
 
 # Required package contents come from the toolchain data file.
 $archiveFormats = $toolchainData.Package.ArchiveFormats

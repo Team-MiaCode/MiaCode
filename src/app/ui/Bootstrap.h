@@ -71,7 +71,7 @@ private:
     std::unique_ptr<miacode::update::UpdateStateStore> updateStateStore_;
     std::unique_ptr<miacode::update::NetworkUpdateFetcher> updateFetcher_;
     std::unique_ptr<miacode::update::UpdateService> updateService_;
-#if defined(Q_OS_WIN)
+#ifdef MIACODE_WINDOWS_UPDATES
     std::unique_ptr<miacode::update::WindowsUpdate> windowsUpdate_;
 #endif
     std::unique_ptr<miacode::JobRegistry> jobRegistry_;

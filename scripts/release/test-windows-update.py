@@ -1,5 +1,6 @@
 """Offline x64 release rehearsal. Uses a disposable key and a tiny editor stand-in."""
 
+import argparse
 import base64
 import hashlib
 import json
@@ -63,7 +64,8 @@ def build(work, key):
     miniz = ROOT / "third_party/miniz"
     (work / "stub.cpp").write_text(STUB, encoding="utf-8")
     options = [compiler, "/nologo", "/O2", "/MT", "/std:c++20", "/utf-8", "/EHsc"]
-    run(*options, "/c", f'/DMIACODE_WINDOWS_UPDATE_PUBLIC_KEY="{key}"', f"/I{miniz}", f"/I{src.parent}",
+    run(*options, "/c", "/DMIACODE_WINDOWS_UPDATES", f'/DMIACODE_WINDOWS_UPDATE_PUBLIC_KEY="{key}"',
+        f"/I{miniz}", f"/I{src.parent}",
         src / "WindowsRevisions.cpp", src / "MiaCodeUpdater.cpp", src / "MiaCodeLauncher.cpp",
         "stub.cpp", cwd=work, env=env)
     run(compiler, "/nologo", "/O2", "/MT", "/c", miniz / "miniz.c", cwd=work, env=env)
@@ -171,7 +173,7 @@ def observe(work, version):
     raise RuntimeError(f"Missing launch receipt for {version}")
 
 
-def rehearse(work):
+def rehearse(work, nightly_launcher=None):
     run("openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
         "-out", work / "test.pem", stderr=subprocess.DEVNULL)
     key = base64.b64encode(subprocess.check_output(
@@ -227,6 +229,14 @@ def rehearse(work):
     first = apply(initial, "2.2.2", oldest)
     assert (first / "app/changing.txt").read_text() == "modified"
     assert launch("2.2.2") == first
+    if nightly_launcher:
+        # Both launchers see the same portable editor, metadata and confirmed cache.
+        nightly = root / "Nightly.exe"
+        shutil.copyfile(nightly_launcher, nightly)
+        run(nightly, cwd=work, env=dict(os.environ, MIACODE_SKIP_PREFLIGHT="1"))
+        assert observe(work, BASE) == root
+        assert launch("2.2.2") == first
+        print("PASS: Nightly ignores the confirmed revision and leaves it available to Release")
     shortcuts = first.parent / "state/shortcuts.json"
     assert shortcuts.read_text() == "original"
     shortcuts.write_text("edited")
@@ -269,5 +279,8 @@ def rehearse(work):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--nightly-launcher", type=Path, help="also test the built Windows Nightly launcher")
+    args = parser.parse_args()
     with TemporaryDirectory(prefix="MiaCode update QA ") as temp:
-        rehearse(Path(temp))
+        rehearse(Path(temp), args.nightly_launcher)

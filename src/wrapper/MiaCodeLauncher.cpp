@@ -33,7 +33,9 @@
 
 #include <windows.h>
 
+#ifdef MIACODE_WINDOWS_UPDATES
 #include "wrapper/WindowsRevisions.h"
+#endif
 
 #include <queue>
 #include <string>
@@ -771,9 +773,11 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
     const std::wstring appDir = rootDir + L"\\" + kAppSubdir;
     const std::wstring realExe = appDir + L"\\" + kRealExeName;
 
+#ifdef MIACODE_WINDOWS_UPDATES
     if (const auto result = miacode::revisions::launchInstalled(rootDir)) {
         return *result;
     }
+#endif
 
     // Resolve the log path as soon as rootDir is known, so every failure
     // path below leaves a durable record next to the app.

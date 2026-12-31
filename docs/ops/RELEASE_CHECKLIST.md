@@ -86,9 +86,18 @@ The in-app update check reads one fixed URL per major version:
 https://miacode.oss-cn-beijing.aliyuncs.com/update/<major>/latest.json
 ```
 
-The update feed is shared by distribution channels. Every build of the major reads
-the same manifest and prompts when its version is newer than the client version.
-Only Release-channel packages are published to this feed.
+Both channels check the same feed for their major version. The status bar and
+browser download remain available in Nightly. Only Windows Release builds can
+install an update or launch a cached revision. A Nightly launcher always starts
+its bundled editor. The package filename and the compiler optimization level
+do not select the update channel.
+
+- [ ] A Windows Nightly artifact contains only the portable `.7z`. Check that
+      `MiaCodeUpdater.exe` and `app/.miacode-release-*` are absent even when
+      reusing a Release build directory with a public key.
+- [ ] With a newer signed release in the feed, Nightly still offers the browser
+      download. A configured Windows Release also offers one-click installation.
+      Only Release-channel packages are published to this feed.
 
 The client accepts `schema` 1 and ignores anything higher. It requires `schema`, `major`
 and `version` to be whole numbers / a parseable semver, and a `platforms` entry for its
@@ -175,7 +184,7 @@ side, since the C++ and Python comparisons are separate implementations.
 
 ### Windows one-click updates
 
-The Windows portable `.7z` carries a stable launcher and updater. Install the new
+The Windows Release portable `.7z` carries a stable launcher and updater. Install the new
 portable build once, keep its directory in place and start the top-level
 `MiaCode.exe` as a normal user. An older v2 helper still understands the signed
 full ZIP, but using per-file downloads requires a portable build with the new
@@ -248,7 +257,9 @@ confirmed revisions newest first and can always return to the portable copy.
 Elevated launches use the portable copy only.
 
 Run `python scripts/release/test-windows-update.py` on a normal x64 Windows
-account with MSVC and OpenSSL. The test signs fixtures with a disposable key and
+account with MSVC and OpenSSL. Add `--nightly-launcher <path-to-nightly-MiaCodeLauncher.exe>`
+to check that Nightly bypasses a confirmed Release revision in the same directory.
+The test signs fixtures with a disposable key and
 exercises independent portable versions, cached revisions, corrupt downloads,
 full recovery and rollback using a small stand-in editor. Before rollout, also
 check the live feed, read-only installation, cancelled unsaved-chart prompt and
