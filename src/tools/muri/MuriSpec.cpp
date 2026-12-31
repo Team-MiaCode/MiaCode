@@ -1,5 +1,7 @@
 #include "core/chart/parser/SimaiParser.h"
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QTextStream>
 #include <QtMath>
@@ -30,6 +32,23 @@ struct AnalyzedChart {
 bool nearlyEqual(double a, double b, double epsilon = 1e-6)
 {
     return qAbs(a - b) <= epsilon;
+}
+
+bool finalAreasJudgedBy(const MarkerMuriState& state, AreaJudgeCause cause, const QString& sourceKey)
+{
+    const auto matches = [&](const QVector<QVector<MuriCheckpointState>>& areas) {
+        if (areas.isEmpty() || areas.last().isEmpty()) return false;
+        const auto& hit = areas.last().last();
+        return hit.cause == cause && hit.causeMarkerKey == sourceKey;
+    };
+    if (state.markerType == QLatin1String("wifi")) {
+        if (state.wifiLaneAreas.size() != 3) return false;
+        for (const auto& lane : state.wifiLaneAreas) {
+            if (!matches(lane)) return false;
+        }
+        return true;
+    }
+    return state.slideSegments.size() == 1 && matches(state.slideSegments.first().areaCheckpoints);
 }
 
 AnalyzedChart analyzeChart(const QString& chartText, double firstSeconds = 0.0)
@@ -213,6 +232,83 @@ int main(int argc, char** argv)
         expect(miacode::muri::normalizedHandRadiusPx(100000) == miacode::muri::kHandRadiusMaxPx
                    && miacode::muri::normalizedHandRadiusPx(-3) == miacode::muri::kHandRadiusMinPx,
                QStringLiteral("an out-of-range hand radius is clamped"));
+    }
+
+    for (const QString& token : {QStringLiteral("1>5[8:1]*>5[1:1]"), QStringLiteral("1>5[1:1]*>5[8:1]"),
+                                 QStringLiteral("1>5[8:1]/1>5[1:1]"), QStringLiteral("1>5[1:1]/1>5[8:1]"),
+                                 QStringLiteral("1w5[8:1]*w5[1:1]"), QStringLiteral("1w5[1:1]*w5[8:1]")}) {
+        const auto chart = analyzeChart(QStringLiteral("(120){4}%1,,,,,,,,E").arg(token));
+        const auto& markers = chart.parsed.noteMarkers;
+        expect(chart.parsed.ok && markers.size() == 2, token + QStringLiteral(" parses as two slides"));
+        if (markers.size() != 2) continue;
+
+        const int shortIndex = markers.at(0).endSecond < markers.at(1).endSecond ? 0 : 1;
+        const QString shortKey = makeMarkerAnalysisKey(markers.at(shortIndex));
+        const QString longKey = makeMarkerAnalysisKey(markers.at(1 - shortIndex));
+        const auto& report = chart.report;
+        expect(shortKey != longKey && report.markerStates.size() == 2,
+            token + QStringLiteral(" preserves two independent slide states"));
+        const auto fast = report.markerStates.value(shortKey);
+        const auto slow = report.markerStates.value(longKey);
+        const bool wifi = token.contains(QLatin1Char('w'));
+        expect(!fast.earlyCleared && slow.earlyCleared,
+            token + QStringLiteral(" only the long slide clears early"));
+        expect(finalAreasJudgedBy(fast, AreaJudgeCause::Self, shortKey)
+                   && finalAreasJudgedBy(slow, AreaJudgeCause::Other, shortKey),
+            token + QStringLiteral(" the short slide reaches both tracks' final areas"));
+
+        const auto* inner = firstDiagnostic(report.diagnostics, MuriKind::SlideTooFast);
+        expect(inner && inner->markerKey == longKey && inner->detailKind == MuriDetailKind::EarlyJudgedBy
+                   && countDiagnostics(report.diagnostics, MuriKind::SlideTooFast) == 1
+                   && countVisibleEntries(chart.visibleEntries, MuriKind::SlideTooFast) == 1,
+            token + QStringLiteral(" reports one runtime inner collision on the long slide"));
+        expect(countVisibleEntries(chart.visibleEntries, MuriKind::Overlap) == (token.contains(QLatin1Char('/')) ? 1 : 0),
+            token + QStringLiteral(" only separate heads overlap"));
+        const auto& events = report.judgeSpriteEvents;
+        const auto expectedSprite = wifi ? MuriJudgeSpriteKind::WifiDown : MuriJudgeSpriteKind::SlideCircleCw;
+        expect(inner && events.size() == 1 && events.first().kind == expectedSprite
+                   && events.first().markerKey == longKey && events.first().lane == 5
+                   && nearlyEqual(events.first().second, inner->second)
+                   && nearlyEqual(inner->second, (wifi ? 122.0 : 132.0) / miacode::muri::kJudgeTps),
+            token + QStringLiteral(" shows one matching FAST GOOD at lane 5"));
+    }
+
+    for (const QString& token : {QStringLiteral("1>5[8:1]*>5[8:1]"), QStringLiteral("1>5[8:1]*>5[16:3]")}) {
+        const auto chart = analyzeChart(QStringLiteral("(120){4}%1,,,,E").arg(token));
+        expect(chart.parsed.ok && chart.report.markerStates.size() == 2
+                   && chart.visibleEntries.isEmpty() && chart.report.judgeSpriteEvents.isEmpty(),
+            token + QStringLiteral(" in-window finishes keep both states without inner or overlap"));
+    }
+
+    for (const QString& token : {QStringLiteral("1>5[8:1]m*>5[1:1]"), QStringLiteral("1>5[1:1]*>5[8:1]m"),
+                                 QStringLiteral("1>5[8:1]m/1>5[1:1]"), QStringLiteral("1w5[1:1]*w5[8:1]m")}) {
+        const auto chart = analyzeChart(QStringLiteral("(120){4}%1,,,,,,,,E").arg(token));
+        const auto& markers = chart.parsed.noteMarkers;
+        expect(chart.parsed.ok && markers.size() == 2 && markers.first().trackMine != markers.last().trackMine,
+            token + QStringLiteral(" has one playable branch and one mine"));
+        if (markers.size() != 2) continue;
+        const auto& playable = markers.first().trackMine ? markers.last() : markers.first();
+        const auto key = makeMarkerAnalysisKey(playable);
+        const auto& report = chart.report;
+        expect(report.markerStates.size() == 1 && finalAreasJudgedBy(report.markerStates.value(key), AreaJudgeCause::Self, key)
+                   && report.diagnostics.isEmpty() && report.judgeSpriteEvents.isEmpty() && chart.visibleEntries.isEmpty(),
+            token + QStringLiteral(" a dodged track cannot trigger a playable branch"));
+    }
+
+    // At 90 BPM a long Wifi can finish outside the critical window on its
+    // own. A coincident second path must not turn that contact into a foreign hit.
+    for (const QString& token : {QStringLiteral("1w5[1:1]*w5[1:1]"), QStringLiteral("1>2[1:2]*>2[1:2]")}) {
+        const auto chart = analyzeChart(QStringLiteral("(90){4}%1,,,,,,,,,,,,E").arg(token));
+        const auto& report = chart.report;
+        expect(chart.parsed.ok && report.markerStates.size() == 2
+                   && countDiagnostics(report.diagnostics, MuriKind::SlideTooFast) == 0
+                   && chart.visibleEntries.isEmpty() && report.judgeSpriteEvents.isEmpty(),
+            token + QStringLiteral(" simultaneous self contacts never cause an inner collision"));
+        for (const auto& marker : chart.parsed.noteMarkers) {
+            const auto key = makeMarkerAnalysisKey(marker);
+            expect(finalAreasJudgedBy(report.markerStates.value(key), AreaJudgeCause::Self, key),
+                token + QStringLiteral(" each track owns its final contact"));
+        }
     }
 
     {
@@ -1106,6 +1202,105 @@ int main(int argc, char** argv)
             expect(diagnostic->detailArgs.alert == MuriAlertLevel::Muri,
                 QStringLiteral("shared-start error detail uses the error severity"));
         }
+    }
+
+    {
+        QStringList branches{QStringLiteral("w5[1:1]"), QStringLiteral("w5[2:1]"), QStringLiteral("w5[8:1]")};
+        do {
+            for (const QString& separator : {QStringLiteral("/1"), QStringLiteral("*")}) {
+                const QString token = QLatin1Char('1') + branches.join(separator);
+                const auto chart = analyzeChart(QStringLiteral("(120){4}\n%1,,,,,,,,E").arg(token));
+                const auto* first = firstDiagnostic(chart.report.diagnostics, MuriKind::MultiTouch);
+                const auto* entry = firstVisibleEntry(chart.visibleEntries, MuriKind::MultiTouch);
+                expect(chart.parsed.ok && countDiagnostics(chart.report.diagnostics, MuriKind::MultiTouch) > 1,
+                    token + QStringLiteral(" retains distinct runtime hand combinations"));
+                expect(countVisibleEntries(chart.visibleEntries, MuriKind::MultiTouch) == 1
+                           && first && entry && entry->alertLevel == MuriAlertLevel::Muri
+                           && entry->line == 2 && entry->col == 1
+                           && nearlyEqual(entry->second, 0.5)
+                           && nearlyEqual(entry->occurrenceSecond, first->second),
+                    token + QStringLiteral(" shows one multi-touch prompt at the first Wifi contact"));
+                expect(countVisibleEntries(chart.visibleEntries, MuriKind::Overlap) == (separator == u"*" ? 0 : 1),
+                    token + QStringLiteral(" keeps independent head overlap separate"));
+
+                const auto mixed = analyzeChart(QStringLiteral("(120){16}%1,,,,,3,,4,,,,,,,,E").arg(token));
+                QStringList actions;
+                QVector<double> times;
+                for (const auto& prompt : mixed.visibleEntries) {
+                    if (prompt.kind != MuriKind::MultiTouch) continue;
+                    actions.append(prompt.detailArgs.actions);
+                    times.append(prompt.occurrenceSecond);
+                }
+                expect(mixed.parsed.ok && countDiagnostics(mixed.report.diagnostics, MuriKind::MultiTouch) == 4
+                           && actions == QStringList{QStringLiteral("wifi 1w5, wifi 1w5, wifi 1w5"),
+                                                     QStringLiteral("wifi 1w5, wifi 1w5, wifi 1w5, tap 3"),
+                                                     QStringLiteral("wifi 1w5, wifi 1w5, tap 4")},
+                    token + QStringLiteral(" keeps both independent presses at the same Wifi anchor"));
+                expect(times.size() == 3 && nearlyEqual(times[0], 92.0 / 180.0)
+                           && nearlyEqual(times[1], 113.0 / 180.0) && nearlyEqual(times[2], 158.0 / 180.0),
+                    token + QStringLiteral(" keeps the actual occurrence time of each Wifi prompt"));
+
+                const auto sustained = analyzeChart(QStringLiteral("(120){16}%1,,,,,3h[1:1],,,,,,,,,,,E").arg(token));
+                expect(sustained.parsed.ok && countDiagnostics(sustained.report.diagnostics, MuriKind::MultiTouch) == 4
+                           && countVisibleEntries(sustained.visibleEntries, MuriKind::MultiTouch) == 2,
+                    token + QStringLiteral(" finishing Wifi branches do not repeat the same held press"));
+            }
+        } while (std::next_permutation(branches.begin(), branches.end()));
+
+        const auto repeated = analyzeChart(QStringLiteral(
+            "(120){4}1w5[8:1]/1w5[2:1]/1w5[1:1],,,,,,,,1w5[1:1]/1w5[2:1]/1w5[8:1],,,,,,,,E"));
+        expect(repeated.parsed.ok && countVisibleEntries(repeated.visibleEntries, MuriKind::MultiTouch) == 2,
+            QStringLiteral("same Wifi path on separate beats keeps both prompts"));
+        const auto withTap = analyzeChart(QStringLiteral(
+            "(120){16}3w7[8:1]/3w7[2:1]/3w7[1:1],,,,,3,,,,,,,,,,,,E"));
+        expect(withTap.parsed.ok && countVisibleEntries(withTap.visibleEntries, MuriKind::MultiTouch) == 2,
+            QStringLiteral("an independent tap during the same Wifi motion keeps its own prompt"));
+        const auto sameKey = analyzeChart(QStringLiteral("(120){16}1w5[1:1],,,,,3,,3,,,,,,,,E"));
+        expect(sameKey.parsed.ok && countVisibleEntries(sameKey.visibleEntries, MuriKind::MultiTouch) == 2,
+            QStringLiteral("two presses on the same key during a Wifi keep separate prompts"));
+    }
+
+    // Only the shorter of the two 1w5 tracks ends between taps 3 and 4.
+    for (const QString& other : {QStringLiteral("3-7[1:1]"), QStringLiteral("3w7[1:1]")}) {
+        for (int first : {8, 1}) {
+            const int second = first == 8 ? 1 : 8;
+            for (const QString& pattern : {QStringLiteral("1w5[%1:1]/1w5[%2:1]/%3"),
+                                           QStringLiteral("1w5[%1:1]*w5[%2:1]/%3"),
+                                           QStringLiteral("1w5[%1:1]/%3/1w5[%2:1]"),
+                                           QStringLiteral("%3/1w5[%1:1]/1w5[%2:1]")}) {
+                const QString token = pattern.arg(first).arg(second).arg(other);
+                auto chart = analyzeChart(QStringLiteral("(120){16}%1,,,,,3,,4,,,,,,,,E").arg(token));
+                auto& prompts = chart.visibleEntries;
+                prompts.removeIf([](const auto& entry) { return entry.kind != MuriKind::MultiTouch; });
+                expect(chart.parsed.ok && countDiagnostics(chart.report.diagnostics, MuriKind::MultiTouch) == 4
+                           && prompts.size() == 3 && nearlyEqual(prompts[0].occurrenceSecond, 0.5)
+                           && prompts[0].line == 1 && prompts[0].col == 10
+                           && prompts[1].detailArgs.actions.endsWith(QStringLiteral(", tap 3"))
+                           && nearlyEqual(prompts[1].occurrenceSecond, 113.0 / 180.0)
+                           && prompts[2].detailArgs.actions.endsWith(QStringLiteral(", tap 4"))
+                           && nearlyEqual(prompts[2].occurrenceSecond, 158.0 / 180.0),
+                    token + QStringLiteral(" keeps the first mixed motion and both independent taps"));
+            }
+        }
+    }
+
+    for (const QString& other : {QStringLiteral("3-7[8:1]"), QStringLiteral("3w7[8:1]")}) {
+        const auto chart = analyzeChart(QStringLiteral("(120){16}1w5[1:1]/%1/3-8[1:1],,,,,,,,,,,,,,,,,,E").arg(other));
+        expect(chart.parsed.ok && countDiagnostics(chart.report.diagnostics, MuriKind::MultiTouch) == 2
+                   && countVisibleEntries(chart.visibleEntries, MuriKind::MultiTouch) == 2,
+            other + QStringLiteral(" ending a different path changes the mixed hand combination"));
+    }
+
+    {
+        const auto chart = analyzeChart(QStringLiteral(
+            "(120){16}1w5[1:1]/1w5[2:1]/3-7-3[4:3],,,,,3,,,,,,,,3,,,,,,,,E"));
+        QVector<double> times;
+        for (const auto& entry : chart.visibleEntries) {
+            if (entry.kind == MuriKind::MultiTouch) times.append(entry.occurrenceSecond);
+        }
+        expect(chart.parsed.ok && times.size() == 3 && nearlyEqual(times[0], 0.5)
+                   && nearlyEqual(times[1], 113.0 / 180.0) && nearlyEqual(times[2], 293.0 / 180.0),
+            QStringLiteral("a chained Slide stays one source across segments while repeated taps stay separate"));
     }
 
     {
