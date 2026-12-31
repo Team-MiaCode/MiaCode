@@ -582,17 +582,16 @@ void collectSimpleNoteMultiTouchDiagnostics(
                         continue;
                     }
                     involvesMergedSharedStart = true;
-                    break;
+                    if (!touchPointActionIndices.contains(leftIndex)) {
+                        touchPointActionIndices.append(leftIndex);
+                    }
+                    if (!touchPointActionIndices.contains(rightIndex)) {
+                        touchPointActionIndices.append(rightIndex);
+                    }
                 }
             }
         }
         if ((handCount > 2 || involvesMergedSharedStart) && !touchPointActionIndices.isEmpty()) {
-            // A merged contact counts once, but all its sources participate in
-            // the diagnostic. The representative alone depends on input order.
-            for (quint64 pair : currentMergedSlidePairs) {
-                touchPointActionIndices.append(static_cast<int>(pair >> 32));
-                touchPointActionIndices.append(static_cast<int>(pair & 0xffffffffULL));
-            }
             std::sort(touchPointActionIndices.begin(), touchPointActionIndices.end(), [&actions](int a, int b) {
                 miacode::task::CancellationScope::checkpoint();
                 const RuntimeHandAction& left = actions.at(a);

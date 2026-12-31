@@ -107,24 +107,33 @@ bool wifiFinalJudgeWasByOther(const RuntimeWifiNoteState& note)
     return runtimePadEventIsForeignJudge(note.judgeAction, note.markerKey, note.marker);
 }
 
-// Hand count and pad ownership are different: a single contact can be
-// supplied by several simultaneous actions, including the judged track itself.
-using PadContacts = QMultiHash<QString, RuntimePadEvent>;
-
-bool contactForMarker(
-    const PadContacts& contacts,
+bool padStateForTick(
+    const QHash<QString, RuntimePadEvent>& padStates,
     const QString& pad,
-    const QString& markerKey,
     RuntimePadEvent* event)
 {
-    const auto [first, end] = contacts.equal_range(pad);
-    if (first == end) {
+    const auto it = padStates.constFind(pad);
+    if (it == padStates.constEnd()) {
         return false;
     }
-    const auto own = std::find_if(first, end, [&](const RuntimePadEvent& candidate) {
-        return candidate.sourceMarkerKey == markerKey;
-    });
-    *event = own == end ? *first : *own;
+    if (event != nullptr) {
+        *event = it.value();
+    }
+    return true;
+}
+
+bool padReleasedThisTick(
+    const QHash<QString, RuntimePadEvent>& padUpThisTick,
+    const QString& pad,
+    RuntimePadEvent* event)
+{
+    const auto it = padUpThisTick.constFind(pad);
+    if (it == padUpThisTick.constEnd()) {
+        return false;
+    }
+    if (event != nullptr) {
+        *event = it.value();
+    }
     return true;
 }
 
@@ -373,8 +382,8 @@ bool runtimeSlideCanSkipArea(const RuntimeSlideNoteState& note)
 bool progressRuntimeSlideOnce(
     RuntimeSlideNoteState* note,
     double nowSecond,
-    const PadContacts& padStates,
-    const PadContacts& padUpThisTick,
+    const QHash<QString, RuntimePadEvent>& padStates,
+    const QHash<QString, RuntimePadEvent>& padUpThisTick,
     QSet<QString>& consumedPadReleases)
 {
     if (note == nullptr || note->curAreaIdx >= note->totalAreaNum) {
@@ -385,7 +394,7 @@ bool progressRuntimeSlideOnce(
         for (const QString& pad : note->judgeSequence.at(note->curAreaIdx)) {
             miacode::task::CancellationScope::checkpoint();
             RuntimePadEvent cause;
-            if (!contactForMarker(padStates, pad, note->markerKey, &cause)) {
+            if (!padStateForTick(padStates, pad, &cause)) {
                 continue;
             }
 
@@ -417,9 +426,9 @@ bool progressRuntimeSlideOnce(
             miacode::task::CancellationScope::checkpoint();
             RuntimePadEvent cause;
             RuntimePadEvent padStateCause;
-            const bool down = contactForMarker(padStates, pad, note->markerKey, &padStateCause);
+            const bool down = padStateForTick(padStates, pad, &padStateCause);
             const bool up = !consumedPadReleases.contains(pad)
-                && contactForMarker(padUpThisTick, pad, note->markerKey, &cause);
+                && padReleasedThisTick(padUpThisTick, pad, &cause);
             if (!down && !up) {
                 continue;
             }
@@ -454,8 +463,8 @@ bool progressRuntimeSlideOnce(
 void updateRuntimeSlideNote(
     RuntimeSlideNoteState* note,
     double nowSecond,
-    const PadContacts& padStates,
-    const PadContacts& padUpThisTick)
+    const QHash<QString, RuntimePadEvent>& padStates,
+    const QHash<QString, RuntimePadEvent>& padUpThisTick)
 {
     if (note == nullptr || note->judged || nowSecond + kPadTimeEpsilon < note->availableSecond) {
         return;
@@ -490,8 +499,8 @@ bool progressRuntimeWifiLaneOnce(
     RuntimeWifiNoteState* note,
     double nowSecond,
     int lane,
-    const PadContacts& padStates,
-    const PadContacts& padUpThisTick,
+    const QHash<QString, RuntimePadEvent>& padStates,
+    const QHash<QString, RuntimePadEvent>& padUpThisTick,
     QSet<QString>& consumedPadReleases)
 {
     if (note == nullptr || lane < 0 || lane >= note->laneJudgeSequence.size()) {
@@ -505,7 +514,7 @@ bool progressRuntimeWifiLaneOnce(
         for (const QString& pad : note->laneJudgeSequence.at(lane).at(note->curAreaIdxes.at(lane))) {
             miacode::task::CancellationScope::checkpoint();
             RuntimePadEvent cause;
-            if (!contactForMarker(padStates, pad, note->markerKey, &cause)) {
+            if (!padStateForTick(padStates, pad, &cause)) {
                 continue;
             }
 
@@ -536,9 +545,9 @@ bool progressRuntimeWifiLaneOnce(
             miacode::task::CancellationScope::checkpoint();
             RuntimePadEvent cause;
             RuntimePadEvent padStateCause;
-            const bool down = contactForMarker(padStates, pad, note->markerKey, &padStateCause);
+            const bool down = padStateForTick(padStates, pad, &padStateCause);
             const bool up = !consumedPadReleases.contains(pad)
-                && contactForMarker(padUpThisTick, pad, note->markerKey, &cause);
+                && padReleasedThisTick(padUpThisTick, pad, &cause);
             if (!down && !up) {
                 continue;
             }
@@ -568,8 +577,8 @@ bool progressRuntimeWifiLaneOnce(
 void updateRuntimeWifiNote(
     RuntimeWifiNoteState* note,
     double nowSecond,
-    const PadContacts& padStates,
-    const PadContacts& padUpThisTick)
+    const QHash<QString, RuntimePadEvent>& padStates,
+    const QHash<QString, RuntimePadEvent>& padUpThisTick)
 {
     if (note == nullptr || note->judged || nowSecond + kPadTimeEpsilon < note->availableSecond) {
         return;
@@ -589,7 +598,7 @@ void updateRuntimeWifiNote(
 
     if (!note->padCPassed && note->curAreaIdxes.value(1) > 0) {
         RuntimePadEvent cause;
-        if (contactForMarker(padUpThisTick, QStringLiteral("C"), note->markerKey, &cause)) {
+        if (padReleasedThisTick(padUpThisTick, QStringLiteral("C"), &cause)) {
             note->padCPassed = true;
             note->padCSecond = nowSecond;
             if (note->areaHits.size() > 1 && note->areaHits.at(1).size() > 2) {
@@ -640,6 +649,12 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
 
     for (const TimelineNoteMarker& marker : noteMarkers) {
         miacode::task::CancellationScope::checkpoint();
+        // Mine slides/wifi are dodged by autoplay — exclude them from the
+        // runtime judgment simulation entirely (no judged result is consumed,
+        // and they must not occupy pads that real notes are judged against).
+        if (marker.isMine || marker.trackMine) {
+            continue;
+        }
         if (marker.type == QLatin1String("slide")) {
             RuntimeSlideNoteState note;
             if (buildRuntimeSlideNoteState(marker, &note)) {
@@ -703,7 +718,7 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
     int nextSlide = 0;
     int nextWifi = 0;
 
-    PadContacts previousPadStates;
+    QHash<QString, RuntimePadEvent> previousPadStates;
     QVector<int> activeActionIndices;
     int actionPointer = 0;
     for (int tick = 0; tick <= maxActionTick; ++tick) {
@@ -719,17 +734,15 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
             ++actionPointer;
         }
 
-        // Only the hand-count check merges nearby motions. Sample each path
-        // at its own position so a branch cannot inherit another's pad hits.
-        PadContacts padStates;
-        for (int actionIndex : activeActionIndices) {
+        const QVector<RuntimeTouchPoint> touchPoints =
+            buildRuntimeTouchPoints(actions, activeActionIndices, nowSecond);
+        QHash<QString, RuntimePadEvent> padStates;
+        for (const RuntimeTouchPoint& touchPoint : touchPoints) {
             miacode::task::CancellationScope::checkpoint();
-            const RuntimeHandAction& action = actions.at(actionIndex);
-            RuntimeTouchPoint touchPoint;
-            if (!sampleRuntimeHandAction(action, nowSecond, &touchPoint)) {
+            if (touchPoint.actionIndex < 0 || touchPoint.actionIndex >= actions.size()) {
                 continue;
             }
-
+            const RuntimeHandAction& action = actions.at(touchPoint.actionIndex);
             RuntimePadEvent event;
             event.tick = tick;
             event.second = nowSecond;
@@ -738,19 +751,26 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
             event.sourceOrder = action.order;
             event.line = action.line;
             event.col = action.col;
+
             for (const QString& pad : allPads) {
                 miacode::task::CancellationScope::checkpoint();
                 if (pointDistance(touchPoint.center, miacode::muri::padCenter(pad))
                     > touchPoint.radius + miacode::muri::padRadius(pad) + kPadTimeEpsilon) {
                     continue;
                 }
+
                 event.pad = pad;
                 padStates.insert(pad, event);
             }
         }
 
-        PadContacts padUpThisTick = std::move(previousPadStates);
-        padUpThisTick.removeIf([&](PadContacts::iterator it) { return padStates.contains(it.key()); });
+        QHash<QString, RuntimePadEvent> padUpThisTick;
+        for (auto it = previousPadStates.constBegin(); it != previousPadStates.constEnd(); ++it) {
+            miacode::task::CancellationScope::checkpoint();
+            if (!padStates.contains(it.key())) {
+                padUpThisTick.insert(it.key(), it.value());
+            }
+        }
 
         const auto advanceNotes = [&](auto& runtimeNotes, const auto& starts,
                                       int& next, auto& active, auto update) {
@@ -768,7 +788,7 @@ QHash<QString, RuntimeSlideJudgeResult> simulateRuntimeSlideAndWifiJudgments(
         advanceNotes(slideNotes, slideStarts, nextSlide, activeSlides, updateRuntimeSlideNote);
         advanceNotes(wifiNotes, wifiStarts, nextWifi, activeWifis, updateRuntimeWifiNote);
 
-        previousPadStates = std::move(padStates);
+        previousPadStates = padStates;
 
         QVector<int> finishedActionIndices;
         finishedActionIndices.reserve(activeActionIndices.size());
