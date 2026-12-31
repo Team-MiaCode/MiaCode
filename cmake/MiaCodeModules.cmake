@@ -514,6 +514,7 @@ miacode_add_module(miacode_stage_media
         src/preview/stage_media/PreviewStageMediaHost_Backend.cpp
         src/preview/stage_media/PreviewStageMediaHost_Diagnostics.cpp
         src/preview/stage_media/PreviewStageMediaHost_Media.cpp
+        src/preview/stage_media/PreviewVideoFrameQueue.h
         src/preview/stage_media/PreviewStageMediaHost_Playback.cpp
         src/preview/stage_media/PreviewStageMediaHost_Timeout.cpp
         src/preview/stage_media/PvMemoryDiagnostics.cpp
