@@ -13,9 +13,10 @@ Item {
     required property var statistics
     property bool dataAvailable: true
     property bool efficientMode: false
+    property bool compact: false
 
-    readonly property int iconSlotWidth: 24
-    readonly property int contentSpacing: 6
+    readonly property int iconSlotWidth: compact ? 16 : 24
+    readonly property int contentSpacing: compact ? 4 : 6
     readonly property real textColumnWidth: Math.max(nameWidthProbe.implicitWidth,
                                                      valueWidthProbe.implicitWidth)
     readonly property real contentWidth: iconSlotWidth + contentSpacing + textColumnWidth
@@ -25,7 +26,8 @@ Item {
     readonly property int columns: wideLayout ? 6 : 3
     readonly property int rows: wideLayout ? 1 : 2
 
-    implicitHeight: efficientMode ? 76 : wideLayout ? 55 : 96
+    implicitHeight: compact ? (efficientMode ? 60 : 8 + rows * 22)
+                           : efficientMode ? 76 : wideLayout ? 55 : 96
     height: implicitHeight
 
     Text {
@@ -68,23 +70,31 @@ Item {
 
                 width: grid.width / root.columns
                 height: grid.height / root.rows
+                Accessible.role: Accessible.StaticText
+                Accessible.name: modelData.name + " " + valueLabel.text
+                HoverHandler { id: hover; enabled: root.compact }
+                Tooltip {
+                    visible: root.compact && hover.hovered
+                    text: cell.modelData.name + "  " + valueLabel.text
+                }
 
                 Row {
                     anchors.centerIn: parent
                     width: Math.min(root.contentWidth, cell.width - 8)
-                    height: Math.max(28, textColumn.implicitHeight)
+                    height: Math.max(root.compact ? 18 : 28, textColumn.implicitHeight)
                     spacing: root.contentSpacing
 
                     Item {
                         width: root.iconSlotWidth
-                        height: 28
+                        height: root.compact ? 18 : 28
                         anchors.verticalCenter: parent.verticalCenter
 
                         Image {
                             anchors.centerIn: parent
-                            width: cell.modelData.kind === "hold" ? 18
+                            width: root.compact ? (cell.modelData.kind === "hold" ? 12 : 16)
+                                : cell.modelData.kind === "hold" ? 18
                                 : cell.modelData.kind === "slide" ? 24 : 20
-                            height: cell.modelData.kind === "hold" ? 26 : width
+                            height: cell.modelData.kind === "hold" ? (root.compact ? 18 : 26) : width
                             visible: cell.modelData.kind !== "total"
                             source: cell.modelData.iconSource
                             sourceSize: Theme.iconSourceSize(width, height)
@@ -95,8 +105,8 @@ Item {
 
                         ControlsImpl.IconImage {
                             anchors.centerIn: parent
-                            width: 26
-                            height: 26
+                            width: root.compact ? 17 : 26
+                            height: width
                             visible: cell.modelData.kind === "total"
                             source: Qt.resolvedUrl("icons/chart.svg")
                             sourceSize: Theme.iconSourceSize(width, height)
@@ -113,6 +123,7 @@ Item {
 
                         Text {
                             id: nameLabel
+                            visible: !root.compact
                             width: parent.width
                             text: cell.modelData.name
                             color: Theme.colors.text.secondary
@@ -133,7 +144,7 @@ Item {
                             horizontalAlignment: Text.AlignLeft
                             verticalAlignment: Text.AlignVCenter
                             fontSizeMode: Text.HorizontalFit
-                            minimumPixelSize: Math.max(1, Theme.secondaryFontSize - 1)
+                            minimumPixelSize: root.compact ? 9 : Math.max(1, Theme.secondaryFontSize - 1)
                         }
                     }
                 }

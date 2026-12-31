@@ -61,10 +61,19 @@ qulonglong EditorSyncController::requestNavigation(
     return pendingNavigation_.sequence;
 }
 
+void EditorSyncController::setTouchPadReadOnly(bool readOnly)
+{
+    touchPadReadOnly_ = readOnly;
+    if (readOnly) {
+        pendingTouchPadRequests_.clear();
+        setTouchPadControlHold(false);
+    }
+}
+
 bool EditorSyncController::requestTouchPadAuthoring(
     const QString& pad, QChar separator)
 {
-    if (!editorContextActive() || pad.trimmed().isEmpty()) {
+    if (touchPadReadOnly_ || !editorContextActive() || pad.trimmed().isEmpty()) {
         return false;
     }
     pendingTouchPadRequests_.enqueue({
@@ -194,7 +203,7 @@ void EditorSyncController::acknowledgeNavigation(qulonglong sequence, bool appli
 
 void EditorSyncController::setTouchPadControlHold(bool active)
 {
-    pendingTouchPadControlHold_ = active;
+    pendingTouchPadControlHold_ = active && !touchPadReadOnly_;
     scheduleTouchPadControlHoldDelivery();
 }
 
@@ -453,6 +462,7 @@ void EditorSyncController::scheduleTouchPadDelivery()
     touchPadDeliveryQueued_ = true;
     QMetaObject::invokeMethod(this, [this] {
         touchPadDeliveryQueued_ = false;
+        if (pendingTouchPadRequests_.isEmpty()) return;
         const TouchPadRequest request = pendingTouchPadRequests_.dequeue();
         if (readinessAccepts(request.difficultyId, request.revision) && !imeComposing_) {
             emit touchPadAuthoringRequested(

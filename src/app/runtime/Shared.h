@@ -16,10 +16,6 @@
 class QFileInfo;
 class QObject;
 
-namespace miacode {
-class ShellNotifications;
-}
-
 namespace miacode::runtime::shared {
 
 // Single writer for the preview pause second.
@@ -73,12 +69,6 @@ inline void writePreviewPauseSecond(
             .arg(next, 0, 'f', 6)
             .arg((next - previous) * 1000.0, 0, 'f', 3));
 }
-
-// Publish playback state changes through the shared notification path.
-void writePreviewPlayingFlag(
-    RuntimeContext::PlaybackState& state,
-    miacode::ShellNotifications& notifications,
-    bool playing);
 
 inline constexpr int kEmbeddedPreviewPanelMinWidth = miacode::window_parity::kEmbeddedPreviewPanelMinWidth;
 inline constexpr int kPreviewPanelMarginX = miacode::window_parity::kPreviewPanelMarginX;

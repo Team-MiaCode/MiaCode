@@ -25,6 +25,8 @@ struct ChartNormalizationResult {
     QString errorMessage;
     int changedCount = 0;
     int measureLineCount = 0;
+    enum class BoundaryError { None, MissingComma, GridRounding };
+    BoundaryError boundaryError = BoundaryError::None;
 };
 
 ChartNormalizationResult normalizeChartText(

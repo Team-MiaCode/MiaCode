@@ -539,12 +539,13 @@ bool processIsLive(qint64 pid, quint64 /*storedCreation*/)
 #endif
 
 // Serialize this process's marker (pid + creation time + chart path).
-QByteArray sessionMarkerPayload(const QString& chartFilePath)
+QByteArray sessionMarkerPayload(const QString& chartFilePath, bool hasAutosave)
 {
     QString text;
     text += QStringLiteral("pid=%1\n").arg(QCoreApplication::applicationPid());
     text += QStringLiteral("created=%1\n").arg(ownProcessCreationTime());
     text += QStringLiteral("chart=%1\n").arg(chartFilePath);
+    text += hasAutosave ? QStringLiteral("autosave=1\n") : QStringLiteral("autosave=0\n");
     return text.toUtf8();
 }
 
@@ -577,6 +578,7 @@ QSet<QString>& abandonedSessionCharts()
             qint64 pid = 0;
             quint64 created = 0;
             QString chart;
+            bool hasAutosave = true; // Older markers did not record the save point.
             const QStringList lines = content.split(QLatin1Char('\n'));
             for (const QString& rawLine : lines) {
                 const QString line = rawLine.trimmed();
@@ -586,6 +588,8 @@ QSet<QString>& abandonedSessionCharts()
                     created = line.mid(8).toULongLong();
                 } else if (line.startsWith(QStringLiteral("chart="))) {
                     chart = line.mid(6);
+                } else if (line.startsWith(QStringLiteral("autosave="))) {
+                    hasAutosave = line == QStringLiteral("autosave=1");
                 }
             }
 
@@ -601,7 +605,7 @@ QSet<QString>& abandonedSessionCharts()
                 continue;
             }
             // Owner is gone: this marker is a genuine abnormal-exit remnant.
-            if (!chart.isEmpty()) {
+            if (hasAutosave && !chart.isEmpty()) {
                 result.insert(QDir::cleanPath(chart));
             }
             logCrashRecovery("abandoned_session_marker_found",
@@ -621,7 +625,7 @@ void setSessionMarkerEnabled(bool enabled)
     g_sessionMarkerEnabled.store(enabled, std::memory_order_release);
 }
 
-void updateSessionMarker(const QString& chartFilePath)
+void updateSessionMarker(const QString& chartFilePath, bool hasAutosave)
 {
     if (!g_sessionMarkerEnabled.load(std::memory_order_acquire)) {
         return;
@@ -647,7 +651,7 @@ void updateSessionMarker(const QString& chartFilePath)
                              .arg(file.errorString()));
         return;
     }
-    const QByteArray payload = sessionMarkerPayload(chartFilePath);
+    const QByteArray payload = sessionMarkerPayload(chartFilePath, hasAutosave);
     if (file.write(payload) != payload.size() || !file.commit()) {
         logCrashRecovery("session_marker_write_failed",
                          QStringLiteral("path=%1 err=%2")

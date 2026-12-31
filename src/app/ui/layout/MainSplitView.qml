@@ -7,6 +7,21 @@ import MiaCode.UI
 
 Item {
     id: root
+    property var visualChartEditor: null
+    readonly property bool visualChartAvailable: viewState.difficultyEditorActive && documentSession.hasDocument
+                                                && !pages.overlayActive && !exportVideoActive
+    readonly property VisualChartWorkspace activeVisualWorkspace: visualWorkspaceActive ? visualArea : null
+    readonly property bool visualWorkspaceActive: visualChartAvailable && !!visualChartEditor?.enabled
+    property int previousDetachedVisibility: Window.Hidden
+    onVisualWorkspaceActiveChanged: {
+        if (visualWorkspaceActive) {
+            previousDetachedVisibility = detachedPreviewWindow.visibility
+            if (preferences.previewDetached) detachedPreviewWindow.hide()
+        } else if (preferences.previewDetached && previousDetachedVisibility !== Window.Hidden) {
+            detachedPreviewWindow.visibility = previousDetachedVisibility
+        }
+    }
+    onVisualChartAvailableChanged: if (!visualChartAvailable) visualChartEditor?.cancelGesture()
 
     required property Item backgroundSource
     required property Item compactLibraryHost
@@ -71,7 +86,7 @@ Item {
     readonly property Item timelineSettingsGuideItem: bottomPanel.timelineSettingsGuideItem
     readonly property Item renderModeItem: preview.renderModeItem
     readonly property bool renderModeMenuAvailable: preview.renderModeMenuAvailable
-    readonly property bool previewDetached: root.preferences.previewDetached
+    readonly property bool previewDetached: !visualWorkspaceActive && root.preferences.previewDetached
     readonly property Item settingsDialogParent: root.previewDetached
         ? detachedPreviewWindow.Overlay.overlay : root.Overlay.overlay
     property bool previewSurfaceMoving: false
@@ -96,7 +111,7 @@ Item {
     readonly property real minimumEditorWidth: Math.max(editorPane.minimumWidth,
         bottomPanel.minimumWidth)
     // 拆分后的工作区按编辑器和底部面板计算，侧栏所需空间单独计算。
-    readonly property real minimumWorkspaceWidth: root.previewDetached
+    readonly property real minimumWorkspaceWidth: visualWorkspaceActive ? Math.max(720, 430 + preview.minimumWidth) : root.previewDetached
         ? minimumEditorWidth
         : Math.max(620, minimumEditorWidth + preview.minimumWidth + Theme.splitDividerThickness)
     readonly property real sidebarChromeWidth: Theme.splitDividerThickness
@@ -107,14 +122,15 @@ Item {
             ? bottomPanel.minimumHeight + Theme.splitDividerThickness : 0),
         root.previewDetached ? 0 : preview.minimumHeight)
     readonly property var inputContext: editorPane.inputContext
-    readonly property bool canUndo: editorPane.canUndo
+    readonly property bool canUndo: editorPane.canUndo || (visualCommandTarget && visualArea.undoCancelsGesture)
     readonly property bool canRedo: editorPane.canRedo
-    readonly property bool canCut: editorPane.canCut
-    readonly property bool canCopy: editorPane.canCopy
-    readonly property bool canPaste: editorPane.canPaste
-    readonly property bool canTransform: editorPane.canTransform
-    readonly property string selectionBeatStatusText: editorPane.selectionBeatStatusText
-    readonly property string selectionBeatTooltipText: editorPane.selectionBeatTooltipText
+    readonly property bool visualCommandTarget: visualWorkspaceActive && !visualArea.editingCode
+    readonly property bool canCut: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCut
+    readonly property bool canCopy: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canCopy
+    readonly property bool canPaste: visualCommandTarget ? visualArea.canPasteNotes : editorPane.canPaste
+    readonly property bool canTransform: visualCommandTarget ? visualArea.canCopyNotes : editorPane.canTransform
+    readonly property string selectionBeatStatusText: visualCommandTarget ? visualArea.statusDetail : editorPane.selectionBeatStatusText
+    readonly property string selectionBeatTooltipText: visualCommandTarget ? "" : editorPane.selectionBeatTooltipText
     // User preference AND backend chart-bottom-tabs mode (export/metadata
     // call setChartBottomTabsMode(false); latency/difficulty turn it back on).
     readonly property bool bottomPanelEffectivelyVisible:
@@ -220,7 +236,8 @@ Item {
     }
 
     function undo() {
-        editorPane.undo()
+        if (visualCommandTarget) visualArea.undo()
+        else editorPane.undo()
     }
 
     function redo() {
@@ -228,15 +245,18 @@ Item {
     }
 
     function cut() {
-        editorPane.cut()
+        if (visualCommandTarget) visualChartEditor.copyBox(true)
+        else editorPane.cut()
     }
 
     function copy() {
-        editorPane.copy()
+        if (visualCommandTarget) visualChartEditor.copyBox(false)
+        else editorPane.copy()
     }
 
     function paste() {
-        editorPane.paste()
+        if (visualCommandTarget) visualArea.beginPaste()
+        else editorPane.paste()
     }
 
     function requestCloseActiveEditor() {
@@ -244,10 +264,12 @@ Item {
     }
 
     function selectAll() {
-        editorPane.selectAll()
+        if (visualCommandTarget) visualChartEditor.selectAllNotes()
+        else editorPane.selectAll()
     }
 
     function showFindReplace() {
+        if (visualWorkspaceActive) visualArea.codeOpen = true
         editorPane.openFindReplace()
     }
 
@@ -268,6 +290,9 @@ Item {
     }
 
     function applyChartTransform(opId) {
+        if (visualCommandTarget)
+            return canTransform && opId.startsWith("transform.")
+                && visualChartEditor.transformSelected(opId.slice("transform.".length))
         return editorPane.applyChartTransform(opId)
     }
 
@@ -353,9 +378,17 @@ Item {
 
     component WorkbenchPreviewPane: PreviewPane {
         anchors.fill: parent
+        visualChartEditor: root.visualChartAvailable ? root.visualChartEditor : null
         documentAvailable: root.documentSession.hasDocument
         surfaceActive: detached === root.previewDetached
-        transportMirrored: root.previewOnLeft
+        visualWorkspace: root.visualWorkspaceActive
+        slideShapePreview: root.activeVisualWorkspace?.slideShapePreview ?? ""
+            timelineSlidePreview: root.activeVisualWorkspace?.timelineSlidePreview ?? null
+        endpointPreview: root.activeVisualWorkspace?.endpointPreview ?? null
+        branchPreviewId: root.activeVisualWorkspace?.branchPreviewId ?? -1
+        selectedNoteTime: root.activeVisualWorkspace?.selectedNoteTime ?? ""
+        onLocateSelectedNote: root.activeVisualWorkspace?.locateSelectedNote()
+        transportMirrored: !root.visualWorkspaceActive && root.previewOnLeft
         previewSession: root.previewSession
         preferences: root.preferences
         exportSession: root.pages.exportSession
@@ -369,7 +402,7 @@ Item {
     WorkbenchPreviewPane {
         id: workspacePreview
         objectName: "workspacePreviewPane"
-        parent: previewHost
+        parent: root.visualWorkspaceActive ? visualArea.previewHost : previewHost
     }
 
     WorkbenchPreviewPane {
@@ -399,7 +432,7 @@ Item {
         title: captionTitle.replace(/ — /g, " - ") + (root.documentTitle.length > 0
             ? " - " + qsTrId("preview.window.title") : "")
         transientParent: null
-        visible: false
+        visibility: Window.Hidden
         width: 560
         height: 680
         minimumWidth: Math.min(Screen.desktopAvailableWidth, Math.ceil(preview.minimumWidth * Theme.uiScale))
@@ -425,7 +458,7 @@ Item {
             Row {
                 id: detachedSettingsActions
                 parent: detachedPreviewWindow.settingsInTitleBar ? detachedTitleBar.trailingHost : detachedToolBar
-                anchors.right: detachedPreviewWindow.settingsInTitleBar ? undefined : detachedToolBar.right
+                anchors.right: detachedPreviewWindow.settingsInTitleBar ? undefined : parent.right
                 anchors.rightMargin: detachedPreviewWindow.settingsInTitleBar ? 0 : 8
                 anchors.verticalCenter: parent.verticalCenter
                 height: parent.height
@@ -551,8 +584,31 @@ Item {
         }
     }
 
+    VisualChartWorkspace {
+        id: visualArea
+        discPointedNoteId: visible ? workspacePreview.discPointedNoteId : -1
+        codeControlsHeight: {
+            const editor = editorPane?.sourceEditorItem as SourceEditor
+            return codeOpen && editor?.inputItem ? editor.y + editor.inputItem.y : 0
+        }
+        onNavigationGesture: root.previewSession.pauseForNavigation()
+        onSourceRequested: (start, end) => {
+            if (root.visualWorkspaceActive)
+                root.editorSync.requestNavigation(root.documentSession.currentDifficultyId,
+                    root.documentSession.documentRevision, start, end, true, true)
+        }
+        backgroundSource: root.backgroundSource
+        anchors.fill: parent
+        visible: root.visualWorkspaceActive
+        controller: root.visualChartEditor
+        iconSkinRevision: root.previewSession?.iconSkinRevision ?? ""
+        transportEnd: root.previewSession?.durationSeconds ?? 0
+        timeline: visible ? root.timelineSession.stateBridge : null
+    }
+
     Item {
         id: horizontalSplit
+        visible: !root.visualWorkspaceActive
         anchors.fill: parent
         readonly property int orientation: Qt.Horizontal
 
@@ -625,8 +681,10 @@ Item {
 
                     EditorPane {
                         id: editorPane
+                        parent: root.visualWorkspaceActive ? visualArea.codeHost : editorHost
                         anchors.fill: parent
                         visible: !root.pages.overlayActive && !root.exportVideoActive
+                        visualChartEditor: root.visualChartAvailable ? root.visualChartEditor : null
                         editorController: root.editorController
                         editorSync: root.editorSync
                         analysisSession: root.analysisSession

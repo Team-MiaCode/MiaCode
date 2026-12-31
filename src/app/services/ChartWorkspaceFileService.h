@@ -55,6 +55,7 @@ public:
 
     static std::optional<QString> decodeDocumentText(
         const QByteArray& bytes, bool* usedSystemEncoding = nullptr);
+    static QByteArray encodeForTextMode(const QString& text);
 
 private:
     ChartWorkspaceFileResult writeToPath(const QString& path, int difficultyId) const;

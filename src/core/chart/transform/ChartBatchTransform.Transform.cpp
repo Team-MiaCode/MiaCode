@@ -9,6 +9,28 @@ namespace miacode::chart_transform {
 
 using namespace detail;
 
+int transformedButtonLane(int lane, ChartTransformOp op)
+{
+    static const int mapMirrorLR[8] = {8, 7, 6, 5, 4, 3, 2, 1};
+    static const int mapMirrorUD[8] = {4, 3, 2, 1, 8, 7, 6, 5};
+    if (lane < 1 || lane > 8) {
+        return lane;
+    }
+    switch (op) {
+    case ChartTransformOp::MirrorLeftRight:
+        return mapMirrorLR[lane - 1];
+    case ChartTransformOp::MirrorUpDown:
+        return mapMirrorUD[lane - 1];
+    case ChartTransformOp::Rotate180:
+        return ((lane - 1 + 4) % 8) + 1;
+    case ChartTransformOp::Rotate45CounterClockwise:
+        return ((lane - 1 + 7) % 8) + 1;
+    case ChartTransformOp::Rotate45Clockwise:
+        return ((lane - 1 + 1) % 8) + 1;
+    }
+    return lane;
+}
+
 QString transformChartText(const QString& input, ChartTransformOp op, int* changedCount)
 {
     MC_OP("miacode::chart_transform::transformChartText");
@@ -16,26 +38,7 @@ QString transformChartText(const QString& input, ChartTransformOp op, int* chang
     auto isMirrorOp = [](ChartTransformOp current) {
         return current == ChartTransformOp::MirrorLeftRight || current == ChartTransformOp::MirrorUpDown;
     };
-    auto mapLaneGeneral = [op](int lane) -> int {
-        static const int mapMirrorLR[8] = {8, 7, 6, 5, 4, 3, 2, 1};
-        static const int mapMirrorUD[8] = {4, 3, 2, 1, 8, 7, 6, 5};
-        if (lane < 1 || lane > 8) {
-            return lane;
-        }
-        switch (op) {
-        case ChartTransformOp::MirrorLeftRight:
-            return mapMirrorLR[lane - 1];
-        case ChartTransformOp::MirrorUpDown:
-            return mapMirrorUD[lane - 1];
-        case ChartTransformOp::Rotate180:
-            return ((lane - 1 + 4) % 8) + 1;
-        case ChartTransformOp::Rotate45CounterClockwise:
-            return ((lane - 1 + 7) % 8) + 1;
-        case ChartTransformOp::Rotate45Clockwise:
-            return ((lane - 1 + 1) % 8) + 1;
-        }
-        return lane;
-    };
+    auto mapLaneGeneral = [op](int lane) { return transformedButtonLane(lane, op); };
     auto mapLaneTouchDE = [op, mapLaneGeneral](int lane) -> int {
         static const int mapMirrorLR[8] = {1, 8, 7, 6, 5, 4, 3, 2};
         static const int mapMirrorUD[8] = {5, 4, 3, 2, 1, 8, 7, 6};

@@ -35,6 +35,18 @@
         <source>GIF export failed: %1</source>
         <translation>GIF 生成失败：%1</translation>
     </message>
+    <message id="toast.offset_undo_first">
+        <source>Undo the offset change in %1 first.</source>
+        <translation>请先在 %1 撤销起始偏移的修改。</translation>
+    </message>
+    <message id="toast.offset_redo_first">
+        <source>Redo the offset change in %1 first.</source>
+        <translation>请先在 %1 重做起始偏移的修改。</translation>
+    </message>
+    <message id="toast.visual_paste_too_large">
+        <source>The selection is too large or too finely divided to transfer safely. Try a smaller selection or a closer destination.</source>
+        <translation>选区过大或分音过细，无法安全复制、剪切或粘贴。请缩小选区或选择更近的位置。</translation>
+    </message>
     <message id="toast.operation_failed">
         <source>%1 failed: %2.</source>
         <translation>%1失败，%2。</translation>
@@ -50,6 +62,14 @@
     <message id="toast.subdivision_incompatible">
         <source>The selected chart cannot be adjusted by this subdivision ratio</source>
         <translation>选中片段无法按此分音比例调整</translation>
+    </message>
+    <message id="toast.normalize_missing_comma">
+        <source>Include the comma after the last note before normalizing.</source>
+        <translation>未整理，请将最后一个音符后的逗号也选入。若缺少逗号，请先补上。</translation>
+    </message>
+    <message id="toast.normalize_grid_rounding">
+        <source>A note would fall outside the measure. Turn off 1/384 snapping and try again.</source>
+        <translation>未整理，吸附会让音符超出小节。请关闭 1/384 吸附后重试。</translation>
     </message>
     <message id="toast.subdivision_limit">
         <source>The subdivision value exceeds the supported range</source>
@@ -3864,6 +3884,550 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     <message id="qml.open_playback_speed_presets">
         <source>Open playback-speed presets</source>
         <translation>打开播放速度预设</translation>
+    </message>
+    <message id="visual.code.show">
+        <source>Show simai code</source>
+        <translation>展开 simai 代码</translation>
+    </message>
+    <message id="visual.code.hide">
+        <source>Hide simai code</source>
+        <translation>收起 simai 代码</translation>
+    </message>
+    <message id="visual.exit">
+        <source>Classic editor</source>
+        <translation>返回经典编辑器</translation>
+    </message>
+    <message id="visual.playback_readonly">
+        <source>Pause preview to edit</source>
+        <translation>暂停预览后可编辑</translation>
+    </message>
+    <message id="visual.tracks">
+        <source>Key tracks</source>
+        <translation>键轨时间轴</translation>
+    </message>
+    <message id="visual.rhythm">
+        <source>Rhythm and BPM</source>
+        <translation>节奏与 BPM</translation>
+    </message>
+    <message id="visual.start_bpm">
+        <source>Starting BPM</source>
+        <translation>起始 BPM</translation>
+    </message>
+    <message id="visual.first">
+        <source>Offset (s)</source>
+        <translation>起始偏移（秒）</translation>
+    </message>
+    <message id="visual.point_bpm">
+        <source>BPM at cursor</source>
+        <translation>当前拍点 BPM</translation>
+    </message>
+    <message id="visual.set_short">
+        <source>Set</source>
+        <translation>设置</translation>
+    </message>
+    <message id="visual.set_bpm">
+        <source>Set BPM here</source>
+        <translation>在此拍添加 / 修改 BPM</translation>
+    </message>
+    <message id="visual.remove_bpm">
+        <source>Remove BPM here</source>
+        <translation>删除此处 BPM</translation>
+    </message>
+    <message id="visual.subdivision">
+        <source>Subdivision</source>
+        <translation>分音</translation>
+    </message>
+    <message id="visual.view">
+        <source>Timeline</source>
+        <translation>时间轴视图</translation>
+    </message>
+    <message id="visual.position">
+        <source>Bar %1, beat %2 at %3 BPM</source>
+        <translation>第 %1 小节第 %2 拍，%3 BPM</translation>
+    </message>
+    <message id="visual.previous">
+        <source>Previous slot</source>
+        <translation>上一拍</translation>
+    </message>
+    <message id="visual.next">
+        <source>Next slot</source>
+        <translation>下一拍</translation>
+    </message>
+    <message id="visual.zoom">
+        <source>Zoom</source>
+        <translation>缩放</translation>
+    </message>
+    <message id="visual.tools">
+        <source>Note tools</source>
+        <translation>音符工具</translation>
+    </message>
+    <message id="visual.pending">
+        <source>In development</source>
+        <translation>开发中</translation>
+    </message>
+    <message id="visual.defaults">
+        <source>Defaults</source>
+        <translation>默认属性</translation>
+    </message>
+    <message id="visual.duration">
+        <source>Duration</source>
+        <translation>时长</translation>
+    </message>
+    <message id="visual.place_mode">
+        <source>Place</source>
+        <translation>放置</translation>
+    </message>
+    <message id="visual.box_tool">
+        <source>Box select</source>
+        <translation>框选</translation>
+    </message>
+    <message id="visual.box_copy">
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message id="visual.box_cut">
+        <source>Cut</source>
+        <translation>剪切</translation>
+    </message>
+    <message id="visual.box_paste">
+        <source>Paste</source>
+        <translation>粘贴</translation>
+    </message>
+    <message id="visual.remove_branch">
+        <source>Delete branch</source>
+        <translation>删除分支</translation>
+    </message>
+    <message id="visual.branch">
+        <source>Branch %1</source>
+        <translation>分支 %1</translation>
+    </message>
+    <message id="visual.slide_properties">
+        <source>Selected Slide</source>
+        <translation>已选 Slide</translation>
+    </message>
+    <message id="visual.delete_slide">
+        <source>Delete entire slide</source>
+        <translation>删除整条 Slide</translation>
+    </message>
+    <message id="visual.drag_branch">
+        <source>Add branch</source>
+        <translation>添加分支</translation>
+    </message>
+    <message id="visual.drag_extend">
+        <source>Extend chain</source>
+        <translation>续接新段</translation>
+    </message>
+    <message id="visual.segment">
+        <source>Segment %1</source>
+        <translation>段 %1</translation>
+    </message>
+    <message id="visual.add_branch">
+        <source>+ Branch</source>
+        <translation>+ 分支</translation>
+    </message>
+    <message id="visual.extend">
+        <source>Add segment</source>
+        <translation>增加新段</translation>
+    </message>
+    <message id="visual.shorten">
+        <source>Remove last</source>
+        <translation>删除末段</translation>
+    </message>
+    <message id="visual.slide_draw">
+        <source>Drag between outer keys to draw</source>
+        <translation>在圆盘外环拖动起点到终点</translation>
+    </message>
+    <message id="visual.slide_shape">
+        <source>Slide shape</source>
+        <translation>轨形</translation>
+    </message>
+    <message id="visual.slide_duration">
+        <source>Slide duration</source>
+        <translation>滑动时长</translation>
+    </message>
+    <message id="visual.slide_start">
+        <source>Start key</source>
+        <translation>起点键</translation>
+    </message>
+    <message id="visual.slide_end">
+        <source>End key</source>
+        <translation>终点键</translation>
+    </message>
+    <message id="visual.duration_den">
+        <source>Duration denominator</source>
+        <translation>时长分母</translation>
+    </message>
+    <message id="visual.duration_num">
+        <source>Duration numerator</source>
+        <translation>时长分子</translation>
+    </message>
+    <message id="visual.slide_break">
+        <source>Slide Break</source>
+        <translation>滑条绝赞</translation>
+    </message>
+    <message id="visual.slide_head_break">
+        <source>Head Break (B)</source>
+        <translation>星头绝赞 (B)</translation>
+    </message>
+    <message id="visual.slide_head_ex">
+        <source>Head Ex (X)</source>
+        <translation>星头保护 (X)</translation>
+    </message>
+    <message id="visual.firework">
+        <source>Fireworks (F)</source>
+        <translation>烟花（F）</translation>
+    </message>
+    <message id="visual.break">
+        <source>Break (B)</source>
+        <translation>绝赞 Break（B）</translation>
+    </message>
+    <message id="visual.ex">
+        <source>Ex (X)</source>
+        <translation>保护 Ex（X）</translation>
+    </message>
+    <message id="visual.delete">
+        <source>Delete selected note</source>
+        <translation>删除选中音符</translation>
+    </message>
+    <message id="visual.deselect">
+        <source>Deselect</source>
+        <translation>取消选中</translation>
+    </message>
+    <message id="visual.mirror_lr">
+        <source>Flip horizontally</source>
+        <translation>左右翻转</translation>
+    </message>
+    <message id="visual.mirror_ud">
+        <source>Flip vertically</source>
+        <translation>上下翻转</translation>
+    </message>
+    <message id="visual.transform">
+        <source>Transform</source>
+        <translation>变换</translation>
+    </message>
+    <message id="visual.inspector">
+        <source>Inspector</source>
+        <translation>制谱面板</translation>
+    </message>
+    <message id="visual.selection_count">
+        <source>Selected: %1</source>
+        <translation>已选 %1 项</translation>
+    </message>
+    <message id="visual.paste_preview">
+        <source>Paste preview</source>
+        <translation>粘贴预览</translation>
+    </message>
+    <message id="visual.box_hint">
+        <source>Drag to select</source>
+        <translation>拖动框选</translation>
+    </message>
+    <message id="visual.select_endpoint">
+        <source>From %1 to…</source>
+        <translation>起点 %1 → 选择终点</translation>
+    </message>
+    <message id="visual.drag_tempo">
+        <source>Double-click BPM to edit</source>
+        <translation>双击修改 BPM</translation>
+    </message>
+    <message id="visual.touch_hint">
+        <source>Set the beat on T, then tap the disc.</source>
+        <translation>在 T 轨定位后点击圆盘</translation>
+    </message>
+    <message id="visual.show_source">
+        <source>Reveal in simai code</source>
+        <translation>在 simai 代码中定位</translation>
+    </message>
+    <message id="visual.readonly_hint">
+        <source>Edit in simai</source>
+        <translation>在 simai 中编辑</translation>
+    </message>
+    <message id="visual.guide_title">
+        <source>Visual editor shortcuts</source>
+        <translation>可视化制谱快捷操作</translation>
+    </message>
+    <message id="visual.guide_tools">
+        <source>Place and select</source>
+        <translation>放置与选择</translation>
+    </message>
+    <message id="visual.guide_grid">
+        <source>Timeline</source>
+        <translation>时间轴</translation>
+    </message>
+    <message id="visual.guide_clip">
+        <source>Edit notes</source>
+        <translation>音符编辑</translation>
+    </message>
+    <message id="visual.guide_toolkeys">
+        <source>Toggle Touch and Touch Hold</source>
+        <translation>切换 Touch 和 Touch Hold</translation>
+    </message>
+    <message id="visual.guide_switch">
+        <source>Switch Place / Box select</source>
+        <translation>切换放置与框选</translation>
+    </message>
+    <message id="visual.guide_box">
+        <source>Temporarily box-select</source>
+        <translation>放置模式下临时框选</translation>
+    </message>
+    <message id="visual.guide_step">
+        <source>Move one grid step</source>
+        <translation>沿分音网格移动一格</translation>
+    </message>
+    <message id="visual.guide_div">
+        <source>Decrease or increase subdivision</source>
+        <translation>减小或增大分音</translation>
+    </message>
+    <message id="visual.guide_zoom">
+        <source>Zoom the timeline</source>
+        <translation>缩放时间轴</translation>
+    </message>
+    <message id="visual.guide_pan">
+        <source>Pan without seeking</source>
+        <translation>平移视图，红线拍位不变</translation>
+    </message>
+    <message id="visual.guide_home">
+        <source>Return to the playhead</source>
+        <translation>回到红线位置</translation>
+    </message>
+    <message id="visual.guide_flags">
+        <source>Break / EX / fireworks</source>
+        <translation>绝赞 / 保护 / 烟花</translation>
+    </message>
+    <message id="visual.guide_all">
+        <source>Select all editable notes</source>
+        <translation>全选可编辑音符</translation>
+    </message>
+    <message id="visual.guide_copy">
+        <source>Copy / cut</source>
+        <translation>复制 / 剪切</translation>
+    </message>
+    <message id="visual.guide_paste">
+        <source>Preview at the playhead</source>
+        <translation>从红线位置预览</translation>
+    </message>
+    <message id="visual.guide_delete">
+        <source>Delete note or current branch</source>
+        <translation>删除音符或当前分支</translation>
+    </message>
+    <message id="visual.guide_cancel">
+        <source>Cancel or deselect</source>
+        <translation>取消操作或清除选中</translation>
+    </message>
+    <message id="visual.guide_drag">
+        <source>Drag</source>
+        <translation>拖动</translation>
+    </message>
+    <message id="visual.guide_wheel">
+        <source>Wheel</source>
+        <translation>滚轮</translation>
+    </message>
+    <message id="visual.guide_right">
+        <source>Right-click</source>
+        <translation>右键</translation>
+    </message>
+    <message id="visual.drag_duration">
+        <source>Drag vertically to change duration</source>
+        <translation>上下拖动调整时长</translation>
+    </message>
+    <message id="visual.locate_note">
+        <source>Go to %1</source>
+        <translation>定位到 %1</translation>
+    </message>
+    <message id="visual.locate_note_hint">
+        <source>Move the playhead to the selected note at %1</source>
+        <translation>将红线移到选中音符（%1）</translation>
+    </message>
+    <message id="visual.branches_before">
+        <source>Show previous branches</source>
+        <translation>查看前面的分支</translation>
+    </message>
+    <message id="visual.branches_after">
+        <source>Show more branches</source>
+        <translation>查看后面的分支</translation>
+    </message>
+    <message id="visual.reveal_branch">
+        <source>Show current branch</source>
+        <translation>回到当前分支</translation>
+    </message>
+    <message id="visual.release_box">
+        <source>Release to select</source>
+        <translation>松开选中</translation>
+    </message>
+    <message id="visual.guide_nudge">
+        <source>Adjust by one grid step</source>
+        <translation>按分音格微调</translation>
+    </message>
+    <message id="visual.guide_click">
+        <source>Click</source>
+        <translation>单击</translation>
+    </message>
+    <message id="visual.guide_confirm">
+        <source>Confirm the position</source>
+        <translation>确认落点</translation>
+    </message>
+    <message id="visual.guide_abort">
+        <source>Cancel paste</source>
+        <translation>取消粘贴</translation>
+    </message>
+    <message id="visual.copy_branch_scope">
+        <source>Only this branch. Box-select to include all branches.</source>
+        <translation>只处理当前分支。框选可包含共头的全部分支。</translation>
+    </message>
+    <message id="visual.input_integer">
+        <source>Enter an integer from 1 to %1</source>
+        <translation>请输入 1 到 %1 之间的整数</translation>
+    </message>
+    <message id="visual.input_positive">
+        <source>Enter a positive integer</source>
+        <translation>请输入正整数</translation>
+    </message>
+    <message id="visual.input_bpm">
+        <source>BPM must be greater than 0</source>
+        <translation>BPM 必须大于 0</translation>
+    </message>
+    <message id="visual.input_offset">
+        <source>Enter seconds, for example -0.25</source>
+        <translation>请用秒数填写偏移，例如 -0.25</translation>
+    </message>
+    <message id="visual.locked_beat">
+        <source>Read-only beat</source>
+        <translation>当前拍位只读</translation>
+    </message>
+    <message id="visual.confirm_lane">
+        <source>Enter to apply</source>
+        <translation>Enter 确认</translation>
+    </message>
+    <message id="visual.invalid_slide_head">
+        <source>Invalid start key</source>
+        <translation>起点不适用</translation>
+    </message>
+    <message id="visual.zoom_keys">
+        <source>← → 5%</source>
+        <translation>← → 微调 5%</translation>
+    </message>
+    <message id="visual.reset_zoom">
+        <source>Reset track zoom to 100%</source>
+        <translation>键轨缩放恢复到 100%</translation>
+    </message>
+    <message id="visual.resize_tail">
+        <source>End %1</source>
+        <translation>终点 %1</translation>
+    </message>
+    <message id="visual.align_paste">
+        <source>Align to playhead</source>
+        <translation>对齐红线</translation>
+    </message>
+    <message id="visual.nudge_later">
+        <source>Move one grid step later</source>
+        <translation>向后移一格</translation>
+    </message>
+    <message id="visual.nudge_earlier">
+        <source>Move one grid step earlier</source>
+        <translation>向前移一格</translation>
+    </message>
+    <message id="visual.paste_target">
+        <source>Target · %1</source>
+        <translation>目标拍 · %1</translation>
+    </message>
+    <message id="visual.keep_overlap">
+        <source>Keep both</source>
+        <translation>保留叠音</translation>
+    </message>
+    <message id="visual.overlap_count">
+        <source>Overlaps: %1</source>
+        <translation>%1 处同键重叠</translation>
+    </message>
+    <message id="visual.overlap_key">
+        <source>Key %1</source>
+        <translation>%1 键</translation>
+    </message>
+    <message id="visual.preview_playhead">
+        <source>Preview · Red line</source>
+        <translation>预览 · 跟随红线</translation>
+    </message>
+    <message id="visual.next_note">
+        <source>Next · %1</source>
+        <translation>下次放置 %1</translation>
+    </message>
+    <message id="visual.selected_note">
+        <source>Selected %1</source>
+        <translation>已选 %1</translation>
+    </message>
+    <message id="visual.delete_whole">
+        <source>Delete slide</source>
+        <translation>删整条</translation>
+    </message>
+    <message id="visual.delete_this_branch">
+        <source>Delete branch</source>
+        <translation>删本支</translation>
+    </message>
+    <message id="visual.start_tap">
+        <source>Click a lane on a beat to place a Tap.</source>
+        <translation>点左侧键轨的拍线放 Tap</translation>
+    </message>
+    <message id="visual.start_hold">
+        <source>Click the start and end beats or drag up.</source>
+        <translation>点起拍、终拍，或向上拖出 Hold</translation>
+    </message>
+    <message id="visual.start_slide">
+        <source>Pick two keys or drag between them.</source>
+        <translation>点起点键和终点键，或拖动画 Slide</translation>
+    </message>
+    <message id="visual.start_touch">
+        <source>Pick a beat on T, then a pad on the disc.</source>
+        <translation>先点 T 轨定位，再点圆盘触区</translation>
+    </message>
+    <message id="visual.jump_rhythm">
+        <source>Edit tempo</source>
+        <translation>前往节奏设置</translation>
+    </message>
+    <message id="visual.scroll_top">
+        <source>↑ Back to top</source>
+        <translation>↑ 返回顶部</translation>
+    </message>
+    <message id="visual.more_below">
+        <source>↓ More controls</source>
+        <translation>↓ 还有更多设置</translation>
+    </message>
+    <message id="visual.paste_blocked">
+        <source>Read-only at %1</source>
+        <translation>%1 为只读拍位</translation>
+    </message>
+    <message id="visual.note_head">
+        <source>Start</source>
+        <translation>起点</translation>
+    </message>
+    <message id="visual.note_tail">
+        <source>End</source>
+        <translation>尾端</translation>
+    </message>
+    <message id="visual.view_head">
+        <source>Show the start at %1 without moving playback</source>
+        <translation>将键轨移到起点 %1，播放位置不变</translation>
+    </message>
+    <message id="visual.view_tail">
+        <source>Show the end at %1 without moving playback</source>
+        <translation>将键轨移到尾端 %1，播放位置不变</translation>
+    </message>
+    <message id="visual.entry_short">
+        <source>Visual</source>
+        <translation>可视化</translation>
+    </message>
+    <message id="visual.entry_hint">
+        <source>Edit notes directly on the timeline and playfield</source>
+        <translation>直接在键轨和圆盘上编辑音符</translation>
+    </message>
+    <message id="visual.return_playhead">
+        <source>Back to playhead</source>
+        <translation>回到红线</translation>
+    </message>
+    <message id="editor.visual_chart.mode">
+        <source>Visual editor</source>
+        <translation>可视化制谱</translation>
+    </message>
+    <message id="editor.visual_chart.readonly">
+        <source>Read only</source>
+        <translation>只读</translation>
     </message>
     <message id="qml.preview_rendering_mode">
         <source>Preview rendering mode</source>

@@ -113,7 +113,7 @@ QtObject {
     }
 
     readonly property string uiFont: preferences ? preferences.uiFontFamily : ""
-    readonly property font codeFont: preferences ? preferences.codeFont : Qt.font({})
+    readonly property font codeFont: preferences ? preferences.codeFont : Qt.font({pixelSize: uiFontSize})
     // 行距, in the pixels of bottom margin each text block carries.
     readonly property int codeBlockSpacing: preferences ? preferences.editorBlockSpacing : 0
     readonly property int uiFontSize: preferences ? preferences.fontSize : 13
@@ -124,6 +124,9 @@ QtObject {
         // Retain baseline resolution below 100%; the scene performs the shrink.
         const resolutionScale = Math.max(1, uiScale)
         return Qt.size(Math.ceil(width * resolutionScale), Math.ceil(height * resolutionScale))
+    }
+    function iconUrl(name) {
+        return Qt.resolvedUrl("icons/" + name)
     }
     readonly property int headingFontSize: uiFontSize + 2
     // Section captions inside a settings page: body size, set apart from body

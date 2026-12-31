@@ -8,7 +8,7 @@
 #include "core/chart/ChartAssetPaths.h"
 #include "common/AtomicFileCopy.h"
 #include "common/DebugLog.h"
-#include <QStringConverter>
+#include "core/chart/document/ChartTextFile.h"
 #include <memory>
 #include <vector>
 
@@ -169,19 +169,15 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(
     if (!chart_assets::supportedChartFileExtensions().contains(QFileInfo(normalizedPath).suffix().toLower())) {
         return {false, workspace_->snapshot().revision, QStringLiteral("unsupported_file_type"), {}};
     }
-    QFile file(normalizedPath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("open_failed"), {}};
+    const auto file = simai::readChartTextFile(normalizedPath);
+    if (!file.text) {
+        return {false, workspace_->snapshot().revision,
+                file.opened ? QStringLiteral("decode_failed") : QStringLiteral("open_failed"), {}};
     }
-    bool usedSystemEncoding = false;
-    const auto text = decodeDocumentText(file.readAll(), &usedSystemEncoding);
-    if (!text || file.error() != QFileDevice::NoError) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("decode_failed"), {}};
-    }
-    const ChartWorkspaceResult result = workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin);
+    const auto result = workspace_->openSource(*file.text, normalizedPath, preferredDifficultyId, origin);
     return {result.accepted, result.revision,
             result.accepted ? QString() : QStringLiteral("open_failed"), result.issues,
-            usedSystemEncoding};
+            file.usedSystemEncoding};
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::createEmptyDocument(const QString& path) const
@@ -198,8 +194,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::createEmptyDocument(
     if (!parent.exists() && !QDir().mkpath(parent.absolutePath())) {
         return {false, 0, QStringLiteral("mkpath_failed"), {}};
     }
-    const QByteArray payload =
-        QStringEncoder(QStringConverter::Utf8).encode(document.toText());
+    const QByteArray payload = encodeForTextMode(document.toText());
     QSaveFile file(normalizedPath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         return {false, 0, QStringLiteral("open_failed"), {}};
@@ -227,17 +222,15 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::saveAs(const QString& path, 
 std::optional<QString> ChartWorkspaceFileService::decodeDocumentText(
     const QByteArray& bytes, bool* usedSystemEncoding)
 {
-    if (usedSystemEncoding != nullptr) *usedSystemEncoding = false;
-    QStringDecoder utf8Decoder(QStringConverter::Utf8, QStringConverter::Flag::Stateless);
-    const QString text = utf8Decoder.decode(bytes);
-    if (!utf8Decoder.hasError()) return text;
-    if (bytes.startsWith("\xEF\xBB\xBF")) return std::nullopt;
+    return simai::decodeChartText(bytes, usedSystemEncoding);
+}
 
-    QStringDecoder systemDecoder(QStringConverter::System, QStringConverter::Flag::Stateless);
-    const QString systemText = systemDecoder.decode(bytes);
-    if (systemDecoder.hasError()) return std::nullopt;
-    if (usedSystemEncoding != nullptr) *usedSystemEncoding = true;
-    return systemText;
+QByteArray ChartWorkspaceFileService::encodeForTextMode(const QString& text)
+{
+    // QIODevice::Text expands LF to CRLF on Windows, even after an existing CR.
+    QByteArray bytes = text.toUtf8();
+    bytes.replace("\r\n", "\n");
+    return bytes;
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
@@ -288,7 +281,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
             return {false, before.revision, QStringLiteral("resource_copy_failed"), {}};
         }
     }
-    const QByteArray payload = QStringEncoder(QStringConverter::Utf8).encode(savedDocument.toText());
+    const QByteArray payload = encodeForTextMode(savedDocument.toText());
     if (file.write(payload) != payload.size()) {
         ChartWorkspaceFileResult result = fileFailure(QStringLiteral("write_failed"));
         file.cancelWriting();

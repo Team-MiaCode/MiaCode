@@ -12,6 +12,8 @@ Rectangle {
     property int cursorColumn: 1
     property string selectionBeatText: ""
     property string selectionBeatTooltip: ""
+    property bool visualWorkspaceActive: false
+    property string visualContextText: ""
     property bool metadataActive: false
     property bool difficultyActive: false
     property bool updateAvailable: false
@@ -81,7 +83,10 @@ Rectangle {
             Layout.preferredWidth: implicitWidth
         }
         StatusText {
-            text: qsTrId("qml.line_1_column_2").arg(root.cursorLine).arg(root.cursorColumn)
+            objectName: "statusBarCursorContext"
+            textFormat: Text.PlainText
+            text: root.visualWorkspaceActive && root.visualContextText.length ? root.visualContextText
+                : qsTrId("qml.line_1_column_2").arg(root.cursorLine).arg(root.cursorColumn)
             visible: root.difficultyActive
             Layout.preferredWidth: implicitWidth
         }
@@ -93,7 +98,8 @@ Rectangle {
             Tooltip { visible: beatHover.hovered && root.selectionBeatTooltip.length > 0; text: root.selectionBeatTooltip }
         }
         StatusText {
-            text: "simai"
+            objectName: "statusBarEditorMode"
+            text: root.visualWorkspaceActive ? "Visual" : "simai"
             visible: root.difficultyActive
             Layout.preferredWidth: implicitWidth
         }

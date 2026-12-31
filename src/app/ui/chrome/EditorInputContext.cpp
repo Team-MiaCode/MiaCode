@@ -172,8 +172,8 @@ bool EditorInputContext::redirectTyping(QKeyEvent* event)
     QQuickItem* focused = window_->activeFocusItem();
     // Text inputs, menus, dialogs and IME composition keep their keys.
     if (!target || target->window() != window_ || !typingTargetWritable()
-        || !workbenchCommandsAllowed() || insidePopup(focused) || !isTypingKey(event)
-        || focused == target || target->isAncestorOf(focused)) {
+        || !workbenchCommandsAllowed() || !isTypingKey(event) || insidePopup(focused)
+        || hasMarker(focused, "visualChartCanvas") || focused == target || target->isAncestorOf(focused)) {
         return false;
     }
     // Before focus hides it, a visible follow caret (e.g. after scrubbing the timeline)

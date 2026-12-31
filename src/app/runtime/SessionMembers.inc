@@ -39,7 +39,7 @@
         // outside playback/ can write through these names any more — only
         // PlaybackCoordinator holds a mutable PlaybackState& and only its own
         // TUs assign these fields (directly, or through the single-writer
-        // primitives writePreviewPlayingFlag / writePreviewPauseSecond).
+        // primitives setPlayingFlag / writePreviewPauseSecond).
         const PlaybackState& playback_;
         const bool& playing_ = playback_.playing_;
         const miacode::PlaybackTransportState& previewTransportState_ =

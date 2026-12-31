@@ -35,6 +35,7 @@ class State : public QObject
                WRITE setFollowProgressEnabled NOTIFY followProgressEnabledChanged)
     Q_PROPERTY(bool timelineSyncEnabled READ timelineSyncEnabled
                WRITE setTimelineSyncEnabled NOTIFY timelineSyncEnabledChanged)
+    Q_PROPERTY(double waveformPeak READ waveformPeak NOTIFY waveformDataChanged)
     Q_PROPERTY(double waveformBrightness READ waveformBrightness
                WRITE setWaveformBrightness NOTIFY waveformBrightnessChanged)
     Q_PROPERTY(double measureLineBrightness READ measureLineBrightness
@@ -53,6 +54,11 @@ public:
     void setTimelineData(const miacode::timeline::model::Snapshot& snapshot);
     void replaceTimelineData(const miacode::timeline::model::Snapshot& snapshot, double second, double durationSeconds);
     const miacode::timeline::model::Snapshot& renderSnapshot() const;
+    Q_INVOKABLE QVariantMap musicalPosition(double second) const;
+    double waveformPeak() const;
+    Q_INVOKABLE double steppedGridSecond(double second, int division, int steps, double upperLimit) const;
+    Q_INVOKABLE QVariantList subdivisionGuides(double start, double end, int division, double upperLimit = 0) const;
+    Q_INVOKABLE QVariantList waveformPeaks(double start, double end, int samples) const;
     void setWaveformData(const std::shared_ptr<const miacode::waveform::WaveformData>& waveformData);
     std::shared_ptr<const miacode::waveform::WaveformData> waveformData() const;
     void setMuriAnalysisReport(const MuriAnalysisReport& report);
@@ -135,6 +141,8 @@ public:
 
 signals:
     void renderStateChanged();
+    void musicalGridChanged();
+    void waveformDataChanged();
     void playheadChanged(double second);
     void zoomScaleChanged(double scale);
     // Emitted once per timeline frame from TimelineItem's afterAnimating hook, on the
@@ -165,6 +173,7 @@ private:
     void bumpOverlayRevision();
     void bumpOverlayDynamicRevision();
 
+    double adjacentGridSecond(double second, int division, bool forward) const;
     miacode::timeline::model::Snapshot snapshot_;
     std::shared_ptr<const miacode::waveform::WaveformData> waveformData_;
     QHash<quint64, QVector<miacode::timeline::MarkerPlacement>> muriMarkersByLocation_;

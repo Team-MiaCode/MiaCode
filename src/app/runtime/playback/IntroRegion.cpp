@@ -186,7 +186,7 @@ void miacode::runtime::PlaybackCoordinator::enterExportIntroRegion(double positi
         setupExportIntroOverlayData();
     }
     state_.exportIntroRegionActive_ = true;
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+    setTransportState(PlaybackTransportState::Paused);
     const double durationSeconds = introDurationSeconds(spec);
     state_.exportIntroPlayheadSeconds_ = qBound(-durationSeconds, positionSeconds, 0.0);
     // The paused chart parks where the intro shows it: inside the PV segment
@@ -225,7 +225,7 @@ void miacode::runtime::PlaybackCoordinator::exitExportIntroRegion()
         updatePauseButtonAppearance();
     }
     if (state_.previewTransportState_ == miacode::PlaybackTransportState::Playing) {
-        playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+        setTransportState(PlaybackTransportState::Paused);
     }
 }
 
@@ -256,7 +256,7 @@ void miacode::runtime::PlaybackCoordinator::pauseExportIntroAdvance()
     }
     haltExportIntroLeadInTimer();
     // Keep the region + static frame so the paused intro stays on screen.
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Paused;
+    setTransportState(PlaybackTransportState::Paused);
     updatePauseButtonAppearance();
 }
 
@@ -302,7 +302,7 @@ void miacode::runtime::PlaybackCoordinator::startExportIntroAdvance(double fromP
     }
     state_.exportIntroLeadInActive_ = true;
     renderExportIntroFrame(state_.exportIntroPlayheadSeconds_);
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Playing;
+    setTransportState(PlaybackTransportState::Playing);
     state_.exportIntroLeadInElapsed_.restart();
     state_.exportIntroLeadInTimer_->start();
     updatePauseButtonAppearance();

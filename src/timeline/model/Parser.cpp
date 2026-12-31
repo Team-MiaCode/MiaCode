@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "timeline/model/Internals.h"
+#include "core/chart/parser/HsCompatibility.h"
 
 namespace miacode::timeline::model {
 
@@ -716,7 +717,7 @@ bool Model::parseLine(LineState* lineState, const ParseState& startState)
             bool hsOk = false;
             const double hsMultiplier = lineState->text.mid(index + 4, close - index - 4)
                 .trimmed().toDouble(&hsOk);
-            if (hsOk && !qFuzzyIsNull(hsMultiplier)) {
+            if (hsOk && simai::acceptsHsMultiplier(hsMultiplier)) {
                 state.hsMultiplier = hsMultiplier;
             }
             index = close;

@@ -2094,6 +2094,38 @@ void runInlineSpecs(QTextStream& err, int* failed)
     }
 
     {
+        using namespace miacode::chart_transform;
+        using Boundary = ChartNormalizationResult::BoundaryError;
+        const auto refused = [](const ChartNormalizationResult& result, Boundary error) {
+            return !result.ok && result.boundaryError == error && !result.errorMessage.isEmpty()
+                && result.text.isEmpty() && result.changedCount == 0;
+        };
+        ChartNormalizationOptions compact;
+        compact.syntax = ChartNormalizationSyntax::CompactSingleLine;
+        for (const auto& options : {ChartNormalizationOptions{}, ChartNormalizationOptions{true, false}, compact}) {
+            for (const auto& fragment : {QStringLiteral("(120){4}1,2"), QStringLiteral("|| 5/5\n(120){5}1,2"),
+                                         QStringLiteral("(120){4}1,2,3,4,5,6")}) {
+                const QString complete = fragment + QStringLiteral(",\nE");
+                const auto normalized = normalizeChartText(complete, {}, options);
+                expectTrue(refused(normalizeChartText(fragment + QStringLiteral("\nE"), {}, options),
+                                   Boundary::MissingComma)
+                               && refused(normalizeChartSelectionText(complete, 0, fragment.size(), {}, options),
+                                          Boundary::MissingComma)
+                               && normalized.ok
+                               && SimaiParser::parseForTimeline(normalized.text).noteMarkers.size()
+                                   == SimaiParser::parseForTimeline(complete).noteMarkers.size(),
+                           QStringLiteral("a missing or unselected final comma cannot erase the last note"),
+                           failed, err);
+            }
+        }
+        const QString tiny = QStringLiteral("(120){600}1,2,");
+        const auto exact = normalizeChartText(tiny, {}, ChartNormalizationOptions{true, false});
+        expectTrue(refused(normalizeChartText(tiny), Boundary::GridRounding) && exact.ok
+                       && SimaiParser::parseForTimeline(exact.text).noteMarkers.size() == 2,
+                   QStringLiteral("a note rounded to the right edge cannot silently disappear"), failed, err);
+    }
+
+    {
         const miacode::chart_transform::ChartNormalizationResult normalized =
             miacode::chart_transform::normalizeChartText(QStringLiteral("A1fh[4:1],,,,\nE"));
         expectTrue(normalized.ok, QStringLiteral("normalize whole chart accepts a simple valid chart"), failed, err);

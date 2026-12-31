@@ -116,7 +116,7 @@ void miacode::runtime::PlaybackCoordinator::onStopPreview()
     state_.previewPendingPlayInteractionId_ = 0;
     state_.previewPendingPlayInteractionSource_.clear();
     seekPreviewDiscreteToSecond(returnSecond, true);
-    playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Stopped;
+    setTransportState(PlaybackTransportState::Stopped);
     publishPreviewPlayhead();
     appendPreviewInteractionLog(
         QStringLiteral("stop_complete"),

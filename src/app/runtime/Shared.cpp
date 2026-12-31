@@ -135,24 +135,4 @@ double probeAudioDurationSeconds(const QString& trackPath)
     return miacode::audio_decode::probeFileDurationSeconds(trackPath);
 }
 
-void writePreviewPlayingFlag(
-    RuntimeContext::PlaybackState& state,
-    miacode::ShellNotifications& notifications,
-    bool playing)
-{
-    if (state.playing_ == playing) {
-        return;
-    }
-    state.playing_ = playing;
-    state.previewTransportState_ = playing
-        ? miacode::PlaybackTransportState::Playing
-        : (state.previewTransportState_ == miacode::PlaybackTransportState::Stopped
-               ? miacode::PlaybackTransportState::Stopped
-               : miacode::PlaybackTransportState::Paused);
-    QMetaObject::invokeMethod(
-        &notifications,
-        [&notifications]() { emit notifications.presentationChanged(); },
-        Qt::QueuedConnection);
-}
-
 }  // namespace miacode::runtime::shared
