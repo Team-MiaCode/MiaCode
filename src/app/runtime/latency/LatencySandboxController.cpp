@@ -6,13 +6,13 @@
 #include "core/chart/document/ChartClockCount.h"
 #include "app/runtime/Session.h"
 #include "app/runtime/Shared.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "core/chart/model/TimelineMarkerOffset.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 
 #include <QtMath>
 
@@ -119,7 +119,7 @@ void LatencySandboxController::installSandboxScene()
     }
     // Make sure the SFX engine + assets are loaded (the page may be opened
     // before any difficulty was previewed). Mirrors startQtPreviewPlayback().
-    owner_->ensurePreviewSfxRuntimePrepared();
+    owner_->ensureAudioServicePrepared();
 
     // Cache the pre-sandbox timeline state so we can roll back cleanly when the
     // user leaves the page. Audio levels are NOT snapshotted: they are re-derived
@@ -128,19 +128,19 @@ void LatencySandboxController::installSandboxScene()
     // the user's normal mix (see the dispatch calls in install/teardown below).
     cachedNoteMarkers_ = owner_->state_.timeline_.latestTimelineNoteMarkers_;
     cachedNoteMarkerSignature_ = owner_->state_.timeline_.latestTimelineNoteMarkerSignature_;
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        cachedSnapshot_ = owner_->state_.timeline_.timelineQuickStateBridge_->renderSnapshot();
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        cachedSnapshot_ = owner_->state_.timeline_.stateBridge_->renderSnapshot();
     } else {
-        cachedSnapshot_ = TimelineRenderSnapshot();
+        cachedSnapshot_ = miacode::timeline::model::Snapshot();
     }
     hasCachedTimeline_ = true;
 
     // Drop any retained pause transaction a previously-paused difficulty left
     // behind, so the first audition Play starts cleanly from 0 instead of
     // resuming that difficulty's transaction.
-    if (owner_->state_.previewSfxRuntime_ != nullptr) {
-        owner_->state_.previewSfxRuntime_->stopAll();
-        owner_->state_.previewSfxRuntime_->clearRetainedPreviewPlaybackTransaction();
+    if (owner_->state_.audioService_ != nullptr) {
+        owner_->state_.audioService_->stopAll();
+        owner_->state_.audioService_->clearPlayback();
     }
 
     // Tell the playback gates the test chart is a previewable chart, so the
@@ -219,8 +219,8 @@ void LatencySandboxController::applyPlayheadToScene(double seconds)
     if (auto* authority = owner_->applicationServices_.playbackStateAuthority(); authority != nullptr) {
         authority->repositionSilently(clamped, "latency_sandbox_apply_playhead");
     }
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        owner_->state_.timeline_.timelineQuickStateBridge_->setPlayheadSeconds(clamped, false);
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        owner_->state_.timeline_.stateBridge_->setPlayheadSeconds(clamped, false);
     }
     if (owner_->state_.scene_ != nullptr) {
         owner_->state_.scene_->setPlayheadSeconds(clamped, true);
@@ -259,29 +259,19 @@ void LatencySandboxController::setupSandboxPreviewState()
 
     // Bottom timeline — reuse the real timeline model so the test chart's notes
     // (and beat/measure grid) render exactly like a difficulty's timeline.
-    owner_->state_.timeline_.timelineQuickModel_.rebuildFromText(chartText, offsetSeconds_);
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        owner_->state_.timeline_.timelineQuickStateBridge_->setTimelineData(
-            owner_->state_.timeline_.timelineQuickModel_.snapshot());
+    owner_->state_.timeline_.model_.rebuildFromText(chartText, offsetSeconds_);
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        owner_->state_.timeline_.stateBridge_->setTimelineData(
+            owner_->state_.timeline_.model_.snapshot());
     }
 
     // SFX timeline for the test taps.
-    if (owner_->state_.previewSfxRuntime_ != nullptr) {
-        owner_->state_.previewSfxRuntime_->configureTimeline(
+    if (owner_->state_.audioService_ != nullptr) {
+        owner_->state_.audioService_->configureTimeline(
             previewState.shiftedNoteMarkers,
             owner_->state_.previewPlaybackRate_ > 0.0 ? owner_->state_.previewPlaybackRate_ : 1.0,
             owner_->state_.previewTimingSettings_);
-        // configureTimeline() rebuilds the event list and resets the SFX cursor
-        // to the start. When we rebuild mid-playback (a hot offset/BPM/细分
-        // change), re-anchor the cursor to the live audio second so the next
-        // drainEvents() does not re-fire every tap scheduled before "now".
-        // Only the SFX event cursor is touched — the background music is never
-        // seeked, so it keeps playing. drainEvents() runs on this same (UI)
-        // thread via the preview tick, so the reposition is atomic w.r.t. it.
-        if (owner_->state_.playing_) {
-            owner_->state_.previewSfxRuntime_->resetCursor(
-                owner_->currentPreviewAuthoritativeAudioClockSecond(), false);
-        }
+        // The audio session preserves its mixer position when replacing the sound program.
     }
 }
 
@@ -295,18 +285,18 @@ void LatencySandboxController::restoreOriginalTimeline()
     if (owner_->state_.scene_ != nullptr) {
         owner_->state_.scene_->setNoteMarkers(cachedNoteMarkers_);
     }
-    if (owner_->state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        owner_->state_.timeline_.timelineQuickStateBridge_->setTimelineData(cachedSnapshot_);
+    if (owner_->state_.timeline_.stateBridge_ != nullptr) {
+        owner_->state_.timeline_.stateBridge_->setTimelineData(cachedSnapshot_);
     }
-    if (owner_->state_.previewSfxRuntime_ != nullptr) {
-        owner_->state_.previewSfxRuntime_->configureTimeline(
+    if (owner_->state_.audioService_ != nullptr) {
+        owner_->state_.audioService_->configureTimeline(
             cachedNoteMarkers_,
             owner_->state_.previewPlaybackRate_ > 0.0 ? owner_->state_.previewPlaybackRate_ : 1.0,
             owner_->state_.previewTimingSettings_);
     }
     cachedNoteMarkers_.clear();
     cachedNoteMarkerSignature_.clear();
-    cachedSnapshot_ = TimelineRenderSnapshot();
+    cachedSnapshot_ = miacode::timeline::model::Snapshot();
     hasCachedTimeline_ = false;
 }
 

@@ -1,12 +1,13 @@
 #include "common/LocalizedText.h"
 #include "common/FileWriteFailure.h"
 
+#include "app/services/ChartWorkspaceFileService.h"
 #include "app/services/UiRequestService.h"
 #include "app/runtime/document/DocumentSessionHost.h"
 #include "app/runtime/Shared.h"
 #include "app/runtime/editor/EditorHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -14,7 +15,7 @@
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 #include "common/OperationLog.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
 #include "core/scene/PreviewProgressStatsCache.h"
@@ -421,7 +422,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
 
-        const QByteArray payload = snapshotText.toUtf8();
+        const QByteArray payload = miacode::ChartWorkspaceFileService::encodeForTextMode(snapshotText);
         if (latestFile.write(payload) != payload.size() || !latestFile.commit()) {
             return;
         }
@@ -444,7 +445,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
 
-        const QByteArray payload = snapshotText.toUtf8();
+        const QByteArray payload = miacode::ChartWorkspaceFileService::encodeForTextMode(snapshotText);
         if (historyFile.write(payload) != payload.size() || !historyFile.commit()) {
             return;
         }

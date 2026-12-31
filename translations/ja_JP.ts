@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>リリースチャンネル</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>ドキュメント</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>公式サイト</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>リンク</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>リリース環境</translation>
@@ -1341,6 +1357,10 @@ Failed: %2</source>
         <source>Blur materials</source>
         <translation>ぼかしマテリアル</translation>
     </message>
+    <message id="dialog.preferences.animations">
+        <source>Interface animations</source>
+        <translation>インターフェースアニメーション</translation>
+    </message>
     <message id="dialog.preferences.interface_layout">
         <source>Interface layout</source>
         <translation>画面レイアウト</translation>
@@ -1496,6 +1516,10 @@ Failed: %2</source>
     <message id="dialog.render_settings.audio.touch">
         <source>Touch</source>
         <translation>Touch</translation>
+    </message>
+    <message id="dialog.render_settings.audio.touch_hold">
+        <source>Touch Hold</source>
+        <translation>Touch Hold</translation>
     </message>
     <message id="dialog.render_settings.audio.track">
         <source>Track</source>
@@ -1961,10 +1985,6 @@ Restore the backup from %1?</source>
         <source>Rendering the export frames failed.</source>
         <translation>出力映像のレンダリングに失敗しました。</translation>
     </message>
-    <message id="dialog.video_export.error.size_limit_too_small">
-        <source>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</source>
-        <translation>サイズ上限ではこのエクスポートの音声が収まりません。上限を上げるか、音声ビットレートを下げてください。</translation>
-    </message>
     <message id="dialog.video_export.error.audio_failed">
         <source>Could not generate the export audio track.</source>
         <translation>出力用の音声トラックを生成できませんでした。</translation>
@@ -2053,6 +2073,18 @@ Restore the backup from %1?</source>
         <source>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</source>
         <translation>オーディオ出力デバイスを開けなかったため、プレビューは無音で再生されます。サウンド設定で既定の出力デバイスを確認するか、デバイスを占有しているアプリを閉じてから、もう一度再生してください。</translation>
     </message>
+    <message id="preview.audio_starting.message">
+        <source>Starting audio output…</source>
+        <translation>音声出力を開始しています…</translation>
+    </message>
+    <message id="preview.audio_failed.message">
+        <source>Audio playback failed. Preview paused. Press Play to retry.</source>
+        <translation>音声再生が中断されたため、プレビューを一時停止しました。再生を押して再試行してください。</translation>
+    </message>
+    <message id="preview.music_unavailable.message">
+        <source>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</source>
+        <translation>BGM を読み込めませんでした。効果音は再生できます。譜面フォルダー内の音楽ファイルを確認してください。</translation>
+    </message>
     <message id="preview.audio_unavailable.error_code">
         <source>Audio error code: %1</source>
         <translation>オーディオエラーコード：%1</translation>
@@ -2121,17 +2153,21 @@ Restore the backup from %1?</source>
         <source>Quality</source>
         <translation>画質</translation>
     </message>
+    <message id="dialog.video_export.quality_level.manual">
+        <source>Manual</source>
+        <translation>手動</translation>
+    </message>
     <message id="dialog.video_export.quality_level.high">
         <source>High</source>
         <translation>高</translation>
     </message>
     <message id="dialog.video_export.quality_level.small">
-        <source>Compact</source>
-        <translation>軽量</translation>
+        <source>Low</source>
+        <translation>低</translation>
     </message>
     <message id="dialog.video_export.quality_level.standard">
-        <source>Standard</source>
-        <translation>標準</translation>
+        <source>Medium</source>
+        <translation>中</translation>
     </message>
     <message id="dialog.video_export.range.end">
         <source>End</source>
@@ -2141,29 +2177,9 @@ Restore the backup from %1?</source>
         <source>Start</source>
         <translation>開始</translation>
     </message>
-    <message id="dialog.video_export.rate_mode">
-        <source>Export strategy</source>
-        <translation>エクスポート方針</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.bitrate">
-        <source>Bitrate</source>
-        <translation>ビットレート指定</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.file_size">
-        <source>Size limit</source>
-        <translation>サイズ上限</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.quality">
-        <source>Quality first</source>
-        <translation>画質優先</translation>
-    </message>
     <message id="dialog.video_export.resolution">
         <source>Resolution</source>
         <translation>解像度</translation>
-    </message>
-    <message id="dialog.video_export.size_limit">
-        <source>Size limit</source>
-        <translation>サイズ上限</translation>
     </message>
     <message id="dialog.video_export.title">
         <source>Export Video</source>
@@ -3801,6 +3817,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Mute Break star-tail judgement sound</source>
         <translation>Break 星の終端判定音をミュート</translation>
     </message>
+    <message id="qml.audio_output_device">
+        <source>Output device</source>
+        <translation>出力デバイス</translation>
+    </message>
+    <message id="qml.audio_output_device_system_default">
+        <source>System default</source>
+        <translation>システム既定</translation>
+    </message>
+    <message id="qml.audio_output_device_unavailable">
+        <source>Unavailable</source>
+        <translation>利用不可</translation>
+    </message>
     <message id="qml.navigate_back">
         <source>Back</source>
         <translation>後退</translation>
@@ -4175,11 +4203,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="shortcut.timeline.zoom_in">
         <source>Timeline Zoom In</source>
-        <translation>Timeline を拡大</translation>
+        <translation>タイムラインを拡大</translation>
     </message>
     <message id="shortcut.timeline.zoom_out">
         <source>Timeline Zoom Out</source>
-        <translation>Timeline を縮小</translation>
+        <translation>タイムラインを縮小</translation>
     </message>
     <message id="shortcut.transform.clear_complete_elements">
         <source>Clear Complete Elements</source>
@@ -4189,8 +4217,16 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Reset Tap Notes</source>
         <translation>タップノーツをリセット</translation>
     </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>ホイール下</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>ホイール上</translation>
+    </message>
     <message id="sidebar.add_difficulty">
-        <source>+ Add Diff.</source>
+        <source>Add Diff.</source>
         <translation>難易度を追加</translation>
     </message>
     <message id="sidebar.export">
@@ -5312,7 +5348,7 @@ Error: %1</source>
         <translation>影の縦方向オフセット</translation>
     </message>
     <message id="library.title">
-        <source>Chart library</source>
+        <source>Library</source>
         <translation>譜面ライブラリ</translation>
     </message>
     <message id="library.choose_folder">
@@ -5414,6 +5450,10 @@ Error: %1</source>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>曲を選択すると詳細が表示されます</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>ショートカットを解除</translation>
     </message>
 </context>
 <context>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFont>
 #include <QObject>
 #include <QString>
 
@@ -10,7 +11,7 @@ namespace miacode {
 
 // Owns the process-wide QTranslator install for ID-based catalogs
 // (qtTrId / qsTrId). Language preference persistence stays on PreferenceDocument;
-// this service only loads .qm files and notifies the registered QML engines and UI models.
+// this service applies the catalog and UI font, then notifies QML engines and UI models.
 class LocaleService final : public QObject
 {
     Q_OBJECT
@@ -44,7 +45,9 @@ private:
     ~LocaleService() override;
 
     bool loadTranslatorForToken(const QString& token);
+    void applyUiFontForToken(const QString& token);
 
+    const QFont defaultUiFont_;
     QTranslator* translator_ = nullptr;
     QString activeToken_;
 };

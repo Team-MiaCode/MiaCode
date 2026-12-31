@@ -42,7 +42,7 @@ Item {
             ? baseTitle + " — " + documentSession.currentDifficultyLabel
             : baseTitle
     }
-    readonly property bool beginnerGuideActive: beginnerGuide.visible || setupWizard.visible
+    readonly property bool beginnerGuideActive: beginnerGuide.visible || (setupWizard.item !== null && setupWizard.item.visible)
     readonly property bool editorActive: state.hasActiveEditor && !pages.overlayActive
         && !beginnerGuideActive
     readonly property bool currentEditorSaveEnabled: editorActive
@@ -77,7 +77,7 @@ Item {
             if (!Theme.blurMaterialsEnabled || Theme.backgroundActive || !root.visible)
                 return []
             if (Qt.platform.os === "windows")
-                return [{ rect: Qt.rect(0, 0, root.width * scale, root.height * scale) }]
+                return [{ edge: "window" }]
             const top = root.mapToItem(null, 0, 0)
             const regions = [{
                 rect: Qt.rect(top.x, top.y, root.width * scale, chromeHost.height * scale)
@@ -165,7 +165,7 @@ Item {
             if (root.chartEditorActive)
                 root.applyChartTransform(opId)
         }
-        onAboutRequested: preferencesDialog.openPage("about")
+        onAboutRequested: preferencesDialog.ensure().openPage("about")
         onSetupWizardRequested: setupWizard.open()
         onPreferencesRequested: preferencesDialog.open()
         onNewDocumentRequested: root.commands.newDocument()
@@ -219,8 +219,9 @@ Item {
         case "prependPv": {
             const context = root.mediaTools.prependContext(toolId === "prependTrack")
             if (context.available) {
-                prependBlankDialog.loadContext(context)
-                prependBlankDialog.open()
+                const dialog = prependBlankDialog.ensure()
+                dialog.loadContext(context)
+                dialog.open()
             }
             break
         }
@@ -236,17 +237,22 @@ Item {
         }
     }
 
-    // PageHost is the authority for overlay navigation. Keep the activity bar
-    // projection in step with it even when a page is opened by a runtime signal
-    // (for example, exporting a selection from the source editor).
+    // PageHost owns full-workspace overlay navigation (export). Keep the
+    // sidebar projection synced only with the export overlay so switching
+    // editor tabs (including Majdata Net tabs) never hijacks library/tools views.
     function syncSidebarViewToPage() {
         const page = root.pages.activePageId
-        if (page === "export")
-            state.activeSidebarView = "export"
-        else if (page.startsWith("net-"))
-            state.activeSidebarView = "network"
-        else if (state.activeSidebarView !== "tools" && state.activeSidebarView !== "library")
+        if (page === "export") {
+            if (!root.preferences.efficientSidebarEnabled) {
+                state.activeSidebarView = "export"
+                if (!root.compact && !state.sidebarVisible) {
+                    state.sidebarVisible = true
+                    root.preferences.sidebarVisible = true
+                }
+            }
+        } else if (state.activeSidebarView === "export") {
             state.activeSidebarView = "chart"
+        }
     }
 
     function editText(operation) {
@@ -362,10 +368,6 @@ Item {
                 hostWindow: root.hostWindow
                 windowChrome: root.applicationContext.windowChrome
                 platform: root.platform
-                nativeHeight: root.platform.nativeMenuBar
-                    && root.applicationContext.windowChrome
-                    ? root.applicationContext.windowChrome.titleBarHeight / Theme.uiScale
-                    : 0
                 menuCommands: menuCommands
                 shortcuts: root.applicationContext.shortcuts
                 documentSession: root.documentSession
@@ -376,11 +378,8 @@ Item {
                 editorCommandsEnabled: root.editMenuEnabled
                 chartCommandsEnabled: root.chartEditorActive && root.hostWindow.workbenchCommandsAllowed
                 playbackCommandsEnabled: root.hostWindow.playbackCommandsEnabled
-                    && root.hostWindow.workbenchCommandsAllowed
+                    && root.hostWindow.windowCommandsEnabled
                 toolCommandsEnabled: root.documentSession.hasDocument
-                leadingInset: root.applicationContext.windowChrome
-                    ? root.applicationContext.windowChrome.titleBarLeadingInset / Theme.uiScale
-                    : 0
                 leadingToolAreaWidth: root.platform.nativeMenuBar
                     ? mainToolBar.leadingActionsRight : 0
                 trailingToolAreaWidth: root.platform.nativeMenuBar
@@ -402,6 +401,7 @@ Item {
                 windowChrome: root.applicationContext.windowChrome
                 integratedInTitleBar: root.platform.nativeMenuBar
                 titleBarLeadingInset: titleBar.leadingInset
+                titleFullWidth: root.platform.nativeMenuBar ? titleBar.fullTitleWidth : 0
                 previewSettingsVisible: !splitView.previewDetached
                 sidebarActive: root.compact
                                ? compactPanelLayer.peekOpen
@@ -468,7 +468,7 @@ Item {
                 documentTitle: root.documentTitle
                 onOpenRequested: root.showOpenFileDialog()
                 onSettingsRequested: preferencesDialog.open()
-                onCompletionSettingsRequested: function(group) { preferencesDialog.openCompletionSettings(group) }
+                onCompletionSettingsRequested: function(group) { preferencesDialog.ensure().openCompletionSettings(group) }
                 onAudioSettingsRequested: audioSettingsDialog.open()
                 onPreviewSettingsRequested: previewSettingsDialog.open()
                 onMediaToolRequested: toolId => root.runMediaTool(toolId)
@@ -521,6 +521,7 @@ Item {
     Shortcut {
         sequences: [StandardKey.Close]
         enabled: root.editorActive && !root.platform.nativeMenuBar
+            && root.editingCommandsAllowed && !root.shortcutModel.captureActive
         onActivated: splitView.requestCloseActiveEditor()
     }
 
@@ -608,7 +609,7 @@ Item {
         target: root.documentSession
 
         function onDocumentReplaced() {
-            if (!root.documentSession.hasDocument && state.activeSidebarView !== "library")
+            if (!root.documentSession.hasDocument && state.activeSidebarView === "export")
                 state.activeSidebarView = "chart"
             state.resetEditorTabs(root.documentSession.currentDifficultyId)
             // The projection is queued, so this can run while the incoming
@@ -624,8 +625,8 @@ Item {
         }
 
         function onCurrentDifficultyChanged() {
-            if (root.documentSession.currentDifficultyId <= 0)
-                normalizeDialog.close()
+            if (root.documentSession.currentDifficultyId <= 0 && normalizeDialog.item)
+                normalizeDialog.item.close()
             state.syncDifficultyEditors(root.documentSession.difficulties,
                                         root.documentSession.currentDifficultyId)
         }
@@ -647,11 +648,24 @@ Item {
                 root.pages.activateMetadataPage()
         }
 
+        function onMetadataEditorActivationRequested() {
+            if (root.pages.overlayActive) {
+                pendingDifficultyActivation = 0
+                pendingMetadataActivation = true
+                root.pages.rememberEditorReturnTarget(state.metadataEditorKey)
+                if (!root.pages.leaveOverlayPage())
+                    pendingMetadataActivation = false
+                return
+            }
+            state.openMetadataEditor()
+        }
+
         function onDifficultyEditorActivationRequested(difficultyId) {
             if (root.pages.overlayActive) {
                 // Overlay exit may need an asynchronous unsaved-field answer.
                 // Keep the requested difficulty until the page host confirms
                 // the exit; selecting it here would bypass a cancellation.
+                pendingMetadataActivation = false
                 pendingDifficultyActivation = difficultyId
                 if (!root.pages.leaveOverlayPage())
                     pendingDifficultyActivation = 0
@@ -659,7 +673,7 @@ Item {
             }
             root.commands.selectDifficulty(difficultyId)
             root.pages.ensureDifficultyPageActive(difficultyId)
-            if (state.activeSidebarView !== "library")
+            if (state.activeSidebarView === "export")
                 state.activeSidebarView = "chart"
         }
 
@@ -669,6 +683,7 @@ Item {
     }
 
     property int pendingDifficultyActivation: 0
+    property bool pendingMetadataActivation: false
 
     Connections {
         target: root.pages
@@ -687,19 +702,27 @@ Item {
         }
 
         function onOverlayPageLeft() {
+            if (root.pendingMetadataActivation) {
+                root.pendingMetadataActivation = false
+                state.openMetadataEditor()
+                if (state.activeSidebarView === "export")
+                    state.activeSidebarView = "chart"
+                return
+            }
             if (root.pendingDifficultyActivation <= 0)
                 return
             const difficultyId = root.pendingDifficultyActivation
             root.pendingDifficultyActivation = 0
             root.commands.selectDifficulty(difficultyId)
             root.pages.ensureDifficultyPageActive(difficultyId)
-            if (state.activeSidebarView !== "library")
+            if (state.activeSidebarView === "export")
                 state.activeSidebarView = "chart"
         }
 
         function onNavigationRejected() {
             state.cancelApplicationEditorActivation()
             root.pendingDifficultyActivation = 0
+            root.pendingMetadataActivation = false
             root.syncSidebarViewToPage()
         }
     }
@@ -719,12 +742,25 @@ Item {
         imageResources: root.imageResources
     }
 
-    SetupWizard {
+    // Incubate frequently used settings between frames. An early open finishes loading synchronously.
+    property bool firstFramePresented: false
+    Connections {
+        target: root.firstFramePresented ? null : root.hostWindow
+        function onFrameSwapped() { root.firstFramePresented = true }
+    }
+
+    component ShellDialog: RetainedLoader {
+        function open() { ensure().open() }
+    }
+
+    ShellDialog {
         id: setupWizard
-        objectName: "setupWizard"
-        preferences: root.preferences
-        preferencesModel: root.preferencesModel
-        onFinished: beginnerGuide.open()
+        sourceComponent: SetupWizard {
+            objectName: "setupWizard"
+            preferences: root.preferences
+            preferencesModel: root.preferencesModel
+            onFinished: beginnerGuide.open()
+        }
     }
 
     BeginnerGuideOverlay {
@@ -736,7 +772,7 @@ Item {
                 target: mainToolBar.documentActionsItem,
                 title: qsTrId("guide.document_actions.title"),
                 features: [
-                    { icon: Qt.resolvedUrl("icons/folder-open.svg"), label: qsTrId("action.open") },
+                    { icon: Qt.resolvedUrl("icons/file.svg"), label: qsTrId("action.open") },
                     { icon: Qt.resolvedUrl("icons/save.svg"), label: qsTrId("action.save") },
                     { icon: Qt.resolvedUrl("icons/undo.svg"), label: qsTrId("qml.undo") },
                     { icon: Qt.resolvedUrl("icons/redo.svg"), label: qsTrId("action.redo") }
@@ -866,59 +902,78 @@ Item {
     }
 
     // Input-heavy media tools keep their own dialogs; the launcher is a submenu.
-    PvBatchCompressionDialog {
+    ShellDialog {
         id: batchCompressionDialog
-        objectName: "pvBatchCompressionDialog"
-        mediaTools: root.mediaTools
-    }
-
-    PrependBlankDialog {
-        id: prependBlankDialog
-        objectName: "shellPrependBlankDialog"
-        mediaTools: root.mediaTools
-    }
-
-    NormalizeOptionsDialog {
-        id: normalizeDialog
-        objectName: "shellNormalizeOptionsDialog"
-        documentSession: root.documentSession
-
-        onAccepted: {
-            const options = {
-                reduceTo384Grid: normalizeDialog.reduceTo384Grid,
-                sectionMeasureCount: normalizeDialog.sectionMeasureCount,
-                syntax: normalizeDialog.syntax
-            }
-            root.documentSession.setNormalizeOptions(options)
-            splitView.applyNormalization(options)
+        sourceComponent: PvBatchCompressionDialog {
+            objectName: "pvBatchCompressionDialog"
+            mediaTools: root.mediaTools
         }
     }
 
-    AudioSettingsDialog {
+    ShellDialog {
+        id: prependBlankDialog
+        sourceComponent: PrependBlankDialog {
+            objectName: "shellPrependBlankDialog"
+            mediaTools: root.mediaTools
+        }
+    }
+
+    ShellDialog {
+        id: normalizeDialog
+        sourceComponent: NormalizeOptionsDialog {
+            id: optionsDialog
+            objectName: "shellNormalizeOptionsDialog"
+            documentSession: root.documentSession
+
+            onAccepted: {
+                const options = {
+                    reduceTo384Grid: optionsDialog.reduceTo384Grid,
+                    sectionMeasureCount: optionsDialog.sectionMeasureCount,
+                    syntax: optionsDialog.syntax
+                }
+                root.documentSession.setNormalizeOptions(options)
+                splitView.applyNormalization(options)
+            }
+        }
+    }
+
+    ShellDialog {
         id: audioSettingsDialog
-        objectName: "shellAudioSettingsDialog"
-        parent: splitView.settingsDialogParent
-        audioSettings: root.applicationContext.audioSettings
+        needed: root.firstFramePresented
+        asynchronous: true
+        sourceComponent: AudioSettingsDialog {
+            objectName: "shellAudioSettingsDialog"
+            parent: splitView.settingsDialogParent
+            audioSettings: root.applicationContext.audioSettings
+        }
     }
 
-    PreviewSettingsDialog {
+    ShellDialog {
         id: previewSettingsDialog
-        objectName: "shellPreviewSettingsDialog"
-        parent: splitView.settingsDialogParent
-        previewSettings: root.applicationContext.previewSettings
+        needed: root.firstFramePresented
+        asynchronous: true
+        sourceComponent: PreviewSettingsDialog {
+            objectName: "shellPreviewSettingsDialog"
+            parent: splitView.settingsDialogParent
+            previewSettings: root.applicationContext.previewSettings
+        }
     }
 
-    PreferencesDialog {
+    ShellDialog {
         id: preferencesDialog
-        objectName: "shellPreferencesDialog"
-        onCompletionSettingsClosed: splitView.sourceEditorItem.focusEditor()
-        preferencesModel: root.preferencesModel
-        previewSettings: root.applicationContext.previewSettings
-        shortcuts: root.shortcutModel
-        preferences: root.preferences
-        appBackground: root.appBackground
-        updateService: root.updates
-        onUpdateRequested: updatePrompt.present()
+        needed: root.firstFramePresented
+        asynchronous: true
+        sourceComponent: PreferencesDialog {
+            objectName: "shellPreferencesDialog"
+            onCompletionSettingsClosed: splitView.sourceEditorItem.focusEditor()
+            preferencesModel: root.preferencesModel
+            previewSettings: root.applicationContext.previewSettings
+            shortcuts: root.shortcutModel
+            preferences: root.preferences
+            appBackground: root.appBackground
+            updateService: root.updates
+            onUpdateRequested: updatePrompt.present()
+        }
     }
 
     Connections {
@@ -928,11 +983,12 @@ Item {
             if (root.pages.activePageId === "export" || !splitView.canNormalizeChart())
                 return
             const stored = root.documentSession.normalizeOptions()
-            normalizeDialog.reduceTo384Grid = stored.reduceTo384Grid
-            normalizeDialog.sectionMeasureCount = stored.sectionMeasureCount
-            normalizeDialog.syntax = stored.syntax
-            normalizeDialog.selectionDescription = splitView.normalizationSelectionDescription()
-            normalizeDialog.open()
+            const dialog = normalizeDialog.ensure()
+            dialog.reduceTo384Grid = stored.reduceTo384Grid
+            dialog.sectionMeasureCount = stored.sectionMeasureCount
+            dialog.syntax = stored.syntax
+            dialog.selectionDescription = splitView.normalizationSelectionDescription()
+            dialog.open()
         }
         function onPreferencesRequested() { preferencesDialog.open() }
     }

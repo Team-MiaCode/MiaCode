@@ -10,7 +10,7 @@
     requested modules and extracts them into <OutputDir>/<version>/<archDir>.
 
 .PARAMETER Version
-    Qt version, e.g. 6.11.1.
+    Qt version, e.g. 6.12.0.
 
 .PARAMETER AqtArch
     Repository architecture name, e.g. win64_mingw or win64_msvc2022_64.
@@ -30,7 +30,7 @@
     downloading archives.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\scripts\build\provision-qt.ps1 -Version 6.11.1 -AqtArch win64_mingw -ArchDir mingw_64 -Modules qtmultimedia,qtshadertools
+    powershell -ExecutionPolicy Bypass -File .\scripts\build\provision-qt.ps1 -Version 6.12.0 -AqtArch win64_mingw -ArchDir mingw_64 -Modules qtmultimedia,qtshadertools
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Version,

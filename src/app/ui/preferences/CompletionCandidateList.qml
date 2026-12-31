@@ -103,7 +103,7 @@ Column {
     Text {
         text: root.title
         color: Theme.colors.text.section
-        font.family: Theme.uiFont
+        font.family: Theme.uiHeadingFont
         font.pixelSize: Theme.uiFontSize + 1
         font.weight: Theme.sectionTitleFontWeight
     }

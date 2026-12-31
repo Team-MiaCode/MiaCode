@@ -224,38 +224,39 @@ Item {
         pages: root.pages
 
         Behavior on height {
-            enabled: tabs.animationsReady
-            NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
+            enabled: Theme.animationsEnabled && tabs.animationsReady
+            NumberAnimation { duration: Theme.panelSlideDuration; easing.type: Easing.OutCubic }
         }
     }
 
-    LatencyPage {
+    // Keep visited tabs alive, including their search fields, selection and scroll position.
+    component WorkbenchPage: RetainedLoader {
+        required property bool selected
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
-        visible: root.viewState.latencyEditorActive && root.pages.activePageId === "latency"
-        latency: root.latency
-        previewSession: root.previewSession
-        pages: root.pages
+        visible: selected
+        needed: selected
     }
 
-    NetDownloadPage {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: tabs.bottom
-        anchors.bottom: parent.bottom
-        visible: root.viewState.activeEditorKey === root.viewState.netDownloadEditorKey
-        net: root.net
+    WorkbenchPage {
+        selected: root.viewState.latencyEditorActive && root.pages.activePageId === "latency"
+        sourceComponent: LatencyPage {
+            latency: root.latency
+            previewSession: root.previewSession
+            pages: root.pages
+        }
     }
 
-    NetUploadPage {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: tabs.bottom
-        anchors.bottom: parent.bottom
-        visible: root.pages.netUploadEnabled && root.viewState.activeEditorKey === root.viewState.netUploadEditorKey
-        uploadModel: root.netUpload
+    WorkbenchPage {
+        selected: root.viewState.activeEditorKey === root.viewState.netDownloadEditorKey
+        sourceComponent: NetDownloadPage { net: root.net }
+    }
+
+    WorkbenchPage {
+        selected: root.pages.netUploadEnabled && root.viewState.activeEditorKey === root.viewState.netUploadEditorKey
+        sourceComponent: NetUploadPage { uploadModel: root.netUpload }
     }
 
     component DifficultyHeaderField: Item {
@@ -671,15 +672,10 @@ Item {
         }
     }
 
-    Label {
-        anchors.centerIn: parent
+    ChartOverviewPage {
+        anchors.fill: parent
         visible: root.documentSession.hasDocument && !root.viewState.hasActiveEditor
-        text: root.documentSession.difficulties.length > 0
-              ? qsTrId("qml.open_metadata_or_a_difficulty_from_the_sidebar")
-              : qsTrId("qml.open_chart_info_or_add_a_difficulty")
-        color: Theme.colors.text.secondary
-        font.family: Theme.uiFont
-        font.pixelSize: Theme.uiFontSize
+        documentSession: root.documentSession
     }
 
     WelcomePage {

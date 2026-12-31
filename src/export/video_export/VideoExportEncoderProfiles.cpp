@@ -198,38 +198,6 @@ std::optional<QStringList> averageBitrateArgs(EncoderFamily family, const VideoR
     return std::nullopt;
 }
 
-// A size limit keeps the hardware encoder for speed, so the limit is a target
-// rather than a guarantee. libx264 stayed within its VBV bound (maxrate x
-// duration + bufsize) at every measured target; AMF CBR stayed within it at
-// 1.5 Mbps and above but overshot by 40-54 % at 0.4 Mbps, and Media Foundation
-// CBR by 71-81 %, because neither goes below its minimum bitrate.
-std::optional<QStringList> cappedBitrateArgs(EncoderFamily family, const VideoRatePlan& plan)
-{
-    const QStringList vbv = vbvArgs(plan.videoKbps, plan.maxRateKbps, plan.bufSizeKbps);
-    switch (family) {
-    case EncoderFamily::X264:
-    case EncoderFamily::Mpeg4:
-    case EncoderFamily::Qsv:  // QSV selects CBR when maxrate equals the bitrate.
-        return vbv;
-    case EncoderFamily::Nvenc:
-        return QStringList{QStringLiteral("-rc"), QStringLiteral("cbr")} + vbv;
-    case EncoderFamily::Amf:
-        return QStringList{QStringLiteral("-rc"), QStringLiteral("cbr"),
-                           QStringLiteral("-enforce_hrd"), QStringLiteral("1")} + vbv;
-    case EncoderFamily::Vaapi:
-        return QStringList{QStringLiteral("-rc_mode"), QStringLiteral("CBR")} + vbv;
-    case EncoderFamily::MediaFoundation:
-        return QStringList{QStringLiteral("-rate_control"), QStringLiteral("cbr"),
-                           QStringLiteral("-b:v"), kbpsArg(plan.videoKbps)};
-    case EncoderFamily::VideoToolbox:
-        return QStringList{QStringLiteral("-b:v"), kbpsArg(plan.videoKbps),
-                           QStringLiteral("-maxrate"), kbpsArg(plan.maxRateKbps)};
-    case EncoderFamily::OpenH264:
-        return QStringList{QStringLiteral("-b:v"), kbpsArg(plan.videoKbps)};
-    }
-    return std::nullopt;
-}
-
 }  // namespace
 
 std::optional<VideoEncoderConfig> configureVideoEncoder(
@@ -248,9 +216,6 @@ std::optional<VideoEncoderConfig> configureVideoEncoder(
         break;
     case VideoRateControl::AverageBitrate:
         rateArgs = averageBitrateArgs(profile->family, plan);
-        break;
-    case VideoRateControl::CappedBitrate:
-        rateArgs = cappedBitrateArgs(profile->family, plan);
         break;
     }
     if (!rateArgs) {

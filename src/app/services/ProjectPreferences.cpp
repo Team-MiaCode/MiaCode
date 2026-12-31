@@ -1,7 +1,7 @@
 #include "app/services/ProjectPreferences.h"
 #include "app/services/PreferenceJsonFile.h"
 
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 
 #include <QDir>
 #include <QFileInfo>

@@ -129,7 +129,7 @@ configure_file(
     @ONLY
 )
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Concurrent Gui GuiPrivate LinguistTools Multimedia Quick Qml QuickControls2 ShaderTools)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Concurrent Gui GuiPrivate LinguistTools Multimedia Quick Qml QuickControls2 ShaderTools)
 
 qt_policy(SET QTP0001 NEW)
 
@@ -137,10 +137,10 @@ qt_policy(SET QTP0001 NEW)
 # (qhwvideobuffer_p.h / qvideotexturehelper_p.h) that QtAVPlayer's
 # QAVVideoFrame -> QVideoFrame bridge needs. The Windows, macOS, and Linux
 # QtAVPlayer preview backends use it (see the QtAVPlayer block below).
-find_package(Qt6 6.10 REQUIRED COMPONENTS MultimediaQuickPrivate)
+find_package(Qt6 6.12 REQUIRED COMPONENTS MultimediaQuickPrivate)
 
 # Pinned ScintillaQuick sources are maintained as a Git submodule.
-set(MIACODE_SCINTILLAQUICK_REVISION "bfa6ae93315942b591878b0e709e1363bc07bfd6")
+set(MIACODE_SCINTILLAQUICK_REVISION "1a868e460eeb48de43ddae591876a83b316b17c5")
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ScintillaQuick/.git")
     if (NOT GIT_FOUND)
         message(FATAL_ERROR "Git is required to verify the pinned ScintillaQuick revision")
@@ -204,7 +204,7 @@ set_target_properties(miniz PROPERTIES
     AUTORCC OFF
 )
 
-# BASS runtime and import libraries (linked by miacode_audio_bass and
+# BASS runtime and import libraries (linked by miacode_audio and
 # miacode_export, staged beside MiaCode below).
 if (WIN32)
     if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
@@ -475,7 +475,7 @@ add_executable(MiaCode WIN32 MACOSX_BUNDLE
     src/app/runtime/playback/SessionForwarding.TimelineFlow.cpp
     src/app/runtime/playback/FollowSync.cpp
     src/app/runtime/playback/AnalysisFlow.cpp
-    src/app/runtime/playback/QuickParse.cpp
+    src/app/runtime/playback/TimelineParse.cpp
     src/app/runtime/playback/Layout.cpp
     src/app/runtime/playback/FramePacing.cpp
     src/app/runtime/playback/SessionForwarding.FramePacing.cpp
@@ -531,7 +531,6 @@ add_executable(MiaCode WIN32 MACOSX_BUNDLE
     src/app/ui/theme/UiTheme.cpp
     src/app/ui/chrome/NativeWindowTheme.h
     src/app/ui/chrome/NativeWindowTheme.cpp
-    src/app/ui/chrome/NativeWindowThemePolicy.h
     src/app/runtime/shell/WindowParityMetrics.h
     src/app/runtime/shell/WindowParityMetrics.cpp
     src/app/services/Id3TagReader.h
@@ -644,9 +643,11 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/components/SplitSnapController.qml
     src/app/ui/components/ResizeSnapState.qml
     src/app/ui/components/CornerMask.qml
+    src/app/ui/components/RetainedLoader.qml
     src/app/ui/components/Tooltip.qml
     src/app/ui/components/HoverChrome.qml
     src/app/ui/components/ChromeRow.qml
+    src/app/ui/components/NavigationIcon.qml
     src/app/ui/components/NavRow.qml
     src/app/ui/components/AppTextField.qml
     src/app/ui/components/AppTextArea.qml
@@ -681,6 +682,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/components/SettingsSection.qml
     src/app/ui/components/JobProgressOverlay.qml
     src/app/ui/components/ImageSequence.qml
+    src/app/ui/chrome/AppWindow.qml
     src/app/ui/chrome/WindowGestureArea.qml
     src/app/ui/chrome/WindowTitleBar.qml
     src/app/ui/chrome/WindowCaptionButtons.qml
@@ -712,6 +714,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/export/CoverLayerList.qml
     src/app/ui/export/CoverExportWindow.qml
     src/app/ui/editor/EditorPane.qml
+    src/app/ui/editor/ChartOverviewPage.qml
     src/app/ui/editor/MetadataDifficultyCard.qml
     src/app/ui/editor/EditorTabBar.qml
     src/app/ui/editor/SourceEditor.qml
@@ -791,7 +794,6 @@ set(MIACODE_UI_ICON_FILES
     src/app/ui/resources/icons/filter.svg
     src/app/ui/resources/icons/filter-fill.svg
     src/app/ui/resources/icons/search.svg
-    src/app/ui/resources/icons/folder-arrow-right.svg
     src/app/ui/resources/icons/globe.svg
     src/app/ui/resources/icons/globe-fill.svg
     src/app/ui/resources/icons/download.svg
@@ -830,7 +832,11 @@ set(MIACODE_UI_ICON_FILES
     src/app/ui/resources/icons/volume-2.svg
     src/app/ui/resources/icons/volume-x.svg
     src/app/ui/resources/icons/close.svg
+    src/app/ui/resources/icons/close-bold.svg
     src/app/ui/resources/icons/toast-error.svg
+    src/app/ui/resources/icons/error-circle-fill.svg
+    src/app/ui/resources/icons/warning-fill.svg
+    src/app/ui/resources/icons/checkmark-circle-fill.svg
     src/app/ui/resources/icons/more.svg
     src/app/ui/resources/icons/metadata.svg
     src/app/ui/resources/icons/metronome.svg
@@ -898,6 +904,7 @@ qt_add_qml_module(MiaCode
         src/app/ui/layout/PageHost.h
         src/app/ui/layout/ChartLibraryModel.cpp
         src/app/ui/layout/ChartLibraryModel.h
+        src/app/ui/editor/EditorKeyInput.cpp
         src/app/ui/editor/EditorController.cpp
         src/app/ui/editor/EditorController.h
         src/app/ui/editor/ScintillaEditorBridge.cpp
@@ -906,6 +913,8 @@ qt_add_qml_module(MiaCode
         src/app/ui/editor/ScintillaDocumentAdapter.h
         src/app/ui/editor/ScintillaDslStyler.cpp
         src/app/ui/editor/ScintillaDslStyler.h
+        src/app/ui/chrome/ShortcutBinding.cpp
+        src/app/ui/chrome/ShortcutBinding.h
         src/app/ui/chrome/ShortcutModel.cpp
         src/app/ui/chrome/ShortcutModel.h
         src/app/ui/chrome/EditorInputContext.cpp
@@ -962,10 +971,9 @@ target_link_libraries(MiaCode PRIVATE
     miacode_editor_core
     miacode_scene
     miacode_audio
-    miacode_audio_bass
     miacode_timeline
-    miacode_timeline_quick
-    miacode_timeline_quickplugin
+    miacode_timeline_view
+    miacode_timeline_viewplugin
     miacode_preview_quick
     miacode_preview_quickplugin
     miacode_stage_media
@@ -1083,12 +1091,11 @@ miacode_enable_native_file_dialogs(MiaCode)
 
 if (APPLE)
     target_sources(MiaCode PRIVATE
-        src/app/ui/chrome/NativeWindowThemeMac.h
-        src/app/ui/chrome/NativeWindowThemeMac.mm
         src/app/ui/chrome/WindowChrome.mm
         src/app/ui/pet/PetNativeWindowMac.mm
         src/app/ui/preferences/ApplicationMenuTranslationMac.mm
     )
+    set_source_files_properties(src/app/ui/chrome/WindowChrome.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(MiaCode PRIVATE "-framework AppKit" "-framework QuartzCore")
 endif()
 

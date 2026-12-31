@@ -138,6 +138,8 @@ struct MuriDiagnostic {
     double anchorSecond = -1.0;
     int line = 1;
     int col = 1;
+    // Report-local group for the active Wifi paths, other Slides and presses.
+    int wifiPanelGroup = -1;
     QString markerKey;
     QString title;
     QString detail;

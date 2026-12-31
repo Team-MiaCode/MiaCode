@@ -10,11 +10,11 @@
 | 文档、打开保存、分析 | `src/app/services/` | ChartWorkspace、ChartWorkspaceFileService、AnalysisService；不要在 QML model 复制文档权威 |
 | 编辑器与书签 | `src/app/ui/editor/`、`src/editor/`、`third_party/ScintillaQuick/` | SourceEditor 的 ScintillaEditor 管理正文与行号；EditorController 和 EditorSyncController 接入编辑策略与同步，文本策略与书签语法复用 src/editor |
 | 播放、走带与同步 | `src/app/runtime/playback/`、`src/app/services/PlaybackControl.h` | PlaybackCoordinator 是播放权威；Preview/Timeline 通过端口和带身份的快照交互 |
-| 时间轴 | `src/timeline/`、`src/timeline/quick/`、`src/app/runtime/timeline/` | 模型、坐标和 QSG 表面（QML 模块 `MiaCode.Timeline`）；复用已有 geometry/state bridge |
+| 时间轴 | `src/timeline/`、`src/timeline/view/`、`src/app/runtime/timeline/` | 模型、坐标和 QSG 表面（QML 模块 `MiaCode.Timeline`）；复用已有 geometry/state bridge |
 | 预览 | `src/preview/runtime/`、`src/preview/quick_scene/`、`src/preview/stage_media/` | PreviewRuntime、场景缓存与 QSG 图层（QML 模块 `MiaCode.Preview`）；PV/BG 解码在 stage_media |
 | 解析与变换 | `src/core/chart/` | document、parser、transform 与音符模型 `model/`；避免在 UI 重写 simai 语法 |
 | 场景数学 | `src/core/scene/`、`src/core/video/` | Frame/layer state、draw order、skin selectors、预览配置与 SFX 语义，供实时预览和离线渲染共享 |
-| 音频 | `src/audio/`、`src/audio/bass/` | PreviewAudioBackend、QtPreviewSfxRuntime、WaveformCache；BASS 后端与解码器经注入提供 |
+| 音频 | `src/audio/`、`src/audio/bass/` | AudioService、playback/PlaybackSession、waveform/WaveformCache；唯一 BASS 实现，解码接口由宿主注入 |
 | 视频/封面导出 | `src/app/ui/export/`、`src/app/runtime/export/`、`src/export/` | UI session（经 ExportPagePort 交给运行时）、ExportEngine、snapshot/worker、合成器与导出会话各负其责 |
 | 延迟、无理、媒体工具 | `src/app/runtime/latency/`、`src/core/analysis/`、`src/media_tools/` | 前端经 `ApplicationServices` 的 engine 槽位调用；不要复制分析实现 |
 | 命令行诊断 | `src/devtools/`、`cmake/devtools/CliTools.cmake` | 开发程序入口集中于 devtools；领域算法链接所属库 |

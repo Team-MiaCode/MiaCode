@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import MiaCode.UI
 
 // Install once in each top-level window. The active window owns the key
 // dispatch; the shared preferences model applies its scale to every window.
@@ -16,27 +17,24 @@ Item {
             Math.min(200, root.preferencesModel.uiScalePercent + delta))
     }
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("ui.zoom_out", "Ctrl+Alt+-") : ""
-        enabled: root.commandsEnabled && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "ui.zoom_out"
+        enabled: root.commandsEnabled && !root.shortcuts.captureActive
         onActivated: root.adjustScale(-10)
     }
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("ui.zoom_in", "Ctrl+Alt+=") : ""
-        enabled: root.commandsEnabled && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "ui.zoom_in"
+        enabled: root.commandsEnabled && !root.shortcuts.captureActive
         onActivated: root.adjustScale(10)
     }
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("ui.zoom_reset", "Ctrl+Alt+0") : ""
-        enabled: root.commandsEnabled && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "ui.zoom_reset"
+        enabled: root.commandsEnabled && !root.shortcuts.captureActive
         onActivated: root.preferencesModel.uiScalePercent = 100
     }
 }

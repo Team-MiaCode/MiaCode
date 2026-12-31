@@ -1,7 +1,7 @@
 #include "app/ui/preview/NoteImageProvider.h"
 
 #include "app/ui/preview/PreviewModel.h"
-#include "timeline/TimelineNoteAssets.h"
+#include "timeline/scene/NoteAssets.h"
 
 #include <QImage>
 #include <QPointer>

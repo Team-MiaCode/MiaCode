@@ -24,7 +24,10 @@ ScintillaEditorBridge::ScintillaEditorBridge(QQuickItem* parent)
 {
     send(SCI_SETCODEPAGE, SC_CP_UTF8);
     send(SCI_USEPOPUP, SC_POPUP_NEVER);
+    // Overwrite mode is owned by the configurable command and persisted settings.
+    send(SCI_CLEARCMDKEY, SCK_INSERT);
     send(SCI_SETHSCROLLBAR, false);
+    send(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
     for (int key : {SCK_ADD, SCK_SUBTRACT, SCK_DIVIDE})
         send(SCI_CLEARCMDKEY, key | (SCMOD_CTRL << 16));
     connect(this, &ScintillaQuick_item::textChanged, this, &ScintillaEditorBridge::textMutated);
@@ -70,13 +73,12 @@ ScintillaEditorBridge::ScintillaEditorBridge(QQuickItem* parent)
         if (notification.code == Scintilla::Notification::Modified && (flags & (SC_MOD_INSERTTEXT | SC_MOD_DELETETEXT))) {
             const int position = document_.utf16Position(notification.position);
             const int line = document_.lineAt(position);
-            const int removed = flags & SC_MOD_DELETETEXT
-                ? QString::fromUtf8(notification.text).size() : 0;
-            const int added = flags & SC_MOD_INSERTTEXT ? QString::fromUtf8(notification.text).size() : 0;
+            const QString changedText = QString::fromUtf8(notification.text);
+            const int removed = flags & SC_MOD_DELETETEXT ? changedText.size() : 0;
+            const int added = flags & SC_MOD_INSERTTEXT ? changedText.size() : 0;
             if (styler_.following() && followCaretPosition_ >= position)
                 followCaretPosition_ = qMax(position, followCaretPosition_ - removed) + added;
-            document_.applyChange(notification.position, removed,
-                                  flags & SC_MOD_INSERTTEXT ? notification.text : QByteArray{});
+            document_.applyChange(position, removed, added ? changedText : QString());
             styler_.invalidate(line, notification.linesAdded);
         }
         if ((int(notification.modificationType) & SC_MOD_CONTAINER) && touchUndoAnchors_.contains(notification.token))
@@ -191,10 +193,17 @@ void ScintillaEditorBridge::publishLayout()
     const QFont font = property("font").value<QFont>();
     const int height = send(SCI_TEXTHEIGHT, 0);
     const QSizeF size(width(), this->height());
-    const bool metricsChanged = effectiveFont_ != font || lineHeight_ != height || layoutSize_ != size;
+    qreal gutterWidth = 0;
+    for (int margin = 0; margin < send(SCI_GETMARGINS); ++margin)
+        gutterWidth += send(SCI_GETMARGINWIDTHN, margin);
+    const qreal charWidth = qMax<qreal>(2.0, send(SCI_TEXTWIDTH, STYLE_DEFAULT, reinterpret_cast<sptr_t>("0")));
+    const bool metricsChanged = effectiveFont_ != font || lineHeight_ != height
+        || layoutSize_ != size || textAreaLeft_ != gutterWidth || overwriteCaretWidth_ != charWidth;
     effectiveFont_ = font;
     lineHeight_ = height;
     layoutSize_ = size;
+    textAreaLeft_ = gutterWidth;
+    overwriteCaretWidth_ = charWidth;
     if (metricsChanged && miacode::debug_options::runtimeDebugOutputEnabled()) {
         const auto* rail = parentItem() ? parentItem()->findChild<QQuickItem*>(QStringLiteral("sourceVerticalScrollBar")) : nullptr;
         miacode::debug_log::appendLine(miacode::debug_log::Channel::Runtime,
@@ -220,6 +229,23 @@ void ScintillaEditorBridge::publishLayout()
     const bool currentLineChanged = currentLineRectangle_ != currentLineRect;
     const bool anchorChanged = anchorRectangle_ != anchor;
     const bool followChanged = followCursorRectangle_ != follow;
+    const int firstVisibleLine = int(send(SCI_GETFIRSTVISIBLELINE));
+    const int xOffset = int(send(SCI_GETXOFFSET));
+    const int currentPos = int(send(SCI_GETCURRENTPOS));
+    const bool scrollChanged = (lastFirstVisibleLine_ >= 0 && firstVisibleLine != lastFirstVisibleLine_)
+        || (lastXOffset_ >= 0 && xOffset != lastXOffset_);
+    const qreal scrollDeltaX = lastXOffset_ >= 0 ? qreal(xOffset - lastXOffset_) : 0.0;
+    const qreal scrollDeltaY = lastFirstVisibleLine_ >= 0
+        ? qreal(firstVisibleLine - lastFirstVisibleLine_) * height
+        : 0.0;
+    const bool posChanged = (lastCaretBytePos_ >= 0 && currentPos != lastCaretBytePos_);
+    const bool animateCaret = !snapCaretPending_ && !metricsChanged && !mouseDragging_
+        && !imeComposing_ && !(scrollChanged && !posChanged);
+    snapCaretPending_ = false;
+    lastFirstVisibleLine_ = firstVisibleLine;
+    lastXOffset_ = xOffset;
+    lastCaretBytePos_ = currentPos;
+
     cursorRectangle_ = cursor;
     currentLineRectangle_ = currentLineRect;
     anchorRectangle_ = anchor;
@@ -227,6 +253,7 @@ void ScintillaEditorBridge::publishLayout()
     if (metricsChanged) emit layoutChanged();
     if (metricsChanged) scheduleOverviewProjectionRefresh(OverviewAllDirty);
     if (cursorChanged) emit cursorRectangleChanged();
+    if (cursorChanged || posChanged) emit caretMoved(scrollDeltaX, scrollDeltaY, animateCaret);
     if (currentLineChanged) emit currentLineRectangleChanged();
     if (followChanged) emit followVisualChanged();
     if (hasActiveFocus() && (metricsChanged || cursorChanged || anchorChanged))
@@ -282,13 +309,24 @@ void ScintillaEditorBridge::setAnalysisSession(AnalysisModel* value)
     refreshDiagnostics();
     emit bindingsChanged();
 }
+void ScintillaEditorBridge::resetCaretTracking()
+{
+    snapCaretPending_ = true;
+    lastFirstVisibleLine_ = -1;
+    lastXOffset_ = -1;
+    lastCaretBytePos_ = -1;
+    ++caretResetRevision_;
+    emit caretResetRevisionChanged();
+}
 void ScintillaEditorBridge::setNavigationVisible(bool value)
 {
     if (navigationVisible_ == value) return;
     preserveViewport();
     navigationVisible_ = value;
-    if (value) synchronizeDocument();
-    if (!value) {
+    if (value) {
+        synchronizeDocument();
+    } else {
+        resetCaretTracking();
         pendingNavigation_.reset();
         if (controller_) controller_->closeCompletion();
     }
@@ -405,6 +443,7 @@ void ScintillaEditorBridge::synchronizeDocument()
         generation_ = generation;
     }
     if (identityChanged) {
+        resetCaretTracking();
         reportedAnchor_ = reportedCaret_ = -1;
         wheelRemainder_ = 0;
     }
@@ -660,8 +699,12 @@ void ScintillaEditorBridge::refreshOverviewProjection()
 void ScintillaEditorBridge::refreshSettings()
 {
     if (!controller_) return;
-    send(SCI_SETOVERTYPE, controller_->overwriteMode());
+    const bool overwrite = controller_->overwriteMode();
+    const bool overwriteChanged = overwriteMode_ != overwrite;
+    overwriteMode_ = overwrite;
+    send(SCI_SETOVERTYPE, overwrite);
     setFlag(ItemAcceptsInputMethod, !controller_->imeInputDisabled());
+    if (overwriteChanged) emit appearanceChanged();
 }
 void ScintillaEditorBridge::publishContext(bool userCaret)
 {
@@ -708,11 +751,13 @@ void ScintillaEditorBridge::applyFollow(bool reveal)
     const bool active = documentSession_ && syncController_ && syncController_->followActive()
         && syncController_->followDifficultyId() == documentSession_->currentDifficultyId()
         && syncController_->followRevision() == documentSession_->documentRevision();
-    if (active) followCaretPosition_ = syncController_->followCaret();
+    const int nextFollowCaret = active ? syncController_->followCaret() : followCaretPosition_;
+    const bool followCaretChanged = active && followCaretPosition_ != nextFollowCaret;
+    if (active) followCaretPosition_ = nextFollowCaret;
     styler_.follow(active, active ? syncController_->followStart() : 0,
                   active ? syncController_->followEnd() : 0);
-    const int caretStyle = active && syncController_->followPlaybackActive() ? CARETSTYLE_INVISIBLE : CARETSTYLE_LINE;
-    if (send(SCI_GETCARETSTYLE) != caretStyle) send(SCI_SETCARETSTYLE, caretStyle);
+    if (followCaretChanged) polish();
+    if (send(SCI_GETCARETSTYLE) != CARETSTYLE_INVISIBLE) send(SCI_SETCARETSTYLE, CARETSTYLE_INVISIBLE);
     emit followVisualChanged();
     if (reveal && active && navigationVisible_ && syncController_->followReveal())
         revealPosition(syncController_->followCaret(), syncController_->followPlaybackActive());
@@ -747,7 +792,10 @@ void ScintillaEditorBridge::redo()
 {
     QGuiApplication::inputMethod()->commit();
     if (controller_) controller_->closeCompletion();
-    send(SCI_REDO);
+    if (!canRedo()) return;
+    document_.redo();
+    refreshSelection(true);
+    publishContext(true);
     publishTouchUndoAnchor();
 }
 void ScintillaEditorBridge::publishTouchAnchor(int position)
@@ -809,6 +857,9 @@ bool ScintillaEditorBridge::applyEditorTransaction(const miacode::editor::SimaiT
             send(SCI_SETTARGETEND, document_.bytePosition(tx.replacementEnd));
             const QByteArray replacement = tx.replacementText.toUtf8();
             sends(SCI_REPLACETARGET, replacement.size(), replacement.constData());
+            if (tx.anchor != tx.position || tx.position != tx.replacementStart + tx.replacementText.size()) {
+                document_.rememberRedoSelection(tx.anchor, tx.position);
+            }
             if (tx.touchTokenStart >= 0) {
                 const int token = nextTouchToken_++;
                 touchUndoAnchors_.insert(token, {document_.scope(), tx.touchTokenStart});
@@ -840,6 +891,7 @@ void ScintillaEditorBridge::dropDocument(const QString& key)
     document_.drop(key);
     touchUndoAnchors_.removeIf([&key](auto it) { return it.value().scope == key; });
     if (current) {
+        resetCaretTracking();
         styler_.reset();
         bookmarks_.clear();
         overviewSyntaxRows_.clear();
@@ -872,11 +924,13 @@ void ScintillaEditorBridge::exportSelectionGif()
 }
 bool ScintillaEditorBridge::applyNormalization(const QVariantMap& options)
 {
-    return documentSession_ && applyEditorTransaction(documentSession_->normalizeChartSelection(document_.text(), selectionStart(), selectionEnd(), options));
+    return documentSession_ && applyEditorTransaction(documentSession_->normalizeChartSelection(
+        document_.text(), document_.utf16Position(send(SCI_GETANCHOR)), cursorPosition(), options));
 }
 bool ScintillaEditorBridge::applyChartTransform(const QString& operation)
 {
-    return documentSession_ && applyEditorTransaction(documentSession_->transformChartSelection(document_.text(), selectionStart(), selectionEnd(), operation));
+    return documentSession_ && applyEditorTransaction(documentSession_->transformChartSelection(
+        document_.text(), document_.utf16Position(send(SCI_GETANCHOR)), cursorPosition(), operation));
 }
 bool ScintillaEditorBridge::createBookmarkAtLine(int line, const QString& title)
 {
@@ -910,46 +964,9 @@ void ScintillaEditorBridge::beginUserInteraction()
     if (syncController_ && documentSession_)
         syncController_->beginPointerInteraction(documentSession_->currentDifficultyId(), documentSession_->documentRevision());
 }
-void ScintillaEditorBridge::keyPressEvent(QKeyEvent* event)
-{
-    if (event->matches(QKeySequence::Find)) { emit findRequested(); event->accept(); return; }
-    if (event->key() == Qt::Key_H && event->modifiers().testFlag(Qt::ControlModifier)
-        && !event->modifiers().testFlag(Qt::AltModifier)) {
-        // Suppress ScintillaQuick's built-in find/replace shortcut.
-        event->accept();
-        return;
-    }
-    if (event->key() == Qt::Key_Menu || (event->key() == Qt::Key_F10 && event->modifiers().testFlag(Qt::ShiftModifier))) {
-        updatePolish();
-        const auto rect = cursorRectangle(); emit contextMenuRequested(rect.x(), rect.bottom()); event->accept(); return;
-    }
-    if (event->matches(QKeySequence::Undo)) { undo(); event->accept(); return; }
-    if (event->matches(QKeySequence::Redo)) { redo(); event->accept(); return; }
-    if (event->matches(QKeySequence::Cut)) { cut(); event->accept(); return; }
-    if (event->matches(QKeySequence::Copy)) { copy(); event->accept(); return; }
-    if (event->matches(QKeySequence::Paste)) { paste(); event->accept(); return; }
-    if (event->matches(QKeySequence::SelectAll)) { selectAll(); event->accept(); return; }
-    if (event->key() == Qt::Key_PageUp || event->key() == Qt::Key_PageDown) beginUserInteraction();
-    if (controller_) {
-        const QString input = event->text();
-        // Only DSL pairing, completion and half-width conversion intercept
-        // typing. Scintilla executes ordinary editing and clipboard commands.
-        const bool smartGlyph = controller_->autoCompletionEnabled() &&
-            (QStringLiteral("(){}[]h").contains(input) && input.size() == 1);
-        const bool convert = controller_->halfWidthInputEnabled() && normalizeSimaiInput(input) != input;
-        const bool completionKey = controller_->completionActive() &&
-            (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down || event->key() == Qt::Key_Escape
-             || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab);
-        if (completionKey || smartGlyph || convert || event->key() == Qt::Key_Backspace) {
-            const auto tx = controller_->processKey(document_.text(), document_.utf16Position(send(SCI_GETANCHOR)), cursorPosition(), input, event->key(), int(event->modifiers()));
-            if (applyEditorTransaction(tx) || tx.suppressFallbackInsert) { event->accept(); return; }
-        }
-    }
-    ScintillaQuick_item::keyPressEvent(event);
-    refreshSelection(true);
-}
 void ScintillaEditorBridge::mousePressEvent(QMouseEvent* event)
 {
+    mouseDragging_ = false;
     beginUserInteraction();
     if (event->button() == Qt::RightButton) {
         int gutterWidth = 0;
@@ -974,8 +991,15 @@ void ScintillaEditorBridge::mousePressEvent(QMouseEvent* event)
     ScintillaQuick_item::mousePressEvent(event);
     refreshSelection(!programmatic_);
 }
+void ScintillaEditorBridge::mouseMoveEvent(QMouseEvent* event)
+{
+    if (event->buttons().testFlag(Qt::LeftButton))
+        mouseDragging_ = true;
+    ScintillaQuick_item::mouseMoveEvent(event);
+}
 void ScintillaEditorBridge::mouseReleaseEvent(QMouseEvent* event)
 {
+    mouseDragging_ = false;
     ScintillaQuick_item::mouseReleaseEvent(event);
     refreshSelection(!programmatic_);
     if (event->button() == Qt::LeftButton && (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier))) seekPreviewToCaret();

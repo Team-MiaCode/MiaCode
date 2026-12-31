@@ -82,6 +82,7 @@ void PreviewStageMediaHost::preparePlaybackStart(double seconds, quint64 transac
     videoPlaybackActive_ = false;
     videoPlaybackPendingStart_ = false;
     videoPlaybackActiveElapsed_.invalidate();
+    videoFpsMonitor_.markDiscontinuity();
     lastTimelineSecond_ = clampedSecond;
     const qint64 targetMs = qMax<qint64>(0, qRound64((clampedSecond + timelineOffsetSeconds_) * 1000.0));
     preparedPlaybackTargetMs_ = targetMs;
@@ -92,12 +93,9 @@ void PreviewStageMediaHost::preparePlaybackStart(double seconds, quint64 transac
         lastVideoFrame_.isValid()
         && lastFramePtsSeconds_ >= 0.0
         && qAbs(qRound64(lastFramePtsSeconds_ * 1000.0) - targetMs) <= kPausedSeekAckToleranceMs;
-    if (lastSeekMs_ >= 0
-        && qAbs(targetMs - lastSeekMs_) < kSeekCoalesceToleranceMs
-        && decodedFrameCoversTarget) {
-        // `lastSeekMs_` alone is only a requested position.  The decoded-frame
-        // proof makes this a real prepared landing, so the commit side can play
-        // it without flushing QtAV's just-settled queue a second time.
+    // Resume from the paused frame even when the last seek was much earlier.
+    if (decodedFrameCoversTarget && player_->mediaStatus() == QAVPlayer::LoadedMedia
+        && qAbs(targetMs - player_->position()) < kSeekCoalesceToleranceMs) {
         QMetaObject::invokeMethod(this, [this, transactionId, clampedSecond]() {
             if (!preparedPlaybackPending_ || preparedPlaybackTransaction_ != transactionId) {
                 return;
@@ -107,10 +105,9 @@ void PreviewStageMediaHost::preparePlaybackStart(double seconds, quint64 transac
             preparedPlaybackLandingConfirmed_ = true;
             appendPreviewStageMediaLog(
                 QStringLiteral("prepare_playback_ready"),
-                QString("txn=%1 second=%2 position_ms=%3 target_ms=%4 frame_pts_ms=%5 source=queued_frame")
+                QString("txn=%1 second=%2 target_ms=%3 frame_pts_ms=%4 source=queued_frame")
                     .arg(transactionId)
                     .arg(clampedSecond, 0, 'f', 6)
-                    .arg(lastSeekMs_)
                     .arg(preparedPlaybackTargetMs_)
                     .arg(lastFramePtsSeconds_ >= 0.0 ? qRound64(lastFramePtsSeconds_ * 1000.0) : -1));
             emit playbackStartPrepared(clampedSecond, transactionId);
@@ -165,17 +162,14 @@ void PreviewStageMediaHost::commitPreparedPlaybackStart(double currentTimelineSe
     }
 
     const qint64 targetMs = qMax<qint64>(0, qRound64(rawSecond * 1000.0));
-    // Do not use `lastSeekMs_` as the proof of readiness: it records only a
-    // request.  A matching prepared-ready token, however, is produced only
-    // after a same-target decoded frame or seek acknowledgement.  Re-seeking
-    // that exact QtAV fast path flushes its newly-settled queue and can turn
-    // into a false EndOfMedia notification on first play.
+    // Music advances during a long GOP seek. Continue decoding from the
+    // prepared frame and let the audio clock discard elapsed frames.
     const bool preparedLandingMatchesCommit =
         preparedPlaybackReady_
         && preparedPlaybackLandingConfirmed_
         && preparedPlaybackTransaction_ == playbackTransactionId_
         && preparedPlaybackTargetMs_ >= 0
-        && qAbs(targetMs - preparedPlaybackTargetMs_) <= kSeekCoalesceToleranceMs;
+        && targetMs >= preparedPlaybackTargetMs_ - kSeekCoalesceToleranceMs;
     if (!preparedLandingMatchesCommit) {
         lastSeekMs_ = targetMs;
         sealPendingVideoFrameDelivery();
@@ -188,6 +182,7 @@ void PreviewStageMediaHost::commitPreparedPlaybackStart(double currentTimelineSe
     // the render thread, so even an immediately scheduled QSG frame belongs
     // to this first-play trace.
     beginFirstPlaybackRenderTrace();
+    player_->setVideoClock(rawSecond);
     player_->play();
     videoPlaybackPendingStart_ = false;
     videoPlaybackActive_ = true;
@@ -281,6 +276,7 @@ void PreviewStageMediaHost::setPlayheadSeconds(double seconds)
     }
     lastSeekMs_ = targetMs;
     sealPendingVideoFrameDelivery();
+    videoFpsMonitor_.markDiscontinuity();
     player_->seek(targetMs);
     emit diagnosticsChanged();
 }
@@ -290,6 +286,7 @@ void PreviewStageMediaHost::startPlayback(double seconds)
 {
     MC_OP("PreviewStageMediaHost::startPlayback");
     transportPlaying_ = true;
+    videoFpsMonitor_.markDiscontinuity();
     recordPvMemoryBoundary(PvMemoryBoundary::Play);
     // This start owns the transport from here; a stale-EndOfMedia recovery seek still
     // in flight must not resume on this start's own seek acknowledgement.
@@ -339,6 +336,7 @@ void PreviewStageMediaHost::startPlayback(double seconds)
         if (videoFrameElapsed_.isValid()) {
             videoFrameElapsed_.restart();
         }
+        player_->setVideoClock(rawSecond);
         player_->play();
         videoPlaybackActive_ = true;
         videoPlaybackPendingStart_ = false;
@@ -411,6 +409,7 @@ void PreviewStageMediaHost::submitPausedSeek(double seconds, quint64 generation)
     }
     lastSeekMs_ = targetMs;
     sealPendingVideoFrameDelivery();
+    videoFpsMonitor_.markDiscontinuity();
     player_->seek(targetMs);
     schedulePausedSeekTimeout(generation, targetMs);
     emit diagnosticsChanged();
@@ -442,6 +441,7 @@ void PreviewStageMediaHost::syncPlayback(double seconds)
             startPlayback(seconds);
             return;
         }
+        player_->setVideoClock(seconds + timelineOffsetSeconds_);
         const bool wasPlaying = player_->state() == QAVPlayer::PlayingState;
         bool transitioned = false;
         if (!wasPlaying) {
@@ -475,6 +475,7 @@ void PreviewStageMediaHost::syncPlayback(double seconds)
     if (videoFrameElapsed_.isValid()) {
         videoFrameElapsed_.restart();
     }
+    player_->setVideoClock(rawSecond);
     player_->play();
     videoPlaybackPendingStart_ = false;
     videoPlaybackActive_ = true;
@@ -514,6 +515,7 @@ void PreviewStageMediaHost::pausePlayback()
     videoPlaybackActive_ = false;
     videoPlaybackPendingStart_ = false;
     videoPlaybackActiveElapsed_.invalidate();
+    videoFpsMonitor_.markDiscontinuity();
     preparedPlaybackPending_ = false;
     preparedPlaybackReady_ = false;
     preparedPlaybackLandingConfirmed_ = false;

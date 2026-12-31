@@ -4,7 +4,7 @@
 #include <QString>
 #include <QVector>
 
-#include "audio/bass/OfflineAudioDecoder.h"
+#include "audio/decode/AudioDecoder.h"
 
 namespace miacode::latency_analysis {
 

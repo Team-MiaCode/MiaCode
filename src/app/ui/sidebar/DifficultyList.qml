@@ -77,7 +77,7 @@ Column {
                     anchors.bottom: parent.bottom
                     text: qsTrId("dialog.batch_export.difficulty")
                     color: Theme.colors.text.secondary
-                    font.family: Theme.uiFont
+                    font.family: Theme.uiHeadingFont
                     font.pixelSize: Theme.secondaryFontSize
                     font.bold: true
                     verticalAlignment: Text.AlignVCenter

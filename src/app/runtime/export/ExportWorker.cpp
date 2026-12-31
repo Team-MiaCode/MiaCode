@@ -8,7 +8,7 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
@@ -16,7 +16,7 @@
 #include "common/FileWriteFailure.h"
 #include "common/GpuDevicePolicy.h"
 #include "common/OperationLog.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "export/video_export/VideoExportController.h"
 #include "export/video_export/VideoExportRuntimePolicy.h"
@@ -606,8 +606,6 @@ miacode::LocalizedText localizeExportWorkerFailureForUiLanguage(
         {QStringLiteral("WAV finalization failed."), "dialog.video_export.error.audio_failed"},
         {QStringLiteral("Failed to start audio encoding."), "dialog.video_export.error.audio_failed"},
         {QStringLiteral("Audio encoding failed."), "dialog.video_export.error.audio_failed"},
-        {QString::fromLatin1(miacode::video_export::kVideoExportSizeBudgetTooSmallMessage),
-         "dialog.video_export.error.size_limit_too_small"},
         {QStringLiteral("Unable to select video encoder."), "dialog.video_export.error.encode_failed"},
         {QStringLiteral("ffmpeg encode failed."), "dialog.video_export.error.encode_failed"},
         {QStringLiteral("ffmpeg process failed."), "dialog.video_export.error.encode_failed"},

@@ -26,7 +26,7 @@ struct VideoExportSnapshot {
     QString trackPath;
     QString backgroundMediaPath;
     QString skinDirectory;
-    PreviewAudioSettings audioSettings;
+    AudioSettings audioSettings;
     PreviewTimingSettings timingSettings;
     double backgroundBrightnessOuter = miacode::preview_video::kBackgroundBrightnessDefault;
     double backgroundBrightnessInner = miacode::preview_video::kBackgroundBrightnessInnerDefault;

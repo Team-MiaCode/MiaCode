@@ -7,13 +7,14 @@
 #include "app/runtime/playback/Playback.Internal.h"
 #include "app/runtime/validation/ValidationHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/devices/OutputDevice.h"
+#include "audio/AudioService.h"
 #include "common/DebugLog.h"
 #include "app/services/HudFontPreferences.h"
 #include "core/scene/PreviewProgressStatsCache.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 
 using namespace miacode::runtime::shared;
 using namespace miacode::runtime::playback_detail;
@@ -112,8 +113,8 @@ void miacode::runtime::PlaybackCoordinator::setPlaybackRangeEnabled(
     }
     rangePlaybackStartSeconds_ = enabled ? qMax(0.0, startSecond) : 0.0;
     rangePlaybackEndSeconds_ = enabled ? endSecond : 0.0;
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setPlayheadUpperLimitSeconds(
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setPlayheadUpperLimitSeconds(
             enabled ? endSecond : previewContentDurationSeconds());
     }
     if (state_.playing_) {
@@ -167,6 +168,8 @@ void miacode::runtime::PlaybackCoordinator::beginScrub()
     }
     if (state_.playing_) {
         pauseQtPreviewPlaybackExact();
+    } else if (state_.previewStartupSyncPending_) {
+        cancelPreviewStartupSync("begin_scrub");
     }
     playbackState_.previewTransportState_ = miacode::PlaybackTransportState::Scrubbing;
 }
@@ -270,18 +273,6 @@ double miacode::runtime::PlaybackCoordinator::playbackRate() const
     return identity_.active() ? state_.previewPlaybackRate_ : 1.0;
 }
 
-QString miacode::runtime::PlaybackCoordinator::playbackRateLabel() const
-{
-    QString rateText = QString::number(state_.previewPlaybackRate_, 'f', 2);
-    while (rateText.endsWith('0')) {
-        rateText.chop(1);
-    }
-    if (rateText.endsWith('.')) {
-        rateText.chop(1);
-    }
-    return QStringLiteral("%1x").arg(rateText);
-}
-
 QObject* miacode::runtime::PlaybackCoordinator::previewRuntimeObject() const
 {
     return state_.scene_;
@@ -332,27 +323,10 @@ double miacode::runtime::PlaybackCoordinator::canvasAspectRatio() const
     return normalizedPreviewCanvasAspectRatio(state_.previewCanvasAspectRatio_);
 }
 
-QStringList miacode::runtime::PlaybackCoordinator::statsTexts() const
+std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> miacode::runtime::PlaybackCoordinator::objectStats() const
 {
-    if (state_.previewProgressStatsCache_ == nullptr) {
-        return {};
-    }
-    const miacode::preview::scene::PreviewObjectStatsSnapshot stats =
-        state_.previewProgressStatsCache_->snapshotAt(qMax(0.0, state_.pauseSecond_));
-    const auto fmt = [](const QString& name, int played, int total) {
-        return QString("%1  %2/%3")
-            .arg(name.leftJustified(5, QChar(' '), true))
-            .arg(played)
-            .arg(total);
-    };
-    return QStringList{
-        fmt(QStringLiteral("Tap"), stats.tapPlayed, stats.tapTotal),
-        fmt(QStringLiteral("Hold"), stats.holdPlayed, stats.holdTotal),
-        fmt(QStringLiteral("Slide"), stats.slidePlayed, stats.slideTotal),
-        fmt(QStringLiteral("Touch"), stats.touchPlayed, stats.touchTotal),
-        fmt(QStringLiteral("Break"), stats.breakPlayed, stats.breakTotal),
-        fmt(QStringLiteral("Total"), stats.totalPlayed, stats.totalCount),
-    };
+    if (!state_.previewProgressStatsCache_) return std::nullopt;
+    return state_.previewProgressStatsCache_->snapshotAt(qMax(0.0, state_.pauseSecond_));
 }
 
 RenderMode miacode::runtime::PlaybackCoordinator::muriRenderMode() const
@@ -491,8 +465,8 @@ void miacode::runtime::PlaybackCoordinator::refreshMediaAfterFileOperation()
 
 void miacode::runtime::PlaybackCoordinator::applySfxLevels()
 {
-    if (state_.previewSfxRuntime_ != nullptr && state_.previewSfxRuntime_->audioEngineInitialized()) {
-        state_.previewSfxRuntime_->applyLevels(state_.previewAudioSettings_);
+    if (state_.audioService_ != nullptr) {
+        state_.audioService_->applyLevels(state_.previewAudioSettings_);
     }
 }
 
@@ -524,17 +498,19 @@ void miacode::runtime::PlaybackCoordinator::prepareForShutdown()
     playbackState_.previewStartupSyncPending_ = false;
     playbackState_.previewLateVideoStartPending_ = false;
     state_.previewStartupVideoPrepareStarted_ = false;
+    audioStartTimer_.stop();
+    pendingAudioPlayback_ = {};
     state_.pausedPreviewMediaSeekPending_ = false;
     state_.pendingPreviewPlaybackStart_ = false;
     state_.activePreviewPlaybackTransactionId_ = 0;
 }
 
-PreviewAudioSettings miacode::runtime::PlaybackCoordinator::audioSettings() const
+AudioSettings miacode::runtime::PlaybackCoordinator::audioSettings() const
 {
     return state_.previewAudioSettings_;
 }
 
-void miacode::runtime::PlaybackCoordinator::applyAudioSettings(const PreviewAudioSettings& settings)
+void miacode::runtime::PlaybackCoordinator::applyAudioSettings(const AudioSettings& settings)
 {
     preferences_.applyPreviewAudioSettingsFromUi(settings);
 }
@@ -549,9 +525,25 @@ void miacode::runtime::PlaybackCoordinator::restoreAudioSettingsFromSoftwareDefa
     preferences_.restorePreviewAudioSettingsFromSoftwareDefault();
 }
 
+QVector<miacode::audio::OutputDeviceInfo>
+miacode::runtime::PlaybackCoordinator::availableAudioOutputDevices() const
+{
+    return miacode::audio::availableOutputDevices();
+}
+
+QString miacode::runtime::PlaybackCoordinator::preferredAudioOutputDeviceId() const
+{
+    return preferences_.preferredAudioOutputDeviceId();
+}
+
+void miacode::runtime::PlaybackCoordinator::setPreferredAudioOutputDeviceId(const QString& deviceId)
+{
+    preferences_.setPreferredAudioOutputDeviceId(deviceId);
+}
+
 QObject* miacode::runtime::PlaybackCoordinator::timelineStateBridge() const
 {
-    return static_cast<QObject*>(state_.timeline_.timelineQuickStateBridge_);
+    return static_cast<QObject*>(state_.timeline_.stateBridge_);
 }
 
 void miacode::runtime::PlaybackCoordinator::navigateToSecond(double second)
@@ -703,9 +695,9 @@ void miacode::runtime::PlaybackCoordinator::noteTimelineSurfaceReady()
             miacode::debug_log::Channel::Runtime,
             QStringLiteral("quick_shell/backend"),
             QStringLiteral("action=quick_timeline_ready pending_cursor_sync=%1 second=%2 center=%3")
-                .arg(state_.timeline_.pendingQuickTimelineCursorSync_ ? 1 : 0)
-                .arg(state_.timeline_.pendingQuickTimelineCursorSecond_, 0, 'f', 6)
-                .arg(state_.timeline_.pendingQuickTimelineCursorCenterView_ ? 1 : 0)
+                .arg(state_.timeline_.cursorSyncPending_ ? 1 : 0)
+                .arg(state_.timeline_.cursorTarget_, 0, 'f', 6)
+                .arg(state_.timeline_.centerCursor_ ? 1 : 0)
         );
     }
     flushDeferredTimelineBridgeState();

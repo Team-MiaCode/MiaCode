@@ -1,18 +1,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import MiaCode.UI
 import QtQuick.Controls
 
-// Window-level shortcuts for v2.
-//
-// v1 binds these as QActions on MainWindow with Qt::WindowShortcut context. In
-// v2 that window is hidden and therefore never active, so none of them ever
-// fired — the chart transforms had no keyboard route at all. Binding them here
-// puts them on the window the user is actually typing into.
-//
-// Sequences come from ShortcutRegistry, the same table the Preferences editor
-// writes, so a customized binding applies to v1 and v2 alike. The id list comes
-// from the command service rather than being retyped here.
+// Registry commands installed on the active workbench window.
 Item {
     id: root
 
@@ -27,13 +19,27 @@ Item {
         ? shortcuts.gestureText("timeline.zoom_out", "Ctrl+WheelDown") : ""
 
     function syncTimelineGestures() {
-        if (timelineStateBridge)
-            timelineStateBridge.setZoomWheelShortcuts([zoomInGesture], [zoomOutGesture])
+        if (timelineStateBridge) {
+            const active = commandsEnabled && chartCommandsEnabled && !shortcuts.captureActive
+            timelineStateBridge.setZoomWheelShortcuts(
+                active ? [zoomInGesture] : [],
+                active ? [zoomOutGesture] : [])
+        }
     }
+    onCommandsEnabledChanged: syncTimelineGestures()
+    onChartCommandsEnabledChanged: syncTimelineGestures()
     onZoomInGestureChanged: syncTimelineGestures()
     onZoomOutGestureChanged: syncTimelineGestures()
     onTimelineStateBridgeChanged: syncTimelineGestures()
     Component.onCompleted: syncTimelineGestures()
+
+    Connections {
+        target: root.shortcuts
+        function onCaptureActiveChanged() { root.syncTimelineGestures() }
+        function onRevisionChanged() {
+            root.syncTimelineGestures()
+        }
+    }
     // Transforms edit the chart, so they are inert without one.
     property bool commandsEnabled: true
     property bool chartCommandsEnabled: true
@@ -49,12 +55,11 @@ Item {
     signal chartTransformRequested(string opId)
     signal chartNormalizationRequested()
 
-    Shortcut {
-        sequence: root.shortcuts.revision >= 0
-            ? root.shortcuts.sequence("editor.normalize_chart") : ""
+    ShortcutBinding {
+        shortcuts: root.shortcuts
+        command: "editor.normalize_chart"
         enabled: root.commandsEnabled && root.chartNormalizationEnabled
-            && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+            && !root.shortcuts.captureActive
         autoRepeat: false
         onActivated: root.chartNormalizationRequested()
     }
@@ -63,8 +68,7 @@ Item {
         sequence: root.timelineStateBridge && root.shortcuts.revision >= 0
             ? root.shortcuts.sequence("timeline.zoom_in") : ""
         enabled: root.commandsEnabled && root.chartCommandsEnabled
-            && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+            && !root.shortcuts.captureActive
         onActivated: root.timelineStateBridge.stepZoomIn()
     }
 
@@ -72,24 +76,19 @@ Item {
         sequence: root.timelineStateBridge && root.shortcuts.revision >= 0
             ? root.shortcuts.sequence("timeline.zoom_out") : ""
         enabled: root.commandsEnabled && root.chartCommandsEnabled
-            && !root.shortcuts.captureActive && sequence !== ""
-        context: Qt.WindowShortcut
+            && !root.shortcuts.captureActive
         onActivated: root.timelineStateBridge.stepZoomOut()
     }
 
-    Instantiator {
+    Repeater {
         model: root.commands.shortcutCommandIds()
-        delegate: Shortcut {
+        delegate: ShortcutBinding {
             required property string modelData
-            // Re-resolved when the registry reloads.
-            sequence: root.shortcuts.revision >= 0
-                ? root.shortcuts.sequence(modelData)
-                : ""
+            shortcuts: root.shortcuts
+            command: modelData
             enabled: root.commandsEnabled && root.chartCommandsEnabled
                      && !root.shortcuts.captureActive
-                     && !root.menuOwnsChartTransformShortcuts
-                     && sequence !== ""
-            context: Qt.WindowShortcut
+            keyboardEnabled: !root.menuOwnsChartTransformShortcuts
             onActivated: root.chartTransformRequested(modelData)
         }
     }

@@ -3,7 +3,7 @@
 #include "app/runtime/playback/PlaybackCoordinator.h"
 #include "app/runtime/shell/ShellHost.h"
 
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
 #include "core/chart/ChartAssetPaths.h"
@@ -330,7 +330,7 @@ void miacode::runtime::StageMediaHost::ensurePreviewStageMediaHostInitialized()
         }
     );
     QObject::connect(state_.previewStageMediaHost_, &PreviewStageMediaHost::diagnosticsChanged, &session_, [this]() {
-        refreshPreviewStageMediaRouteDebugState(!state_.playing_);
+        refreshPreviewStageMediaRouteDebugState(false);
     });
     ensureQuickShellPreviewCompositeSurfaceInitialized();
     state_.deferredQuickShellStartupStageMediaChartPath_ = state_.currentFilePath_;

@@ -139,9 +139,7 @@ public:
     miacode::chart_transform::ChartNormalizationOptions normalizationOptions() const override;
     void setNormalizationOptions(
         const miacode::chart_transform::ChartNormalizationOptions& options) override;
-    // Overrides both DocumentBridge::requestEditorNavigation and
-    // PlaybackDocumentPort::requestEditorNavigation, which share this exact
-    // signature.
+    void navigateToBookmark(int line) override;
     bool requestEditorNavigation(int line, int column, int endLine, int endColumn,
                                  bool selectToken, bool focusEditor, bool centerView) override;
     void setDocumentSaveHandler(std::function<bool(const QString&)> handler) override;

@@ -1,6 +1,6 @@
 #include "app/ui/timeline/TimelineThemeBridge.h"
 
-#include "timeline/TimelineThemeConfig.h"
+#include "timeline/scene/Theme.h"
 
 
 namespace miacode::ui {
@@ -39,7 +39,7 @@ MIACODE_TIMELINE_THEME_SETTER(WaveStrokeColor, waveStroke_, waveStrokeColorChang
 
 void TimelineThemeBridge::pushChrome()
 {
-    miacode::timeline::TimelineChromeColors chrome;
+    miacode::timeline::ChromeColors chrome;
     chrome.window = window_;
     chrome.header = header_;
     chrome.sidebar = sidebar_;

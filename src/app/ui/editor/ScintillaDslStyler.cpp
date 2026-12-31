@@ -12,6 +12,7 @@ constexpr int warningIndicator = 9;
 constexpr int muriIndicator = 10;
 constexpr int followIndicator = 11;
 constexpr int bookmarkMarker = 1;
+constexpr int bookmarkMarkerMask = 1 << bookmarkMarker;
 int color(const QVariantMap& palette, const char* key) { return scintillaquick::rgb_from_color(palette.value(QLatin1String(key)).value<QColor>()); }
 }
 ScintillaDslStyler::ScintillaDslStyler(ScintillaQuick_item& editor, ScintillaDocumentAdapter& document)
@@ -20,7 +21,7 @@ ScintillaDslStyler::ScintillaDslStyler(ScintillaQuick_item& editor, ScintillaDoc
     editor_.send(SCI_SETILEXER, 0, 0);
     editor_.set_auto_line_number_margin(0, 12);
     editor_.send(SCI_SETMARGINTYPEN, 1, SC_MARGIN_SYMBOL);
-    editor_.send(SCI_SETMARGINMASKN, 1, (1 << bookmarkMarker));
+    editor_.send(SCI_SETMARGINMASKN, 1, bookmarkMarkerMask);
     editor_.send(SCI_SETMARGINWIDTHN, 1, 6);
     editor_.send(SCI_SETMARGINLEFT, 0, 6);
     editor_.send(SCI_SETMARGINRIGHT, 0, 12);
@@ -161,16 +162,17 @@ void ScintillaDslStyler::style()
             }
         }
         const auto bookmark = miacode::editor::parseBookmarkComment(source.toString());
-        const QString title = bookmark && !bookmark->control ? bookmark->title : QString{};
-        if (!cached.valid || cached.bookmark != title) {
+        // Scintilla moves markers onto the preceding line when lines merge.
+        while (editor_.send(SCI_MARKERGET, line) & bookmarkMarkerMask) {
             editor_.send(SCI_MARKERDELETE, line, bookmarkMarker);
-            bookmarks_.remove(line);
-            if (!title.isNull()) {
-                editor_.send(SCI_MARKERADD, line, bookmarkMarker);
-                bookmarks_.insert(line, title);
-            }
         }
-        cached = {text, stack, title, true, inputStack};
+        if (bookmark && !bookmark->control) {
+            editor_.send(SCI_MARKERADD, line, bookmarkMarker);
+            bookmarks_.insert(line, bookmark->title);
+        } else {
+            bookmarks_.remove(line);
+        }
+        cached = {text, stack, true, inputStack};
         editor_.send(SCI_STARTSTYLING, document_.bytePosition(begin));
         editor_.sends(SCI_SETSTYLINGEX, styles.size(), styles.constData());
     }

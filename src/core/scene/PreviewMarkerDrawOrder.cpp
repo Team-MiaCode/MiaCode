@@ -78,7 +78,7 @@ void rebuildPreviewPreparedMarkerDrawOrder(
         layer->drawOrder[index] = index;
     }
 
-    std::stable_sort(layer->drawOrder.begin(), layer->drawOrder.end(), [&sourceMarkers, layer, earlierOnTop](int a, int b) {
+    const auto drawsBefore = [&sourceMarkers, layer, earlierOnTop](int a, int b) {
         const int markerIndexA = layer->entries.at(a).markerIndex;
         const int markerIndexB = layer->entries.at(b).markerIndex;
         if (markerIndexA < 0
@@ -94,7 +94,17 @@ void rebuildPreviewPreparedMarkerDrawOrder(
             earlierOnTop
         );
         return compare > 0;
-    });
+    };
+
+    auto& order = layer->drawOrder;
+    // Chronological input commonly needs an exact reversal. Ties keep their stable order.
+    if (std::adjacent_find(order.cbegin(), order.cend(), [&](int a, int b) {
+            return !drawsBefore(b, a);
+        }) == order.cend()) {
+        std::reverse(order.begin(), order.end());
+    } else if (!std::is_sorted(order.cbegin(), order.cend(), drawsBefore)) {
+        std::stable_sort(order.begin(), order.end(), drawsBefore);
+    }
 
     layer->drawOrderRanks.fill(-1, layer->entries.size());
     for (int rank = 0; rank < layer->drawOrder.size(); ++rank) {

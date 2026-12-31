@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
-QT_VERSION = "6.11.1"
+QT_VERSION = "6.12.0"
 QT_MODULES = ("qtmultimedia", "qtshadertools")
 MACHO_MAGICS = {
     b"\xfe\xed\xfa\xce",

@@ -3,7 +3,7 @@
 #include "app/services/ApplicationServices.h"
 #include "common/ProcessDiagnostics.h"
 #include "app/runtime/playback/TimelineFlow.Internal.h"
-#include "timeline/TimelineAnalysisPublication.h"
+#include "timeline/model/AnalysisPublication.h"
 
 #include <QElapsedTimer>
 #include <QTimer>
@@ -110,7 +110,7 @@ void miacode::runtime::PlaybackCoordinator::dispatchTimelineAnalysisRefresh()
     const int validationIssueCount = entry.issues.size();
     const int muriDiagnosticCount = result.analysisReport.diagnostics.size();
     const int muriStaticReferenceCount = result.staticReferences.size();
-    miacode::timeline::publishTimelineAnalysisState(
+    miacode::timeline::model::publishAnalysis(
         [&] {
             state_.validationCacheByDifficulty_[result.difficultyId] = std::move(entry);
             state_.pendingDeferredValidationUiRefresh_ = true;

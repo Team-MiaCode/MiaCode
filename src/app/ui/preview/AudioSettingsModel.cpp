@@ -1,9 +1,9 @@
 #include "app/ui/preview/AudioSettingsModel.h"
 #include "app/ui/preferences/LocaleService.h"
 
-#include "audio/PreviewAudioSettings.h"
-#include "audio/PreviewAudioWorkerProtocol.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioSettings.h"
+#include "audio/runtime/AudioCommand.h"
+#include "audio/AudioService.h"
 #include "core/scene/PreviewSfxAssets.h"
 #include "core/scene/PreviewSfxSemantics.h"
 
@@ -31,53 +31,56 @@ constexpr int kAuditionSettleMs = 220;
 struct ChannelSpec {
     const char* key;
     const char* labelKey;
-    int (PreviewAudioSettings::*percent)() const;
-    void (PreviewAudioSettings::*setPercent)(int);
-    bool (PreviewAudioSettings::*muted)() const;
-    void (PreviewAudioSettings::*toggleMuted)();
+    int (AudioSettings::*percent)() const;
+    void (AudioSettings::*setPercent)(int);
+    bool (AudioSettings::*muted)() const;
+    void (AudioSettings::*toggleMuted)();
     // Empty where there is nothing to play: the BGM channel's "sample" is the
     // track itself, and the master's own level is demonstrated by 演示音.
     const char* audition;
 };
 
-const std::array<ChannelSpec, 11>& channelSpecs()
+const std::array<ChannelSpec, 12>& channelSpecs()
 {
-    static const std::array<ChannelSpec, 11> specs{{
+    static const std::array<ChannelSpec, 12> specs{{
         {"global", "dialog.render_settings.audio.global",
-         &PreviewAudioSettings::globalPercent, &PreviewAudioSettings::setGlobalPercent,
-         &PreviewAudioSettings::globalMuted, &PreviewAudioSettings::toggleGlobalMuted, "answer"},
+         &AudioSettings::globalPercent, &AudioSettings::setGlobalPercent,
+         &AudioSettings::globalMuted, &AudioSettings::toggleGlobalMuted, "answer"},
         {"track", "dialog.render_settings.audio.track",
-         &PreviewAudioSettings::trackPercent, &PreviewAudioSettings::setTrackPercent,
-         &PreviewAudioSettings::trackMuted, &PreviewAudioSettings::toggleTrackMuted, ""},
+         &AudioSettings::trackPercent, &AudioSettings::setTrackPercent,
+         &AudioSettings::trackMuted, &AudioSettings::toggleTrackMuted, ""},
         {"answer", "dialog.render_settings.audio.answer",
-         &PreviewAudioSettings::answerPercent, &PreviewAudioSettings::setAnswerPercent,
-         &PreviewAudioSettings::answerMuted, &PreviewAudioSettings::toggleAnswerMuted, "answer"},
+         &AudioSettings::answerPercent, &AudioSettings::setAnswerPercent,
+         &AudioSettings::answerMuted, &AudioSettings::toggleAnswerMuted, "answer"},
         {"tap", "dialog.render_settings.audio.tap",
-         &PreviewAudioSettings::tapPercent, &PreviewAudioSettings::setTapPercent,
-         &PreviewAudioSettings::tapMuted, &PreviewAudioSettings::toggleTapMuted, "judge"},
+         &AudioSettings::tapPercent, &AudioSettings::setTapPercent,
+         &AudioSettings::tapMuted, &AudioSettings::toggleTapMuted, "judge"},
         {"ex", "dialog.render_settings.audio.ex",
-         &PreviewAudioSettings::exPercent, &PreviewAudioSettings::setExPercent,
-         &PreviewAudioSettings::exMuted, &PreviewAudioSettings::toggleExMuted, "ex"},
+         &AudioSettings::exPercent, &AudioSettings::setExPercent,
+         &AudioSettings::exMuted, &AudioSettings::toggleExMuted, "ex"},
         {"break", "dialog.render_settings.audio.break",
-         &PreviewAudioSettings::breakPercent, &PreviewAudioSettings::setBreakPercent,
-         &PreviewAudioSettings::breakMuted, &PreviewAudioSettings::toggleBreakMuted, "break"},
+         &AudioSettings::breakPercent, &AudioSettings::setBreakPercent,
+         &AudioSettings::breakMuted, &AudioSettings::toggleBreakMuted, "break"},
         {"breakSlide", "dialog.render_settings.audio.break_slide",
-         &PreviewAudioSettings::breakSlidePercent, &PreviewAudioSettings::setBreakSlidePercent,
-         &PreviewAudioSettings::breakSlideMuted, &PreviewAudioSettings::toggleBreakSlideMuted,
+         &AudioSettings::breakSlidePercent, &AudioSettings::setBreakSlidePercent,
+         &AudioSettings::breakSlideMuted, &AudioSettings::toggleBreakSlideMuted,
          "break_slide"},
         {"slide", "dialog.render_settings.audio.slide",
-         &PreviewAudioSettings::slidePercent, &PreviewAudioSettings::setSlidePercent,
-         &PreviewAudioSettings::slideMuted, &PreviewAudioSettings::toggleSlideMuted, "slide"},
+         &AudioSettings::slidePercent, &AudioSettings::setSlidePercent,
+         &AudioSettings::slideMuted, &AudioSettings::toggleSlideMuted, "slide"},
         {"touch", "dialog.render_settings.audio.touch",
-         &PreviewAudioSettings::touchPercent, &PreviewAudioSettings::setTouchPercent,
-         &PreviewAudioSettings::touchMuted, &PreviewAudioSettings::toggleTouchMuted, "touch"},
+         &AudioSettings::touchPercent, &AudioSettings::setTouchPercent,
+         &AudioSettings::touchMuted, &AudioSettings::toggleTouchMuted, "touch"},
+        {"touchHold", "dialog.render_settings.audio.touch_hold",
+         &AudioSettings::touchHoldPercent, &AudioSettings::setTouchHoldPercent,
+         &AudioSettings::touchHoldMuted, &AudioSettings::toggleTouchHoldMuted, "touchhold"},
         {"firework", "dialog.render_settings.audio.firework",
-         &PreviewAudioSettings::fireworkPercent, &PreviewAudioSettings::setFireworkPercent,
-         &PreviewAudioSettings::fireworkMuted, &PreviewAudioSettings::toggleFireworkMuted,
+         &AudioSettings::fireworkPercent, &AudioSettings::setFireworkPercent,
+         &AudioSettings::fireworkMuted, &AudioSettings::toggleFireworkMuted,
          "firework"},
         {"intro", "dialog.render_settings.audio.intro",
-         &PreviewAudioSettings::introPercent, &PreviewAudioSettings::setIntroPercent,
-         &PreviewAudioSettings::introMuted, &PreviewAudioSettings::toggleIntroMuted,
+         &AudioSettings::introPercent, &AudioSettings::setIntroPercent,
+         &AudioSettings::introMuted, &AudioSettings::toggleIntroMuted,
          "track_start"},
     }};
     return specs;
@@ -101,7 +104,10 @@ AudioSettingsModel::AudioSettingsModel(miacode::PreviewSurface*& surfaceSlot,
     , surfaceSlot_(&surfaceSlot)
 {
     connect(&miacode::LocaleService::instance(), &miacode::LocaleService::languageChanged,
-            this, [this](const QString&) { emit changed(); });
+            this, [this](const QString&) {
+                outputDevicesLoaded_ = false;
+                emit changed();
+            });
 }
 
 AudioSettingsModel::~AudioSettingsModel() = default;
@@ -112,7 +118,7 @@ QVariantList AudioSettingsModel::channels() const
     if (surface() == nullptr) {
         return rows;
     }
-    const PreviewAudioSettings settings = surface()->audioSettings();
+    const AudioSettings settings = surface()->audioSettings();
     for (const ChannelSpec& spec : channelSpecs()) {
         rows.append(QVariantMap{
             {QStringLiteral("key"), QLatin1String(spec.key)},
@@ -130,7 +136,7 @@ void AudioSettingsModel::setChannelPercent(const QString& key, int percent)
     if (surface() == nullptr || spec == nullptr) {
         return;
     }
-    PreviewAudioSettings settings = surface()->audioSettings();
+    AudioSettings settings = surface()->audioSettings();
     if ((settings.*(spec->percent))() == percent) {
         return;
     }
@@ -146,7 +152,7 @@ void AudioSettingsModel::toggleChannelMuted(const QString& key)
     if (surface() == nullptr || spec == nullptr) {
         return;
     }
-    PreviewAudioSettings settings = surface()->audioSettings();
+    AudioSettings settings = surface()->audioSettings();
     // The value type owns the restore-level bookkeeping; the row only asks it
     // to flip, which is what keeps unmute returning to the previous level.
     (settings.*(spec->toggleMuted))();
@@ -271,12 +277,12 @@ bool AudioSettingsModel::playAudition(const QString& kind)
     }
 
     if (auditionRuntime_ == nullptr) {
-        auditionRuntime_ = new QtPreviewSfxRuntime(this);
+        auditionRuntime_ = new AudioService(this);
         connect(auditionRuntime_,
-                &QtPreviewSfxRuntime::commandCompleted,
+                &AudioService::commandCompleted,
                 this,
-                [this](const QtPreviewSfxRuntime::Completion& completion) {
-                    using namespace miacode::preview_audio;
+                [this](const AudioService::Completion& completion) {
+                    using namespace miacode::audio;
                     if (completion.kind != CommandKind::ReloadAssets
                         || completion.identity.sequence != auditionReloadSequence_
                         || !acceptsAssetCompletion(auditionReloadAssetGeneration_, completion)) {
@@ -285,6 +291,9 @@ bool AudioSettingsModel::playAudition(const QString& kind)
                     auditionReloadAssetGeneration_ = 0;
                     auditionReloadSequence_ = 0;
                     const QString kindNow = std::exchange(auditionKindAwaitingAssets_, QString());
+                    if (!completion.success) {
+                        auditionSfxDir_.clear();
+                    }
                     if (!completion.success || kindNow.isEmpty()
                         || surface() == nullptr || surface()->playing()) {
                         return;
@@ -296,22 +305,96 @@ bool AudioSettingsModel::playAudition(const QString& kind)
     }
 
     const QString resolvedSfxDir = QDir::cleanPath(sfxDir);
-    if (auditionSfxDir_ != resolvedSfxDir || !auditionRuntime_->audioEngineInitialized()) {
+    if (auditionSfxDir_ != resolvedSfxDir) {
         // Samples aren't in yet. Post the load and let its completion play the
         // kind we were asked for; this call is the one that goes silent.
-        const QtPreviewSfxRuntime::AssetSubmission reload =
-            auditionRuntime_->reloadAssetsForChartWithWarmupPaths(
-                QString(), QString(), resolvedSfxDir, surface()->audioSettings());
-        auditionSfxDir_ = resolvedSfxDir;
+        auditionRuntime_->setOutputDeviceId(surface()->preferredAudioOutputDeviceId());
+        const AudioService::AssetSubmission reload =
+            auditionRuntime_->loadChart(QString(), surface()->audioSettings());
+        auditionSfxDir_ = reload.post.accepted ? resolvedSfxDir : QString();
         auditionKindAwaitingAssets_ = resolvedKind;
         auditionReloadAssetGeneration_ = reload.post.accepted ? reload.identity.assetGeneration : 0;
         auditionReloadSequence_ = reload.post.accepted ? reload.identity.sequence : 0;
+        return false;
+    }
+    if (auditionReloadSequence_ != 0) {
+        auditionKindAwaitingAssets_ = resolvedKind;
         return false;
     }
 
     auditionRuntime_->applyLevels(surface()->audioSettings());
     auditionRuntime_->stopAll();
     return auditionRuntime_->audition(resolvedKind);
+}
+
+QVariantList AudioSettingsModel::outputDevices() const
+{
+    if (!outputDevicesLoaded_) {
+        QVariantList items;
+        items.append(QVariantMap{
+            {QStringLiteral("id"), QString()},
+            {QStringLiteral("label"), qtTrId("qml.audio_output_device_system_default")},
+        });
+        const QString selectedId = selectedOutputDeviceId();
+        bool foundSelected = selectedId.isEmpty();
+        if (surface() != nullptr) {
+            const QVector<miacode::audio::OutputDeviceInfo> devices =
+                surface()->availableAudioOutputDevices();
+            for (const auto& device : devices) {
+                if (device.id.isEmpty()) {
+                    continue;
+                }
+                if (device.id == selectedId) {
+                    foundSelected = true;
+                }
+                const QString displayName = device.name.isEmpty() ? device.id : device.name;
+                items.append(QVariantMap{
+                    {QStringLiteral("id"), device.id},
+                    {QStringLiteral("label"), displayName},
+                });
+            }
+        }
+        if (!foundSelected) {
+            items.append(QVariantMap{
+                {QStringLiteral("id"), selectedId},
+                {QStringLiteral("label"),
+                 QStringLiteral("%1 (%2)")
+                     .arg(selectedId, qtTrId("qml.audio_output_device_unavailable"))},
+            });
+        }
+        cachedOutputDevices_ = std::move(items);
+        outputDevicesLoaded_ = true;
+    }
+    return cachedOutputDevices_;
+}
+
+void AudioSettingsModel::refreshOutputDevices()
+{
+    outputDevicesLoaded_ = false;
+    (void) outputDevices();
+    emit changed();
+}
+
+QString AudioSettingsModel::selectedOutputDeviceId() const
+{
+    return surface() != nullptr ? surface()->preferredAudioOutputDeviceId() : QString();
+}
+
+void AudioSettingsModel::setSelectedOutputDeviceId(const QString& deviceId)
+{
+    if (surface() == nullptr) {
+        return;
+    }
+    const QString trimmed = deviceId.trimmed();
+    if (trimmed == selectedOutputDeviceId()) {
+        return;
+    }
+    // Release any audition BASS device lease before switching the active endpoint
+    // so the audition runtime never holds an obsolete endpoint open.
+    releaseAudition();
+    surface()->setPreferredAudioOutputDeviceId(trimmed);
+    outputDevicesLoaded_ = false;
+    emit changed();
 }
 
 bool AudioSettingsModel::breakSlideTailCheerMuted() const
@@ -324,7 +407,7 @@ void AudioSettingsModel::setBreakSlideTailCheerMuted(bool muted)
     if (surface() == nullptr || muted == breakSlideTailCheerMuted()) {
         return;
     }
-    PreviewAudioSettings settings = surface()->audioSettings();
+    AudioSettings settings = surface()->audioSettings();
     settings.breakSlideTailCheerMuted = muted;
     surface()->applyAudioSettings(settings);
     emit changed();

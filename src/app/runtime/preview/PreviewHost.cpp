@@ -59,11 +59,6 @@ double PreviewHost::playbackRate() const
     return playbackSnapshot().playbackRate;
 }
 
-QString PreviewHost::playbackRateLabel() const
-{
-    return legacySurface_ != nullptr ? legacySurface_->playbackRateLabel() : QString();
-}
-
 QObject* PreviewHost::previewRuntimeObject() const
 {
     return legacySurface_ != nullptr ? legacySurface_->previewRuntimeObject() : nullptr;
@@ -79,9 +74,9 @@ double PreviewHost::canvasAspectRatio() const
     return legacySurface_ != nullptr ? legacySurface_->canvasAspectRatio() : 1.0;
 }
 
-QStringList PreviewHost::statsTexts() const
+std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> PreviewHost::objectStats() const
 {
-    return legacySurface_ != nullptr ? legacySurface_->statsTexts() : QStringList();
+    return legacySurface_ != nullptr ? legacySurface_->objectStats() : std::nullopt;
 }
 
 RenderMode PreviewHost::muriRenderMode() const
@@ -231,12 +226,12 @@ void PreviewHost::prepareForShutdown()
     }
 }
 
-PreviewAudioSettings PreviewHost::audioSettings() const
+AudioSettings PreviewHost::audioSettings() const
 {
-    return legacySurface_ != nullptr ? legacySurface_->audioSettings() : PreviewAudioSettings();
+    return legacySurface_ != nullptr ? legacySurface_->audioSettings() : AudioSettings();
 }
 
-void PreviewHost::applyAudioSettings(const PreviewAudioSettings& settings)
+void PreviewHost::applyAudioSettings(const AudioSettings& settings)
 {
     if (legacySurface_ != nullptr) {
         legacySurface_->applyAudioSettings(settings);
@@ -254,6 +249,24 @@ void PreviewHost::restoreAudioSettingsFromSoftwareDefault()
 {
     if (legacySurface_ != nullptr) {
         legacySurface_->restoreAudioSettingsFromSoftwareDefault();
+    }
+}
+
+QVector<miacode::audio::OutputDeviceInfo> PreviewHost::availableAudioOutputDevices() const
+{
+    return legacySurface_ != nullptr ? legacySurface_->availableAudioOutputDevices()
+                                     : QVector<miacode::audio::OutputDeviceInfo>();
+}
+
+QString PreviewHost::preferredAudioOutputDeviceId() const
+{
+    return legacySurface_ != nullptr ? legacySurface_->preferredAudioOutputDeviceId() : QString();
+}
+
+void PreviewHost::setPreferredAudioOutputDeviceId(const QString& deviceId)
+{
+    if (legacySurface_ != nullptr) {
+        legacySurface_->setPreferredAudioOutputDeviceId(deviceId);
     }
 }
 

@@ -11,7 +11,7 @@
 #include <QVector>
 
 #include "core/video/PreviewRenderSettings.h"
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 #include "core/video/PreviewTimingSettings.h"
 #include "core/chart/model/TimelineData.h"
 #include "core/analysis/MuriConfig.h"
@@ -214,7 +214,7 @@ struct VideoExportTask {
     MuriRenderOptions muriRenderOptions;
     double staticTapOnSlideThresholdSeconds =
         static_cast<double>(miacode::muri::kStaticTapOnSlideThresholdDefaultMs) / 1000.0;
-    PreviewAudioSettings audioSettings;
+    AudioSettings audioSettings;
     PreviewTimingSettings timingSettings;
     double backgroundBrightnessOuter = miacode::preview_video::kBackgroundBrightnessDefault;
     double backgroundBrightnessInner = miacode::preview_video::kBackgroundBrightnessInnerDefault;

@@ -67,7 +67,7 @@ void advanceMtimeSeconds(const QString& path, int seconds)
     }
 }
 
-// Mirror of the BassPreviewAudioBackend::setChartPath /
+// Mirror of the PlaybackSession::setChartPath /
 // PreviewStageMediaHost::setChartPath skip rule: reload unless the resolved
 // path AND the content stamp are both unchanged. Returns true == "would reload".
 struct ReloadGate {

@@ -4,10 +4,10 @@
 #include "app/services/PreferenceDocument.h"
 #include "app/services/EditorTypography.h"
 
-#include "audio/bass/OfflineAudioDecoder.h"
+#include "audio/decode/AudioDecoder.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
-#include "audio/WaveformCache.h"
+#include "audio/waveform/WaveformCache.h"
 
 #include <QCryptographicHash>
 #include <QFileInfo>

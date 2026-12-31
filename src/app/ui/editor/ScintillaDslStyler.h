@@ -18,7 +18,7 @@ public:
     void follow(bool active, int start, int end);
     bool following() const { return followActive_; }
 private:
-    struct LineState { QByteArray text; QByteArray stack; QString bookmark; bool valid = false; QByteArray inputStack; };
+    struct LineState { QByteArray text; QByteArray stack; bool valid = false; QByteArray inputStack; };
     QVector<LineState> lines_;
     QMap<int, QString> bookmarks_;
     int dirtyLine_ = 0;

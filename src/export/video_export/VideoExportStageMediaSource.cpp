@@ -217,16 +217,35 @@ QImage VideoExportStageMediaSource::frameAt(double seconds, QString* errorMessag
     const int* coefficients = sws_getCoefficients(colorSpace);
     sws_setColorspaceDetails(d->scaler, coefficients, frame->color_range == AVCOL_RANGE_JPEG,
                             coefficients, 1, 0, 1 << 16, 1 << 16);
-    QImage image(size, QImage::Format_RGBA8888);
-    if (image.isNull()) {
+    // SIMD conversion can touch padding past the last visible pixel. Let
+    // FFmpeg allocate aligned planes, then share their lifetime with Qt.
+    AVFrame* rgba = av_frame_alloc();
+    if (!rgba) {
         *errorMessage = QStringLiteral("failed to allocate export video frame");
         return {};
     }
-    uint8_t* planes[] = {image.bits(), nullptr, nullptr, nullptr};
-    const int strides[] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
-    const int rows = sws_scale(d->scaler, frame->data, frame->linesize, 0, frame->height, planes, strides);
-    if (rows < 0) {
-        *errorMessage = decodeError("convert export video frame", rows);
+    rgba->width = size.width();
+    rgba->height = size.height();
+    rgba->format = AV_PIX_FMT_RGBA;
+    const int status = av_frame_get_buffer(rgba, 0);
+    if (status < 0) {
+        av_frame_free(&rgba);
+        *errorMessage = decodeError("allocate export video frame", status);
+        return {};
+    }
+    const int rows = sws_scale(d->scaler, frame->data, frame->linesize, 0, frame->height,
+                               rgba->data, rgba->linesize);
+    if (rows != rgba->height) {
+        av_frame_free(&rgba);
+        *errorMessage = rows < 0 ? decodeError("convert export video frame", rows)
+                                : QStringLiteral("incomplete export video frame");
+        return {};
+    }
+    QImage image(rgba->data[0], rgba->width, rgba->height, rgba->linesize[0], QImage::Format_RGBA8888,
+                 [](void* data) { auto* owner = static_cast<AVFrame*>(data); av_frame_free(&owner); }, rgba);
+    if (image.isNull()) {
+        av_frame_free(&rgba);
+        *errorMessage = QStringLiteral("invalid export video frame layout");
         return {};
     }
     if (!qFuzzyIsNull(d->rotation)) image = image.transformed(QTransform().rotate(d->rotation));

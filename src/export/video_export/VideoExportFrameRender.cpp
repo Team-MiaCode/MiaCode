@@ -1,6 +1,6 @@
 #include "export/video_export/VideoExportController.h"
 
-#include "export/video_export/BassExportAudioBackend.h"
+#include "audio/offline/OfflineAudioRenderer.h"
 #include "export/video_export/RawVideoPipeTransport.h"
 #include "export/video_export/VideoExportAudioRenderPlan.h"
 #include "export/video_export/VideoExportQuickRenderBackend.h"
@@ -12,7 +12,7 @@
 #include "common/OperationLog.h"
 #include "common/DebugOptions.h"
 #include "core/video/LayoutRingConfig.h"
-#include "audio/PreviewAudioMixConfig.h"
+#include "audio/MixFormat.h"
 #include "core/video/PreviewGameplayConfig.h"
 #include "core/scene/PreviewSceneGeometry.h"
 #include "core/scene/PreviewSfxTimeline.h"

@@ -29,7 +29,7 @@ QVector<TimelineNoteMarker> prepareRuntimeMarkers(const QVector<TimelineNoteMark
     for (int index = 0; index < noteMarkers.size(); ++index) {
         miacode::task::CancellationScope::checkpoint();
         const auto& marker = noteMarkers.at(index);
-        if (marker.type != QLatin1String("slide") || marker.isMine || marker.trackMine) {
+        if (marker.type != QLatin1String("slide")) {
             continue;
         }
         const int count = qMin(marker.slideSegmentPoints.size(),
@@ -64,7 +64,7 @@ QVector<TimelineNoteMarker> prepareRuntimeMarkers(const QVector<TimelineNoteMark
     QVector<MuriTimeInterval> starts;
     for (int index = 0; index < noteMarkers.size(); ++index) {
         const auto& marker = noteMarkers.at(index);
-        if (isSlideLike(marker) && !marker.isMine && !marker.trackMine) {
+        if (isSlideLike(marker)) {
             starts.append({marker.slideTraceSecond, marker.slideTraceSecond, index});
         }
     }
@@ -89,7 +89,7 @@ QVector<TimelineNoteMarker> prepareRuntimeMarkers(const QVector<TimelineNoteMark
                  marker.second - kTapOnSlideThresholdSeconds,
                  marker.second + kTapOnSlideThresholdSeconds)) {
             const auto& slide = noteMarkers.at(slideIndex);
-            if (isSlideLike(slide) && !slide.isMine && !slide.trackMine
+            if (isSlideLike(slide)
                 && slide.lane == marker.lane
                 && qAbs(slide.slideTraceSecond - marker.second) < kTapOnSlideThresholdSeconds) {
                 if (!marker.slideHead) prepared[index].slideHead = true;
@@ -174,11 +174,6 @@ QVector<JudgeableSimpleNote> buildJudgeableSimpleNotes(
 
     for (const TimelineNoteMarker& marker : noteMarkers) {
         miacode::task::CancellationScope::checkpoint();
-        // Mine notes (simai `m`) are dodged by autoplay — no judge window,
-        // no judge sprite/perfect-text/firework.
-        if (marker.isMine || marker.trackMine) {
-            continue;
-        }
         QString pad;
         double criticalSeconds = 0.0;
         double availableSeconds = 0.0;

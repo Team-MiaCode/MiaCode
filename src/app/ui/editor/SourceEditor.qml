@@ -49,7 +49,19 @@ Rectangle {
         radius: Math.min(width, height) / 2
         opacity: scrollActive ? 0.5 : 0
         color: highlighted ? Theme.colors.scroll.handleHover : Theme.colors.scroll.handle
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity {
+            enabled: Theme.animationsEnabled
+            NumberAnimation { duration: Theme.animDuration(150) }
+        }
+    }
+
+    ShortcutBinding {
+        shortcuts: root.Window.window.applicationContext.shortcuts
+        command: "editor.overwrite_mode"
+        enabled: root.navigationVisible && root.preferences && !sourceArea.readonly
+            && root.Window.window.workbenchCommandsAllowed
+        autoRepeat: false
+        onActivated: root.preferences.editorOverwriteModeEnabled = !root.preferences.editorOverwriteModeEnabled
     }
 
     signal normalizeChartRequested()
@@ -450,25 +462,174 @@ Rectangle {
                     warning: Theme.colors.syntax.warning, follow: Theme.colors.state.followHighlight,
                     currentLine: Theme.overlayColor(Theme.colors.state.focusLine),
                     selection: Theme.overlayColor(Theme.colors.state.selectionHighlight) })
-        Rectangle {
-            x: sourceArea.followCursorRectangle.x
-            y: sourceArea.followCursorRectangle.y
-            width: 2
-            height: sourceArea.followCursorRectangle.height
-            color: Theme.colors.accent.primary
-            visible: sourceArea.followCaretVisible
+        component AnimatedCaret: Rectangle {
+            id: caret
+
+            required property Item viewport
+            property bool caretInitialized: false
+            readonly property bool animating: xAnim.running || yAnim.running
+            readonly property bool motionEnabled: visible && root.Window.active && Theme.animationsEnabled
+            onMotionEnabledChanged: {
+                if (!motionEnabled)
+                    resetMotion()
+            }
+
+            function caretDuration(dx, dy) {
+                const dist = Math.hypot(dx, dy)
+                const ms = Math.round(Math.min(85, Math.max(55, 45 + Math.sqrt(dist) * 2.2)))
+                return Theme.animDuration(ms)
+            }
+
+            function syncAxis(anim, prop, start, target, delta, animMs) {
+                anim.stop()
+                if (delta > 0.5) {
+                    anim.from = start
+                    anim.to = target
+                    anim.duration = animMs
+                    anim.start()
+                } else {
+                    caret[prop] = target
+                }
+            }
+
+            function syncTo(targetX, targetY, targetHeight, scrollDeltaX, scrollDeltaY, allowAnimate) {
+                if (targetHeight <= 0) {
+                    resetMotion()
+                    return
+                }
+                if (!motionEnabled || !allowAnimate || !caretInitialized) {
+                    xAnim.stop()
+                    yAnim.stop()
+                    x = targetX
+                    y = targetY
+                    caretInitialized = true
+                    return
+                }
+                const shiftedX = x - scrollDeltaX
+                const shiftedY = y - scrollDeltaY
+                const startX = Math.max(-24, Math.min(viewport.width + 24, shiftedX))
+                const startY = Math.max(-24, Math.min(viewport.height + 24, shiftedY))
+                const dx = Math.abs(startX - targetX)
+                const dy = Math.abs(startY - targetY)
+                const animMs = caretDuration(dx, dy)
+                syncAxis(xAnim, "x", startX, targetX, dx, animMs)
+                syncAxis(yAnim, "y", startY, targetY, dy, animMs)
+            }
+
+            function resetMotion() {
+                xAnim.stop()
+                yAnim.stop()
+                caretInitialized = false
+            }
+
+            NumberAnimation {
+                id: xAnim
+                target: caret
+                property: "x"
+                easing.type: Easing.OutCubic
+            }
+
+            NumberAnimation {
+                id: yAnim
+                target: caret
+                property: "y"
+                easing.type: Easing.OutCubic
+            }
         }
-        // Popup keyboard focus belongs to the menu; the editing location stays
-        // visible until the popup closes and returns focus to Scintilla.
-        Rectangle {
-            x: sourceArea.cursorRectangle.x
-            y: sourceArea.cursorRectangle.y
-            width: 2
-            height: sourceArea.cursorRectangle.height
-            color: Theme.colors.text.editor
-            visible: editorContextMenu.visible && !sourceArea.readonly
-                     && !root.syncController.followPlaybackActive
+
+        Item {
+            id: caretClipOverlay
+            x: sourceArea.textAreaLeft
+            y: 0
+            width: Math.max(0, sourceArea.width - x)
+            height: sourceArea.height
+            clip: true
+            z: 2
+            onXChanged: editCaret.sync(0, 0, false)
+
+            // Follow highlight renders via Scintilla indicators without animation;
+            // keep the follow caret bound directly to its geometry so they move together.
+            Rectangle {
+                id: followCaret
+                x: sourceArea.followCursorRectangle.x - caretClipOverlay.x
+                y: sourceArea.followCursorRectangle.y
+                width: 2
+                height: sourceArea.followCursorRectangle.height
+                radius: 1
+                color: Theme.colors.accent.primary
+                visible: sourceArea.followCaretVisible && height > 0
+            }
+
+            AnimatedCaret {
+                id: editCaret
+                viewport: caretClipOverlay
+
+                readonly property bool caretShown: !sourceArea.readonly
+                    && !(root.syncController && root.syncController.followPlaybackActive && sourceArea.followCaretVisible)
+                    && ((root.Window.active && sourceArea.activeFocus)
+                        || editorContextMenu.visible || findReplaceBar.open)
+                readonly property bool overwriteBlock: sourceArea.overwriteMode
+                    && sourceArea.selectionStart === sourceArea.selectionEnd
+                readonly property bool caretSolid: !Theme.animationsEnabled || !root.Window.active || editorContextMenu.visible
+                    || findReplaceBar.open || animating || sourceArea.imeComposing
+                property bool blinkOn: true
+                onCaretSolidChanged: {
+                    if (caretSolid)
+                        caretOpacityAnimation.stop()
+                }
+
+                function sync(scrollDeltaX, scrollDeltaY, allowAnimate) {
+                    blinkOn = true
+                    if (visible && !caretSolid)
+                        caretBlinkTimer.restart()
+                    syncTo(sourceArea.cursorRectangle.x - caretClipOverlay.x,
+                           sourceArea.cursorRectangle.y,
+                           sourceArea.cursorRectangle.height,
+                           scrollDeltaX,
+                           scrollDeltaY,
+                           allowAnimate)
+                }
+
+                visible: caretShown && sourceArea.cursorRectangle.height > 0
+                width: overwriteBlock ? sourceArea.overwriteCaretWidth : 2
+                height: sourceArea.cursorRectangle.height
+                radius: overwriteBlock ? 2 : 1
+                color: overwriteBlock
+                    ? Qt.rgba(Theme.colors.text.editor.r, Theme.colors.text.editor.g, Theme.colors.text.editor.b, 0.35)
+                    : Theme.colors.text.editor
+                opacity: (caretSolid || blinkOn) ? 1.0 : 0.0
+
+                Behavior on opacity {
+                    enabled: Theme.animationsEnabled && editCaret.visible && !editCaret.caretSolid
+                    NumberAnimation {
+                        id: caretOpacityAnimation
+                        duration: Theme.animDuration(75)
+                        easing.type: Easing.OutQuad
+                    }
+                }
+
+                Timer {
+                    id: caretBlinkTimer
+                    interval: 530
+                    repeat: true
+                    running: editCaret.visible && !editCaret.caretSolid
+                    onTriggered: editCaret.blinkOn = !editCaret.blinkOn
+                }
+
+                onVisibleChanged: {
+                    if (visible) {
+                        blinkOn = true
+                        caretBlinkTimer.restart()
+                        if (!caretInitialized)
+                            sync(0, 0, false)
+                    } else {
+                        resetMotion()
+                    }
+                }
+            }
         }
+        onCaretMoved: (scrollDeltaX, scrollDeltaY, animate) => editCaret.sync(scrollDeltaX, scrollDeltaY, animate)
+        onCaretResetRevisionChanged: editCaret.resetMotion()
         onScenePositionChanged: root.editorRailSceneRevision += 1
         onSelectionChanged: {
             root.viewState.editorCursorLine = cursorLine

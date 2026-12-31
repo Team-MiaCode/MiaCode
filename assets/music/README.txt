@@ -4,6 +4,7 @@ MiaCode Music Import Guide
 放置位置：
 - 将片头音效文件放入 assets/music。
 - 可在预览设置 > 音乐 中点击“打开文件夹”进入此目录。
+- macOS：应用包内不可写，导入的文件保存在 ~/Library/Application Support/MiaCode/music，“打开文件夹”也会进入该目录。
 
 文件名与格式：
 - 可以放入多个片头音效文件，并在“预览设置 > 音乐 > 片头音效”中选择。
@@ -20,6 +21,7 @@ MiaCode Music Import Guide
 Location:
 - Put the intro sound file in assets/music.
 - Open this folder from Preview Settings > Music > Open Folder.
+- macOS: the app bundle is not writable, so imported files go to ~/Library/Application Support/MiaCode/music, which Open Folder also opens.
 
 File names and formats:
 - You can place multiple intro sound files here and select one in Preview Settings > Music > Intro Sound.
@@ -36,6 +38,7 @@ Notes:
 配置場所：
 - イントロ音声ファイルは assets/music に配置してください。
 - プレビュー設定 > 音楽 > フォルダーを開く からこのフォルダーを開けます。
+- macOS：アプリバンドルには書き込めないため、インポートしたファイルは ~/Library/Application Support/MiaCode/music に保存され、「フォルダーを開く」もこのフォルダーを開きます。
 
 ファイル名と形式：
 - 複数のイントロ音声ファイルを配置し、プレビュー設定 > 音楽 > イントロ音声 で選択できます。

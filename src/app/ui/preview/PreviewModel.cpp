@@ -6,8 +6,8 @@
 #include "app/ui/preferences/LocaleService.h"
 
 #include <array>
+#include <cmath>
 #include <QElapsedTimer>
-#include <QRegularExpression>
 #include <QVariantMap>
 #include <QCoreApplication>
 
@@ -15,18 +15,22 @@
 namespace miacode::ui {
 namespace {
 
+using Stats = miacode::preview::scene::PreviewObjectStatsSnapshot;
+
 struct StatisticDescriptor {
     const char* kind;
     const char* labelKey;
+    int Stats::*played;
+    int Stats::*total;
 };
 
 constexpr std::array<StatisticDescriptor, 6> kStatisticDescriptors{{
-    {"tap", "note_stats.tap"},
-    {"hold", "note_stats.hold"},
-    {"slide", "note_stats.slide"},
-    {"touch", "note_stats.touch"},
-    {"break", "note_stats.break"},
-    {"total", "note_stats.total"},
+    {"tap", "note_stats.tap", &Stats::tapPlayed, &Stats::tapTotal},
+    {"hold", "note_stats.hold", &Stats::holdPlayed, &Stats::holdTotal},
+    {"slide", "note_stats.slide", &Stats::slidePlayed, &Stats::slideTotal},
+    {"touch", "note_stats.touch", &Stats::touchPlayed, &Stats::touchTotal},
+    {"break", "note_stats.break", &Stats::breakPlayed, &Stats::breakTotal},
+    {"total", "note_stats.total", &Stats::totalPlayed, &Stats::totalCount},
 }};
 
 } // namespace
@@ -116,18 +120,14 @@ void PreviewModel::rebuildStatistics()
         totalTimer.start();
     }
     QVariantList nextStatistics;
+    nextStatistics.reserve(kStatisticDescriptors.size());
+    const Stats stats = objectStats_.value_or(Stats{});
     const QString skinRevision = QString::number(qHash(skinDirectory_));
-    for (qsizetype index = 0; index < static_cast<qsizetype>(kStatisticDescriptors.size()); ++index) {
-        const StatisticDescriptor& descriptor = kStatisticDescriptors.at(static_cast<std::size_t>(index));
-        const QString text = statisticsTexts_.value(index);
-        const int separator = text.indexOf(QRegularExpression(QStringLiteral("\\s")));
+    for (const auto& descriptor : kStatisticDescriptors) {
         const QString name = qtTrId(descriptor.labelKey);
-        const QString value = statisticsAvailable_ && separator > 0
-            ? text.mid(separator + 1).trimmed()
-            : QString();
-        const int valueSeparator = value.indexOf(QLatin1Char('/'));
-        const int played = valueSeparator > 0 ? value.left(valueSeparator).toInt() : 0;
-        const int total = valueSeparator > 0 ? value.mid(valueSeparator + 1).toInt() : 0;
+        const int played = stats.*descriptor.played;
+        const int total = stats.*descriptor.total;
+        const QString value = objectStats_ ? QStringLiteral("%1/%2").arg(played).arg(total) : QString();
         const QString kind = QString::fromLatin1(descriptor.kind);
         nextStatistics.append(QVariantMap{
             {QStringLiteral("kind"), kind},
@@ -151,30 +151,25 @@ void PreviewModel::rebuildStatistics()
 
 void PreviewModel::refreshFromBackend(bool force)
 {
-    if (surface() == nullptr) {
+    if (surface() == nullptr || playbackControl() == nullptr) {
         return;
     }
-    const double nextPosition = surface()->positionSeconds();
-    const double nextDuration = surface()->durationSeconds();
-    const double nextLowerBound = surface()->lowerBoundSeconds();
-    QString nextRateLabel = surface()->playbackRateLabel().trimmed();
-    nextRateLabel.remove(QLatin1Char('x'), Qt::CaseInsensitive);
-    bool rateOk = false;
-    const double nextRate = nextRateLabel.toDouble(&rateOk);
-    const bool nextPlaying = surface()->playing();
+    const auto transport = playbackControl()->playbackSnapshot();
+    const double nextPosition = transport.canonicalChartTime;
+    const double nextDuration = transport.durationSeconds;
+    const double nextLowerBound = transport.lowerBoundSeconds;
+    // Keep the transport display at two decimal places.
+    const double nextRate = std::round(transport.playbackRate * 100.0) / 100.0;
+    const bool nextPlaying = transport.transportState == PlaybackTransportState::Playing;
+    const double nextAspectRatio = surface()->canvasAspectRatio();
     const RenderMode nextRenderModeValue = surface()->muriRenderMode();
-    const QString nextRenderMode = muriRenderModeToken(nextRenderModeValue);
     if (nextRenderModeValue == RenderMode::Native
         || nextRenderModeValue == RenderMode::EraseByArea) {
         lastRegularMode_ = nextRenderModeValue;
     }
     const bool nextMuriCheckEnabled = nextRenderModeValue == RenderMode::MaimuriDxStyle;
     const bool nextSmoothStarErase = lastRegularMode_ != RenderMode::EraseByArea;
-    const QString nextRenderModeLabel = nextMuriCheckEnabled
-        ? qtTrId("qml.muri_analysis")
-        : qtTrId("qml.normal_rendering");
-    const QStringList nextStatisticsTexts = surface()->statsTexts();
-    const bool nextStatisticsAvailable = !nextStatisticsTexts.isEmpty();
+    const auto nextStats = surface()->objectStats();
     const int nextMuriHandRadiusPx = surface()->muriHandRadiusPx();
     const int nextMuriTapOnSlideThresholdMs = surface()->muriTapOnSlideThresholdMs();
 
@@ -182,33 +177,36 @@ void PreviewModel::refreshFromBackend(bool force)
     const bool transportChangedValue = force
         || nextDuration != durationSeconds_
         || nextLowerBound != lowerBoundSeconds_
-        || (rateOk ? nextRate : 1.0) != rate_;
+        || nextRate != rate_;
     const bool playingChangedValue = force || nextPlaying != playing_;
     const bool renderModeChangedValue = force
-        || nextRenderMode != renderMode_
-        || nextRenderModeLabel != renderModeLabel_
+        || renderMode_.isEmpty()
         || nextMuriCheckEnabled != muriCheckEnabled_
         || nextSmoothStarErase != smoothStarErase_;
-    const bool statisticsChangedValue = force || nextStatisticsTexts != statisticsTexts_
-        || nextStatisticsAvailable != statisticsAvailable_;
+    const bool statisticsChangedValue = force || nextStats != objectStats_;
+    const bool aspectRatioChanged = force || nextAspectRatio != canvasAspectRatio_;
     const bool muriParametersChangedValue = force
         || nextMuriHandRadiusPx != muriHandRadiusPx_
         || nextMuriTapOnSlideThresholdMs != muriTapOnSlideThresholdMs_;
 
+    canvasAspectRatio_ = nextAspectRatio;
     positionSeconds_ = nextPosition;
     durationSeconds_ = nextDuration;
     lowerBoundSeconds_ = nextLowerBound;
-    rate_ = rateOk ? nextRate : 1.0;
+    rate_ = nextRate;
     playing_ = nextPlaying;
-    renderMode_ = nextRenderMode;
-    renderModeLabel_ = nextRenderModeLabel;
-    muriCheckEnabled_ = nextMuriCheckEnabled;
-    smoothStarErase_ = nextSmoothStarErase;
+    if (renderModeChangedValue) {
+        renderMode_ = muriRenderModeToken(nextRenderModeValue);
+        renderModeLabel_ = nextMuriCheckEnabled
+            ? qtTrId("qml.muri_analysis")
+            : qtTrId("qml.normal_rendering");
+        muriCheckEnabled_ = nextMuriCheckEnabled;
+        smoothStarErase_ = nextSmoothStarErase;
+    }
     muriHandRadiusPx_ = nextMuriHandRadiusPx;
     muriTapOnSlideThresholdMs_ = nextMuriTapOnSlideThresholdMs;
     if (statisticsChangedValue) {
-        statisticsTexts_ = nextStatisticsTexts;
-        statisticsAvailable_ = nextStatisticsAvailable;
+        objectStats_ = nextStats;
         rebuildStatistics();
     }
 
@@ -230,7 +228,9 @@ void PreviewModel::refreshFromBackend(bool force)
     if (statisticsChangedValue) {
         emit statisticsChanged();
     }
-    emit presentationChanged();
+    if (aspectRatioChanged) {
+        emit presentationChanged();
+    }
 }
 
 void PreviewModel::updateV2UiProbePlaybackState()
@@ -278,7 +278,7 @@ QVariantMap PreviewModel::muriParameterRanges() const
 
 QVariantList PreviewModel::statistics() const { return statistics_; }
 
-bool PreviewModel::statisticsAvailable() const { return statisticsAvailable_; }
+bool PreviewModel::statisticsAvailable() const { return objectStats_.has_value(); }
 
 QString PreviewModel::currentSkinDirectory() const
 {
@@ -290,7 +290,7 @@ QObject* PreviewModel::mediaHost() const { return surface()->stageMediaHostObjec
 
 double PreviewModel::canvasAspectRatio() const
 {
-    return surface() != nullptr ? surface()->canvasAspectRatio() : 1.0;
+    return canvasAspectRatio_;
 }
 
 void PreviewModel::setPositionSeconds(double value) { playbackControl()->seek(value); }

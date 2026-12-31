@@ -82,7 +82,7 @@ QString formatAdapterVideoMemoryPayload(const AdapterVideoMemorySample& sample);
 // Combined LOCAL + NON_LOCAL CurrentUsage (KB) for one already-obtained IDXGIAdapter,
 // passed as void* so this header stays free of DXGI types. Returns -1 when unavailable.
 // This is the shared primitive behind BOTH the per-adapter gauge above and the timeline
-// leak gauge's `gpu_kb` (timeline/quick/TimelineQuickItem.cpp), which previously carried
+// leak gauge's `gpu_kb` (timeline/view/TimelineItem.cpp), which previously carried
 // its own copy of the same QueryVideoMemoryInfo call.
 qint64 adapterProcessVideoMemoryUsageKb(void* dxgiAdapter);
 

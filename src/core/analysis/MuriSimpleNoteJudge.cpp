@@ -4,7 +4,10 @@
 #include "core/analysis/MuriTimeIndex.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
+#include <tuple>
+#include <utility>
 
 #include <QHash>
 #include <QMap>
@@ -448,6 +451,36 @@ QVector<MultiTouchActionCluster> buildMultiTouchActionClusters(
     return clusters;
 }
 
+// A shorter Wifi ending only changes the group if its path disappears.
+using WifiMotion = std::tuple<double, int, int>; // Start time, start lane, end lane
+using WifiPanelKey = std::pair<std::set<WifiMotion>, QStringList>;
+using WifiPanelGroups = std::map<WifiPanelKey, int>;
+
+static int wifiPanelGroup(const QVector<int>& indices, const QVector<RuntimeHandAction>& actions,
+                          const QHash<QString, const TimelineNoteMarker*>& markerLookup,
+                          WifiPanelGroups& groups)
+{
+    const bool hasWifi = std::any_of(indices.cbegin(), indices.cend(), [&actions](int i) {
+        return actions.at(i).sourceType == QLatin1String("wifi");
+    });
+    if (!hasWifi) return -1;
+
+    WifiPanelKey key;
+    auto& [motions, otherSources] = key;
+    for (int index : indices) {
+        const auto& action = actions.at(index);
+        if (action.sourceType != QLatin1String("wifi")) {
+            // Sources arrive in chart order. A chained Slide has one marker across segments.
+            otherSources.append(action.markerKey);
+            continue;
+        }
+        const auto* marker = markerLookup.value(action.markerKey);
+        if (!marker) return -1;
+        motions.emplace(action.startSecond, marker->lane, marker->endLane);
+    }
+    return groups.try_emplace(std::move(key), static_cast<int>(groups.size())).first->second;
+}
+
 void collectSimpleNoteMultiTouchDiagnostics(
     const QVector<TimelineNoteMarker>& noteMarkers,
     const QVector<JudgeableSimpleNote>& notes,
@@ -489,6 +522,7 @@ void collectSimpleNoteMultiTouchDiagnostics(
     }
     QVector<int> activeActionIndices;
     QHash<QString, int> diagnosticIndexBySignature;
+    WifiPanelGroups wifiPanelGroups;
     QSet<quint64> previousMergedSlidePairs;
     QSet<QPair<QString, QString>> initiallyMergedSameHeadSlides;
     int actionPointer = 0;
@@ -582,16 +616,17 @@ void collectSimpleNoteMultiTouchDiagnostics(
                         continue;
                     }
                     involvesMergedSharedStart = true;
-                    if (!touchPointActionIndices.contains(leftIndex)) {
-                        touchPointActionIndices.append(leftIndex);
-                    }
-                    if (!touchPointActionIndices.contains(rightIndex)) {
-                        touchPointActionIndices.append(rightIndex);
-                    }
+                    break;
                 }
             }
         }
         if ((handCount > 2 || involvesMergedSharedStart) && !touchPointActionIndices.isEmpty()) {
+            // A merged contact counts once, but all its sources participate in
+            // the diagnostic. The representative alone depends on input order.
+            for (quint64 pair : currentMergedSlidePairs) {
+                touchPointActionIndices.append(static_cast<int>(pair >> 32));
+                touchPointActionIndices.append(static_cast<int>(pair & 0xffffffffULL));
+            }
             std::sort(touchPointActionIndices.begin(), touchPointActionIndices.end(), [&actions](int a, int b) {
                 miacode::task::CancellationScope::checkpoint();
                 const RuntimeHandAction& left = actions.at(a);
@@ -655,6 +690,8 @@ void collectSimpleNoteMultiTouchDiagnostics(
 
                 MuriDiagnostic diagnostic;
                 diagnostic.kind = MuriKind::MultiTouch;
+                diagnostic.wifiPanelGroup = wifiPanelGroup(
+                    causeActionIndices, actions, markerLookup, wifiPanelGroups);
                 diagnostic.second = nowSecond;
                 diagnostic.anchorSecond = anchorInfo.valid ? anchorInfo.second : diagnostic.second;
                 diagnostic.line = anchorInfo.valid ? anchorInfo.line : 1;

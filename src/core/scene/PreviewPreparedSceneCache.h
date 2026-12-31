@@ -190,12 +190,16 @@ inline void finalizePreparedLayerWindow(PreviewPreparedLayerWindow<EntryT>* laye
         layer->deactivationOrder[index] = index;
     }
 
-    std::stable_sort(layer->activationOrder.begin(), layer->activationOrder.end(), [layer](int a, int b) {
-        return layer->entries[a].activeStart < layer->entries[b].activeStart;
-    });
-    std::stable_sort(layer->deactivationOrder.begin(), layer->deactivationOrder.end(), [layer](int a, int b) {
-        return layer->entries[a].activeEnd < layer->entries[b].activeEnd;
-    });
+    const auto sortByTime = [&entries = layer->entries](QVector<int>& order, auto field) {
+        const auto earlier = [&entries, field](int a, int b) {
+            return entries.at(a).*field < entries.at(b).*field;
+        };
+        if (!std::is_sorted(order.cbegin(), order.cend(), earlier)) {
+            std::stable_sort(order.begin(), order.end(), earlier);
+        }
+    };
+    sortByTime(layer->activationOrder, &EntryT::activeStart);
+    sortByTime(layer->deactivationOrder, &EntryT::activeEnd);
 }
 
 template <typename EntryT>

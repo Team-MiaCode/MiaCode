@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import MiaCode.UI
 
-// A value read-out ("50%", "3.25", "14 pt") that a double-click turns into an
+// A value read-out ("50%", "3.25", "14 pt") that a double-click or touch tap turns into an
 // inline editor, so a value can be typed instead of dragged. v1's
 // EditableValueLabel did the same beside its sliders; typing is the only way to
 // hit an exact number on a short handle.
@@ -61,11 +61,25 @@ Item {
         elide: Text.ElideRight
     }
 
-    MouseArea {
-        anchors.fill: parent
+    HoverHandler {
         enabled: !editor.visible
         cursorShape: Qt.IBeamCursor
-        onDoubleClicked: root.beginEdit()
+    }
+
+    TapHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
+        enabled: !root.editing
+        onDoubleTapped: root.beginEdit()
+    }
+
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        enabled: !root.editing
+        gesturePolicy: TapHandler.DragThreshold
+        onTapped: {
+            root.beginEdit()
+            Qt.inputMethod.show()
+        }
     }
 
     AppTextField {
@@ -80,6 +94,7 @@ Item {
         bottomPadding: 0
         implicitHeight: root.height
         horizontalAlignment: root.horizontalAlignment
+        inputMethodHints: root.decimals > 0 || root.from < 0 ? Qt.ImhFormattedNumbersOnly : Qt.ImhDigitsOnly
         validator: DoubleValidator {
             bottom: root.from
             top: root.to

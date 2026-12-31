@@ -252,7 +252,7 @@ Popup {
                                 anchors.centerIn: parent
                                 text: root.selectedIndex + 1
                                 color: Theme.colors.text.onAccent
-                                font.family: Theme.uiFont
+                                font.family: Theme.uiHeadingFont
                                 font.pixelSize: Theme.uiFontSize
                                 font.weight: Font.DemiBold
                             }
@@ -261,7 +261,7 @@ Popup {
                             Layout.fillWidth: true
                             text: root.selectedSection.title
                             color: Theme.colors.text.heading
-                            font.family: Theme.uiFont
+                            font.family: Theme.uiHeadingFont
                             font.pixelSize: Theme.headingFontSize
                             font.weight: Font.DemiBold
                             wrapMode: Text.Wrap

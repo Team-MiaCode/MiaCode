@@ -2,7 +2,7 @@
 
 #include "app/runtime/shell/ShellHost.h"
 #include "app/services/ExportPagePort.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 
 #include <QPointer>
 
@@ -41,6 +41,7 @@ bool miacode::runtime::VideoExportHost::startAudition(int difficultyId, const Vi
 
 void miacode::runtime::VideoExportHost::stopAudition()
 {
+    ++seedRequestSequence_;
     stopQmlExportAudition();
 }
 
@@ -116,9 +117,9 @@ void miacode::runtime::VideoExportHost::auditionIntroSound()
     if (session_.playing_) {
         return;
     }
-    session_.ensurePreviewSfxRuntimePrepared();
-    if (session_.previewSfxRuntime_ != nullptr) {
-        session_.previewSfxRuntime_->audition(QStringLiteral("track_start"), 1.0);
+    session_.ensureAudioServicePrepared();
+    if (session_.audioService_ != nullptr) {
+        session_.audioService_->audition(QStringLiteral("track_start"), 1.0);
     }
 }
 

@@ -43,7 +43,6 @@ VideoEncodingSettings encodingFromPreferences(const QJsonObject& settings, Video
         encoding.mode = videoRateModeFromToken(settings.value(QStringLiteral("rate_mode")).toString(), encoding.mode);
         encoding.quality = videoQualityLevelFromToken(
             settings.value(QStringLiteral("quality_level")).toString(), encoding.quality);
-        encoding.sizeLimitMb = settings.value(QStringLiteral("size_limit_mb")).toInt(encoding.sizeLimitMb);
         encoding.videoBitrateKbps =
             settings.value(QStringLiteral("video_bitrate_kbps")).toInt(encoding.videoBitrateKbps);
         return normalizedVideoEncodingSettings(encoding);
@@ -121,7 +120,7 @@ void appendVideoExportPreferences(QJsonObject* settings, const VideoExportTask& 
     settings->insert(QStringLiteral("output_mode"), videoExportOutputModeToken(task.outputMode));
     settings->insert(QStringLiteral("rate_mode"), videoRateModeToken(task.encoding.mode));
     settings->insert(QStringLiteral("quality_level"), videoQualityLevelToken(task.encoding.quality));
-    settings->insert(QStringLiteral("size_limit_mb"), task.encoding.sizeLimitMb);
+    settings->remove(QStringLiteral("size_limit_mb"));
     settings->insert(QStringLiteral("video_bitrate_kbps"), task.encoding.videoBitrateKbps);
     settings->remove(QStringLiteral("preset"));
     settings->remove(QStringLiteral("size_preset"));

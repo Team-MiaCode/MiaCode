@@ -19,14 +19,14 @@
 #include <QVariantMap>
 #include <QVector>
 
-#include "audio/PreviewAudioSettings.h"
+#include "audio/AudioSettings.h"
 #include "core/video/PreviewTimingSettings.h"
 #include "core/video/PreviewRenderSettings.h"
 #include "core/chart/document/SimaiDocument.h"
 #include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "core/chart/model/TimelineData.h"
-#include "timeline/TimelineQuickModel.h"
+#include "timeline/model/Model.h"
 #include "core/analysis/TimelineSlowRefresh.h"
 #include "core/analysis/MuriRenderOptions.h"
 #include "core/analysis/MuriTypes.h"
@@ -69,9 +69,9 @@ class QProcess;
 class QTimer;
 class QWheelEvent;
 class QWindow;
-class PreviewAudioDeviceWatcher;
-class QtPreviewSfxRuntime;
-class TimelineQuickStateBridge;
+class OutputDeviceMonitor;
+class AudioService;
+namespace miacode::timeline::view { class State; }
 class QuickShellPreviewCompositeSurface;
 
 namespace miacode::waveform {
@@ -303,9 +303,11 @@ public:
     // 音频设置 page. The mixer is a value type, so the page reads a copy and
     // hands one back; every write lands on the same runtime-apply and persist
     // path the Widgets dialog used, rather than the page poking members.
-    void applyPreviewAudioSettingsFromUi(const PreviewAudioSettings& settings) override;
+    void applyPreviewAudioSettingsFromUi(const AudioSettings& settings) override;
     void savePreviewAudioSettingsAsSoftwareDefault() override;
     void restorePreviewAudioSettingsFromSoftwareDefault() override;
+    QString preferredAudioOutputDeviceId() const override;
+    void setPreferredAudioOutputDeviceId(const QString& deviceId) override;
 
     // 预览设置 page. Read as one map, written one key at a time: each of these
     // has its own way of reaching the running preview — a canvas setter, a
@@ -322,6 +324,7 @@ public:
     void invalidateDocumentValidationRevision();
     bool validateActiveDocument();
     void attachRootWindow(QWindow* window);
+    void refreshRootWindowPresentationRequest();
     bool eventFilter(QObject* watched, QEvent* event) override;
     bool rootWindowFrameGeometryAvailable() const;
     QRect rootWindowFrameGeometry() const;
@@ -481,16 +484,6 @@ public:
     bool hasActiveDifficulty() const;
     int activeDifficultyId() const;
 
-    // The live-surface half of the preview appearance settings. The values
-    // themselves belong to miacode::PreviewAppearanceState; these two push
-    // them into the objects only this window holds, so the QML pages no longer
-    // need `friend` access to scene_ / previewSfxRuntime_ to make an
-    // appearance change take effect.
-    // Pushes the current mixer levels into the live SFX runtime, reloading the
-    // sound bank first when the selected intro sound changed. A no-op until the
-    // audio engine is up, which is the guard every caller used to repeat.
-    void applyPreviewSfxLevels(bool reloadAssets = false);
-
     void applyEditorOverwriteModeEnabled(bool enabled, bool persistPreference);
     // 延迟校准's narrow surface for the QML page. Reads mirror what the
     // Widgets page derived from the document; writes are the existing
@@ -573,6 +566,10 @@ private:
     miacode::runtime::RuntimeContext runtimeContext_;
     miacode::runtime::RuntimeContext::Ui& ui_ = runtimeContext_.ui;
     miacode::runtime::RuntimeContext::State& state_ = runtimeContext_.state;
+    QObject rootWindowPresentationRequestOwner_;
+    QMetaObject::Connection rootWindowScreenConnection_;
+    QMetaObject::Connection rootWindowRefreshRateConnection_;
+    QMetaObject::Connection rootWindowVisibilityConnection_;
 
     std::unique_ptr<miacode::runtime::EditorHost> editor_;
     std::unique_ptr<miacode::runtime::SettingsHost> settings_;

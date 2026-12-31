@@ -4,7 +4,6 @@
 #include "common/InputShortcutGesture.h"
 
 #include <QKeySequence>
-
 #include <utility>
 
 namespace miacode::ui {
@@ -65,9 +64,10 @@ void ShortcutModel::setCaptureActive(bool active)
     emit captureActiveChanged();
 }
 
-QString ShortcutModel::sequence(const QString& id, const QString& fallback) const
+QVariant ShortcutModel::sequence(const QString& id, const QString& fallback) const
 {
-    return resolve(registry_, id, fallback).toString(QKeySequence::PortableText);
+    const auto sequence = resolve(registry_, id, fallback);
+    return sequence.isEmpty() ? QVariant(QString()) : QVariant::fromValue(sequence);
 }
 
 QString ShortcutModel::gestureText(const QString& id, const QString& fallback) const
@@ -127,7 +127,7 @@ void ShortcutModel::releaseOverlaps(const QString& id)
 
 QString ShortcutModel::displayText(const QString& id, const QString& fallback) const
 {
-    return resolve(registry_, id, fallback).toString(QKeySequence::NativeText);
+    return miacode::input_shortcut::gestureDisplayText(registry_.shortcutText(id, fallback));
 }
 
 QString ShortcutModel::nativeText(const QString& shortcutText) const
@@ -191,6 +191,23 @@ bool ShortcutModel::setShortcutText(const QString& id, const QString& shortcutTe
     return true;
 }
 
+bool ShortcutModel::acceptsModifierKey(const QString& id) const
+{
+    return ShortcutRegistry::acceptsModifierKey(id);
+}
+
+bool ShortcutModel::acceptsWheel(const QString& id) const
+{
+    return ShortcutRegistry::acceptsWheel(id);
+}
+
+bool ShortcutModel::unbindShortcut(const QString& id)
+{
+    if (!registry_.unbindUserShortcut(id)) return false;
+    publishRevision();
+    return true;
+}
+
 void ShortcutModel::resetShortcut(const QString& id)
 {
     if (registry_.resetUserShortcut(id)) {
@@ -202,9 +219,22 @@ void ShortcutModel::resetShortcut(const QString& id)
 QString ShortcutModel::shortcutTextForKeyEvent(int key, int modifiers) const
 {
     const auto keyboardModifiers = Qt::KeyboardModifiers(modifiers)
-        & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-    return QKeySequence(QKeyCombination(keyboardModifiers, Qt::Key(key)))
-        .toString(QKeySequence::PortableText);
+        & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier);
+    return miacode::input_shortcut::normalizeGestureText(
+        QKeySequence(QKeyCombination(keyboardModifiers, Qt::Key(key)))
+            .toString(QKeySequence::PortableText));
+}
+
+QString ShortcutModel::shortcutTextForWheelEvent(int deltaY, int deltaX, int modifiers) const
+{
+    const int delta = deltaY != 0 ? deltaY : deltaX;
+    if (delta == 0) {
+        return QString();
+    }
+    const auto direction = delta > 0
+        ? miacode::input_shortcut::WheelDirection::Up
+        : miacode::input_shortcut::WheelDirection::Down;
+    return miacode::input_shortcut::wheelGestureText(Qt::KeyboardModifiers(modifiers), direction);
 }
 
 void ShortcutModel::resetAllShortcuts()

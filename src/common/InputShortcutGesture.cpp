@@ -1,5 +1,6 @@
 #include "common/InputShortcutGesture.h"
 
+#include <QCoreApplication>
 #include <QWheelEvent>
 
 namespace miacode::input_shortcut {
@@ -26,6 +27,27 @@ QString modifierText(Qt::KeyboardModifiers modifiers)
         parts.append(QStringLiteral("Meta"));
     }
     return parts.join(QStringLiteral("+"));
+}
+
+QString nativeModifierDisplayText(Qt::KeyboardModifiers modifiers)
+{
+#ifdef Q_OS_MACOS
+    QString text = QKeySequence(QKeyCombination(modifiers, Qt::Key_F24)).toString(QKeySequence::NativeText);
+    text.chop(QStringLiteral("F24").size());
+    return text;
+#else
+    return modifierText(modifiers);
+#endif
+}
+
+QString wheelDirectionDisplayText(WheelDirection direction)
+{
+    const char* key = direction == WheelDirection::Up ? "shortcut.wheel_up" : "shortcut.wheel_down";
+    const QString fallback = direction == WheelDirection::Up
+        ? QStringLiteral("Wheel Up")
+        : QStringLiteral("Wheel Down");
+    const QString translated = qtTrId(key);
+    return (translated.isEmpty() || translated == QLatin1String(key)) ? fallback : translated;
 }
 
 QString wheelDirectionToken(WheelDirection direction)
@@ -114,14 +136,22 @@ Gesture parseWheelGesture(const QString& text)
 
 QKeySequence normalizeKeySequence(const QKeySequence& sequence)
 {
-    const QString portable = sequence.toString(QKeySequence::PortableText);
-    if (portable == QStringLiteral("Ctrl+Shift++")) {
-        return QKeySequence(QStringLiteral("Ctrl+Shift+="));
+    QList<QKeyCombination> keys;
+    for (int i = 0; i < sequence.count(); ++i) {
+        const auto combination = sequence[i];
+        auto modifiers = combination.keyboardModifiers();
+        auto key = combination.key();
+        if (key == Qt::Key_unknown || key == 0) return {};
+        // Shift+Tab is reported as Backtab by Qt on desktop platforms.
+        if (key == Qt::Key_Backtab) {
+            key = Qt::Key_Tab;
+            modifiers |= Qt::ShiftModifier;
+        }
+        keys.append(QKeyCombination(modifiers, key));
     }
-    if (portable == QStringLiteral("Ctrl+Shift+_")) {
-        return QKeySequence(QStringLiteral("Ctrl+Shift+-"));
-    }
-    return sequence;
+    const auto empty = QKeyCombination::fromCombined(0);
+    return QKeySequence(keys.value(0, empty), keys.value(1, empty),
+                        keys.value(2, empty), keys.value(3, empty));
 }
 
 }  // namespace
@@ -148,7 +178,8 @@ Gesture parseGesture(const QString& text)
         return wheel;
     }
 
-    const QKeySequence sequence = normalizeKeySequence(QKeySequence(trimmed));
+    // Stored bindings use Qt portable names; display text uses platform symbols.
+    const QKeySequence sequence = normalizeKeySequence(QKeySequence(trimmed, QKeySequence::PortableText));
     if (sequence.isEmpty()) {
         return {};
     }
@@ -171,11 +202,16 @@ QString gestureDisplayText(const QString& canonicalText)
         return QString();
     }
     if (gesture.isWheel()) {
-        const QString modifiers = modifierText(gesture.modifiers);
-        const QString wheel = gesture.wheelDirection == WheelDirection::Up
-            ? QStringLiteral("Wheel Up")
-            : QStringLiteral("Wheel Down");
-        return modifiers.isEmpty() ? wheel : QStringLiteral("%1+%2").arg(modifiers, wheel);
+        const QString modifiers = nativeModifierDisplayText(gesture.modifiers);
+        const QString wheel = wheelDirectionDisplayText(gesture.wheelDirection);
+        if (modifiers.isEmpty()) {
+            return wheel;
+        }
+#ifdef Q_OS_MACOS
+        return modifiers + wheel;
+#else
+        return QStringLiteral("%1+%2").arg(modifiers, wheel);
+#endif
     }
     return gesture.keySequence.toString(QKeySequence::NativeText);
 }

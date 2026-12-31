@@ -634,7 +634,7 @@ Rectangle {
                                             Layout.fillWidth: true
                                             text: root.layerDisplayName(root.activeLayer)
                                             color: Theme.colors.text.section
-                                            font.family: Theme.uiFont
+                                            font.family: Theme.uiHeadingFont
                                             font.pixelSize: Theme.sectionTitleFontSize
                                             font.weight: Theme.sectionTitleFontWeight
                                             elide: Text.ElideRight

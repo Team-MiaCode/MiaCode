@@ -2,7 +2,7 @@
 #include "app/runtime/Shared.h"
 
 #include "preview/runtime/PreviewRuntime.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/view/State.h"
 #include "core/analysis/MuriPanelEntries.h"
 
 #include <QtCore>
@@ -74,8 +74,8 @@ void miacode::runtime::ValidationHost::applyAlignedMuriAnalysisReportToViews()
     const MuriAnalysisReport timelinePromptReport = state_.ignoreMuriIssuePrompts_
         ? MuriAnalysisReport()
         : muriPromptReportForTimelineDots(alignedReport, alignedStaticReferences);
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setMuriAnalysisReport(timelinePromptReport);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setMuriAnalysisReport(timelinePromptReport);
     }
     if (state_.scene_ != nullptr) {
         state_.scene_->setMuriAnalysisReport(
@@ -104,8 +104,8 @@ void miacode::runtime::ValidationHost::applyMuriRenderOptions()
     state_.muriRenderOptions_.showJudgeMarkers = state_.showJudgeMarkers_;
     state_.muriRenderOptions_.showTouchTrail = state_.showTouchTrail_;
 
-    if (state_.timeline_.timelineQuickStateBridge_ != nullptr) {
-        state_.timeline_.timelineQuickStateBridge_->setShowSlideTracks(state_.muriRenderOptions_.showSlideTracks);
+    if (state_.timeline_.stateBridge_ != nullptr) {
+        state_.timeline_.stateBridge_->setShowSlideTracks(state_.muriRenderOptions_.showSlideTracks);
     }
     if (state_.scene_ != nullptr) {
         state_.scene_->setMuriRenderOptions(state_.muriRenderOptions_);

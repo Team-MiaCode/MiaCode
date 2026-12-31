@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>Release Channel</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>Documentation</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>Official Website</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>Links</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>Release Platform</translation>
@@ -1341,6 +1357,10 @@ Failed: %2</translation>
         <source>Blur materials</source>
         <translation>Blur materials</translation>
     </message>
+    <message id="dialog.preferences.animations">
+        <source>Interface animations</source>
+        <translation>Interface animations</translation>
+    </message>
     <message id="dialog.preferences.interface_layout">
         <source>Interface layout</source>
         <translation>Interface layout</translation>
@@ -1496,6 +1516,10 @@ Failed: %2</translation>
     <message id="dialog.render_settings.audio.touch">
         <source>Touch</source>
         <translation>Touch</translation>
+    </message>
+    <message id="dialog.render_settings.audio.touch_hold">
+        <source>Touch Hold</source>
+        <translation>Touch Hold</translation>
     </message>
     <message id="dialog.render_settings.audio.track">
         <source>Track</source>
@@ -1961,10 +1985,6 @@ Restore the backup from %1?</translation>
         <source>Rendering the export frames failed.</source>
         <translation>Rendering the export frames failed.</translation>
     </message>
-    <message id="dialog.video_export.error.size_limit_too_small">
-        <source>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</source>
-        <translation>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</translation>
-    </message>
     <message id="dialog.video_export.error.audio_failed">
         <source>Could not generate the export audio track.</source>
         <translation>Could not generate the export audio track.</translation>
@@ -2053,6 +2073,18 @@ Restore the backup from %1?</translation>
         <source>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</source>
         <translation>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</translation>
     </message>
+    <message id="preview.audio_starting.message">
+        <source>Starting audio output…</source>
+        <translation>Starting audio output…</translation>
+    </message>
+    <message id="preview.audio_failed.message">
+        <source>Audio playback failed. Preview paused. Press Play to retry.</source>
+        <translation>Audio playback failed. Preview paused. Press Play to retry.</translation>
+    </message>
+    <message id="preview.music_unavailable.message">
+        <source>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</source>
+        <translation>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</translation>
+    </message>
     <message id="preview.audio_unavailable.error_code">
         <source>Audio error code: %1</source>
         <translation>Audio error code: %1</translation>
@@ -2121,17 +2153,21 @@ Restore the backup from %1?</translation>
         <source>Quality</source>
         <translation>Quality</translation>
     </message>
+    <message id="dialog.video_export.quality_level.manual">
+        <source>Manual</source>
+        <translation>Manual</translation>
+    </message>
     <message id="dialog.video_export.quality_level.high">
         <source>High</source>
         <translation>High</translation>
     </message>
     <message id="dialog.video_export.quality_level.small">
-        <source>Compact</source>
-        <translation>Compact</translation>
+        <source>Low</source>
+        <translation>Low</translation>
     </message>
     <message id="dialog.video_export.quality_level.standard">
-        <source>Standard</source>
-        <translation>Standard</translation>
+        <source>Medium</source>
+        <translation>Medium</translation>
     </message>
     <message id="dialog.video_export.range.end">
         <source>End</source>
@@ -2141,29 +2177,9 @@ Restore the backup from %1?</translation>
         <source>Start</source>
         <translation>Start</translation>
     </message>
-    <message id="dialog.video_export.rate_mode">
-        <source>Export strategy</source>
-        <translation>Export strategy</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.bitrate">
-        <source>Bitrate</source>
-        <translation>Bitrate</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.file_size">
-        <source>Size limit</source>
-        <translation>Size limit</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.quality">
-        <source>Quality first</source>
-        <translation>Quality first</translation>
-    </message>
     <message id="dialog.video_export.resolution">
         <source>Resolution</source>
         <translation>Resolution</translation>
-    </message>
-    <message id="dialog.video_export.size_limit">
-        <source>Size limit</source>
-        <translation>Size limit</translation>
     </message>
     <message id="dialog.video_export.title">
         <source>Export Video</source>
@@ -3801,6 +3817,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Mute Break star-tail judgement sound</source>
         <translation>Mute Break star-tail judgement sound</translation>
     </message>
+    <message id="qml.audio_output_device">
+        <source>Output device</source>
+        <translation>Output device</translation>
+    </message>
+    <message id="qml.audio_output_device_system_default">
+        <source>System default</source>
+        <translation>System default</translation>
+    </message>
+    <message id="qml.audio_output_device_unavailable">
+        <source>Unavailable</source>
+        <translation>Unavailable</translation>
+    </message>
     <message id="qml.navigate_back">
         <source>Back</source>
         <translation>Back</translation>
@@ -4189,9 +4217,17 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Reset Tap Notes</source>
         <translation>Reset Tap Notes</translation>
     </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>Wheel Down</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>Wheel Up</translation>
+    </message>
     <message id="sidebar.add_difficulty">
-        <source>+ Add Diff.</source>
-        <translation>+ Add Diff.</translation>
+        <source>Add Diff.</source>
+        <translation>Add Diff.</translation>
     </message>
     <message id="sidebar.export">
         <source>Export</source>
@@ -5312,8 +5348,8 @@ Error: %1</translation>
         <translation>Shadow Y offset</translation>
     </message>
     <message id="library.title">
-        <source>Chart library</source>
-        <translation>Chart library</translation>
+        <source>Library</source>
+        <translation>Library</translation>
     </message>
     <message id="library.choose_folder">
         <source>Choose folder</source>
@@ -5414,6 +5450,10 @@ Error: %1</translation>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>Select a song to see its details</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>Clear Shortcut</translation>
     </message>
 </context>
 <context>

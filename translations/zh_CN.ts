@@ -169,6 +169,22 @@ Classic mode: All functions are on one page, similar to the layout in earlier ve
         <source>Release Channel</source>
         <translation>发行渠道</translation>
     </message>
+    <message id="about.link.docs">
+        <source>Documentation</source>
+        <translation>使用文档</translation>
+    </message>
+    <message id="about.link.github">
+        <source>GitHub</source>
+        <translation>GitHub</translation>
+    </message>
+    <message id="about.link.website">
+        <source>Official Website</source>
+        <translation>官方网站</translation>
+    </message>
+    <message id="about.links_group">
+        <source>Links</source>
+        <translation>相关链接</translation>
+    </message>
     <message id="about.platform">
         <source>Release Platform</source>
         <translation>发行环境</translation>
@@ -1341,6 +1357,10 @@ Failed: %2</source>
         <source>Blur materials</source>
         <translation>模糊材质</translation>
     </message>
+    <message id="dialog.preferences.animations">
+        <source>Interface animations</source>
+        <translation>界面动画</translation>
+    </message>
     <message id="dialog.preferences.interface_layout">
         <source>Interface layout</source>
         <translation>界面布局</translation>
@@ -1496,6 +1516,10 @@ Failed: %2</source>
     <message id="dialog.render_settings.audio.touch">
         <source>Touch</source>
         <translation>Touch</translation>
+    </message>
+    <message id="dialog.render_settings.audio.touch_hold">
+        <source>Touch Hold</source>
+        <translation>Touch Hold</translation>
     </message>
     <message id="dialog.render_settings.audio.track">
         <source>Track</source>
@@ -1961,10 +1985,6 @@ Restore the backup from %1?</source>
         <source>Rendering the export frames failed.</source>
         <translation>导出画面渲染失败。</translation>
     </message>
-    <message id="dialog.video_export.error.size_limit_too_small">
-        <source>The size limit cannot hold this export&apos;s audio. Raise the limit or lower the audio bitrate.</source>
-        <translation>体积上限装不下本次导出的音频，请调高上限或降低音频码率。</translation>
-    </message>
     <message id="dialog.video_export.error.audio_failed">
         <source>Could not generate the export audio track.</source>
         <translation>无法生成导出音轨。</translation>
@@ -2053,6 +2073,18 @@ Restore the backup from %1?</source>
         <source>The audio output device could not be opened, so the preview is playing silently. Check the default output device in your system sound settings, or close any app that holds the device exclusively, then play again.</source>
         <translation>无法打开音频输出设备，当前为静音预览。可在系统声音设置中检查默认输出设备，或关闭独占声卡的程序后重新播放。</translation>
     </message>
+    <message id="preview.audio_starting.message">
+        <source>Starting audio output…</source>
+        <translation>正在启动音频输出…</translation>
+    </message>
+    <message id="preview.audio_failed.message">
+        <source>Audio playback failed. Preview paused. Press Play to retry.</source>
+        <translation>音频播放中断，预览已暂停。点击播放重试。</translation>
+    </message>
+    <message id="preview.music_unavailable.message">
+        <source>Background music failed to load. Sound effects are available. Check the music file in the chart folder.</source>
+        <translation>背景音乐加载失败，音效可用。请检查谱面目录中的音乐文件。</translation>
+    </message>
     <message id="preview.audio_unavailable.error_code">
         <source>Audio error code: %1</source>
         <translation>音频错误码：%1</translation>
@@ -2121,17 +2153,21 @@ Restore the backup from %1?</source>
         <source>Quality</source>
         <translation>画质</translation>
     </message>
+    <message id="dialog.video_export.quality_level.manual">
+        <source>Manual</source>
+        <translation>手动</translation>
+    </message>
     <message id="dialog.video_export.quality_level.high">
         <source>High</source>
         <translation>高</translation>
     </message>
     <message id="dialog.video_export.quality_level.small">
-        <source>Compact</source>
-        <translation>精简</translation>
+        <source>Low</source>
+        <translation>低</translation>
     </message>
     <message id="dialog.video_export.quality_level.standard">
-        <source>Standard</source>
-        <translation>标准</translation>
+        <source>Medium</source>
+        <translation>中</translation>
     </message>
     <message id="dialog.video_export.range.end">
         <source>End</source>
@@ -2141,29 +2177,9 @@ Restore the backup from %1?</source>
         <source>Start</source>
         <translation>开始</translation>
     </message>
-    <message id="dialog.video_export.rate_mode">
-        <source>Export strategy</source>
-        <translation>导出策略</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.bitrate">
-        <source>Bitrate</source>
-        <translation>指定码率</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.file_size">
-        <source>Size limit</source>
-        <translation>限制体积</translation>
-    </message>
-    <message id="dialog.video_export.rate_mode.quality">
-        <source>Quality first</source>
-        <translation>画质优先</translation>
-    </message>
     <message id="dialog.video_export.resolution">
         <source>Resolution</source>
         <translation>分辨率</translation>
-    </message>
-    <message id="dialog.video_export.size_limit">
-        <source>Size limit</source>
-        <translation>体积上限</translation>
     </message>
     <message id="dialog.video_export.title">
         <source>Export Video</source>
@@ -3801,6 +3817,18 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Mute Break star-tail judgement sound</source>
         <translation>静音 Break 星星尾判音</translation>
     </message>
+    <message id="qml.audio_output_device">
+        <source>Output device</source>
+        <translation>输出设备</translation>
+    </message>
+    <message id="qml.audio_output_device_system_default">
+        <source>System default</source>
+        <translation>跟随系统默认</translation>
+    </message>
+    <message id="qml.audio_output_device_unavailable">
+        <source>Unavailable</source>
+        <translation>不可用</translation>
+    </message>
     <message id="qml.navigate_back">
         <source>Back</source>
         <translation>后退</translation>
@@ -4175,11 +4203,11 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
     </message>
     <message id="shortcut.timeline.zoom_in">
         <source>Timeline Zoom In</source>
-        <translation>Timeline 放大</translation>
+        <translation>时间轴放大</translation>
     </message>
     <message id="shortcut.timeline.zoom_out">
         <source>Timeline Zoom Out</source>
-        <translation>Timeline 缩小</translation>
+        <translation>时间轴缩小</translation>
     </message>
     <message id="shortcut.transform.clear_complete_elements">
         <source>Clear Complete Elements</source>
@@ -4189,8 +4217,16 @@ The file may be open in preview, a media player, File Explorer preview pane, or 
         <source>Reset Tap Notes</source>
         <translation>重置摆键</translation>
     </message>
+    <message id="shortcut.wheel_down">
+        <source>Wheel Down</source>
+        <translation>滚轮向下</translation>
+    </message>
+    <message id="shortcut.wheel_up">
+        <source>Wheel Up</source>
+        <translation>滚轮向上</translation>
+    </message>
     <message id="sidebar.add_difficulty">
-        <source>+ Add Diff.</source>
+        <source>Add Diff.</source>
         <translation>添加难度</translation>
     </message>
     <message id="sidebar.export">
@@ -5312,8 +5348,8 @@ Error: %1</source>
         <translation>阴影垂直偏移</translation>
     </message>
     <message id="library.title">
-        <source>Chart library</source>
-        <translation>谱库</translation>
+        <source>Library</source>
+        <translation>谱面库</translation>
     </message>
     <message id="library.choose_folder">
         <source>Choose folder</source>
@@ -5321,7 +5357,7 @@ Error: %1</source>
     </message>
     <message id="library.no_directory">
         <source>No library folder selected</source>
-        <translation>尚未选择谱库目录</translation>
+        <translation>尚未选择谱面库目录</translation>
     </message>
     <message id="library.refresh">
         <source>Refresh</source>
@@ -5353,11 +5389,11 @@ Error: %1</source>
     </message>
     <message id="library.scanning">
         <source>Scanning chart library…</source>
-        <translation>正在读取谱库…</translation>
+        <translation>正在读取谱面库…</translation>
     </message>
     <message id="library.missing_folder">
         <source>Library folder unavailable</source>
-        <translation>找不到谱库目录</translation>
+        <translation>找不到谱面库目录</translation>
     </message>
     <message id="library.open_chart_folder_failed">
         <source>Could not open the chart folder.</source>
@@ -5414,6 +5450,10 @@ Error: %1</source>
     <message id="library.select_song">
         <source>Select a song to see its details</source>
         <translation>选择一首歌曲查看详情</translation>
+    </message>
+    <message id="qml.clear_shortcut">
+        <source>Clear Shortcut</source>
+        <translation>清除快捷键</translation>
     </message>
 </context>
 <context>

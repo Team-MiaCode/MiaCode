@@ -41,11 +41,13 @@ struct AVFormatContext;
 class Q_AVPLAYER_EXPORT QAVDemuxer
 {
 public:
+    static constexpr int VideoReadAheadFrames = 2;
+
     QAVDemuxer();
     ~QAVDemuxer();
 
     void abort(bool stop = true);
-    int load(const QString &url, QAVIODevice *dev = nullptr);
+    int load(const QString &url, QAVIODevice *dev = nullptr, bool videoOnly = false);
     void unload();
 
     AVMediaType currentCodecType(int index) const;
@@ -112,7 +114,7 @@ protected:
     std::unique_ptr<QAVDemuxerPrivate> d_ptr;
 
 private:
-    int resetCodecs();
+    int resetCodecs(int selectedVideo);
 
     Q_DISABLE_COPY(QAVDemuxer)
     Q_DECLARE_PRIVATE(QAVDemuxer)

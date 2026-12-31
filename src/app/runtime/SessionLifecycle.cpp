@@ -1,7 +1,7 @@
 #include "app/runtime/Session.h"
 
 #include "app/quick_shell/QuickShellPreviewCompositeSurface.h"
-#include "audio/PreviewAudioDeviceWatcher.h"
+#include "audio/devices/OutputDeviceMonitor.h"
 #include "common/DebugLog.h"
 #include "app/runtime/document/DocumentSessionHost.h"
 #include "app/runtime/editor/EditorHost.h"
@@ -15,7 +15,7 @@
 #include "app/runtime/shell/ShellHost.h"
 #include "app/runtime/timeline/TimelineHost.h"
 #include "app/runtime/validation/ValidationHost.h"
-#include "audio/QtPreviewSfxRuntime.h"
+#include "audio/AudioService.h"
 #include "preview/stage_media/PreviewStageMediaHost.h"
 #include "preview/runtime/PreviewRuntime.h"
 #include "app/runtime/latency/LatencySandboxController.h"
@@ -100,13 +100,13 @@ void Session::preparePreviewForShutdown()
     if (scene_ != nullptr) {
         scene_->setActivePlaybackProfilingEnabled(false);
     }
-    if (previewAudioDeviceWatcher_ != nullptr) {
-        previewAudioDeviceWatcher_->disconnect(this);
-        delete previewAudioDeviceWatcher_;
-        previewAudioDeviceWatcher_ = nullptr;
+    if (outputDeviceMonitor_ != nullptr) {
+        outputDeviceMonitor_->disconnect(this);
+        delete outputDeviceMonitor_;
+        outputDeviceMonitor_ = nullptr;
     }
-    if (previewSfxRuntime_ != nullptr) {
-        previewSfxRuntime_->prepareForShutdown();
+    if (audioService_ != nullptr) {
+        audioService_->prepareForShutdown();
     }
     shutdownPreviewStageMediaHost();
 }

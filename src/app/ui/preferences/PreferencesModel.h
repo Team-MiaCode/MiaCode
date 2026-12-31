@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QFuture>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include "app/services/PreferencesStore.h"
 #include "app/ui/preferences/CompletionCandidateModel.h"
@@ -40,6 +42,7 @@ public:
     Q_PROPERTY(QString darkThemeToken READ darkThemeToken WRITE setDarkThemeToken NOTIFY interfaceChanged)
     Q_PROPERTY(bool previewOnLeft READ previewOnLeft WRITE setPreviewOnLeft NOTIFY interfaceChanged)
     Q_PROPERTY(bool blurMaterialsEnabled READ blurMaterialsEnabled WRITE setBlurMaterialsEnabled NOTIFY interfaceChanged)
+    Q_PROPERTY(bool animationsEnabled READ animationsEnabled WRITE setAnimationsEnabled NOTIFY interfaceChanged)
     Q_PROPERTY(QVariantList uiScaleOptions READ uiScaleOptions NOTIFY interfaceChanged)
     Q_PROPERTY(int uiScalePercent READ uiScalePercent WRITE setUiScalePercent NOTIFY interfaceChanged)
 
@@ -98,6 +101,8 @@ public:
     void setPreviewOnLeft(bool onLeft);
     bool blurMaterialsEnabled() const;
     void setBlurMaterialsEnabled(bool enabled);
+    bool animationsEnabled() const;
+    void setAnimationsEnabled(bool enabled);
     QVariantList uiScaleOptions() const;
     int uiScalePercent() const;
     void setUiScalePercent(int percent);
@@ -105,7 +110,9 @@ public:
     int editorFontSize() const;
     QString editorFontFamily() const;
     void setEditorFontFamily(const QString& family);
-    Q_INVOKABLE QVariantList editorFontOptions(const QString& filter = QString()) const;
+    Q_INVOKABLE void prepareEditorFonts();
+    Q_INVOKABLE QVariantMap editorFontWidths();
+    Q_INVOKABLE QVariantList editorFontOptions(const QString& filter = QString());
     void setEditorFontSize(int pointSize);
     int editorFontSizeMinimum() const { return kEditorFontSizeMinimum; }
     int editorFontSizeMaximum() const { return kEditorFontSizeMaximum; }
@@ -167,6 +174,14 @@ private:
     }
     void persistCompletionCandidates();
     void reloadCompletionCandidates();
+    void prepareEditorFontWidths();
+    struct FontFamily {
+        QString name;
+        bool fixedPitch;
+        QString label;
+    };
+    QFuture<QList<FontFamily>> editorFonts_;
+    QFuture<QVariantMap> editorFontWidths_;
     WorkbenchSettings* settings_ = nullptr;
     CompletionCandidateModel completionDurations_{editor::CompletionCandidateGroup::Duration};
     CompletionCandidateModel completionDivisions_{editor::CompletionCandidateGroup::Division};

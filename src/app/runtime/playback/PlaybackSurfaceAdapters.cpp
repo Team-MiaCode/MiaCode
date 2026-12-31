@@ -46,11 +46,6 @@ double PlaybackPreviewSurfaceAdapter::playbackRate() const
     return coordinator_ != nullptr ? coordinator_->playbackRate() : 1.0;
 }
 
-QString PlaybackPreviewSurfaceAdapter::playbackRateLabel() const
-{
-    return coordinator_ != nullptr ? coordinator_->playbackRateLabel() : QString();
-}
-
 QObject* PlaybackPreviewSurfaceAdapter::previewRuntimeObject() const
 {
     return coordinator_ != nullptr ? coordinator_->previewRuntimeObject() : nullptr;
@@ -66,9 +61,9 @@ double PlaybackPreviewSurfaceAdapter::canvasAspectRatio() const
     return coordinator_ != nullptr ? coordinator_->canvasAspectRatio() : 1.0;
 }
 
-QStringList PlaybackPreviewSurfaceAdapter::statsTexts() const
+std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> PlaybackPreviewSurfaceAdapter::objectStats() const
 {
-    return coordinator_ != nullptr ? coordinator_->statsTexts() : QStringList();
+    return coordinator_ != nullptr ? coordinator_->objectStats() : std::nullopt;
 }
 
 RenderMode PlaybackPreviewSurfaceAdapter::muriRenderMode() const
@@ -218,12 +213,12 @@ void PlaybackPreviewSurfaceAdapter::prepareForShutdown()
     }
 }
 
-PreviewAudioSettings PlaybackPreviewSurfaceAdapter::audioSettings() const
+AudioSettings PlaybackPreviewSurfaceAdapter::audioSettings() const
 {
-    return coordinator_ != nullptr ? coordinator_->audioSettings() : PreviewAudioSettings();
+    return coordinator_ != nullptr ? coordinator_->audioSettings() : AudioSettings();
 }
 
-void PlaybackPreviewSurfaceAdapter::applyAudioSettings(const PreviewAudioSettings& settings)
+void PlaybackPreviewSurfaceAdapter::applyAudioSettings(const AudioSettings& settings)
 {
     if (coordinator_ != nullptr) {
         coordinator_->applyAudioSettings(settings);
@@ -241,6 +236,26 @@ void PlaybackPreviewSurfaceAdapter::restoreAudioSettingsFromSoftwareDefault()
 {
     if (coordinator_ != nullptr) {
         coordinator_->restoreAudioSettingsFromSoftwareDefault();
+    }
+}
+
+QVector<miacode::audio::OutputDeviceInfo>
+PlaybackPreviewSurfaceAdapter::availableAudioOutputDevices() const
+{
+    return coordinator_ != nullptr
+        ? coordinator_->availableAudioOutputDevices()
+        : QVector<miacode::audio::OutputDeviceInfo>();
+}
+
+QString PlaybackPreviewSurfaceAdapter::preferredAudioOutputDeviceId() const
+{
+    return coordinator_ != nullptr ? coordinator_->preferredAudioOutputDeviceId() : QString();
+}
+
+void PlaybackPreviewSurfaceAdapter::setPreferredAudioOutputDeviceId(const QString& deviceId)
+{
+    if (coordinator_ != nullptr) {
+        coordinator_->setPreferredAudioOutputDeviceId(deviceId);
     }
 }
 

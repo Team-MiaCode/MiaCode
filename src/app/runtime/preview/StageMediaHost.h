@@ -8,26 +8,12 @@ class StageMediaHost {
 public:
     StageMediaHost(Session& session, RuntimeContext::Ui& ui, RuntimeContext::State& state);
 
-    void ensurePreviewSfxRuntimePrepared();
+    void ensureAudioServicePrepared();
     void schedulePreviewSubsystemWarmup();
     void schedulePreviewMediaWarmup(quint64 generation, const QString& chartPathSnapshot, const QString& chartVideoOverrideSnapshot = QString());
-    void schedulePreviewSfxWarmup(
-        quint64 generation,
-        const QString& chartPathSnapshot,
-        const QString& trackPathSnapshot,
-        const PreviewAudioSettings& audioSettingsSnapshot,
-        double playbackRateSnapshot
-    );
     void applyPreviewMediaWarmupResult(
         quint64 generation,
         const QString& chartPath,
-        qint64 workerElapsedMs
-    );
-    void applyPreviewSfxWarmupResult(
-        quint64 generation,
-        const QString& chartPath,
-        const QString& trackPath,
-        const QString& sfxDir,
         qint64 workerElapsedMs
     );
     Session::PreviewStageMediaRoute previewStageMediaRoute() const;

@@ -19,6 +19,7 @@
             #include <QtMultimedia/private/qabstractvideobuffer_p.h>
         #else
             #include <QtMultimedia/private/qhwvideobuffer_p.h>
+            #include <QtMultimedia/private/qvideoframe_p.h>
         #endif // #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
         #include <QtMultimedia/private/qvideotexturehelper_p.h>
     #endif // #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
@@ -327,17 +328,12 @@ class PlanarVideoBuffer : public AbstractVideoBuffer
 {
 public:
     PlanarVideoBuffer(const QAVVideoFrame &frame, QVideoFrameFormat::PixelFormat format
-        , QVideoFrame::HandleType type = QVideoFrame::NoHandle, QVideoFrameFormat videoFormat = {})
+        , QVideoFrame::HandleType type = QVideoFrame::NoHandle)
         : AbstractVideoBuffer(type)
         , m_frame(frame)
         , m_pixelFormat(format)
-        , m_videoFormat(videoFormat)
     {
     }
-
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    QVideoFrameFormat format() const override { return m_videoFormat; }
-#endif
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 7, 2)
     QVideoFrame::MapMode mapMode() const override { return m_mode; }
@@ -510,7 +506,6 @@ public:
 private:
     QAVVideoFrame m_frame;
     QVideoFrameFormat::PixelFormat m_pixelFormat = QVideoFrameFormat::Format_Invalid;
-    QVideoFrameFormat m_videoFormat;
     QVideoFrame::MapMode m_mode = QVideoFrame::NotMapped;
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 2)
     QVariant m_textures;
@@ -541,6 +536,15 @@ QAVVideoFrame::operator QVideoFrame() const
             format = QVideoFrameFormat::Format_BGRA8888;
 #endif
             break;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        // Preserve native 10-bit planes on the software path as well.
+        case AV_PIX_FMT_YUV420P10:
+            format = VideoFrame::Format_YUV420P10;
+            break;
+        case AV_PIX_FMT_P010:
+            format = VideoFrame::Format_P010;
+            break;
+#endif
         case AV_PIX_FMT_YUV420P:
             format = VideoFrame::Format_YUV420P;
             break;
@@ -675,7 +679,7 @@ QAVVideoFrame::operator QVideoFrame() const
 #if QT_VERSION < QT_VERSION_CHECK(6, 8, 0)
     return QVideoFrame(new PlanarVideoBuffer(result, format, type), videoFormat);
 #else
-    return QVideoFrame(std::make_unique<PlanarVideoBuffer>(result, format, type, videoFormat));
+    return QVideoFramePrivate::createFrame(std::make_unique<PlanarVideoBuffer>(result, format, type), videoFormat);
 #endif
 #endif
 }

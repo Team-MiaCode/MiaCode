@@ -143,8 +143,8 @@ private:
     bool smoothStarErase_ = true;
     int muriHandRadiusPx_ = miacode::muri::kHandRadiusDefaultPx;
     int muriTapOnSlideThresholdMs_ = miacode::muri::kStaticTapOnSlideThresholdDefaultMs;
-    QStringList statisticsTexts_;
-    bool statisticsAvailable_ = false;
+    std::optional<miacode::preview::scene::PreviewObjectStatsSnapshot> objectStats_;
+    double canvasAspectRatio_ = 1.0;
     QString skinDirectory_;
     QVariantList statistics_;
     bool v2UiProbeEnabled_ = false;

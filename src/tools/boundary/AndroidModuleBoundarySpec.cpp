@@ -3,13 +3,12 @@
 // media host or the export pipeline. The target links only those libraries,
 // so a hidden dependency on anything else fails to link here.
 
-#include "audio/PreviewAudioWorkerFactory.h"
-#include "audio/bass/BassPreviewAudioBackend.h"
-#include "audio/bass/OfflineAudioDecoder.h"
+#include "audio/AudioService.h"
+#include "audio/decode/AudioDecoder.h"
 #include "core/chart/parser/SimaiParser.h"
 #include "preview/runtime/PreviewRuntime.h"
-#include "timeline/TimelineQuickModel.h"
-#include "timeline/quick/TimelineQuickStateBridge.h"
+#include "timeline/model/Model.h"
+#include "timeline/view/State.h"
 
 #include <QFile>
 #include <QGuiApplication>
@@ -58,17 +57,17 @@ int main(int argc, char** argv)
     expect(parsed.ok && parsed.noteMarkers.size() == 4, "chart: the parser produces the note model", out);
 
     // timeline: the model builds from chart text.
-    TimelineQuickModel model;
+    miacode::timeline::model::Model model;
     expect(model.rebuildFromText(chart, 0.0), "timeline: the timeline model builds from chart text", out);
 
-    // timeline_quick: state bridge and the MiaCode.Timeline QML module.
+    // timeline_view: state bridge and the MiaCode.Timeline QML module.
     {
-        TimelineQuickStateBridge bridge;
+        miacode::timeline::view::State bridge;
         Q_UNUSED(bridge);
     }
     QQmlEngine engine;
-    expect(qmlTypeLoads(engine, "import QtQuick\nimport MiaCode.Timeline\nTimelineQuickItem {}\n"),
-           "timeline_quick: MiaCode.Timeline 1.0 provides TimelineQuickItem", out);
+    expect(qmlTypeLoads(engine, "import QtQuick\nimport MiaCode.Timeline\nTimelineView {}\n"),
+           "timeline_view: MiaCode.Timeline 1.0 provides TimelineView", out);
     expect(qmlTypeLoads(engine, "import QtQuick\nimport MiaCode.Preview\nPreviewQuickSceneRoot {}\n"),
            "preview_quick: MiaCode.Preview 1.0 provides PreviewQuickSceneRoot", out);
     {
@@ -76,17 +75,12 @@ int main(int argc, char** argv)
         runtime.setNoteMarkers(parsed.noteMarkers);
     }
 
-    // audio_bass: the host installs BASS as the backend and decoder.
-    expect(!miacode::preview_audio::productionPreviewAudioBackendFactory(),
-           "audio: no backend before the host installs one", out);
-    miacode::preview_audio::installPreviewAudioBackendProvider(
-        miacode::preview_audio::bassPreviewAudioBackendProvider());
-    expect(static_cast<bool>(miacode::preview_audio::productionPreviewAudioBackendFactory()),
-           "audio_bass: the BASS provider becomes the production backend factory", out);
+    // The concrete BASS service can be constructed without global backend registration.
+    AudioService audio(miacode::audio::AudioOutputMode::Silent);
+    expect(!audio.outputAvailable(), "audio: silent service starts without physical output", out);
     const auto decoder = miacode::audio_decode::bassAudioFileDecoder();
     expect(decoder != nullptr && decoder->decoderName() == QStringLiteral("bass"),
            "audio_bass: the BASS decoder is available for injection", out);
-    miacode::preview_audio::installPreviewAudioBackendProvider({});
 
     if (failures != 0) {
         out << "AndroidModuleBoundary spec failed: " << failures << Qt::endl;
