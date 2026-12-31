@@ -62,6 +62,23 @@ bool hasLine(const QString& text, const QString& exact)
 
 void runSpecs(QTextStream& out, int* failed)
 {
+    {
+        const QString preamble = QStringLiteral("|| 注释 &title=not a header\r\n");
+        const QString title = QStringLiteral("  🌸 %1 &artist=in title");
+        const QString body = QStringLiteral("(120){4}1,2, || &literal=%2\nE");
+        const auto doc = SimaiDocument::fromText(
+            preamble + "\t &title=" + title + "  \r\n&lv_5=12\n  &inote_5=" + body + "\n");
+        expectEqual(doc.title, title, "inline ampersand remains in title", failed, out);
+        expectTrue(doc.toText().startsWith(preamble + "&title=" + title + "\n")
+                   && doc.toText().endsWith("&inote_5=" + body),
+                   "preamble, literal placeholders and chart survive serialization", failed, out);
+        const auto fields = SimaiDocument::parseRawFields("draft&inline=value\n  &a=2", true);
+        expectTrue(fields == QVector<SimaiRawField>{{"dummy", "draft&inline=value"}, {"a", "2"}},
+                   "prefix dummy does not promote inline text to a field", failed, out);
+        const QString incomplete = QStringLiteral("&title=broken\n&inote_5=") + QChar(0xd840);
+        expectTrue(SimaiDocument::parseRawFields(incomplete).isEmpty(),
+                   "an incomplete surrogate cannot split the document", failed, out);
+    }
     // --- A real charted difficulty keeps its designer and round-trips. ---
     {
         const QString src =

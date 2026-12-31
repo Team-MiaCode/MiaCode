@@ -78,6 +78,7 @@ miacode_add_module(miacode_chart
         src/core/chart/model/TimelineMarkerOffset.h
         src/core/chart/parser/SimaiCommentScan.cpp
         src/core/chart/parser/SimaiCommentScan.h
+        src/core/chart/parser/SimaiGridTiming.h
         src/core/chart/parser/SimaiParser.Driver.cpp
         src/core/chart/parser/SimaiParser.Slide.cpp
         src/core/chart/parser/SimaiParser.StrictChecks.cpp

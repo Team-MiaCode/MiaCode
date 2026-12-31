@@ -63,9 +63,10 @@ public:
     static SimaiParseResult validateSyntax(
         const QString& text,
         const miacode::simai::SimaiTimingMetadata& timingMetadata = miacode::simai::SimaiTimingMetadata());
-    // Negative-HS compat switch (`<HS*-N>`). Default off → hs <= 0 rejected.
+    // Negative-HS compat switch (`<HS*-N>`). Enabled by default. Zero is never valid.
     static void setAllowNegativeHsEnabled(bool enabled);
     static bool allowNegativeHsEnabled();
+    static bool acceptsHs(double multiplier);
     static void localizeValidationReport(SimaiValidationReport& report, SimaiValidationLocale locale);
     static SimaiValidationReport buildValidationReport(
         const QString& text,
