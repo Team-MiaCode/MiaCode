@@ -10,6 +10,7 @@
 #include <QtMath>
 
 #include "core/chart/model/TimelineData.h"
+#include "core/analysis/MuriAnalyzerInternal.h"
 #include "core/analysis/MuriConfig.h"
 #include "core/analysis/MuriTypes.h"
 
@@ -343,26 +344,10 @@ QVector<StaticHeadStarTarget> buildStaticHeadStarTargets(const QVector<TimelineN
 namespace miacode::muri {
 
 QVector<MuriStaticReference> buildStaticMuriReferences(
-    const QVector<TimelineNoteMarker>& noteMarkers,
+    const QVector<TimelineNoteMarker>& sourceMarkers,
     double collideThresholdSeconds)
 {
-    // Mines are autoplay dodge notes. Filter them once at the public static
-    // analysis boundary so they cannot be either side of any static rule.
-    const auto isMineMarker = [](const TimelineNoteMarker& marker) {
-        return marker.isMine || marker.trackMine;
-    };
-    if (std::any_of(noteMarkers.cbegin(), noteMarkers.cend(), isMineMarker)) {
-        QVector<TimelineNoteMarker> judgeableMarkers;
-        judgeableMarkers.reserve(noteMarkers.size());
-        for (const TimelineNoteMarker& marker : noteMarkers) {
-            miacode::task::CancellationScope::checkpoint();
-            if (!isMineMarker(marker)) {
-                judgeableMarkers.append(marker);
-            }
-        }
-        return buildStaticMuriReferences(judgeableMarkers, collideThresholdSeconds);
-    }
-
+    const auto noteMarkers = detail::judgeableMarkers(sourceMarkers);
     const QVector<StaticHeadStarTarget> headStarTargets = buildStaticHeadStarTargets(noteMarkers);
     const QSet<QString> slideKeysWithTapOnSlideHead = buildSlideKeysWithTapOnSlideHead(noteMarkers);
     const double normalizedCollideThresholdSeconds = qBound(

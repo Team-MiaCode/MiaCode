@@ -22,6 +22,9 @@ struct TimelineNoteMarker;
 // diagnostic sinks. Internal to the Muri analyzer — namespace miacode::muri::detail.
 namespace miacode::muri::detail {
 
+// Shared input for the static checker and the runtime simulation.
+QVector<TimelineNoteMarker> judgeableMarkers(const QVector<TimelineNoteMarker>& markers);
+
 // Slide head-star identity / emission helpers.
 QString slideHeadStarMarkerKey(const TimelineNoteMarker& marker);
 int slideHeadStarSourceCol(const TimelineNoteMarker& marker);
