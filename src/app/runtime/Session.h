@@ -226,8 +226,9 @@ public:
         int skinLoadWaitMs = 2000;
     };
 
-    explicit Session(miacode::ApplicationServices& services,
-                        QObject* parent = nullptr);
+    enum class Purpose { Interactive, VideoExport };
+    explicit Session(miacode::ApplicationServices& services, QObject* parent = nullptr,
+                     Purpose purpose = Purpose::Interactive);
     ~Session() override;
     bool exportPreviewVideoFromCli(
         const CliVideoExportRequest& request,
@@ -380,6 +381,7 @@ private:
     bool resetWorkingPositionPending_ = false;
     // Borrowed from applicationServices_; never owned here.
     miacode::ApplicationServices& applicationServices_;
+    const Purpose purpose_;
     miacode::EditorSyncController* editorSyncController_ = nullptr;
     using BatchTransform = std::function<QString(const QString&, int*)>;
     using SelectionContextBatchTransform = std::function<QString(const QString&, const QString&, int*)>;

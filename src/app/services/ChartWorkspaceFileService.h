@@ -52,6 +52,7 @@ public:
     ChartWorkspaceFileResult save(int difficultyId) const;
     // Cross-directory saves publish project media and settings before switching the workspace path.
     ChartWorkspaceFileResult saveAs(const QString& path, int difficultyId) const;
+    bool targetsCurrentFile(const QString& path) const;
 
     static std::optional<QString> decodeDocumentText(
         const QByteArray& bytes, bool* usedSystemEncoding = nullptr);

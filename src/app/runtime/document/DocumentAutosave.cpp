@@ -1,4 +1,5 @@
 #include "common/LocalizedText.h"
+#include "app/runtime/document/DocumentRecovery.h"
 #include "common/FileWriteFailure.h"
 
 #include "app/services/ChartWorkspaceFileService.h"
@@ -63,7 +64,12 @@ QString backupRestoreEntryLabel(const BackupRestoreEntry& entry)
     if (!entry.modifiedAt.isValid()) {
         return QFileInfo(entry.filePath).fileName();
     }
-    return entry.modifiedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    const auto time = entry.modifiedAt.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    if (entry.filePath.endsWith(kBeforeRestoreDisk))
+        return qtTrId("dialog.restore_backup.before_disk").arg(time);
+    if (entry.filePath.endsWith(kBeforeRestoreDraft))
+        return qtTrId("dialog.restore_backup.before_draft").arg(time);
+    return time;
 }
 
 bool ensureDirectoryExists(const QString& directoryPath)
@@ -75,44 +81,32 @@ bool ensureDirectoryExists(const QString& directoryPath)
     return dir.exists() || QDir().mkpath(directoryPath);
 }
 
-// Decode chart/backup text bytes: UTF-8 BOM → UTF-8 → system-encoding
-// fallback. Shared by the backup-restore menu and the crash/autosave
-// recovery prompt so every restore path interprets bytes identically.
-QString decodeChartBackupText(const QByteArray& bytes)
-{
-    if (bytes.startsWith("\xEF\xBB\xBF")) {
-        return QString::fromUtf8(bytes.mid(3));
-    }
-    QStringDecoder utf8Decoder(QStringConverter::Utf8);
-    QString text = utf8Decoder.decode(bytes);
-    if (utf8Decoder.hasError()) {
-        QStringDecoder systemDecoder(QStringConverter::System);
-        text = systemDecoder.decode(bytes);
-    }
-    return text;
-}
-
 }  // namespace
 
 void miacode::runtime::DocumentSessionHost::resetAutosaveState(const QString& referenceText)
 {
-    state_.autosaveReferenceContentSignature_ = autosaveContentSignature(referenceText);
+    const auto& workspace = session_.applicationServices_.workspace();
+    const bool dirty = workspace.state().sourceDirty;
+    // loadDocument() supplies the live text, which can be a restored draft.
+    autosaveReferenceText_ = dirty ? workspace.savedSourceText() : referenceText;
+    state_.autosaveReferenceContentSignature_ = autosaveContentSignature(autosaveReferenceText_);
+    if (!state_.autosaveLastLatestContentSignature_.isEmpty() && !workspace.isNetPreview()) {
+        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_);
+    }
     state_.autosaveLastLatestContentSignature_.clear();
     state_.autosaveLastHistoryContentSignature_.clear();
     state_.autosaveLastHistorySnapshotMs_ = kAutosaveUnsetTimestampMs;
     state_.autosaveDirtySinceMs_ = kAutosaveUnsetTimestampMs;
 
-    // Crash-recovery: a fresh document state means the on-disk content
-    // is now the truth — clear any stale crash-recovery file and the
-    // in-memory snapshot. If the user was working on a different chart
-    // or just saved, we don't want a future crash to write a recovery
-    // file with the now-stale content. The next noteDocumentEditedForAutosave
-    // refills the snapshot.
-    cleanupCrashRecoveryForCleanExit();
+    // A partial save must not discard the remaining unsaved difficulties.
+    if (!dirty || restoredCrash_.chart != state_.currentFilePath_) restoredCrash_ = {};
+    if (!dirty) cleanupCrashRecoveryForCleanExit();
 }
 
 void miacode::runtime::DocumentSessionHost::cleanupCrashRecoveryForCleanExit()
 {
+    // A CLI export does not own the editor's recovery file.
+    if (session_.purpose_ != Session::Purpose::Interactive) return;
     if (!state_.currentFilePath_.isEmpty()) {
         const QString recoveryPath =
             miacode::crash_recovery::crashRecoveryFilePath(state_.currentFilePath_);
@@ -121,7 +115,7 @@ void miacode::runtime::DocumentSessionHost::cleanupCrashRecoveryForCleanExit()
             && !recoveryPath.isEmpty()
             && QDir::cleanPath(state_.pendingAbnormalExitBackupRestorePath_)
                 == QDir::cleanPath(recoveryPath);
-        if (!preservePendingRestore) {
+        if (!preservePendingRestore && recoveryPath != unreadableRecoveryPath_) {
             miacode::crash_recovery::deleteRecoveryFile(state_.currentFilePath_);
         }
     }
@@ -157,89 +151,90 @@ QVariantList miacode::runtime::DocumentSessionHost::backupDocumentEntries()
 
 void miacode::runtime::DocumentSessionHost::restoreBackupFilePath(const QString& path, bool mentionAbnormalExit)
 {
-    miacode::UiRequestService* const requests = session_.uiRequestService();
-    if (requests == nullptr) {
+    auto* requests = session_.uiRequestService();
+    const auto& workspace = session_.applicationServices_.workspace();
+    const auto current = workspace.state();
+    if (!requests || !current.hasDocument || workspace.isNetPreview() || current.filePath.isEmpty()
+        || state_.currentFilePath_ != current.filePath
+        || restorePromptGeneration_ == current.documentOpenGeneration) return;
+
+    const auto title = miacode::localizedText("dialog.restore_backup.title");
+    const QFileInfo info(path);
+    const QString displayPath = QDir::toNativeSeparators(path);
+    if (!info.isFile()) {
+        requests->postNotice(miacode::NoticeSeverity::Warning, title,
+                             miacode::localizedText("dialog.restore_backup.missing").arg(displayPath));
         return;
     }
-    const miacode::LocalizedText title = miacode::localizedText("dialog.restore_backup.title");
-    const QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
-    const QFileInfo backupInfo(normalizedPath);
-    if (normalizedPath.isEmpty() || !backupInfo.exists() || !backupInfo.isFile()) {
-        requests->postNotice(
-            miacode::NoticeSeverity::Warning, title,
-            miacode::localizedText("dialog.restore_backup.missing")
-                .arg(QDir::toNativeSeparators(normalizedPath)));
+    // Until the user decides, a clean close must not erase a failed/pending recovery.
+    const auto recoveryPath = miacode::crash_recovery::crashRecoveryFilePath(current.filePath);
+    const bool crash = !recoveryPath.isEmpty() && QDir::cleanPath(path) == QDir::cleanPath(recoveryPath);
+    if (crash) unreadableRecoveryPath_ = recoveryPath;
+    const auto bytes = readSnapshotBytes(path);
+    if (!bytes) {
+        requests->postNotice(miacode::NoticeSeverity::Error, title,
+                             miacode::localizedText("dialog.restore_backup.read_failed").arg(displayPath));
+        return;
+    }
+    const auto backup = parseBackup(*bytes, path.endsWith(kBeforeRestoreDisk));
+    if (!backup) {
+        requests->postNotice(miacode::NoticeSeverity::Error, title,
+                             miacode::localizedText("dialog.restore_backup.invalid"), displayPath);
         return;
     }
 
-    const QString backupTimestampLabel = backupInfo.lastModified().isValid()
-        ? backupInfo.lastModified().toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
-        : QFileInfo(normalizedPath).fileName();
-    requests->requestConfirmation(
-        title,
-        mentionAbnormalExit
-            ? miacode::localizedText("dialog.restore_backup.abnormal_exit_confirm")
-                  .arg(backupTimestampLabel)
-            : miacode::localizedText("dialog.restore_backup.confirm").arg(backupTimestampLabel),
-        title,
-        [this, normalizedPath, title](bool accepted) {
-            if (accepted) {
-                applyBackupFile(normalizedPath, title);
-            }
+    const auto label = backupRestoreEntryLabel({path, info.lastModified()});
+    auto message = miacode::localizedText(mentionAbnormalExit
+        ? "dialog.restore_backup.abnormal_exit_confirm" : "dialog.restore_backup.confirm").arg(label);
+    QStringList removed;
+    for (int id : workspace.document().difficultyIds()) {
+        if (!backup->difficulty(id)) removed.append(SimaiDocument::difficultyName(id));
+    }
+    if (!removed.isEmpty()) {
+        message = message + QStringLiteral("\n\n")
+            + miacode::localizedText("dialog.restore_backup.removed").arg(removed.join(QStringLiteral(" / ")));
+    }
+    // Hold the exact version described in the prompt, even for the rolling .bak.
+    restorePromptGeneration_ = current.documentOpenGeneration;
+    const QPointer<Session> guard(&session_);
+    requests->requestConfirmation(title, message, title,
+        [guard, backup = *backup, current, crash, crashBytes = crash ? *bytes : QByteArray{}](bool accepted) {
+            if (!guard || !guard->documents_) return;
+            auto& host = *guard->documents_;
+            if (host.restorePromptGeneration_ != current.documentOpenGeneration) return;
+            host.restorePromptGeneration_ = 0;
+            if (guard->state_.currentFilePath_ != current.filePath
+                || !restoreRequestIsCurrent(current, guard->applicationServices_.workspace().state())) return;
+            if (accepted && !host.applyBackupFile(backup)) return;
+            if (accepted && crash) host.restoredCrash_ = {current.filePath, crashBytes};
+            if (crash) host.unreadableRecoveryPath_.clear();
         });
 }
 
-void miacode::runtime::DocumentSessionHost::applyBackupFile(const QString& normalizedPath, const QString& title)
+bool miacode::runtime::DocumentSessionHost::applyBackupFile(const SimaiDocument& backup)
 {
-    miacode::UiRequestService* const requests = session_.uiRequestService();
-    if (requests == nullptr) {
-        return;
+    auto* requests = session_.uiRequestService();
+    if (!requests) return false;
+    auto& workspace = session_.applicationServices_.workspace();
+    const auto title = miacode::localizedText("dialog.restore_backup.title");
+    const auto directory = resolveAutosaveDirectoryPath();
+    const auto history = directory.isEmpty() ? QString() : autosaveHistoryDirectoryPath(directory);
+    const auto result = restoreBackup(workspace, backup, history);
+    if (result != RestoreResult::Loaded) {
+        const bool chartFailed = result == RestoreResult::ChartReadFailed;
+        requests->postNotice(miacode::NoticeSeverity::Error, title,
+            miacode::localizedText("dialog.restore_backup.snapshot_failed"),
+            QDir::toNativeSeparators(chartFailed ? state_.currentFilePath_ : history));
+        return false;
     }
-    // Read the on-disk chart as the undo baseline BEFORE overwriting the
-    // document, exactly as the confirm-and-apply version did inline.
-    QString diskReferenceText = session_.applicationServices_.workspace().document().toText();
-    if (!state_.currentFilePath_.isEmpty()) {
-        QFile currentFile(state_.currentFilePath_);
-        if (currentFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            diskReferenceText = decodeChartBackupText(currentFile.readAll());
-        }
-    }
-
-    QFile file(normalizedPath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        requests->postNotice(
-            miacode::NoticeSeverity::Error, title,
-            miacode::localizedText("dialog.restore_backup.read_failed")
-                .arg(QDir::toNativeSeparators(normalizedPath)));
-        return;
-    }
-
-    const QString backupText = decodeChartBackupText(file.readAll());
-
-    miacode::ChartWorkspace& workspace = session_.applicationServices_.workspace();
-    const miacode::ChartWorkspaceResult replaced = workspace.replaceSource(backupText);
-    if (!replaced.accepted) {
-        workspace.openSource(backupText, state_.currentFilePath_);
-    }
-    workspace.rebindSavePoint(diskReferenceText);
-    // A backup can carry designer names the live document had unified; the
-    // restored content decides whether the mode still holds.
     reconcileUnifiedDocumentDesigner(
         miacode::DocumentBridge::UnifiedDesignerReconcileReason::SourceReplaced);
     loadDocument();
-    state_.autosaveReferenceContentSignature_ = autosaveContentSignature(diskReferenceText);
-    state_.autosaveLastLatestContentSignature_.clear();
-    state_.autosaveLastHistoryContentSignature_.clear();
-    state_.autosaveLastHistorySnapshotMs_ = kAutosaveUnsetTimestampMs;
-    state_.documentDirty_ = workspace.snapshot().dirty;
-    updateDirtyState();
-    session_.scheduleTimelineRefresh();
-    // The status bar this used to write to is hidden under the QML shell, so
-    // the confirmation of a successful restore goes to the shared notice
-    // surface instead of vanishing.
-    requests->postNotice(
-        miacode::NoticeSeverity::Information, title,
-        miacode::localizedText("status.restore_backup.loaded"));
+    rebuildAutosaveMetadata(directory);
+    noteDocumentEditedForAutosave();
+    requests->postNotice(miacode::NoticeSeverity::Information, title,
+                         miacode::localizedText("status.restore_backup.loaded"));
+    return true;
 }
 
 void miacode::runtime::DocumentSessionHost::schedulePendingAbnormalExitBackupRestore()
@@ -279,24 +274,7 @@ void miacode::runtime::DocumentSessionHost::runPendingAbnormalExitBackupRestore(
 
 QString miacode::runtime::DocumentSessionHost::currentDocumentTextForAutosave() const
 {
-    SimaiDocument snapshot = session_.applicationServices_.workspace().document();
-    if (session_.hasActiveDifficulty()) {
-        SimaiDifficultyData& difficultyData = snapshot.ensureDifficulty(state_.activeDifficultyId_);
-        difficultyData.chart = session_.editorText();
-    }
-    // The metadata page used to be scraped from hidden QLineEdits here. Those
-    // were never constructed once QML took the page over, so each ternary fell
-    // to QString() and every autosave taken with metadata open overwrote the
-    // snapshot's title, artist, designer and extra fields with empty ones —
-    // losing them from the backup. QML commits metadata edits straight into
-    // ChartWorkspace, so the values copied into `snapshot` above are already
-    // the live ones and need no second capture.
-
-    // QML commits metadata and difficulty fields directly into ChartWorkspace.
-    // Autosave must serialize that snapshot verbatim; the unified-designer
-    // policy is applied by the explicit edit command, not inferred here from
-    // the active view or used to rewrite unrelated fields.
-    return snapshot.toText();
+    return session_.applicationServices_.workspace().snapshot().sourceText;
 }
 
 void miacode::runtime::DocumentSessionHost::pruneAutosaveFiles(const QString& autosaveDirectoryPath) const
@@ -383,6 +361,9 @@ void miacode::runtime::DocumentSessionHost::rebuildAutosaveMetadata(const QStrin
 void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
 {
     if (session_.applicationServices_.workspace().isNetPreview()) return;
+    if (restorePromptGeneration_ != 0
+        && session_.applicationServices_.workspace().state().documentOpenGeneration == restorePromptGeneration_)
+        return;
     if (state_.currentFilePath_.isEmpty()) {
         return;
     }
@@ -427,6 +408,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
         state_.autosaveLastLatestContentSignature_ = snapshotSignature;
+        restoredCrash_.autosaveCommitted(state_.currentFilePath_);
     }
 
     const qint64 historyReferenceMs = state_.autosaveLastHistorySnapshotMs_ >= 0

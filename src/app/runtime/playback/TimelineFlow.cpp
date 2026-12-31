@@ -484,7 +484,7 @@ void miacode::runtime::PlaybackCoordinator::applyLatencyDetectorOffset(double se
     const QString serialized = QString::number(normalized, 'f', 3);
     miacode::ChartWorkspace& workspace = services_.workspace();
     workspace.updateDocumentField(miacode::ChartWorkspaceDocumentField::First, serialized);
-    state_.documentDirty_ = workspace.snapshot().dirty;
+    state_.documentDirty_ = workspace.state().dirty;
     documents_.updateDirtyState();
     resetPreviewTrackTimelineOffsets();
     refreshTimelineMetadata();
@@ -498,7 +498,7 @@ void miacode::runtime::PlaybackCoordinator::applyLatencyDetectorBpm(double bpm)
     miacode::ChartWorkspace& workspace = services_.workspace();
     const QString serializedBpm = QString::number(bpm, 'f', 3);
     workspace.upsertExtraField(QStringLiteral("wholebpm"), serializedBpm);
-    state_.documentDirty_ = workspace.snapshot().dirty;
+    state_.documentDirty_ = workspace.state().dirty;
     documents_.updateDirtyState();
 }
 
@@ -507,7 +507,7 @@ void miacode::runtime::PlaybackCoordinator::applyLatencyDetectorClockCount(int c
     const int normalized = qMax(1, clockCount);
     miacode::ChartWorkspace& workspace = services_.workspace();
     workspace.upsertExtraField(QStringLiteral("clock_count"), QString::number(normalized));
-    state_.documentDirty_ = workspace.snapshot().dirty;
+    state_.documentDirty_ = workspace.state().dirty;
     documents_.updateDirtyState();
     refreshTimelineMetadata();
 }
@@ -852,7 +852,7 @@ void miacode::runtime::PlaybackCoordinator::dispatchTimelineSlowRefresh()
     }
     const TimelineSlowRefreshRequest request = state_.timeline_.pendingTimelineSlowRefresh_;
     const miacode::ParsedChartSnapshot& parsed = services_.analysis().parsedSnapshot();
-    if (!parsed.available || parsed.revision != services_.workspace().snapshot().revision
+    if (!parsed.available || parsed.revision != services_.workspace().state().revision
         || parsed.difficultyId != request.difficultyId || parsed.chartText != request.chartText
         || parsed.timingMetadata != request.timingMetadata || parsed.firstSeconds != request.firstSeconds) {
         return;

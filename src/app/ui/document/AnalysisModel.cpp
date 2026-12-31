@@ -253,8 +253,8 @@ bool AnalysisModel::rowIsCurrent(const AnalysisRow& candidate, int muriIndex) co
 
 void AnalysisModel::refresh()
 {
-    const miacode::ChartWorkspaceSnapshot workspaceSnapshot = workspace_ != nullptr
-        ? workspace_->snapshot() : miacode::ChartWorkspaceSnapshot();
+    const miacode::ChartWorkspaceState workspaceSnapshot = workspace_ != nullptr
+        ? workspace_->state() : miacode::ChartWorkspaceState();
     const miacode::AnalysisSnapshot analysisSnapshot = analysisService_ != nullptr
         ? analysisService_->snapshot() : miacode::AnalysisSnapshot();
     const bool current = analysisSnapshot.available && !analysisSnapshot.pending

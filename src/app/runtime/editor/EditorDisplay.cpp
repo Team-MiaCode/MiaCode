@@ -784,6 +784,7 @@ void Session::applyPortablePreviewSettings(const QJsonObject& preview)
 
 void Session::savePortableState() const
 {
+    if (purpose_ != Purpose::Interactive) return;
     editor_->savePortableState();
 }
 

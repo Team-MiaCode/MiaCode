@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QVector>
+#include <optional>
 
 #include "core/chart/document/SimaiDocument.h"
 #include "core/chart/parser/SimaiParser.h"
@@ -30,8 +32,7 @@ struct ChartWorkspacePreflightResult {
     bool accepted = false;
 };
 
-struct ChartWorkspaceSnapshot {
-    QString sourceText;
+struct ChartWorkspaceState {
     QString filePath;
     int activeDifficultyId = 0;
     quint64 revision = 0;
@@ -42,6 +43,13 @@ struct ChartWorkspaceSnapshot {
     // 打开一份工程或关闭当前工程时递增。同一工程内的保存、改路径、换难度保持不变。
     quint64 documentOpenGeneration = 0;
     ChartDocumentOrigin origin = ChartDocumentOrigin::Local;
+    // A pending restore still needs a decision (dirty), even after undo to disk.
+    // Only actual text differences warrant a crash-recovery snapshot.
+    bool sourceDirty = false;
+};
+
+struct ChartWorkspaceSnapshot : ChartWorkspaceState {
+    QString sourceText;
 };
 
 struct ChartWorkspaceResult {
@@ -87,6 +95,12 @@ public:
         int preferredDifficultyId = 0, ChartDocumentOrigin origin = ChartDocumentOrigin::Local);
     bool isNetPreview() const { return origin_ == ChartDocumentOrigin::NetPreview; }
     ChartWorkspaceResult replaceSource(const QString& source);
+    // Publish the restored draft and its disk baseline in a single revision.
+    ChartWorkspaceResult restoreBackup(const SimaiDocument& backup, const SimaiDocument& disk,
+                                       const QByteArray& diskBytes);
+    bool restorePending() const { return restore_.has_value(); }
+    bool hasRestoreSource() const { return restoreSourceBytes_.has_value(); }
+    bool restoreSourceUnchanged(const QByteArray& bytes) const;
     ChartWorkspaceResult replaceActiveDifficultyChart(const QString& chartText);
     bool updateDocumentField(ChartWorkspaceDocumentField field, const QString& value);
     ChartWorkspaceResult replaceExtraFields(const QString& value);
@@ -138,7 +152,10 @@ public:
     bool metadataDirty() const;
     bool rebindSavePoint(const QString& savedSourceText);
 
+    // Reading revision / dirty state on each keystroke must not serialize every difficulty.
+    ChartWorkspaceState state() const;
     ChartWorkspaceSnapshot snapshot() const;
+    const QString& savedSourceText() const { return savedSourceText_; }
     const SimaiDocument& document() const;
 
 signals:
@@ -151,16 +168,29 @@ private:
     ChartWorkspaceResult commit();
     ChartWorkspaceResult acceptWithoutChange() const;
     void refreshSourceAndDirty();
+    void changeChart(SimaiDifficultyData& difficulty, const QString& chartText);
+    const QString& serializedSource() const;
 
     SimaiDocument document_;
     QVector<int> computeDirtyDifficultyIds() const;
     QVector<int> dirtyDifficultyIds_;
 
-    QString sourceText_;
+    mutable QString sourceText_;
+    qsizetype sourceLength_ = 0;
+    bool onlyChartsChanged_ = true;
     QString savedSourceText_;
     // The save point as a document, not just as text, so a per-difficulty
     // comparison is a field lookup rather than a re-parse.
     SimaiDocument savedDocument_;
+    struct RestoreState {
+        SimaiDocument previousDocument;
+        int previousDifficulty;
+        bool previousUnifiedDesigner;
+    };
+    std::optional<RestoreState> restore_;
+    // Discarding the restored version brings the old draft back. That draft
+    // still needs the same disk check until a save or a fresh open succeeds.
+    std::optional<QByteArray> restoreSourceBytes_;
     QString filePath_;
     int activeDifficultyId_ = 0;
     quint64 revision_ = 0;

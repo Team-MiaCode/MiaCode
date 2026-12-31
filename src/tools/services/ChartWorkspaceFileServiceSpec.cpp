@@ -1,7 +1,12 @@
 #include "app/services/ChartWorkspaceFileService.h"
+#include "app/runtime/document/DocumentRecovery.h"
 #include "core/chart/ChartAssetPaths.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 
@@ -40,7 +45,7 @@ bool verifyOpenSaveAndSaveAs(QTextStream& out)
     workspace.replaceActiveDifficultyChart(QStringLiteral("(120){4}2,"));
     const auto saved = files.save(5);
     QFile savedOpened(openedPath);
-    savedOpened.open(QIODevice::ReadOnly);
+    if (!savedOpened.open(QIODevice::ReadOnly)) return false;
     ok &= expect(saved.accepted && !workspace.snapshot().dirty
                      && savedOpened.readAll().contains("(120){4}2,"),
                  QStringLiteral("save atomically writes the workspace and establishes its save point"), out);
@@ -74,7 +79,7 @@ bool verifyOpenSaveAndSaveAs(QTextStream& out)
 
     ok &= expect(files.save(5).accepted, QStringLiteral("saving one difficulty succeeds"), out);
     QFile multiFile(multiPath);
-    multiFile.open(QIODevice::ReadOnly);
+    if (!multiFile.open(QIODevice::ReadOnly)) return false;
     const QByteArray afterSectionSave = multiFile.readAll();
     ok &= expect(afterSectionSave.contains("(120){4}5,")
                      && afterSectionSave.contains("(120){4}3,")
@@ -88,7 +93,7 @@ bool verifyOpenSaveAndSaveAs(QTextStream& out)
     ok &= expect(files.save(0).accepted && !workspace.snapshot().dirty,
                  QStringLiteral("a whole-document save succeeds"), out);
     multiFile.close();
-    multiFile.open(QIODevice::ReadOnly);
+    if (!multiFile.open(QIODevice::ReadOnly)) return false;
     const QByteArray afterWholeSave = multiFile.readAll();
     ok &= expect(afterWholeSave.contains("(120){4}5,")
                      && afterWholeSave.contains("(120){4}6,"),
@@ -373,12 +378,434 @@ bool verifySavedFieldsAndDifficultyStructure(QTextStream& out)
     return ok;
 }
 
+std::optional<QString> readSavedChart(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return std::nullopt;
+    const auto bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError) return std::nullopt;
+    return miacode::ChartWorkspaceFileService::decodeDocumentText(bytes);
+}
+
+bool verifyRecoveryTransitions(QTextStream& out)
+{
+    using namespace miacode;
+    using namespace miacode::runtime::document_detail;
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    const QString chart = dir.filePath("maidata.txt");
+    const QString backup = dir.filePath("chart.bak");
+    const QString history = dir.filePath("history");
+    const QByteArray damaged = QByteArray::fromHex("efbbbf26696e6f74655f353dc3");
+    ChartWorkspace workspace;
+    ChartWorkspaceFileService files(workspace);
+    workspace.openSource("&inote_5=(120){4}1,\n&inote_6=(120){4}2,", chart, 5);
+    const QString baseline = workspace.savedSourceText();
+    const QString original = workspace.document().difficulty(5)->chart;
+    const auto restore = [&]() -> std::optional<RestoreResult> {
+        const auto bytes = readSnapshotBytes(backup);
+        const auto candidate = bytes ? parseBackup(*bytes, false) : std::nullopt;
+        if (!candidate) return std::nullopt;
+        return restoreBackup(workspace, *candidate, history);
+    };
+    const auto requested = workspace.state();
+    auto other = requested;
+    other.filePath = dir.filePath("another.txt");
+    if (!expect(restoreRequestIsCurrent(requested, workspace.state())
+                    && !restoreRequestIsCurrent(requested, other),
+                QStringLiteral("backup confirmation belongs to its original chart path"), out))
+        return false;
+    other = requested;
+    ++other.documentOpenGeneration;
+    if (!expect(!restoreRequestIsCurrent(requested, other),
+                QStringLiteral("reopening the same path invalidates an outstanding restore"), out))
+        return false;
+    workspace.replaceActiveDifficultyChart("(120){4}3,");
+    const auto draft = workspace.snapshot();
+    if (!expect(!restoreRequestIsCurrent(requested, draft),
+                QStringLiteral("typing while the restore prompt is open invalidates it"), out))
+        return false;
+    if (!writeBytes(backup, draft.sourceText.toUtf8())) return false;
+    if (!expect(needsRecoverySnapshot(draft)
+                    && !needsAutosaveReset(draft, false, false, baseline, workspace.savedSourceText())
+                    && restore() == RestoreResult::ChartReadFailed
+                    && workspace.state().revision == draft.revision && !QFile::exists(chart),
+                QStringLiteral("a missing chart cannot turn a matching draft into a save point"), out))
+        return false;
+    if (!expect(writeBytes(chart, damaged)
+                    && restore() == RestoreResult::ChartReadFailed
+                    && workspace.state().revision == draft.revision && workspace.state().dirty
+                    && workspace.savedSourceText() == baseline
+                    && workspace.snapshot().sourceText == draft.sourceText
+                    && readBytes(chart) == damaged && readBytes(backup) == draft.sourceText.toUtf8(),
+                QStringLiteral("a damaged chart keeps the draft, original bytes and backup intact"), out))
+        return false;
+    if (!expect(writeBytes(chart, baseline.toUtf8()) && writeBytes(backup, damaged)
+                    && !restore().has_value()
+                    && workspace.state().revision == draft.revision && readBytes(backup) == damaged,
+                QStringLiteral("invalid backup bytes do not replace the workspace"), out)) return false;
+
+    workspace.replaceActiveDifficultyChart(original);
+    if (!expect(!workspace.state().dirty && !needsRecoverySnapshot(workspace.state())
+                    && needsAutosaveReset(workspace.state(), true, false, baseline, workspace.savedSourceText()),
+                QStringLiteral("undo back to the save point clears the last crash snapshot"), out))
+        return false;
+    workspace.replaceDifficultyChart(5, "(120){4}4,");
+    workspace.replaceDifficultyChart(6, "(120){4}5,");
+    if (!files.save(5).accepted) return false;
+    const auto partial = workspace.snapshot();
+    const QString partialReference = workspace.savedSourceText();
+    if (!expect(needsAutosaveReset(partial, true, false, baseline, partialReference)
+                    && needsRecoverySnapshot(partial) && partial.dirtyDifficultyIds == QVector<int>{6}
+                    && readSavedChart(chart) == partialReference && partialReference != partial.sourceText,
+                QStringLiteral("partial save advances the disk baseline but keeps the other draft"), out))
+        return false;
+    if (!files.save(0).accepted) return false;
+    const QString saved = workspace.savedSourceText();
+    if (!expect(needsAutosaveReset(workspace.state(), true, false, partialReference, saved)
+                    && !needsRecoverySnapshot(workspace.state()) && saved == partial.sourceText,
+                QStringLiteral("a full save clears crash recovery and advances the reference"), out))
+        return false;
+    if (!expect(writeBytes(backup, draft.sourceText.toUtf8())
+                    && restore() == RestoreResult::Loaded
+                    && needsRecoverySnapshot(workspace.state()) && workspace.savedSourceText() == saved
+                    && workspace.snapshot().sourceText == draft.sourceText && readSavedChart(chart) == saved,
+                QStringLiteral("restoring republishes the draft against the actual on-disk baseline"), out))
+        return false;
+    const auto prior = workspace.state();
+    int restoredSignals = 0;
+    bool sawCleanDraft = false;
+    const auto connection = QObject::connect(&workspace, &ChartWorkspace::changed, &workspace,
+        [&](quint64) {
+            ++restoredSignals;
+            sawCleanDraft |= !workspace.state().dirty || workspace.savedSourceText() != saved;
+        });
+    const bool opened = writeBytes(backup, "&inote_5=(120){4}1h[")
+        && restore() == RestoreResult::Loaded;
+    QObject::disconnect(connection);
+    if (!expect(opened && restoredSignals == 1 && !sawCleanDraft
+                    && workspace.state().documentOpenGeneration == prior.documentOpenGeneration
+                    && workspace.document().difficulty(5) != nullptr
+                    && workspace.document().difficulty(5)->chart.endsWith("1h["),
+                QStringLiteral("unfinished draft and disk baseline are published atomically"), out))
+        return false;
+    workspace.openSource(baseline, chart, 5, ChartDocumentOrigin::NetPreview);
+    workspace.replaceActiveDifficultyChart("(120){4}6,");
+    if (!expect(!needsRecoverySnapshot(workspace.state()),
+                QStringLiteral("network previews never publish a local recovery snapshot"), out))
+        return false;
+    workspace.closeDocument();
+    return expect(!restoreRequestIsCurrent(requested, workspace.state()),
+                  QStringLiteral("a closed workspace rejects a pending restore"), out);
+}
+
+bool verifyRestoreOriginal(QTextStream& out)
+{
+    using namespace miacode;
+    using namespace miacode::runtime::document_detail;
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    const auto chart = dir.filePath("maidata.txt");
+    const auto other = dir.filePath("other.txt");
+    const QDir history(dir.filePath("history"));
+    const auto backup = parseBackup("&inote_5=(120){4}3,", false);
+    ChartWorkspace workspace;
+    ChartWorkspaceFileService files(workspace);
+    if (!backup || !writeBytes(chart, "&title=Demo") || !files.open(chart).accepted) return false;
+    const auto opened = workspace.snapshot().sourceText;
+    if (restoreBackup(workspace, *backup, history.path()) != RestoreResult::Loaded) return false;
+    const auto copies = history.entryList({"*.before-restore-disk.bak"}, QDir::Files);
+    if (copies.size() != 1) return false;
+    const auto bytes = readBytes(history.filePath(copies.first()));
+    const auto original = parseBackup(bytes, true);
+    bool ok = expect(bytes == "&title=Demo" && original && !parseBackup(bytes, false)
+                         && restoreBackup(workspace, *original, history.path()) == RestoreResult::Loaded
+                         && workspace.snapshot().sourceText == opened && readBytes(chart) == bytes,
+                     QStringLiteral("a title-only disk copy reopens from history, but a truncated draft fails"), out);
+    if (!writeBytes(chart, "&title=Original\n&inote_5=(120){4}1,") || !files.open(chart).accepted
+        || !workspace.replaceDifficultyChart(5, "(120){4}6,1,")) return false;
+    const auto draft = workspace.snapshot().sourceText;
+    const QByteArray external = "&title=Other editor\n&inote_5=(120){4}8,";
+    if (restoreBackup(workspace, *backup, history.path()) != RestoreResult::Loaded
+        || !writeBytes(chart, external) || !workspace.revertDifficultyChart(0).accepted) return false;
+    const auto revision = workspace.state().revision;
+    ok &= expect(!workspace.restorePending() && workspace.state().dirty
+                     && files.save(0).error == "restore_source_changed"
+                     && files.save(5).error == "restore_source_changed"
+                     && files.save(ChartWorkspace::MetadataSection).error == "restore_source_changed"
+                     && files.saveAs(chart, 0).error == "restore_source_changed"
+                     && workspace.state().revision == revision && workspace.snapshot().sourceText == draft
+                     && readBytes(chart) == external,
+                 QStringLiteral("discarding a restore still protects external edits from every save path"), out);
+    if (!ok) return false;
+    const auto reference = workspace.savedSourceText();
+    if (!expect(restoreBackup(workspace, *backup, history.path()) == RestoreResult::Loaded
+                    && workspace.savedSourceText() == reference
+                    && workspace.revertDifficultyChart(0).accepted
+                    && files.save(0).error == "restore_source_changed" && readBytes(chart) == external,
+                QStringLiteral("trying another backup cannot accept an external change as the saved original"), out))
+        return false;
+    return expect(files.saveAs(other, 0).accepted && !workspace.hasRestoreSource()
+                      && readSavedChart(other) == draft
+                      && workspace.replaceDifficultyChart(5, "(120){4}7,") && files.save(5).accepted
+                      && readBytes(chart) == external
+                      && restoreBackup(workspace, *backup, history.path()) == RestoreResult::Loaded
+                      && files.open(chart).accepted && !workspace.hasRestoreSource()
+                      && workspace.replaceDifficultyChart(5, "(120){4}2,") && files.save(0).accepted,
+                  QStringLiteral("Save As and reload end the original file guard"), out);
+}
+
+bool verifyProtectedRestore(QTextStream& out)
+{
+    using namespace miacode;
+    using namespace miacode::runtime::document_detail;
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    const auto chart = dir.filePath("maidata.txt");
+    const auto alternate = dir.filePath("recovered.txt");
+    const QDir history(dir.filePath("history"));
+    const QByteArray original = "\xEF\xBB\xBF&title=Original\r\n&inote_5=(120){4}1,\r\n&inote_6=(120){4}2,";
+    const auto backup = parseBackup("&title=Older\n&inote_5=(120){4}3,", false);
+    ChartWorkspace workspace;
+    ChartWorkspaceFileService files(workspace);
+    if (!expect(backup && writeBytes(chart, original)
+                    && files.open(chart, ChartDocumentOrigin::Local, 6).accepted
+                    && workspace.replaceDifficultyChart(6, "(120){4}7h["),
+                QStringLiteral("prepare a live unfinished chart and a backup missing that difficulty"), out))
+        return false;
+    const auto draft = workspace.snapshot();
+    if (!expect(!parseBackup("&title=truncated\n&inote_5", false)
+                    && !parseBackup("&lv_5=12", false)
+                    && parseBackup("&lv_5=12", true)
+                    && restoreBackup(workspace, *backup, chart) == RestoreResult::SnapshotFailed
+                    && workspace.state().revision == draft.revision && !workspace.restorePending()
+                    && readBytes(chart) == original && workspace.snapshot().sourceText == draft.sourceText,
+                QStringLiteral("invalid snapshots and unwritable history never replace the draft"), out))
+        return false;
+    if (!expect(restoreBackup(workspace, *backup, history.path()) == RestoreResult::Loaded
+                    && workspace.restorePending() && needsRecoverySnapshot(workspace.state())
+                    && workspace.document().difficulty(6) == nullptr && workspace.state().activeDifficultyId == 5,
+                QStringLiteral("restore holds back changes to difficulty structure"), out)) return false;
+    const auto disks = history.entryList({"*.before-restore-disk.bak"}, QDir::Files);
+    const auto drafts = history.entryList({"*.before-restore-draft.bak"}, QDir::Files);
+    if (!expect(disks.size() == 1 && drafts.size() == 1
+                    && readBytes(history.filePath(disks.first())) == original
+                    && readBytes(history.filePath(drafts.first())) == draft.sourceText.toUtf8(),
+                QStringLiteral("both original bytes and unsaved draft survive a restore"), out)) return false;
+    const auto restored = workspace.snapshot();
+    if (!expect(files.save(5).error == "restore_requires_full_save"
+                    && files.save(ChartWorkspace::MetadataSection).error == "restore_requires_full_save"
+                    && !workspace.markSectionSaved(5) && !workspace.rebindSavePoint(restored.sourceText)
+                    && workspace.state().revision == restored.revision && readBytes(chart) == original,
+                QStringLiteral("partial saves and rebinding cannot bypass confirmation"), out)) return false;
+    const auto disk = parseBackup(original, true);
+    if (!expect(disk && disk->difficulty(5) && restoreBackup(workspace, *disk, history.path()) == RestoreResult::Loaded
+                    && workspace.replaceDifficultyChart(5, "(120){4}8,")
+                    && needsRecoverySnapshot(workspace.state())
+                    && workspace.replaceDifficultyChart(5, disk->difficulty(5)->chart)
+                    && workspace.state().dirty && workspace.restorePending() && !needsRecoverySnapshot(workspace.state())
+                    && needsAutosaveReset(workspace.state(), true, false, workspace.savedSourceText(),
+                                          workspace.savedSourceText())
+                    && workspace.snapshot().sourceText == workspace.savedSourceText(),
+                QStringLiteral("undo after restore expires stale autosaves without bypassing confirmation"), out))
+        return false;
+    if (!expect(workspace.revertDifficultyChart(0).accepted && !workspace.restorePending()
+                    && needsRecoverySnapshot(workspace.state())
+                    && workspace.snapshot().sourceText == draft.sourceText && workspace.state().activeDifficultyId == 6
+                    && workspace.state().dirty && readBytes(chart) == original,
+                QStringLiteral("discarding repeated restores returns to the original unsaved draft"), out))
+        return false;
+    const QByteArray external = "&title=External\n&inote_5=8,";
+    if (!expect(restoreBackup(workspace, *backup, history.path()) == RestoreResult::Loaded
+                    && writeBytes(chart, external) && files.save(0).error == "restore_source_changed"
+                    && files.saveAs(chart, 0).error == "restore_source_changed" && readBytes(chart) == external,
+                QStringLiteral("saving to a changed original never overwrites external edits"), out)) return false;
+    if (!expect(QFile::rename(chart, dir.filePath("moved.txt"))
+                    && files.targetsCurrentFile(chart) && !files.targetsCurrentFile(alternate)
+                    && files.save(0).error == "restore_source_changed" && !QFileInfo::exists(chart)
+                    && workspace.restorePending() && workspace.snapshot().sourceText == restored.sourceText,
+                QStringLiteral("a missing original must not be silently recreated"), out)) return false;
+    const auto copy = files.saveAs(alternate, 0);
+    if (!expect(copy.accepted && !workspace.restorePending() && !workspace.state().dirty
+                    && readSavedChart(alternate) == restored.sourceText,
+                QStringLiteral("Save As retains the restored chart after the original disappears (%1)").arg(copy.error),
+                out)) return false;
+    return expect(restoreBackup(workspace, *disk, history.path()) == RestoreResult::Loaded
+                   && files.save(0).accepted && !workspace.restorePending() && !workspace.state().dirty
+                   && readSavedChart(alternate) == disk->toText()
+                   && files.open(alternate).accepted && workspace.document().difficulty(6) != nullptr,
+                  QStringLiteral("a confirmed whole save writes every difficulty and clears restore protection"), out);
+}
+
+// Leave two real per-process markers for the parent to claim after this process exits.
+int writeInterruptedSession(const QString& config, const QString& saved, const QString& draft)
+{
+    using namespace miacode::crash_recovery;
+    QCoreApplication::setApplicationName(config);
+    setSessionMarkerEnabled(true);
+    const QDir sessions(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+                        + QStringLiteral("/sessions"));
+    const auto marker = sessions.filePath(QStringLiteral("session-%1.marker")
+                                         .arg(QCoreApplication::applicationPid()));
+    using namespace miacode;
+    using namespace miacode::runtime::document_detail;
+    ChartWorkspace workspace;
+    ChartWorkspaceFileService files(workspace);
+    const QString raw = "&inote_5=(120){4}1,2,\nE\n&inote_6=(120){4}4,5,\nE";
+    if (!workspace.openSource(raw, saved, 5).accepted || !files.save(0).accepted) return 1;
+    const QString baseline = workspace.savedSourceText();
+    workspace.replaceDifficultyChart(5, "(120){4}6,1,");
+    updateSessionMarker(saved, true);
+    // Save a newer edit before the debounced backup runs again.
+    workspace.replaceDifficultyChart(5, "(120){4}6,2,");
+    if (!files.save(0).accepted || needsRecoverySnapshot(workspace.snapshot())
+        || !needsAutosaveReset(workspace.snapshot(), true, false, baseline, workspace.savedSourceText())) return 2;
+    updateSessionMarker(saved);
+    if (!QFile::copy(marker, sessions.filePath(QStringLiteral("session-saved.marker")))) return 3;
+
+    // Save only difficulty 6. Keep 5 in the fallback, then undo it back to disk.
+    if (!workspace.openSource(raw, draft, 5).accepted || !files.save(0).accepted) return 4;
+    const QString original = workspace.document().difficulty(5)->chart;
+    const QString prior = workspace.savedSourceText();
+    workspace.replaceDifficultyChart(5, "(120){4}6,1,");
+    workspace.replaceDifficultyChart(6, "(120){4}7,7,");
+    if (!files.save(6).accepted) return 5;
+    const auto partial = workspace.snapshot();
+    const QString reference = workspace.savedSourceText();
+    if (!needsAutosaveReset(partial, true, false, prior, reference) || !needsRecoverySnapshot(partial)
+        || partial.dirtyDifficultyIds != QVector<int>{5} || !reference.contains("7,7,")
+        || !partial.sourceText.contains("6,1,") || !partial.sourceText.contains("7,7,")) return 6;
+    workspace.replaceDifficultyChart(5, original);
+    if (needsRecoverySnapshot(workspace.snapshot())
+        || !needsAutosaveReset(workspace.snapshot(), true, false, reference, workspace.savedSourceText())) return 7;
+    // Redo leaves the pending draft recoverable again.
+    workspace.replaceDifficultyChart(5, "(120){4}6,1,");
+    if (!needsRecoverySnapshot(workspace.snapshot())) return 8;
+    for (int i = 0; i < 4; ++i) {
+        updateSessionMarker(draft + QString::number(i), true);
+        if (!QFile::copy(marker, sessions.filePath(QStringLiteral("session-crash%1.marker").arg(i))))
+            return 10;
+    }
+    // Recovered A must survive a second interruption until B and its marker
+    // are both durable. Never remove a different snapshot written meanwhile.
+    const QString recovered = draft + ".recovered";
+    const auto crash = crashRecoveryFilePath(recovered);
+    const QByteArray a = "&inote_5=(120){4}6,1,";
+    const QByteArray b = "&inote_5=(120){4}8,3,";
+    if (!prepareForChart(recovered) || !writeBytes(crash, a)) return 11;
+    RestoredCrash snapshot{recovered, a};
+    setSessionMarkerEnabled(false);
+    snapshot.autosaveCommitted(recovered);
+    if (readBytes(crash) != a) return 12;
+    setSessionMarkerEnabled(true);
+    if (!writeBytes(recovered + ".bak", b)) return 13;
+    snapshot.autosaveCommitted(recovered);
+    if (QFile::exists(crash)
+        || !QFile::copy(marker, sessions.filePath(QStringLiteral("session-recovered.marker"))))
+        return 14;
+    snapshot = {draft, a};
+    if (!prepareForChart(draft) || !writeBytes(crashRecoveryFilePath(draft), b)) return 15;
+    snapshot.autosaveCommitted(draft);
+    if (readBytes(crashRecoveryFilePath(draft)) != b || !deleteRecoveryFile(draft)) return 16;
+    updateSessionMarker(draft, true);
+    return QFileInfo::exists(marker) ? 0 : 9;
+}
+
+bool verifyCliRecovery(const QString& executable, QTextStream& out)
+{
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    const auto chart = dir.filePath("maidata.txt");
+    const auto output = dir.filePath("output.mp4");
+    const auto recovery = miacode::crash_recovery::crashRecoveryFilePath(chart);
+    const QByteArray disk = "&title=Original\n&inote_5=(120){4}1,";
+    const QByteArray draft = "&title=Unsaved\n&inote_5=(120){4}7h[";
+    if (!writeBytes(chart, disk) || !QDir().mkpath(QFileInfo(recovery).absolutePath())
+        || !writeBytes(recovery, draft)) return false;
+
+    // A missing difficulty exits before FFmpeg starts, including on headless CI.
+    QProcess cli;
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert("QT_QPA_PLATFORM", "offscreen");
+    env.insert("MIACODE_LOG_DIR", dir.filePath("logs"));
+    cli.setProcessEnvironment(env);
+    cli.setWorkingDirectory(dir.path());
+    cli.start(executable, {"--export-video", "--chart", chart, "--difficulty", "REM", "--output", output});
+    if (!expect(cli.waitForFinished(15000) && cli.exitStatus() == QProcess::NormalExit
+                    && cli.exitCode() == 1 && cli.readAllStandardError().contains("requested=REM available=MAS"),
+                QStringLiteral("CLI reports a missing difficulty and shuts down cleanly"), out)) return false;
+    return expect(readBytes(recovery) == draft && readBytes(chart) == disk && !QFile::exists(output),
+                  QStringLiteral("CLI failure leaves the chart and the editor's recovery file intact"), out);
+}
+
+bool verifyInterruptedSession(QTextStream& out)
+{
+    using namespace miacode::crash_recovery;
+    QTemporaryDir dir;
+    if (!dir.isValid()) return false;
+    const QString saved = dir.filePath(QStringLiteral("saved.txt"));
+    const QString draft = dir.filePath(QStringLiteral("draft.txt"));
+    const QString config = QStringLiteral("MiaCode-recovery-") + QDir(dir.path()).dirName();
+    QCoreApplication::setApplicationName(config);
+    if (!expect(QProcess::execute(QCoreApplication::applicationFilePath(),
+                                 {QStringLiteral("--write-session"), config, saved, draft}) == 0,
+                QStringLiteral("write interrupted session"), out)) return false;
+    using miacode::runtime::document_detail::takeInterruptedDraft;
+    const QString latest = dir.filePath(QStringLiteral("latest.bak"));
+    if (!writeBytes(latest, "(120){4}1,")) return false;
+    setSessionMarkerEnabled(true);
+    const QByteArray samples[] = {{}, QByteArray::fromHex("efbbbf26696e6f74655f353dc3"),
+                                  "corrupt", "&inote_5=(120){4}1h["};
+    bool recoveryOk = true;
+    for (int i = 0; i < 4; ++i) {
+        const auto path = draft + QString::number(i);
+        const auto crash = crashRecoveryFilePath(path);
+        if (!prepareForChart(path) || !writeBytes(crash, samples[i])) return false;
+        recoveryOk &= expect(takeInterruptedDraft(path, latest) == (i == 3 ? crash : latest)
+                                && readBytes(crash) == samples[i],
+                            QStringLiteral("recover the newest usable interrupted draft, case %1").arg(i), out);
+    }
+    const auto recovered = draft + ".recovered";
+    const auto next = takeInterruptedDraft(recovered, recovered + ".bak");
+    recoveryOk &= expect(next == recovered + ".bak" && readBytes(next) == "&inote_5=(120){4}8,3,",
+                         QStringLiteral("a new interrupted session offers B after restoring A"), out);
+    const bool ok = takeInterruptedDraft(saved, latest).isEmpty()
+        && takeInterruptedDraft(draft, latest) == latest
+        && takeInterruptedDraft(draft, latest).isEmpty()
+        && prepareForChart(saved) && writeBytes(crashRecoveryFilePath(saved), "(120){4}2,")
+        && takeInterruptedDraft(saved, latest) == crashRecoveryFilePath(saved)
+        && QFileInfo::exists(latest);
+    setSessionMarkerEnabled(false);
+    const bool cliPreserved = !deleteRecoveryFile(saved)
+        && readBytes(crashRecoveryFilePath(saved)) == "(120){4}2,";
+    setSessionMarkerEnabled(true);
+    const bool guiRemoved = deleteRecoveryFile(saved) && !QFileInfo::exists(crashRecoveryFilePath(saved));
+    setSessionMarkerEnabled(false);
+    if (!expect(cliPreserved && guiRemoved, QStringLiteral("only the interactive editor may discard recovery"), out))
+        return false;
+    QDir profile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+    profile.rmdir(QStringLiteral("sessions"));
+    QDir().rmdir(profile.path());
+    return recoveryOk && expect(ok, QStringLiteral("only the pending autosave can be recovered, once"), out);
+}
+
 }  // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    QCoreApplication app(argc, argv);
+    QStandardPaths::setTestModeEnabled(true);
+    const auto args = app.arguments();
+    if (args.size() == 5 && args[1] == QStringLiteral("--write-session"))
+        return writeInterruptedSession(args[2], args[3], args[4]);
     QTextStream out(stderr);
-    if (!verifyOpenSaveAndSaveAs(out)
+    if (args.size() == 3 && args[1] == QStringLiteral("--check-cli"))
+        return verifyCliRecovery(args[2], out) ? 0 : 1;
+    if (!verifyInterruptedSession(out)
+        || !verifyOpenSaveAndSaveAs(out)
+        || !verifyRecoveryTransitions(out)
+        || !verifyProtectedRestore(out)
+        || !verifyRestoreOriginal(out)
         || !verifySavedLineEndings(out)
         || !verifySavedFieldsAndDifficultyStructure(out)
         || !verifyOpenAcceptsEmptyInoteFile(out)
