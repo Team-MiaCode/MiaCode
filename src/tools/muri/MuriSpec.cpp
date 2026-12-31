@@ -1260,6 +1260,49 @@ int main(int argc, char** argv)
             QStringLiteral("two presses on the same key during a Wifi keep separate prompts"));
     }
 
+    // Only the shorter of the two 1w5 tracks ends between taps 3 and 4.
+    for (const QString& other : {QStringLiteral("3-7[1:1]"), QStringLiteral("3w7[1:1]")}) {
+        for (int first : {8, 1}) {
+            const int second = first == 8 ? 1 : 8;
+            for (const QString& pattern : {QStringLiteral("1w5[%1:1]/1w5[%2:1]/%3"),
+                                           QStringLiteral("1w5[%1:1]*w5[%2:1]/%3"),
+                                           QStringLiteral("1w5[%1:1]/%3/1w5[%2:1]"),
+                                           QStringLiteral("%3/1w5[%1:1]/1w5[%2:1]")}) {
+                const QString token = pattern.arg(first).arg(second).arg(other);
+                auto chart = analyzeChart(QStringLiteral("(120){16}%1,,,,,3,,4,,,,,,,,E").arg(token));
+                auto& prompts = chart.visibleEntries;
+                prompts.removeIf([](const auto& entry) { return entry.kind != MuriKind::MultiTouch; });
+                expect(chart.parsed.ok && countDiagnostics(chart.report.diagnostics, MuriKind::MultiTouch) == 4
+                           && prompts.size() == 3 && nearlyEqual(prompts[0].occurrenceSecond, 0.5)
+                           && prompts[0].line == 1 && prompts[0].col == 10
+                           && prompts[1].detailArgs.actions.endsWith(QStringLiteral(", tap 3"))
+                           && nearlyEqual(prompts[1].occurrenceSecond, 113.0 / 180.0)
+                           && prompts[2].detailArgs.actions.endsWith(QStringLiteral(", tap 4"))
+                           && nearlyEqual(prompts[2].occurrenceSecond, 158.0 / 180.0),
+                    token + QStringLiteral(" keeps the first mixed motion and both independent taps"));
+            }
+        }
+    }
+
+    for (const QString& other : {QStringLiteral("3-7[8:1]"), QStringLiteral("3w7[8:1]")}) {
+        const auto chart = analyzeChart(QStringLiteral("(120){16}1w5[1:1]/%1/3-8[1:1],,,,,,,,,,,,,,,,,,E").arg(other));
+        expect(chart.parsed.ok && countDiagnostics(chart.report.diagnostics, MuriKind::MultiTouch) == 2
+                   && countVisibleEntries(chart.visibleEntries, MuriKind::MultiTouch) == 2,
+            other + QStringLiteral(" ending a different path changes the mixed hand combination"));
+    }
+
+    {
+        const auto chart = analyzeChart(QStringLiteral(
+            "(120){16}1w5[1:1]/1w5[2:1]/3-7-3[4:3],,,,,3,,,,,,,,3,,,,,,,,E"));
+        QVector<double> times;
+        for (const auto& entry : chart.visibleEntries) {
+            if (entry.kind == MuriKind::MultiTouch) times.append(entry.occurrenceSecond);
+        }
+        expect(chart.parsed.ok && times.size() == 3 && nearlyEqual(times[0], 0.5)
+                   && nearlyEqual(times[1], 113.0 / 180.0) && nearlyEqual(times[2], 293.0 / 180.0),
+            QStringLiteral("a chained Slide stays one source across segments while repeated taps stay separate"));
+    }
+
     {
         const AnalyzedChart analyzed = analyzeChart(
             QStringLiteral("(240){16}\n123,\nE\n"));

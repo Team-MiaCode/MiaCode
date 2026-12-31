@@ -451,37 +451,33 @@ QVector<MultiTouchActionCluster> buildMultiTouchActionClusters(
     return clusters;
 }
 
-// One panel prompt per simultaneous Wifi path and set of independent presses.
-// Press indices identify the actual notes, even when two taps use the same key.
-using WifiPanelGroups = std::map<std::tuple<double, int, int, QVector<int>>, int>;
+// A shorter Wifi ending only changes the group if its path disappears.
+using WifiMotion = std::tuple<double, int, int>; // Start time, start lane, end lane
+using WifiPanelKey = std::pair<std::set<WifiMotion>, QStringList>;
+using WifiPanelGroups = std::map<WifiPanelKey, int>;
 
 static int wifiPanelGroup(const QVector<int>& indices, const QVector<RuntimeHandAction>& actions,
                           const QHash<QString, const TimelineNoteMarker*>& markerLookup,
                           WifiPanelGroups& groups)
 {
-    const auto first = std::find_if(indices.cbegin(), indices.cend(), [&actions](int i) {
+    const bool hasWifi = std::any_of(indices.cbegin(), indices.cend(), [&actions](int i) {
         return actions.at(i).sourceType == QLatin1String("wifi");
     });
-    if (first == indices.cend()) return -1;
-    const auto& wifi = actions.at(*first);
-    const auto* path = markerLookup.value(wifi.markerKey);
-    if (!path) return -1;
+    if (!hasWifi) return -1;
 
-    QVector<int> presses;
+    WifiPanelKey key;
+    auto& [motions, otherSources] = key;
     for (int index : indices) {
         const auto& action = actions.at(index);
-        if (action.kind == RuntimeHandActionKind::Press) {
-            presses.append(index);
+        if (action.sourceType != QLatin1String("wifi")) {
+            // Sources arrive in chart order. A chained Slide has one marker across segments.
+            otherSources.append(action.markerKey);
             continue;
         }
         const auto* marker = markerLookup.value(action.markerKey);
-        if (!marker || action.sourceType != wifi.sourceType || marker->lane != path->lane
-            || marker->endLane != path->endLane || action.startSecond != wifi.startSecond) {
-            return -1;
-        }
+        if (!marker) return -1;
+        motions.emplace(action.startSecond, marker->lane, marker->endLane);
     }
-    // The caller has already sorted the actions and removed duplicate sources.
-    auto key = std::make_tuple(wifi.startSecond, path->lane, path->endLane, std::move(presses));
     return groups.try_emplace(std::move(key), static_cast<int>(groups.size())).first->second;
 }
 
