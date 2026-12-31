@@ -575,7 +575,7 @@ Item {
             return lines.join("\n")
         }
         choices: {
-            const canInstall = root.updates && root.updates.fullUpdateAvailable
+            const canInstall = root.updates && root.updates.oneClickUpdateAvailable
             const actions = []
             if (canInstall)
                 actions.push({ id: "install", label: qsTrId("dialog.update.install"), role: "accept",
@@ -596,7 +596,7 @@ Item {
 
         onChosen: choiceId => {
             if (choiceId === "install")
-                root.updates.startFullUpdate()
+                root.updates.startOneClickUpdate()
             else if (choiceId === "download")
                 root.updates.openDownloadPage()
             else if (choiceId === "skip")

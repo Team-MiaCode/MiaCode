@@ -34,7 +34,7 @@ QString persistedGraphicsBackendFilePath()
 {
     // Beside the executable so the file is portable with the install. Hidden (leading dot)
     // to keep the directory uncluttered.
-    const QDir appDir(QCoreApplication::applicationDirPath());
+    const QDir appDir(qEnvironmentVariable("MIACODE_UPDATE_STATE", QCoreApplication::applicationDirPath()));
     return appDir.filePath(QStringLiteral(".miacode_graphics.json"));
 }
 

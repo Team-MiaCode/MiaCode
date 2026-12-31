@@ -284,23 +284,23 @@ void UpdateService::openDownloadPage()
     QDesktopServices::openUrl(QUrl(finding_.package.url));
 }
 
-bool UpdateService::fullUpdateAvailable() const
+bool UpdateService::oneClickUpdateAvailable() const
 {
-    return fullUpdateSupported_ && updateAvailable_ && !finding_.package.updateManifest.isEmpty();
+    return oneClickUpdateSupported_ && updateAvailable_ && !finding_.package.revisionManifest.isEmpty();
 }
 
-void UpdateService::setFullUpdateSupported(bool supported)
+void UpdateService::setOneClickUpdateSupported(bool supported)
 {
-    if (fullUpdateSupported_ != supported) {
-        fullUpdateSupported_ = supported;
+    if (oneClickUpdateSupported_ != supported) {
+        oneClickUpdateSupported_ = supported;
         emit findingChanged();
     }
 }
 
-void UpdateService::startFullUpdate()
+void UpdateService::startOneClickUpdate()
 {
-    if (fullUpdateAvailable()) {
-        emit fullUpdateRequested(QUrl(finding_.package.updateManifest), finding_.versionText);
+    if (oneClickUpdateAvailable()) {
+        emit oneClickUpdateRequested(QUrl(finding_.package.revisionManifest), finding_.versionText);
     }
 }
 

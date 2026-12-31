@@ -16,15 +16,16 @@ class UiRequestService;
 namespace update {
 class UpdateFetcher;
 
-class WindowsFullUpdate final : public QObject
+class WindowsUpdate final : public QObject
 {
     Q_OBJECT
 
 public:
-    WindowsFullUpdate(UpdateFetcher& fetcher, JobProgressService& progress, UiRequestService& requests);
-    ~WindowsFullUpdate() override;
+    WindowsUpdate(UpdateFetcher& fetcher, JobProgressService& progress, UiRequestService& requests);
+    ~WindowsUpdate() override;
     bool available() const;
     void start(const QUrl& manifestUrl, const QString& version);
+    void confirmStartup();
     void closeCancelled();
     void startInstaller();
 
@@ -32,7 +33,9 @@ signals:
     void restartRequested();
 
 private:
-    void download(const QUrl& url);
+    const char* downloadLabel() const;
+    void download(bool patch);
+    void retryFullOrFail(const QString& reason);
     void readDownload();
     void verify(const QString& mode);
     void reset();
@@ -49,7 +52,9 @@ private:
     QCryptographicHash hash_{QCryptographicHash::Sha256};
     QString helper_;
     QString expectedVersion_;
-    QUrl packageUrl_;
+    QList<QByteArray> fields_;
+    bool patch_ = false;
+    bool retrying_ = false;
     QByteArray expectedHash_;
     qint64 expectedBytes_ = 0;
     qint64 receivedBytes_ = 0;

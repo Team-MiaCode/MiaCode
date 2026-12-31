@@ -1821,6 +1821,22 @@ Restore the backup from %1?</source>
         <source>Downloading update…</source>
         <translation>正在下载更新…</translation>
     </message>
+    <message id="dialog.update.patch">
+        <source>Downloading the patch…</source>
+        <translation>正在下载增量补丁…</translation>
+    </message>
+    <message id="dialog.update.fallback">
+        <source>Patch unavailable. Downloading the full update…</source>
+        <translation>补丁不可用，正在下载全量更新…</translation>
+    </message>
+    <message id="dialog.update.updated">
+        <source>Updated to MiaCode %1</source>
+        <translation>已更新至 MiaCode %1</translation>
+    </message>
+    <message id="dialog.update.recovered">
+        <source>Could not start the update. Restored MiaCode %1.</source>
+        <translation>新版未能启动，已恢复到 MiaCode %1。</translation>
+    </message>
     <message id="dialog.update.install_failed">
         <source>The update could not be prepared. You can retry or download it in your browser.</source>
         <translation>无法准备更新。你可以重试，或使用浏览器下载安装包。</translation>
@@ -1838,8 +1854,8 @@ Restore the backup from %1?</source>
         <translation>发布日期：%1</translation>
     </message>
     <message id="dialog.update.size">
-        <source>Download size: %1</source>
-        <translation>下载大小：%1</translation>
+        <source>Portable archive size: %1</source>
+        <translation>便携包大小：%1</translation>
     </message>
     <message id="dialog.update.skip">
         <source>Skip this version</source>

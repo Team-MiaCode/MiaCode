@@ -9,7 +9,7 @@
 #include "app/services/update/UpdateManifest.h"
 #include "app/services/update/UpdateService.h"
 #if defined(Q_OS_WIN)
-#include "app/services/update/WindowsFullUpdate.h"
+#include "app/services/update/WindowsUpdate.h"
 #endif
 #include "app/services/PreferenceDocument.h"
 #include "app/ui/preview/NoteImageProvider.h"
@@ -87,6 +87,9 @@ Bootstrap::~Bootstrap()
     netProvider_.reset();
     netTransport_.reset();
     jobRegistry_.reset();
+#if defined(Q_OS_WIN)
+    windowsUpdate_.reset();
+#endif
     // Last: the services outlive everything that borrows them.
     applicationServices_.reset();
 }
@@ -126,16 +129,16 @@ bool Bootstrap::start(const QString& startupOpenTarget)
     applicationServices_->setUpdateFetcher(updateFetcher_.get());
     applicationServices_->setUpdateService(updateService_.get());
 #if defined(Q_OS_WIN)
-    windowsFullUpdate_ = std::make_unique<miacode::update::WindowsFullUpdate>(
+    windowsUpdate_ = std::make_unique<miacode::update::WindowsUpdate>(
         *updateFetcher_, applicationServices_->jobProgress(), applicationServices_->uiRequests());
-    updateService_->setFullUpdateSupported(windowsFullUpdate_->available());
-    connect(updateService_.get(), &miacode::update::UpdateService::fullUpdateRequested,
-            windowsFullUpdate_.get(), &miacode::update::WindowsFullUpdate::start, Qt::QueuedConnection);
-    connect(windowsFullUpdate_.get(), &miacode::update::WindowsFullUpdate::restartRequested, this, [this]() {
+    updateService_->setOneClickUpdateSupported(windowsUpdate_->available());
+    connect(updateService_.get(), &miacode::update::UpdateService::oneClickUpdateRequested,
+            windowsUpdate_.get(), &miacode::update::WindowsUpdate::start, Qt::QueuedConnection);
+    connect(windowsUpdate_.get(), &miacode::update::WindowsUpdate::restartRequested, this, [this]() {
         if (rootWindow_) {
             rootWindow_->close();
         } else {
-            windowsFullUpdate_->closeCancelled();
+            windowsUpdate_->closeCancelled();
         }
     });
 #endif
@@ -202,9 +205,9 @@ bool Bootstrap::start(const QString& startupOpenTarget)
         });
 #if defined(Q_OS_WIN)
     connect(static_cast<ShellLifecycle*>(applicationContext_->shell()), &ShellLifecycle::closeDecided,
-            windowsFullUpdate_.get(), [this](bool accepted) {
+            windowsUpdate_.get(), [this](bool accepted) {
         if (!accepted) {
-            windowsFullUpdate_->closeCancelled();
+            windowsUpdate_->closeCancelled();
         }
     });
 #endif
@@ -372,6 +375,11 @@ bool Bootstrap::start(const QString& startupOpenTarget)
             releaseRootWindowResources();
             return false;
         }
+#if defined(Q_OS_WIN)
+        connect(window, &QQuickWindow::frameSwapped, windowsUpdate_.get(),
+                &miacode::update::WindowsUpdate::confirmStartup,
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+#endif
         windowChrome_->showRestored();
         window->raise();
         window->requestActivate();
@@ -429,7 +437,7 @@ void Bootstrap::beginAcceptedRootWindowShutdown(const QString& source)
     }
     acceptedRootWindowShutdownStarted_ = true;
 #if defined(Q_OS_WIN)
-    windowsFullUpdate_->startInstaller();
+    windowsUpdate_->startInstaller();
 #endif
     if (applicationServices_) applicationServices_->analysis().shutdown();
     appendUiRuntimeLog(QStringLiteral("shutdown_begin"), source);
@@ -477,6 +485,9 @@ void Bootstrap::destroyAcceptedRootWindowResourcesAndQuit(const QString& source)
     windowChrome_.reset();
     applicationContext_.reset();
     backend_.reset();
+#if defined(Q_OS_WIN)
+    windowsUpdate_.reset();
+#endif
     // Last: the services outlive everything that borrows them.
     applicationServices_.reset();
 

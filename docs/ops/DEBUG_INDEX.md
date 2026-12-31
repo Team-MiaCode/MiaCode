@@ -382,3 +382,12 @@ Enable the Windows fixed-FPS timer-resolution A/B path:
   - `src/export/session/PreviewQuickExportSession.cpp`
 
 For architecture details, see `docs/specs/preview/CURRENT_RENDER_EXPORT_CONTRACT_ZH.md`.
+
+### Windows update process environment
+
+These variables are private to the launcher, updater and editor. Leave them unset
+in the shell. The launcher sets `MIACODE_UPDATE_ORIGIN` to the portable directory
+and `MIACODE_UPDATE_STATE` to the installation's persistent user overrides and
+default log directory. `MIACODE_UPDATE_READY` names the trial's one-time Windows
+event and `MIACODE_UPDATE_VERSION` identifies the expected editor build.
+`MIACODE_UPDATE_RECOVERED` asks the first rendered window to report a fallback.

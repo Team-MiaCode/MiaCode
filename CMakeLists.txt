@@ -1166,20 +1166,29 @@ if (WIN32)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/WindowsUpdateKey.txt"
         CONTENT "${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
     target_sources(MiaCode PRIVATE
-        src/app/services/update/WindowsFullUpdate.cpp
-        src/app/services/update/WindowsFullUpdate.h
+        src/app/services/update/WindowsUpdate.cpp
+        src/app/services/update/WindowsUpdate.h
     )
     target_compile_definitions(MiaCode PRIVATE
         MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
+
+    add_library(MiaCodeRevisions STATIC src/wrapper/WindowsRevisions.cpp)
+    target_include_directories(MiaCodeRevisions PUBLIC src)
+    set_target_properties(MiaCodeRevisions PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_definitions(MiaCodeRevisions PRIVATE
+        MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
+    target_link_libraries(MiaCodeRevisions PUBLIC bcrypt crypt32 shell32 advapi32 ole32 uuid)
+    if (MSVC)
+        target_compile_options(MiaCodeRevisions PRIVATE /utf-8)
+    endif()
 
     add_executable(MiaCodeUpdater WIN32
         src/wrapper/MiaCodeUpdater.cpp
         third_party/miniz/miniz.c
     )
     target_include_directories(MiaCodeUpdater PRIVATE third_party/miniz)
-    target_compile_definitions(MiaCodeUpdater PRIVATE
-        MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="${MIACODE_WINDOWS_UPDATE_PUBLIC_KEY}")
-    target_link_libraries(MiaCodeUpdater PRIVATE bcrypt crypt32 shell32 advapi32 ole32 uuid)
+    target_link_libraries(MiaCodeUpdater PRIVATE MiaCodeRevisions)
     set_target_properties(MiaCodeUpdater PROPERTIES
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     if (MSVC)
@@ -1197,13 +1206,14 @@ if (WIN32)
         # app, so the preference is declared whichever binary the OS inspects.
         src/app/gpu_high_performance_hint.cpp
     )
+    target_link_libraries(MiaCodeLauncher PRIVATE MiaCodeRevisions)
     set_target_properties(MiaCodeLauncher PROPERTIES
         OUTPUT_NAME "MiaCodeLauncher"
         # Static-link the MSVC runtime so the launcher itself has zero
         # MSVCP140/VCRUNTIME140 dependency. Without this, the preflight
         # probe is useless: the launcher would itself fail to load when
         # the user is missing the same DLLs we're trying to detect for
-        # them. Pure Win32 from here on — kernel32 + user32 only.
+        # them. The launcher only uses Windows system libraries.
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
     )
     if (MSVC)

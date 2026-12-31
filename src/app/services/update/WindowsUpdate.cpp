@@ -1,5 +1,6 @@
-#include "app/services/update/WindowsFullUpdate.h"
+#include "app/services/update/WindowsUpdate.h"
 
+#include "AppVersion.h"
 #include "app/services/JobProgressService.h"
 #include "app/services/UiRequestService.h"
 #include "app/services/update/UpdateFetcher.h"
@@ -10,6 +11,9 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QStandardPaths>
+#include <qt_windows.h>
+#include <shlobj.h>
 
 namespace miacode::update {
 namespace {
@@ -27,13 +31,14 @@ bool validUrl(const QUrl& url)
 
 } // namespace
 
-WindowsFullUpdate::WindowsFullUpdate(
+WindowsUpdate::WindowsUpdate(
     UpdateFetcher& fetcher, JobProgressService& progress, UiRequestService& requests)
     : fetcher_(fetcher), progress_(progress), requests_(requests)
 {
     const QDir app(QCoreApplication::applicationDirPath());
     if (app.dirName().compare(QStringLiteral("app"), Qt::CaseInsensitive) == 0) {
-        helper_ = app.absoluteFilePath(QStringLiteral("../MiaCodeUpdater.exe"));
+        const QString origin = qEnvironmentVariable("MIACODE_UPDATE_ORIGIN", app.absoluteFilePath(".."));
+        helper_ = QDir(origin).absoluteFilePath(QStringLiteral("MiaCodeUpdater.exe"));
         helper_ = QDir::cleanPath(helper_);
     }
     connect(&progress_, &JobProgressService::cancellationRequested, this, [this](quint64 token) {
@@ -43,24 +48,30 @@ WindowsFullUpdate::WindowsFullUpdate(
     });
 }
 
-bool WindowsFullUpdate::available() const
+bool WindowsUpdate::available() const
 {
-    return MIACODE_WINDOWS_UPDATE_PUBLIC_KEY[0] != '\0' && QFileInfo(helper_).isFile()
+    return !IsUserAnAdmin() && MIACODE_WINDOWS_UPDATE_PUBLIC_KEY[0] != '\0' && QFileInfo(helper_).isFile()
         && QFileInfo(QDir(QCoreApplication::applicationDirPath())
                          .filePath(QStringLiteral(".miacode-release-files"))).isFile();
 }
 
-WindowsFullUpdate::~WindowsFullUpdate()
+WindowsUpdate::~WindowsUpdate()
 {
     reset();
 }
 
-void WindowsFullUpdate::start(const QUrl& manifestUrl, const QString& version)
+void WindowsUpdate::start(const QUrl& manifestUrl, const QString& version)
 {
     if (!available() || task_ || progress_.active() || !validUrl(manifestUrl)) {
         return;
     }
-    task_ = std::make_unique<QTemporaryDir>(QDir::temp().filePath(QStringLiteral("MiaCode-update-XXXXXX")));
+    const auto local = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QDir staging(QDir(local).filePath(QStringLiteral("MiaCode/updates/v2")));
+    if (local.isEmpty() || !staging.mkpath(QStringLiteral("."))) {
+        fail(QStringLiteral("cannot create local update directory"));
+        return;
+    }
+    task_ = std::make_unique<QTemporaryDir>(staging.filePath(QStringLiteral("task-XXXXXX")));
     if (!task_->isValid()) {
         fail(QStringLiteral("cannot create update task folder"));
         return;
@@ -68,7 +79,7 @@ void WindowsFullUpdate::start(const QUrl& manifestUrl, const QString& version)
     expectedVersion_ = version;
     jobToken_ = progress_.begin(localizedText(kTitle), localizedText("dialog.update.preparing"), true);
     progress_.reportIndeterminate(localizedText("dialog.update.preparing"));
-    const QPointer<WindowsFullUpdate> guard(this);
+    const QPointer<WindowsUpdate> guard(this);
     const auto generation = ++generation_;
     fetcher_.fetch(manifestUrl, [guard, generation](bool ok, const QByteArray& body, const QString& reason) {
         if (!guard || generation != guard->generation_) {
@@ -79,20 +90,12 @@ void WindowsFullUpdate::start(const QUrl& manifestUrl, const QString& version)
             return;
         }
         const auto lines = body.split('\n');
-        if (lines.size() != 8 || !lines.last().isEmpty()
+        if (lines.size() != 13 || !lines.last().isEmpty()
             || lines.at(2) != guard->expectedVersion_.toLatin1()) {
             guard->fail(QStringLiteral("signed manifest version does not match the update feed"));
             return;
         }
-        bool sizeOk = false;
-        guard->expectedBytes_ = lines.at(3).toLongLong(&sizeOk);
-        guard->expectedHash_ = lines.at(4);
-        guard->packageUrl_ = QUrl::fromEncoded(lines.at(5), QUrl::StrictMode);
-        if (!sizeOk || guard->expectedBytes_ <= 0 || guard->expectedBytes_ > kMaxArchiveSize
-            || !validUrl(guard->packageUrl_)) {
-            guard->fail(QStringLiteral("invalid Windows update package metadata"));
-            return;
-        }
+        guard->fields_ = lines;
         QFile manifest(guard->task_->filePath(QLatin1String(kManifest)));
         if (!manifest.open(QIODevice::WriteOnly | QIODevice::NewOnly)
             || manifest.write(body) != body.size() || !manifest.flush()) {
@@ -104,8 +107,26 @@ void WindowsFullUpdate::start(const QUrl& manifestUrl, const QString& version)
     });
 }
 
-void WindowsFullUpdate::download(const QUrl& url)
+const char* WindowsUpdate::downloadLabel() const
 {
+    if (patch_) {
+        return "dialog.update.patch";
+    }
+    return retrying_ ? "dialog.update.fallback" : "dialog.update.downloading";
+}
+
+void WindowsUpdate::download(bool patch)
+{
+    patch_ = patch;
+    const int offset = patch ? 8 : 3;
+    bool sizeOk = false;
+    expectedBytes_ = fields_.at(offset).toLongLong(&sizeOk);
+    expectedHash_ = fields_.at(offset + 1);
+    const auto url = QUrl::fromEncoded(fields_.at(offset + 2), QUrl::StrictMode);
+    if (!sizeOk || expectedBytes_ <= 0 || expectedBytes_ > kMaxArchiveSize || !validUrl(url)) {
+        retryFullOrFail(QStringLiteral("invalid Windows update package metadata"));
+        return;
+    }
     archive_.setFileName(task_->filePath(QLatin1String(kArchive)));
     if (!archive_.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
         fail(QStringLiteral("cannot save update archive"));
@@ -116,10 +137,10 @@ void WindowsFullUpdate::download(const QUrl& url)
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     reply_ = network_.get(request);
     reply_->setReadBufferSize(256 * 1024);
-    connect(reply_, &QNetworkReply::readyRead, this, &WindowsFullUpdate::readDownload);
-    connect(reply_, &QNetworkReply::finished, this, [this]() {
+    connect(reply_, &QNetworkReply::readyRead, this, &WindowsUpdate::readDownload);
+    connect(reply_, &QNetworkReply::finished, this, [this, source = reply_.data()]() {
         readDownload();
-        if (!reply_) {
+        if (!reply_ || reply_ != source) {
             return;
         }
         const auto reply = reply_.data();
@@ -129,25 +150,34 @@ void WindowsFullUpdate::download(const QUrl& url)
             || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200
             || receivedBytes_ != expectedBytes_ || hash_.result().toHex() != expectedHash_
             || !archive_.flush()) {
-            fail(QStringLiteral("update archive download or checksum failed"));
+            retryFullOrFail(QStringLiteral("update archive download or checksum failed"));
             return;
         }
         archive_.close();
-        verify(QStringLiteral("--verify-package"));
+        verify(patch_ ? QStringLiteral("--prepare-patch") : QStringLiteral("--prepare"));
     });
     if (progress_.token() == jobToken_) {
-        progress_.report(0, localizedText("dialog.update.downloading"));
+        progress_.report(0, localizedText(downloadLabel()));
     }
 }
 
-void WindowsFullUpdate::readDownload()
+void WindowsUpdate::readDownload()
 {
     if (!reply_) {
         return;
     }
     const auto block = reply_->readAll();
-    if (block.size() > expectedBytes_ - receivedBytes_ || archive_.write(block) != block.size()) {
-        fail(QStringLiteral("cannot write update archive or download exceeds signed size"));
+    if (block.size() > expectedBytes_ - receivedBytes_) {
+        auto* failed = reply_.data();
+        reply_ = nullptr;
+        disconnect(failed, nullptr, this, nullptr);
+        failed->abort();
+        failed->deleteLater();
+        retryFullOrFail(QStringLiteral("update exceeds signed size"));
+        return;
+    }
+    if (archive_.write(block) != block.size()) {
+        fail(QStringLiteral("cannot write update archive"));
         return;
     }
     receivedBytes_ += block.size();
@@ -155,12 +185,12 @@ void WindowsFullUpdate::readDownload()
     if (progress_.token() == jobToken_) {
         const int percent = static_cast<int>(100 * receivedBytes_ / expectedBytes_);
         if (percent != progress_.percent()) {
-            progress_.report(percent, localizedText("dialog.update.downloading"));
+            progress_.report(percent, localizedText(downloadLabel()));
         }
     }
 }
 
-void WindowsFullUpdate::verify(const QString& mode)
+void WindowsUpdate::verify(const QString& mode)
 {
     if (progress_.token() == jobToken_) {
         progress_.reportIndeterminate(localizedText("dialog.update.preparing"));
@@ -175,10 +205,12 @@ void WindowsFullUpdate::verify(const QString& mode)
     connect(process, &QProcess::finished, this, [this, process, mode](int code, QProcess::ExitStatus status) {
         verifier_ = nullptr;
         process->deleteLater();
-        if (status != QProcess::NormalExit || code != 0) {
-            fail(QStringLiteral("Windows updater rejected the update"));
-        } else if (mode == QLatin1String("--verify-manifest")) {
-            download(packageUrl_);
+        const bool manifest = mode == QLatin1String("--verify-manifest");
+        // Only the pinned native verifier decides whether the original base matches.
+        if (status != QProcess::NormalExit || (code != 0 && !(manifest && code == 10))) {
+            retryFullOrFail(QStringLiteral("Windows updater rejected the update"));
+        } else if (manifest) {
+            download(code == 10);
         } else {
             if (progress_.token() == jobToken_) {
                 progress_.end();
@@ -193,14 +225,53 @@ void WindowsFullUpdate::verify(const QString& mode)
     process->start();
 }
 
-void WindowsFullUpdate::closeCancelled()
+void WindowsUpdate::retryFullOrFail(const QString& reason)
+{
+    if (!patch_) {
+        fail(reason);
+        return;
+    }
+    debug_log::appendLine(debug_log::Channel::Runtime, QStringLiteral("update/patch"), reason, true);
+    archive_.close();
+    archive_.remove();
+    hash_.reset();
+    receivedBytes_ = 0;
+    retrying_ = true;
+    download(false);
+}
+
+void WindowsUpdate::confirmStartup()
+{
+    const QString event = qEnvironmentVariable("MIACODE_UPDATE_READY");
+    const QString expected = qEnvironmentVariable("MIACODE_UPDATE_VERSION");
+    const bool recovered = qEnvironmentVariableIsSet("MIACODE_UPDATE_RECOVERED");
+    qunsetenv("MIACODE_UPDATE_READY");
+    qunsetenv("MIACODE_UPDATE_VERSION");
+    qunsetenv("MIACODE_UPDATE_RECOVERED");
+    if (recovered) {
+        requests_.postToast(NoticeSeverity::Warning, localizedText("dialog.update.recovered")
+            .arg(QStringLiteral(MIACODE_VERSION_STRING)));
+    }
+    if (event.startsWith(QStringLiteral("Local\\MiaCodeReady-"))
+        && expected == QStringLiteral(MIACODE_VERSION_STRING)) {
+        const HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, event.toStdWString().c_str());
+        if (ready) {
+            if (SetEvent(ready)) {
+                requests_.postToast(NoticeSeverity::Information, localizedText("dialog.update.updated").arg(expected));
+            }
+            CloseHandle(ready);
+        }
+    }
+}
+
+void WindowsUpdate::closeCancelled()
 {
     if (readyToInstall_) {
         reset();
     }
 }
 
-void WindowsFullUpdate::startInstaller()
+void WindowsUpdate::startInstaller()
 {
     if (!readyToInstall_) {
         return;
@@ -214,10 +285,13 @@ void WindowsFullUpdate::startInstaller()
     }
 }
 
-void WindowsFullUpdate::reset()
+void WindowsUpdate::reset()
 {
     ++generation_;
     readyToInstall_ = false;
+    fields_.clear();
+    patch_ = false;
+    retrying_ = false;
     if (reply_) {
         disconnect(reply_, nullptr, this, nullptr);
         reply_->abort();
@@ -247,7 +321,7 @@ void WindowsFullUpdate::reset()
     jobToken_ = 0;
 }
 
-void WindowsFullUpdate::fail(const QString& reason)
+void WindowsUpdate::fail(const QString& reason)
 {
     debug_log::appendLine(debug_log::Channel::Runtime, QStringLiteral("update/windows"), reason, true);
     reset();

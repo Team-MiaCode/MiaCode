@@ -26,7 +26,7 @@ namespace miacode::update {
 class NetworkUpdateFetcher;
 class UpdateService;
 class UpdateStateStore;
-class WindowsFullUpdate;
+class WindowsUpdate;
 }
 namespace miacode::ui {
 class ApplicationContext;
@@ -72,7 +72,7 @@ private:
     std::unique_ptr<miacode::update::NetworkUpdateFetcher> updateFetcher_;
     std::unique_ptr<miacode::update::UpdateService> updateService_;
 #if defined(Q_OS_WIN)
-    std::unique_ptr<miacode::update::WindowsFullUpdate> windowsFullUpdate_;
+    std::unique_ptr<miacode::update::WindowsUpdate> windowsUpdate_;
 #endif
     std::unique_ptr<miacode::JobRegistry> jobRegistry_;
     std::unique_ptr<miacode::net::NetHttpTransport> netTransport_;

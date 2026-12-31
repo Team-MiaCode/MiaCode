@@ -18,7 +18,8 @@ namespace {
 
 QString userOverridePath()
 {
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("shortcuts.json"));
+    const QDir settings(qEnvironmentVariable("MIACODE_UPDATE_STATE", QCoreApplication::applicationDirPath()));
+    return settings.filePath(QStringLiteral("shortcuts.json"));
 }
 
 QString parseShortcutTextValue(const QJsonValue& value)
