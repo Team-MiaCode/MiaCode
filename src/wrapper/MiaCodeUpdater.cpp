@@ -11,7 +11,9 @@
 #include "wrapper/WindowsRevisions.h"
 
 #include <cstdio>
+#include <fstream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 
 namespace {
@@ -33,7 +35,8 @@ size_t writeArchiveEntry(void* opaque, mz_uint64, const void* data, size_t size)
     return fwrite(data, 1, size, static_cast<FILE*>(opaque));
 }
 
-void unpack(const fs::path& archive, const Package& package, const fs::path& destination)
+void unpack(const fs::path& archive, const Package& package, const fs::path& destination,
+            const UpdateFile* single = nullptr)
 {
     File input(_wfsopen(archive.c_str(), L"rb", _SH_DENYWR), fclose);
     require(input != nullptr, "cannot read update archive");
@@ -43,7 +46,7 @@ void unpack(const fs::path& archive, const Package& package, const fs::path& des
     const auto endReader = [](mz_zip_archive* reader) { mz_zip_reader_end(reader); };
     const std::unique_ptr<mz_zip_archive, decltype(endReader)> reader(&zip, endReader);
     const auto count = mz_zip_reader_get_num_files(&zip);
-    require(count <= 25000, "update contains too many files");
+    require(count <= 25000 && (!single || count == 1), "invalid number of files in update");
     std::uint64_t extractedBytes = 0;
     for (mz_uint index = 0; index < count; ++index) {
         mz_zip_archive_file_stat info{};
@@ -58,7 +61,9 @@ void unpack(const fs::path& archive, const Package& package, const fs::path& des
         require(mz_zip_reader_get_filename(&zip, index, name.data(), nameSize) == nameSize,
                 "could not read update filename");
         name.pop_back();
-        const auto relative = archivePath(name);
+        require(!single || (name == "payload" && info.m_uncomp_size == single->contents.bytes),
+                "invalid compressed file");
+        const auto relative = single ? single->name : archivePath(name);
         const auto target = destination / relative;
         fs::create_directories(target.parent_path());
         File output(_wfopen(target.c_str(), L"wbx"), fclose);
@@ -69,15 +74,48 @@ void unpack(const fs::path& archive, const Package& package, const fs::path& des
     }
 }
 
-void prepare(const fs::path& root, const fs::path& task, const Manifest& manifest, bool patch)
+void planFiles(const fs::path& task, const fs::path& source, const Manifest& manifest)
 {
-    const bool compatible = matchesBase(root, manifest);
-    require(!patch || compatible, "wrong patch base");
+    std::string inventory;
+    const auto files = readFileList(task, manifest, inventory);
+    std::set<std::string> requested;
+    std::ofstream plan(task / L"plan.txt", std::ios::binary);
+    std::uint64_t bytes = manifest.fileList.bytes;
+    for (const auto& file : files) {
+        if (!requested.contains(file.archive.sha256) && !canReuse(source, file)) {
+            requested.insert(file.archive.sha256);
+            bytes += file.archive.bytes;
+            require(bytes < manifest.full.bytes, "full ZIP is smaller than the missing files");
+            plan << file.archive.bytes << ' ' << file.archive.sha256 << '\n';
+        }
+    }
+    plan.close();
+    require(plan.good(), "cannot write file download plan");
+}
+
+void prepare(const fs::path& task, const Manifest& manifest, const fs::path& source = {})
+{
     const auto staged = task / kStaged;
     require(fs::create_directory(staged), "cannot create staging directory");
     try {
-        unpack(task / kArchive, patch ? manifest.patch : manifest.full, staged);
-        verifyTree(staged, manifest, patch ? root : fs::path{});
+        if (source.empty()) {
+            unpack(task / kArchive, manifest.full, staged);
+        } else {
+            std::string inventory;
+            const auto files = readFileList(task, manifest, inventory);
+            fs::create_directory(staged / L"app");
+            std::ofstream index(staged / kIndex, std::ios::binary);
+            index << inventory;
+            index.close();
+            require(index.good(), "cannot write release inventory");
+            for (const auto& file : files) {
+                const auto object = task / (file.archive.sha256 + ".zip");
+                if (fs::exists(object)) {
+                    unpack(object, file.archive, staged, &file);
+                }
+            }
+        }
+        verifyTree(staged, manifest, source);
     } catch (...) {
         std::error_code ignored;
         fs::remove_all(staged, ignored);
@@ -104,13 +142,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             install(root, task, std::stoul(args[3]));
             return 0;
         }
-        require(count == 3, "unexpected arguments");
         const auto manifest = readManifest(task / kManifest);
-        if (mode == L"--verify-manifest") {
-            return matchesBase(root, manifest) ? 10 : 0;
+        checkTarget(root, manifest);
+        if (mode == L"--verify-manifest" && count == 3) {
+            return manifest.fileList.bytes ? 11 : 0;
         }
-        require(mode == L"--prepare" || mode == L"--prepare-patch", "unknown mode");
-        prepare(root, task, manifest, mode == L"--prepare-patch");
+        if ((mode == L"--plan-files" || mode == L"--prepare-files") && count == 4) {
+            fs::path source(args[3]);
+            source.make_preferred();
+            checkSource(root, source);
+            if (mode == L"--plan-files") {
+                planFiles(task, source, manifest);
+            } else {
+                prepare(task, manifest, source);
+            }
+            return 0;
+        }
+        require(mode == L"--prepare" && count == 3, "unknown mode");
+        prepare(task, manifest);
         return 0;
     } catch (const std::exception& error) {
         OutputDebugStringA(error.what());

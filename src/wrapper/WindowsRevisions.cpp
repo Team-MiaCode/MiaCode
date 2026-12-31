@@ -277,12 +277,18 @@ bool isDigest(const std::string& text)
     return text.size() == 64 && text.find_first_not_of("0123456789abcdef") == text.npos;
 }
 
+std::uint64_t readSize(std::string_view bytes)
+{
+    std::uint64_t result = 0;
+    const auto [end, error] = std::from_chars(bytes.data(), bytes.data() + bytes.size(), result);
+    require(error == std::errc() && end == bytes.data() + bytes.size(), "invalid update size");
+    return result;
+}
+
 Package readPackage(const std::string& bytes, const std::string& digest, const std::string& url)
 {
-    Package result{0, digest};
-    const auto [end, error] = std::from_chars(bytes.data(), bytes.data() + bytes.size(), result.bytes);
-    require(error == std::errc() && end == bytes.data() + bytes.size() && result.bytes > 0
-                && result.bytes <= kMaxPackageBytes && isDigest(digest) && url.starts_with("https://"),
+    const Package result{readSize(bytes), digest};
+    require(result.bytes > 0 && result.bytes <= kMaxPackageBytes && isDigest(digest) && url.starts_with("https://"),
             "invalid package metadata");
     return result;
 }
@@ -311,11 +317,10 @@ Manifest readManifest(const fs::path& path)
     result.full = readPackage(fields[3], fields[4], fields[5]);
     result.indexHash = fields[6];
     require(isDigest(result.indexHash), "invalid release file index hash");
-    result.base = fields[7];
-    if (result.base != "-") {
-        require(readVersion(result.base) < readVersion(result.version), "invalid patch base");
-        result.patch = readPackage(fields[8], fields[9], fields[10]);
-        require(result.patch.bytes < result.full.bytes, "patch is larger than the full update");
+    // Older v2 manifests specify one base version. Only their full ZIP is universal.
+    if (fields[7] == "-" && fields[8] != "0") {
+        result.fileList = readPackage(fields[8], fields[9], fields[10]);
+        require(result.fileList.bytes <= 16 * 1024 * 1024, "file list too large");
     }
     return result;
 }
@@ -329,17 +334,62 @@ std::string baseVersion(const fs::path& root)
     return text;
 }
 
-bool matchesBase(const fs::path& root, const Manifest& manifest)
+void checkTarget(const fs::path& root, const Manifest& manifest)
 {
-    const auto original = baseVersion(root);
-    const auto base = readVersion(original);
+    const auto base = readVersion(baseVersion(root));
     const auto target = readVersion(manifest.version);
     require(target[0] == base[0] && target > base, "release incompatible with this installation");
-    return manifest.base == original;
 }
 
-// Only reuse files from the immutable portable base. Every file, including a
-// reused one, must match the target inventory authenticated by the manifest.
+std::vector<UpdateFile> readFileList(const fs::path& task, const Manifest& manifest, std::string& inventory)
+{
+    const auto raw = readSmall(task / L"files.txt", manifest.fileList.bytes);
+    require(raw.size() == manifest.fileList.bytes && digestOf(raw) == manifest.fileList.sha256,
+            "untrusted file list");
+    std::istringstream lines(raw);
+    std::vector<UpdateFile> result;
+    Files names{kIndex};
+    std::uint64_t remaining = kMaxExtractedBytes;
+    inventory.clear();
+    for (std::string line; std::getline(lines, line);) {
+        std::istringstream row(line);
+        std::string packedSize, packedHash, size, hash, name;
+        row >> packedSize >> packedHash >> size >> hash;
+        require(row.get() == ' ' && row.get() == ' ' && std::getline(row, name)
+                    && isDigest(hash) && isDigest(packedHash), "invalid update file record");
+        UpdateFile file{archivePath(name), {readSize(size), hash}, {readSize(packedSize), packedHash}};
+        require(names.size() < 25000 && names.insert(file.name).second
+                    && file.contents.bytes <= remaining && file.archive.bytes > 0
+                    && file.archive.bytes <= kMaxPackageBytes, "invalid update file limits or duplicate");
+        remaining -= file.contents.bytes;
+        inventory += hash + "  " + name + "\n";
+        result.push_back(std::move(file));
+    }
+    require(digestOf(inventory) == manifest.indexHash, "file list and full release disagree");
+    return result;
+}
+
+bool canReuse(const fs::path& source, const UpdateFile& file)
+{
+    const auto original = source / file.name;
+    try {
+        if (!pathExists(original) || fs::file_size(original) != file.contents.bytes) {
+            return false;
+        }
+        checkAncestors(original);
+        std::unique_ptr<FILE, decltype(&fclose)> input(_wfsopen(original.c_str(), L"rb", _SH_DENYWR), fclose);
+        if (!input) {
+            return false;
+        }
+        checkPackage(input.get(), file.contents);
+        return true;
+    } catch (const std::exception&) {
+        // A missing, locked or modified local file is replaced from the signed release.
+        return false;
+    }
+}
+
+// Check every file again after assembly, including the locally reused files.
 void verifyTree(const fs::path& directory, const Manifest& manifest, const fs::path& reuseFrom)
 {
     checkAncestors(directory);
@@ -430,7 +480,7 @@ std::vector<Revision> confirmed(const fs::path& root, const fs::path& cache)
                 continue;
             }
             auto manifest = readManifest(entry.path() / kConfirmed);
-            matchesBase(root, manifest);
+            checkTarget(root, manifest);
             entries.push_back({entry.path(), readVersion(manifest.version), std::move(manifest)});
         } catch (const std::exception&) {
             SetEnvironmentVariableW(L"MIACODE_UPDATE_RECOVERED", L"1");
@@ -440,6 +490,20 @@ std::vector<Revision> confirmed(const fs::path& root, const fs::path& cache)
         return a.version > b.version;
     });
     return entries;
+}
+
+void checkSource(const fs::path& root, const fs::path& source)
+{
+    checkAncestors(source);
+    if (fs::equivalent(source, root)) {
+        return;
+    }
+    for (const auto& entry : confirmed(root, cachePath(root))) {
+        if (fs::equivalent(source, entry.directory)) {
+            return;
+        }
+    }
+    throw std::runtime_error("source is not a confirmed version of this installation");
 }
 
 Handle launch(const fs::path& executable, std::wstring command, bool inherit = false)
@@ -534,7 +598,7 @@ void pruneHistory(const std::vector<Revision>& history)
 void tryRevision(const fs::path& root, const fs::path& task)
 {
     const auto manifest = readManifest(task / kManifest);
-    matchesBase(root, manifest);
+    checkTarget(root, manifest);
     const auto cache = cachePath(root);
     fs::create_directories(cache);
     checkAncestors(cache);

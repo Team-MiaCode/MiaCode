@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <qt_windows.h>
 #include <shlobj.h>
@@ -109,25 +110,69 @@ void WindowsUpdate::start(const QUrl& manifestUrl, const QString& version)
 
 const char* WindowsUpdate::downloadLabel() const
 {
-    if (patch_) {
+    if (kind_ != Download::Full) {
         return "dialog.update.patch";
     }
     return retrying_ ? "dialog.update.fallback" : "dialog.update.downloading";
 }
 
-void WindowsUpdate::download(bool patch)
+bool WindowsUpdate::readPlan()
 {
-    patch_ = patch;
-    const int offset = patch ? 8 : 3;
-    bool sizeOk = false;
-    expectedBytes_ = fields_.at(offset).toLongLong(&sizeOk);
-    expectedHash_ = fields_.at(offset + 1);
-    const auto url = QUrl::fromEncoded(fields_.at(offset + 2), QUrl::StrictMode);
-    if (!sizeOk || expectedBytes_ <= 0 || expectedBytes_ > kMaxArchiveSize || !validUrl(url)) {
+    QFile plan(task_->filePath(QStringLiteral("plan.txt")));
+    if (!plan.open(QIODevice::ReadOnly) || plan.size() > 2 * 1024 * 1024) {
+        return false;
+    }
+    static const QRegularExpression digest(QStringLiteral("^[0-9a-f]{64}$"));
+    const auto fullSize = fields_.at(3).toLongLong();
+    totalBytes_ = 0;
+    while (!plan.atEnd()) {
+        const auto row = plan.readLine(96).trimmed().split(' ');
+        const auto size = row.first().toLongLong();
+        if (row.size() != 2 || size <= 0 || size > kMaxArchiveSize
+            || totalBytes_ + size >= fullSize || !digest.match(QString::fromLatin1(row.last())).hasMatch()) {
+            return false;
+        }
+        objects_.append({size, row.last()});
+        totalBytes_ += size;
+    }
+    return plan.error() == QFile::NoError;
+}
+
+void WindowsUpdate::nextObject()
+{
+    if (objects_.isEmpty()) {
+        verify(QStringLiteral("--prepare-files"));
+    } else {
+        download(Download::Object);
+    }
+}
+
+void WindowsUpdate::download(Download kind)
+{
+    kind_ = kind;
+    const int offset = kind == Download::Full ? 3 : 8;
+    auto url = QUrl::fromEncoded(fields_.at(offset + 2), QUrl::StrictMode);
+    QString name;
+    if (kind == Download::Object) {
+        const auto object = objects_.takeFirst();
+        expectedBytes_ = object.size;
+        expectedHash_ = object.hash;
+        name = QString::fromLatin1(object.hash) + QStringLiteral(".zip");
+        url = url.resolved(QUrl(QStringLiteral("files/") + name));
+    } else {
+        expectedBytes_ = fields_.at(offset).toLongLong();
+        expectedHash_ = fields_.at(offset + 1);
+        name = kind == Download::Full ? QLatin1String(kArchive) : QLatin1String("files.txt");
+        totalBytes_ = expectedBytes_;
+        completedBytes_ = 0;
+    }
+    receivedBytes_ = 0;
+    hash_.reset();
+    if (expectedBytes_ <= 0 || expectedBytes_ > kMaxArchiveSize || !validUrl(url)) {
         retryFullOrFail(QStringLiteral("invalid Windows update package metadata"));
         return;
     }
-    archive_.setFileName(task_->filePath(QLatin1String(kArchive)));
+    archive_.setFileName(task_->filePath(name));
     if (!archive_.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
         fail(QStringLiteral("cannot save update archive"));
         return;
@@ -139,6 +184,9 @@ void WindowsUpdate::download(bool patch)
     reply_->setReadBufferSize(256 * 1024);
     connect(reply_, &QNetworkReply::readyRead, this, &WindowsUpdate::readDownload);
     connect(reply_, &QNetworkReply::finished, this, [this, source = reply_.data()]() {
+        if (reply_ != source) {
+            return;
+        }
         readDownload();
         if (!reply_ || reply_ != source) {
             return;
@@ -154,10 +202,15 @@ void WindowsUpdate::download(bool patch)
             return;
         }
         archive_.close();
-        verify(patch_ ? QStringLiteral("--prepare-patch") : QStringLiteral("--prepare"));
+        if (kind_ == Download::Object) {
+            completedBytes_ += receivedBytes_;
+            nextObject();
+        } else {
+            verify(kind_ == Download::FileList ? QStringLiteral("--plan-files") : QStringLiteral("--prepare"));
+        }
     });
     if (progress_.token() == jobToken_) {
-        progress_.report(0, localizedText(downloadLabel()));
+        progress_.report(static_cast<int>(100 * completedBytes_ / totalBytes_), localizedText(downloadLabel()));
     }
 }
 
@@ -183,7 +236,7 @@ void WindowsUpdate::readDownload()
     receivedBytes_ += block.size();
     hash_.addData(block);
     if (progress_.token() == jobToken_) {
-        const int percent = static_cast<int>(100 * receivedBytes_ / expectedBytes_);
+        const int percent = static_cast<int>(100 * (completedBytes_ + receivedBytes_) / totalBytes_);
         if (percent != progress_.percent()) {
             progress_.report(percent, localizedText(downloadLabel()));
         }
@@ -206,12 +259,19 @@ void WindowsUpdate::verify(const QString& mode)
         verifier_ = nullptr;
         process->deleteLater();
         const bool manifest = mode == QLatin1String("--verify-manifest");
-        // Only the pinned native verifier decides whether the original base matches.
-        if (status != QProcess::NormalExit || (code != 0 && !(manifest && code == 10))) {
+        // The pinned helper authenticates the URLs. Legacy helpers can only use the full ZIP.
+        if (status != QProcess::NormalExit || (code != 0 && !(manifest && (code == 10 || code == 11)))) {
             retryFullOrFail(QStringLiteral("Windows updater rejected the update"));
         } else if (manifest) {
-            download(code == 10);
+            download(code == 11 ? Download::FileList : Download::Full);
+        } else if (mode == QLatin1String("--plan-files")) {
+            if (readPlan()) {
+                nextObject();
+            } else {
+                retryFullOrFail(QStringLiteral("invalid file download plan"));
+            }
         } else {
+            discardFiles();
             if (progress_.token() == jobToken_) {
                 progress_.end();
             }
@@ -221,23 +281,37 @@ void WindowsUpdate::verify(const QString& mode)
         }
     });
     process->setProgram(helper_);
-    process->setArguments({mode, task_->path()});
+    QStringList arguments{mode, task_->path()};
+    if (mode == QLatin1String("--plan-files") || mode == QLatin1String("--prepare-files")) {
+        // A confirmed revision can be newer than the portable copy that owns the helper.
+        arguments.append(QDir::cleanPath(QCoreApplication::applicationDirPath() + QStringLiteral("/..")));
+    }
+    process->setArguments(arguments);
     process->start();
+}
+
+void WindowsUpdate::discardFiles()
+{
+    objects_.clear();
+    QDir task(task_->path());
+    const auto downloads = task.entryList({QStringLiteral("*.zip"), QStringLiteral("files.txt"),
+                                           QStringLiteral("plan.txt")}, QDir::Files);
+    for (const auto& name : downloads) {
+        task.remove(name);
+    }
 }
 
 void WindowsUpdate::retryFullOrFail(const QString& reason)
 {
-    if (!patch_) {
+    if (kind_ == Download::Full) {
         fail(reason);
         return;
     }
     debug_log::appendLine(debug_log::Channel::Runtime, QStringLiteral("update/patch"), reason, true);
     archive_.close();
-    archive_.remove();
-    hash_.reset();
-    receivedBytes_ = 0;
+    discardFiles();
     retrying_ = true;
-    download(false);
+    download(Download::Full);
 }
 
 void WindowsUpdate::confirmStartup()
@@ -290,7 +364,8 @@ void WindowsUpdate::reset()
     ++generation_;
     readyToInstall_ = false;
     fields_.clear();
-    patch_ = false;
+    objects_.clear();
+    kind_ = Download::Full;
     retrying_ = false;
     if (reply_) {
         disconnect(reply_, nullptr, this, nullptr);

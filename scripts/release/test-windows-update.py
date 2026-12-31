@@ -1,6 +1,7 @@
 """Offline x64 release rehearsal. Uses a disposable key and a tiny editor stand-in."""
 
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,6 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,7 +83,11 @@ def package(work, version, shared, fail=False):
     for name in ("MiaCode.exe", "MiaCodeUpdater.exe"):
         shutil.copyfile(work / name, folder / name)
     (app / "stable.bin").write_bytes(shared)
-    (app / "changing.txt").write_text("changed" if version == "2.2.2" else "original")
+    (app / "changing.txt").write_text("modified" if version == "2.2.2" else "original")
+    if version == "2.3.0":
+        for name in ("new.txt", "副本 1.txt"):
+            (app / name).write_bytes(b"new content")
+        (app / "empty.txt").touch()
     if version == BASE:
         (app / "retired.txt").write_text("removed")
     if fail:
@@ -95,23 +99,63 @@ def package(work, version, shared, fail=False):
     return folder
 
 
-def publish(work, version, shared, fail=False, patch=True):
+def publish(work, version, shared, fail=False, full_only=False):
     folder = package(work, version, shared, fail)
     oss = work / "oss"
     run(sys.executable, RELEASE, "generate", "--packages", folder.parent, "--out", oss,
         "--base-url", "https://example.invalid", "--current-version", BASE,
         "--allow-partial", "--released-at", "2026-01-01", "--version", version,
         "--windows-signing-key", work / "test.pem",
-        *(["--windows-base", work / BASE] if patch else []), stdout=subprocess.DEVNULL)
+        *(["--windows-full-only"] if full_only else []), stdout=subprocess.DEVNULL)
     latest = json.loads((oss / "update/2/latest.json").read_text(encoding="utf-8"))
     entry = latest["platforms"]["windows-x64"]
     assert latest["version"] == version and entry["url"].endswith(".7z")
     manifest = oss / entry["revisionManifest"].removeprefix("https://example.invalid/")
-    if patch:
-        with zipfile.ZipFile(next(manifest.parent.glob("*.patch.zip"))) as archive:
-            assert "app/stable.bin" not in archive.namelist()
-            assert "app/.miacode-release-files" in archive.namelist()
+    assert (manifest.parent / "files.txt").is_file() == (not full_only)
     return manifest.parent
+
+
+def download_files(release, task, updater, source):
+    listing = task / "files.txt"
+    listing.write_bytes(b"damaged")
+    run(updater, "--plan-files", task, source, expect=1)
+    shutil.copyfile(release / "files.txt", listing)
+    run(updater, "--plan-files", task, source)
+    requested = set()
+    for line in (task / "plan.txt").read_text().splitlines():
+        size, digest = line.split()
+        assert digest not in requested
+        requested.add(digest)
+        name = digest + ".zip"
+        obj = release / "files" / name
+        assert obj.stat().st_size == int(size)
+        shutil.copyfile(obj, task / name)
+    expected = set()
+    for line in listing.read_text(encoding="utf-8").splitlines():
+        metadata, name = line.split("  ", 1)
+        _, packed, _, original = metadata.split()
+        path = source / name
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != original:
+            expected.add(packed)
+    assert requested == expected and requested
+    return requested
+
+
+def check_jump(work, start, release):
+    root = work / start / f"MiaCode_{start}_win_x64"
+    updater = root / "MiaCodeUpdater.exe"
+    with TemporaryDirectory(prefix="task-", dir=CACHE) as temporary:
+        task = Path(temporary)
+        shutil.copyfile(release / "manifest.txt", task / "manifest.txt")
+        run(updater, "--verify-manifest", task, expect=11)
+        requested = download_files(release, task, updater, root)
+        run(updater, "--prepare-files", task, root)
+        app = task / "revision/app"
+        assert (app / ".miacode-release-version").read_text().strip() == "2.3.0"
+        assert not (app / "retired.txt").exists() and (app / "changing.txt").read_text() == "original"
+        assert (app / "副本 1.txt").read_bytes() == (app / "new.txt").read_bytes() == b"new content"
+        assert (app / "empty.txt").stat().st_size == 0
+        print(f"PASS: {start} -> 2.3.0, {len(requested)} distinct changed objects, no full ZIP")
 
 
 def observe(work, version):
@@ -143,14 +187,15 @@ def rehearse(work):
     prior = publish(work, "2.2.1", shared)
     initial = publish(work, "2.2.2", shared)
     normal = publish(work, "2.3.0", shared)
-    broken = publish(work, "2.4.0", shared, fail=True, patch=False)
+    broken = publish(work, "2.4.0", shared, fail=True, full_only=True)
+    later = publish(work, "2.5.0", shared)
     (work / "test.pem").unlink()
 
     def launch(version):
         run(launcher, "--debug", cwd=work)
         return observe(work, version)
 
-    def apply(release, version, *, corrupt_base=False, patch=True):
+    def apply(release, version, source, *, corrupt=False, full_only=False):
         with TemporaryDirectory(prefix="task-", dir=CACHE) as temporary:
             task = Path(temporary)
             manifest = task / "manifest.txt"
@@ -158,19 +203,13 @@ def rehearse(work):
             manifest.write_bytes((release / "manifest.txt").read_bytes().replace(b"https:", b"http:"))
             run(updater, "--verify-manifest", task, expect=1)
             shutil.copyfile(release / "manifest.txt", manifest)
-            run(updater, "--verify-manifest", task, expect=10 if patch else 0)
-            if patch:
-                archive.write_bytes(b"bad zip")
-                run(updater, "--prepare-patch", task, expect=1)
-                shutil.copyfile(next(release.glob("*.patch.zip")), archive)
-                if corrupt_base:
-                    stable = root / "app/stable.bin"
-                    stable.write_bytes(b"wrong base")
-                    run(updater, "--prepare-patch", task, expect=1)
-                    stable.write_bytes(shared)
-                else:
-                    run(updater, "--prepare-patch", task)
-            if not patch or corrupt_base:
+            run(updater, "--verify-manifest", task, expect=0 if full_only else 11)
+            if not full_only:
+                requested = download_files(release, task, updater, source)
+                if corrupt:
+                    (task / (next(iter(requested)) + ".zip")).write_bytes(b"bad zip")
+                run(updater, "--prepare-files", task, source, expect=1 if corrupt else 0)
+            if full_only or corrupt:
                 shutil.copyfile(next(release.glob("*.update.zip")), archive)
                 run(updater, "--prepare", task)
             assert not (task / "revision/app/retired.txt").exists()
@@ -181,23 +220,33 @@ def rehearse(work):
             return observe(work, version)
 
     CACHE.mkdir(parents=True, exist_ok=True)
+    for start in (BASE, "2.2.1", "2.2.2"):
+        check_jump(work, start, normal)
     assert launch(BASE) == root
-    oldest = apply(prior, "2.2.1")
-    first = apply(initial, "2.2.2")
-    assert (first / "app/changing.txt").read_text() == "changed"
+    oldest = apply(prior, "2.2.1", root)
+    first = apply(initial, "2.2.2", oldest)
+    assert (first / "app/changing.txt").read_text() == "modified"
     assert launch("2.2.2") == first
     shortcuts = first.parent / "state/shortcuts.json"
     assert shortcuts.read_text() == "original"
     shortcuts.write_text("edited")
-    print("PASS: signed cumulative patch, skipped version, tamper rejection, restart")
-    second = apply(normal, "2.3.0", corrupt_base=True)
+    print("PASS: signed file update, reuse of confirmed revision, tamper rejection, restart")
+    second = apply(normal, "2.3.0", first, corrupt=True)
     assert not oldest.exists(), "retired third revision was not removed"
     assert (second / "app/changing.txt").read_text() == "original"
     assert (second / "app/stable.bin").read_bytes() == shared
     assert launch("2.3.0") == second
-    print("PASS: invalid local dependency rejected, full recovery, target file restoration, history cleanup")
-    assert apply(broken, "2.3.0", patch=False) == second
+    print("PASS: invalid object rejected, full recovery, target file restoration, history cleanup")
+    assert apply(broken, "2.3.0", second, full_only=True) == second
     assert launch("2.3.0") == second
+    with TemporaryDirectory(prefix="task-", dir=CACHE) as temporary:
+        task = Path(temporary)
+        shutil.copyfile(later / "manifest.txt", task / "manifest.txt")
+        requested = download_files(later, task, updater, second)
+        assert len(requested) == 1, "only the version marker changed after full recovery"
+        run(updater, "--prepare-files", task, second)
+        assert not (task / "revision/app/new.txt").exists()
+        print("PASS: 2.3.0 full recovery -> 2.5.0 file update using the confirmed tree")
     (second / "manifest.ok").rename(second / "manifest.trial")
     assert launch("2.2.2") == first
     (second / "manifest.trial").rename(second / "manifest.ok")

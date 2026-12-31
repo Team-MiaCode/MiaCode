@@ -53,9 +53,9 @@ shasum -a 256 dist/*.zip
 pushes and manual runs build Nightly packages. It also exposes the shared build used
 by [release.yml](../../.github/workflows/release.yml).
 
-Pushing a `release/<version>` branch or manually dispatching the **Release** workflow
-builds the same three platforms with `channel: release` and stores the `.7z` packages as
-Actions artifacts for 14 days. Before packaging, CI checks the version in
+Manually dispatch the **Release** workflow to build all three platforms with
+`channel: release`. Actions retains the `.7z` packages and Windows update ZIPs
+for 14 days. Before packaging, CI checks the version in
 `CMakeLists.txt` against the release branch name, the selected tag, or the
 `expected_version` input when manually building from another branch. Website
 publication uses the OSS procedure below.
@@ -119,6 +119,10 @@ Platform keys must match `.github/workflows/package.yml`'s matrix exactly
 
 ### Publishing a version
 
+For Windows one-click updates, use the signed command in
+[Windows one-click updates](#windows-one-click-updates) in place of step 2.
+The unsigned example below offers browser downloads only.
+
 1. Download the **Release** workflow artifacts, or build locally with
    `MIACODE_RELEASE_CHANNEL=release` (see [Distribution Channels](#distribution-channels)).
    Packages carry the release name `MiaCode_<version>_<os>_<arch>.7z`.
@@ -171,10 +175,11 @@ side, since the C++ and Python comparisons are separate implementations.
 
 ### Windows one-click updates
 
-The Windows launcher and updater in the portable `.7z` stay fixed. Users install a
-v2 portable build once and start the top-level `MiaCode.exe`. Earlier clients can
-still use the browser download. Changing the pinned key or bootstrap protocol
-requires another portable installation.
+The Windows portable `.7z` carries a stable launcher and updater. Install the new
+portable build once, keep its directory in place and start the top-level
+`MiaCode.exe` as a normal user. An older v2 helper still understands the signed
+full ZIP, but using per-file downloads requires a portable build with the new
+helper. Replacing the pinned key also requires a new portable build.
 
 1. Set the GitHub Actions repository variable `MIACODE_WINDOWS_UPDATE_PUBLIC_KEY`
    to the single-line Base64 DER SubjectPublicKeyInfo of the RSA release key.
@@ -182,48 +187,69 @@ requires another portable installation.
    Keep the private PEM and its backup outside the checkout and OSS. Reuse the key
    for each release. Authenticode for the helper is independent and optional
    (`-UpdaterCertificateThumbprint` on `package-win.ps1`).
-2. Build the stable numeric version with `MIACODE_RELEASE_CHANNEL=release`.
-   Keep the `.7z` and `.update.zip` together per architecture. Archive the very
-   first v2 `.update.zip` for each architecture in a **separate** baseline directory.
-   Do not replace these with the previous patch or mix several versions there.
-3. On the signing machine run the following from the checkout, using a fresh
-   output directory. Omit `--windows-base` for the first publication or a full-only
-   update. Use `--allow-partial` only when deliberately publishing fewer platforms.
+2. For **every** stable numeric version, run the **Release** workflow on the
+   matching commit. Download and extract the Actions artifacts into a fresh
+   `dist/packages` directory, keeping each Windows `.7z` and `.update.zip` side by
+   side. Keep the macOS `.7z` if publishing all platforms. Only the new version
+   is needed. There is no baseline archive or patch chain.
+3. On the signing machine, use the checkout that built the packages. This example
+   assumes the signing key is in the local deployment directory.
 
    ```powershell
+   $version = python scripts/release/update-manifest.py version
    python scripts/release/update-manifest.py generate `
-     --packages dist/packages --out dist/oss `
+     --packages dist/packages --out "dist/oss-$version" `
      --released-at (Get-Date -Format yyyy-MM-dd) --changelog CHANGELOG.md `
-     --windows-signing-key "$env:USERPROFILE\MiaCodeSigning\release.pem" `
-     --windows-base D:\MiaCodeBase
+     --windows-signing-key "$env:LOCALAPPDATA\MiaCode-Deploy\signing\release.pem"
    ```
 
-   The signing script checks the version, key and SHA-256 inventory. The signed
-   `manifest.txt` binds the target version, architecture, full ZIP and file index,
-   plus the original base version and patch when the patch saves bytes. The optional
-   `revisionManifest` URL in schema 1 advertises this protocol. A patch contains the
-   target index and every file that differs from the immutable portable base.
-   The same patch can jump over intermediate releases. Other portable versions
-   download the full ZIP. A damaged base or failed patch triggers one full retry.
-4. Upload the contents of `dist/oss/release/<version>/` first, including
-   `updates/windows-x64/` and `updates/windows-arm64/`. Each contains
-   `manifest.txt`, `*.update.zip` and, when useful, `*.patch.zip`. Check public
-   HTTPS GET access and preserve the signed bytes. Publish `update/<major>/latest.json`
-   **last** with the cache settings above. No server-side signing, API or database
-   is required. A defective release is superseded by a higher version.
+   Use a fresh output directory. Add `--allow-partial` only when deliberately
+   omitting platforms. Their entries will be absent from the new feed.
+   Use `--windows-full-only` with the signing key to offer a signed full update
+   without individual objects. Omitting the signing key produces manual links only.
 
-Run `python scripts/release/test-windows-update.py` on a normal x64 Windows account
-with MSVC and OpenSSL. The offline test signs fixtures with a disposable key and
-drives the native installer and launcher with a small stand-in for the editor.
-Before rollout, also check the actual HTTPS feed, a read-only installation, a
-cancelled unsaved-chart prompt and first-frame confirmation on each architecture.
+4. Upload the **contents** of the output directory, preserving the paths below.
+   Repeat the update subtree for each Windows architecture. Upload the entire
+   version directory first. Verify public HTTPS GETs and exact bytes, then
+   publish `latest.json` last with the cache settings above. Keep historical
+   version directories immutable. Publish a higher version to correct a release.
 
-Updates run unelevated. Each installation has its own directory under
-`%LOCALAPPDATA%\MiaCode\updates\v2`, keyed by portable path, base version and
-public key. Every revision contains the complete verified runtime. Budget space
-for the new tree, its download and two confirmed revisions. The editor signals
-readiness after the first main-window frame. Only then is `manifest.trial` promoted
-to `manifest.ok`. A trial that does not signal within two minutes stays unconfirmed.
-The launcher verifies confirmed revisions newest first and can
-always return to the original base. Elevated launches use the portable base only.
-Keep the portable folder in place. Moving it changes the cache identity.
+   ```text
+   release/<version>/
+     MiaCode_<version>_win_x64.7z
+     updates/windows-x64/
+       manifest.txt
+       MiaCode_<version>_win_x64.update.zip
+       files.txt
+       files/<compressed-sha256>.zip
+   update/<major>/latest.json
+   ```
+
+The signed v2 manifest authenticates the architecture, target version, full ZIP,
+installed inventory hash and file list. The file list gives compressed size and
+SHA-256, original size and SHA-256, and the relative path. Each distinct file
+has one ZIP containing a member named `payload`. Keep the `files/` folder next
+to `files.txt`. Ordinary static HTTPS downloads suffice.
+
+The native helper hashes files in the **running** portable or confirmed version.
+Missing and changed content is downloaded once per digest. Unchanged files are
+copied into a fresh tree. Removed files are left behind. When the missing objects
+and index would cost at least as much as the full ZIP, or the list, download or
+assembly fails, the client uses the full ZIP once. A bad manifest signature stops
+the update. The assembled tree must match the same authenticated inventory on
+either path.
+
+Each installation has a cache under `%LOCALAPPDATA%\MiaCode\updates\v2`, keyed by
+portable path, original version and public key. Budget space for the new tree,
+its download and two confirmed revisions. The editor signals readiness after the
+first main-window frame. Only then is `manifest.trial` promoted to `manifest.ok`.
+An unconfirmed trial never replaces the last good version. The launcher verifies
+confirmed revisions newest first and can always return to the portable copy.
+Elevated launches use the portable copy only.
+
+Run `python scripts/release/test-windows-update.py` on a normal x64 Windows
+account with MSVC and OpenSSL. The test signs fixtures with a disposable key and
+exercises independent portable versions, cached revisions, corrupt downloads,
+full recovery and rollback using a small stand-in editor. Before rollout, also
+check the live feed, read-only installation, cancelled unsaved-chart prompt and
+real first-frame confirmation on each architecture.

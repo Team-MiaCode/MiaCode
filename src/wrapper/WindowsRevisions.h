@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace miacode::revisions {
 
@@ -28,15 +29,23 @@ struct Manifest {
     std::string raw;
     std::string version;
     Package full;
-    Package patch;
+    Package fileList;
     std::string indexHash;
-    std::string base;
+};
+
+struct UpdateFile {
+    fs::path name;
+    Package contents;
+    Package archive;
 };
 
 void require(bool ok, const char* message);
 fs::path archivePath(const std::string& name);
 Manifest readManifest(const fs::path& path);
-bool matchesBase(const fs::path& root, const Manifest& manifest);
+void checkTarget(const fs::path& root, const Manifest& manifest);
+void checkSource(const fs::path& root, const fs::path& source);
+std::vector<UpdateFile> readFileList(const fs::path& task, const Manifest& manifest, std::string& inventory);
+bool canReuse(const fs::path& source, const UpdateFile& file);
 void checkTask(const fs::path& task);
 void checkPackage(FILE* file, const Package& package);
 void verifyTree(const fs::path& directory, const Manifest& manifest, const fs::path& reuseFrom = {});

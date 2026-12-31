@@ -33,8 +33,17 @@ signals:
     void restartRequested();
 
 private:
+    enum class Download { Full, FileList, Object };
+    struct Object {
+        qint64 size;
+        QByteArray hash;
+    };
+
     const char* downloadLabel() const;
-    void download(bool patch);
+    void download(Download kind);
+    bool readPlan();
+    void nextObject();
+    void discardFiles();
     void retryFullOrFail(const QString& reason);
     void readDownload();
     void verify(const QString& mode);
@@ -53,7 +62,10 @@ private:
     QString helper_;
     QString expectedVersion_;
     QList<QByteArray> fields_;
-    bool patch_ = false;
+    Download kind_ = Download::Full;
+    QList<Object> objects_;
+    qint64 completedBytes_ = 0;
+    qint64 totalBytes_ = 0;
     bool retrying_ = false;
     QByteArray expectedHash_;
     qint64 expectedBytes_ = 0;
