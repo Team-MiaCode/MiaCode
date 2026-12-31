@@ -55,6 +55,20 @@ miacode_add_dev_tool(chart_zip_packager_spec TEST
     INCLUDES src
 )
 
+miacode_add_dev_tool(batch_cleanup_spec TEST
+    SOURCES
+        src/tools/batch_cleaner/BatchCleanupSpec.cpp
+        src/batch_cleaner/BatchCleanupCore.cpp
+    LIBS miacode_chart Qt6::Core
+    INCLUDES src
+)
+
+miacode_add_dev_tool(batch_directory_spec TEST
+    SOURCES src/tools/services/BatchDirectorySpec.cpp
+    LIBS Qt6::Core
+    INCLUDES src
+)
+
 miacode_add_dev_tool(preview_sfx_timeline_spec TEST
     SOURCES
         src/tools/preview/PreviewSfxTimelineSpec.cpp

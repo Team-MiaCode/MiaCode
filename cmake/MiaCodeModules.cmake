@@ -677,6 +677,7 @@ miacode_add_module(miacode_media_tools
         src/media_tools/net/NetProvider.cpp
         src/media_tools/net/NetProvider.h
         src/media_tools/net/NetResourceOperation.cpp
+        src/media_tools/net/NetDirectoryChecks.h
         src/media_tools/net/NetUploadOperation.cpp
         src/media_tools/net/NetUploadDiagnostics.cpp
         src/media_tools/net/NetUploadDiagnostics.h

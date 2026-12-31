@@ -45,6 +45,7 @@ qt_add_executable(MiaCodeBatchCleaner WIN32 MACOSX_BUNDLE
     src/batch_cleaner/main.cpp
     src/batch_cleaner/BatchCleanupCore.cpp
     src/batch_cleaner/BatchCleanupCore.h
+    src/batch_cleaner/LineDiff.h
     src/batch_cleaner/BatchCleanerController.cpp
     src/batch_cleaner/BatchCleanerController.h
 )
