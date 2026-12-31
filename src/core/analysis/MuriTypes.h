@@ -138,6 +138,8 @@ struct MuriDiagnostic {
     double anchorSecond = -1.0;
     int line = 1;
     int col = 1;
+    // Nonzero only when all hands belong to simultaneous Wifi on one path.
+    int sharedWifiLane = 0;
     QString markerKey;
     QString title;
     QString detail;

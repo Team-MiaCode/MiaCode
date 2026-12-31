@@ -234,6 +234,7 @@ QVector<MuriPanelEntrySource> selectVisibleMuriPanelEntries(
     QVector<MuriPanelEntrySource> sources;
     sources.reserve(analysisReport.diagnostics.size());
     QHash<qint64, int> keptOverlapCountBySecond;
+    QSet<QPair<double, int>> keptWifiStarts;
     QSet<QPair<int, QPair<int, int>>> keptIssueKeys;
     const auto append = [&](MuriPanelEntrySource source) {
         if (!keepDenseOverlapPanelIssue(source.kind, source.second, &keptOverlapCountBySecond)) return;
@@ -252,8 +253,18 @@ QVector<MuriPanelEntrySource> selectVisibleMuriPanelEntries(
     for (int index = 0; index < analysisReport.diagnostics.size(); ++index) {
         miacode::task::CancellationScope::checkpoint();
         const auto& diagnostic = analysisReport.diagnostics.at(index);
-        append({false, index, diagnostic.kind, diagnostic.alertLevel,
-                diagnostic.anchorSecond, diagnostic.line, diagnostic.col});
+        const MuriPanelEntrySource source{false, index, diagnostic.kind, diagnostic.alertLevel,
+                                          diagnostic.anchorSecond, diagnostic.line, diagnostic.col};
+        // As shorter Wifi tracks finish, the earliest participating column can
+        // change. Keep the first contact for navigation, independent of spelling.
+        if (diagnostic.kind == MuriKind::MultiTouch && diagnostic.sharedWifiLane != 0) {
+            const auto start = qMakePair(diagnostic.anchorSecond, diagnostic.sharedWifiLane);
+            if (keptWifiStarts.contains(start)) continue;
+            keptWifiStarts.insert(start);
+            sources.append(source);
+        } else {
+            append(source);
+        }
     }
     return sources;
 }

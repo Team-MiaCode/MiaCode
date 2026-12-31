@@ -448,6 +448,25 @@ QVector<MultiTouchActionCluster> buildMultiTouchActionClusters(
     return clusters;
 }
 
+static int sharedWifiLane(const QVector<int>& indices, const QVector<RuntimeHandAction>& actions,
+                          const QHash<QString, const TimelineNoteMarker*>& markerLookup)
+{
+    if (indices.size() < 2) return 0;
+    const auto& first = actions.at(indices.first());
+    if (first.sourceType != QLatin1String("wifi")) return 0;
+    const auto* path = markerLookup.value(first.markerKey);
+    if (!path) return 0;
+    for (int index : indices) {
+        const auto& action = actions.at(index);
+        const auto* marker = markerLookup.value(action.markerKey);
+        if (!marker || action.sourceType != first.sourceType || marker->lane != path->lane
+            || marker->endLane != path->endLane || action.startSecond != first.startSecond) {
+            return 0;
+        }
+    }
+    return path->lane;
+}
+
 void collectSimpleNoteMultiTouchDiagnostics(
     const QVector<TimelineNoteMarker>& noteMarkers,
     const QVector<JudgeableSimpleNote>& notes,
@@ -656,6 +675,7 @@ void collectSimpleNoteMultiTouchDiagnostics(
 
                 MuriDiagnostic diagnostic;
                 diagnostic.kind = MuriKind::MultiTouch;
+                diagnostic.sharedWifiLane = sharedWifiLane(causeActionIndices, actions, markerLookup);
                 diagnostic.second = nowSecond;
                 diagnostic.anchorSecond = anchorInfo.valid ? anchorInfo.second : diagnostic.second;
                 diagnostic.line = anchorInfo.valid ? anchorInfo.line : 1;
