@@ -19,6 +19,12 @@ QByteArray noteMarkerSignature(const QVector<TimelineNoteMarker>& notes)
     signature.reserve(notes.size() * 128);
     for (const TimelineNoteMarker& marker : notes) {
         miacode::task::CancellationScope::checkpoint();
+        signature.append(QByteArray::number(marker.parseOrder));
+        signature.append('|');
+        signature.append(marker.isMine ? '1' : '0');
+        signature.append(marker.trackMine ? '1' : '0');
+        signature.append(marker.headMine ? '1' : '0');
+        signature.append('|');
         signature.append(QByteArray::number(marker.sourceLine));
         signature.append('|');
         signature.append(QByteArray::number(marker.sourceCol));

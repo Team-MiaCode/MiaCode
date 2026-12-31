@@ -47,6 +47,31 @@ constexpr double kPadTimeEpsilon = 1e-6;
 // src/core/analysis/MuriSlideReferenceData.{h,cpp} (namespace miacode::muri::detail),
 // reachable unqualified via the using-directive above.
 
+QVector<TimelineNoteMarker> judgeableMarkers(const QVector<TimelineNoteMarker>& markers)
+{
+    const auto hasMine = [](const TimelineNoteMarker& marker) {
+        return marker.isMine || marker.trackMine || (marker.headMine && marker.hasHeadStar);
+    };
+    if (std::none_of(markers.cbegin(), markers.cend(), hasMine)) {
+        return markers;
+    }
+
+    QVector<TimelineNoteMarker> result;
+    result.reserve(markers.size());
+    for (const auto& marker : markers) {
+        miacode::task::CancellationScope::checkpoint();
+        if (marker.isMine || marker.trackMine) {
+            continue;
+        }
+        result.append(marker);
+        // A mine head can still lead into a playable track.
+        if (marker.headMine) {
+            result.last().hasHeadStar = false;
+        }
+    }
+    return result;
+}
+
 bool isSlideLike(const TimelineNoteMarker& marker)
 {
     return marker.type == QLatin1String("slide") || marker.type == QLatin1String("wifi");
@@ -406,6 +431,11 @@ void addSlidePadWindowsAndTrails(
     }
 }
 
+double wifiReleaseSecond(const TimelineNoteMarker& marker)
+{
+    return marker.endSecond + miacode::muri::kReleaseDelaySeconds;
+}
+
 void addWifiPadWindowsAndTrails(
     const TimelineNoteMarker& marker,
     const QString& markerKey,
@@ -420,7 +450,7 @@ void addWifiPadWindowsAndTrails(
             marker.slideTraceSecond + marker.wifiPadEnterTimes.at(padIndex).proportion * durationSecond;
         const double nextSecond = (padIndex + 1 < marker.wifiPadEnterTimes.size())
             ? (marker.slideTraceSecond + marker.wifiPadEnterTimes.at(padIndex + 1).proportion * durationSecond)
-            : (marker.slideTraceSecond + durationSecond + kReleaseDelaySeconds);
+            : wifiReleaseSecond(marker);
         addPadWindow(
             padWindows,
             marker.wifiPadEnterTimes.at(padIndex).pad,
@@ -439,7 +469,7 @@ void addWifiPadWindowsAndTrails(
             markerKey,
             marker.type,
             marker.slideTraceSecond,
-            marker.endSecond + kReleaseDelaySeconds,
+            wifiReleaseSecond(marker),
             kHandRadiusWifi,
             centeredPathPoints(actionPaths.constFirst())
         );
@@ -449,7 +479,7 @@ void addWifiPadWindowsAndTrails(
                 markerKey,
                 marker.type,
                 marker.slideTraceSecond,
-                marker.endSecond + kReleaseDelaySeconds,
+                wifiReleaseSecond(marker),
                 kHandRadiusWifi,
                 centeredPathPoints(actionPaths.constLast())
             );
@@ -476,11 +506,6 @@ QVector<MuriPadWindow> buildRuntimePadWindows(
 
     for (const TimelineNoteMarker& marker : noteMarkers) {
         miacode::task::CancellationScope::checkpoint();
-        // Mine notes (simai `m`) are dodged by autoplay — they generate no
-        // pad window, hand path, or overlap conflict.
-        if (marker.isMine || marker.trackMine) {
-            continue;
-        }
         const QString markerKey = makeMarkerAnalysisKey(marker);
         const QString pad = notePad(marker);
         if (marker.type == QLatin1String("tap")) {
@@ -866,7 +891,7 @@ QVector<RuntimeHandAction> buildRuntimeHandActions(
                         marker.sourceCol,
                         marker.slideTraceSecond,
                         durationSecond,
-                        marker.endSecond,
+                        wifiReleaseSecond(marker),
                         kHandRadiusWifi,
                         centeredPathPoints(actionPaths.constFirst()));
                 }
@@ -881,7 +906,7 @@ QVector<RuntimeHandAction> buildRuntimeHandActions(
                         marker.sourceCol,
                         marker.slideTraceSecond,
                         durationSecond,
-                        marker.endSecond,
+                        wifiReleaseSecond(marker),
                         kHandRadiusWifi,
                         centeredPathPoints(actionPaths.constLast()));
                 }
@@ -1072,11 +1097,6 @@ QMap<int, QMap<QString, RuntimePadEvent>> buildRuntimePadEvents(
 
     for (const TimelineNoteMarker& marker : noteMarkers) {
         miacode::task::CancellationScope::checkpoint();
-        // Autoplay dodges mines — they generate no pad-down press (which could
-        // otherwise perturb a neighbouring real note's runtime judgment).
-        if (marker.isMine || marker.trackMine) {
-            continue;
-        }
         const QString pad = slideHeadPad(marker.lane);
         const double eventSecond = extraPadDownSecond(marker);
         if (pad.isEmpty() || !std::isfinite(eventSecond)) {
@@ -1100,9 +1120,6 @@ QMap<int, QMap<QString, RuntimePadEvent>> buildRuntimePadEvents(
 
     for (const TimelineNoteMarker& marker : noteMarkers) {
         miacode::task::CancellationScope::checkpoint();
-        if (marker.isMine || marker.trackMine) {
-            continue;
-        }
         if (!hasUsableSlideTraceTiming(marker)) {
             continue;
         }
@@ -1225,11 +1242,12 @@ MuriAnalysisReport MuriAnalyzer::analyze(
 }
 
 MuriAnalysisReport MuriAnalyzer::analyze(
-    const QVector<TimelineNoteMarker>& sourceMarkers,
+    const QVector<TimelineNoteMarker>& chartMarkers,
     const MuriRenderOptions& renderOptions,
     double staticTapOnSlideThresholdSeconds,
     QVector<MuriStaticReference>* staticReferences)
 {
+    const auto sourceMarkers = judgeableMarkers(chartMarkers);
     QVector<MuriStaticReference> references = miacode::muri::buildStaticMuriReferences(
         sourceMarkers, staticTapOnSlideThresholdSeconds);
     MuriAnalysisReport report;
@@ -1296,12 +1314,6 @@ MuriAnalysisReport MuriAnalyzer::analyze(
 
     for (const TimelineNoteMarker& marker : noteMarkers) {
         miacode::task::CancellationScope::checkpoint();
-        // Mine slides/wifi (trackMine) are dodged — no slide/wifi judge sprite
-        // or SlideTooFast diagnostic. (pad windows + judgeable simple notes are
-        // already mine-skipped upstream; this is the judgment-emission loop.)
-        if (marker.isMine || marker.trackMine) {
-            continue;
-        }
         const QString markerKey = makeMarkerAnalysisKey(marker);
         if (marker.type == QLatin1String("slide")) {
             MarkerMuriState state = buildSlideState(marker, windowsByPad, report.padWindows);

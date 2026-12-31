@@ -363,6 +363,12 @@ QString makeMarkerAnalysisKey(const TimelineNoteMarker& marker)
     if (!marker.slideSegmentKeys.isEmpty()) {
         key += QStringLiteral("|%1").arg(marker.slideSegmentKeys.join(QLatin1Char('/')));
     }
+    // '*' branches share a source position and can even share the full path.
+    // Their parsed identities survive sorting and timeline offsets.
+    if (marker.parseOrder >= 0
+        && (marker.type == QLatin1String("slide") || marker.type == QLatin1String("wifi"))) {
+        key += QLatin1Char('|') + QString::number(marker.parseOrder);
+    }
     return key;
 }
 

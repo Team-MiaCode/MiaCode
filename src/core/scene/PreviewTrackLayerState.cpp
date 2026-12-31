@@ -8,72 +8,7 @@
 #include "core/scene/PreviewSkinSelectors.h"
 #include "core/scene/PreviewTrackShared.h"
 
-#include <QHash>
-
 #include <algorithm>
-
-namespace {
-
-using MarkerMuriStateLookup = QHash<QString, const MarkerMuriState*>;
-
-QString markerAnalysisBaseKey(const TimelineNoteMarker& marker)
-{
-    return QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
-        .arg(marker.type)
-        .arg(marker.second, 0, 'f', 6)
-        .arg(marker.lane)
-        .arg(marker.endLane)
-        .arg(marker.sourceLine)
-        .arg(marker.sourceCol)
-        .arg(marker.slideTrackKey);
-}
-
-QString markerAnalysisBaseKeyFromStateKey(const QString& key)
-{
-    int separatorCount = 0;
-    for (int index = 0; index < key.size(); ++index) {
-        if (key.at(index) != QLatin1Char('|')) {
-            continue;
-        }
-        separatorCount += 1;
-        if (separatorCount == 7) {
-            return key.left(index);
-        }
-    }
-    return key;
-}
-
-const MarkerMuriState* findMarkerMuriState(
-    const QHash<QString, MarkerMuriState>& states,
-    MarkerMuriStateLookup& slideFallbackStateByBaseKey,
-    bool& fallbackReady,
-    const TimelineNoteMarker& marker
-)
-{
-    if (states.isEmpty()) return nullptr;
-    const QString exactKey = makeMarkerAnalysisKey(marker);
-    if (const auto it = states.constFind(exactKey); it != states.constEnd()) {
-        return &it.value();
-    }
-
-    if (marker.type == QLatin1String("slide") || marker.type == QLatin1String("wifi")) {
-        if (!fallbackReady) {
-            fallbackReady = true;
-            for (auto it = states.constBegin(); it != states.constEnd(); ++it) {
-                if (it.value().markerType != QLatin1String("slide") && it.value().markerType != QLatin1String("wifi")) continue;
-                const QString key = markerAnalysisBaseKeyFromStateKey(it.key());
-                if (!slideFallbackStateByBaseKey.contains(key)) slideFallbackStateByBaseKey.insert(key, &it.value());
-            }
-        }
-        const QString baseKey = markerAnalysisBaseKey(marker);
-        if (const auto it = slideFallbackStateByBaseKey.constFind(baseKey); it != slideFallbackStateByBaseKey.constEnd()) {
-            return it.value();
-        }
-    }
-    return nullptr;
-}
-
-}  // namespace
 
 namespace miacode::preview::scene {
 
@@ -122,12 +57,11 @@ PreviewTrackLayerState buildPreviewTrackLayerState(
         return previewSlideTrackTimingForEffectiveFlowSpeed(
             static_cast<qreal>(state.render.tapFlowSpeed * hsMultiplier));
     };
-    MarkerMuriStateLookup slideFallbackStateByBaseKey;
-    bool fallbackReady = false;
     const auto markerMuriState = [&](const TimelineNoteMarker& marker) -> const MarkerMuriState* {
         if (state.muriRenderOptions.renderMode != RenderMode::MaimuriDxStyle) return nullptr;
-        return findMarkerMuriState(state.muriAnalysisReport.markerStates,
-                                  slideFallbackStateByBaseKey, fallbackReady, marker);
+        const auto& states = state.muriAnalysisReport.markerStates;
+        const auto it = states.constFind(makeMarkerAnalysisKey(marker));
+        return it == states.constEnd() ? nullptr : &it.value();
     };
 
     const auto appendSprite = [&layerState, &playfieldRect, canvasScale](
