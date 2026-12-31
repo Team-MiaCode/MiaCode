@@ -41,6 +41,7 @@ jobs:
             qt: .qt/6.11.1/msvc2022_64
             media: third_party/ffmpeg/windows/win64
             version: ffmpeg7.1
+            artifact_ext: 7z
           - platform: windows-arm64
             runner: windows-11-arm
             toolchain: msvc-arm64
@@ -48,6 +49,7 @@ jobs:
             qt: .qt/6.11.1/msvc2022_arm64
             media: third_party/ffmpeg/windows/winarm64
             version: ffmpeg8.1.2
+            artifact_ext: 7z
           - platform: macos-arm64
             runner: macos-15
             toolchain: apple-clang
@@ -55,6 +57,7 @@ jobs:
             qt: .qt/6.11.1
             media: third_party/ffmpeg/macos
             version: ffmpeg8.1.2
+            artifact_ext: 7z
     defaults:
       run:
         shell: bash
@@ -237,3 +240,232 @@ jobs:
           CI_EVENT: ${{ github.event_name }}
           CI_TRIGGERED_AT: ${{ github.event.head_commit.timestamp }}
         run: python scripts/build/package.py report
+
+  linux-package:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            toolchain: gcc
+            build: build-linux
+            qt: .qt/6.11.1/gcc_64
+            media: third_party/ffmpeg/linux
+            version: ffmpeg7.1
+            artifact_ext: 7z
+          - platform: linux-arm64
+            # Qt 6.11.1 arm64 is built against glibc 2.38; the 22.04 arm64
+            # image only has 2.35 and cannot run qmlimportscanner.
+            runner: ubuntu-24.04-arm
+            toolchain: gcc
+            build: build-linux-arm64
+            qt: .qt/6.11.1/gcc_arm64
+            media: third_party/ffmpeg/linux-arm64
+            version: ffmpeg7.1
+            artifact_ext: 7z
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI_CHANNEL: ${{ inputs.channel || 'nightly' }}
+      MIACODE_RELEASE_CHANNEL: ${{ inputs.channel || 'nightly' }}
+      GIT_LFS_SKIP_SMUDGE: "1"
+      SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      SCCACHE_IDLE_TIMEOUT: "0"
+      CI_PLATFORM: ${{ matrix.platform }}
+      CI_BUILD_DIR: ${{ matrix.build }}
+    steps:
+      - name: Start timing
+        run: echo "CI_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Package channel
+        run: |
+          # "release" means no channel segment at all: a Release asset is
+          # MiaCode_<version>_<os>_<arch>.7z, with nothing in between.
+          value="$CI_CHANNEL"
+          if [[ "$value" == "release" ]]; then
+            value=""
+          fi
+          echo "MIACODE_PACKAGE_CHANNEL=$value" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: false
+
+      - name: Verify release version
+        if: inputs.channel == 'release'
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/*) version="$GITHUB_REF_NAME" ;;
+            refs/heads/release/*) version="${GITHUB_REF_NAME#release/}" ;;
+            *) version="${EXPECTED_VERSION:?Provide the expected release version when dispatching from this branch.}" ;;
+          esac
+          python scripts/release/update-manifest.py verify --tag="$version"
+
+      - name: Cache keys
+        id: keys
+        run: python scripts/build/package.py keys
+
+      - name: Restore package
+        id: package-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: dist/*.7z
+          key: platform-v1-package-${{ matrix.platform }}-${{ env.CI_CHANNEL }}-${{ steps.keys.outputs.source }}
+
+      - name: Fetch assets
+        if: steps.package-cache.outputs.cache-hit != 'true'
+        run: |
+          git lfs pull
+          git submodule update --init --recursive
+
+      - name: Restore FFmpeg
+        if: steps.package-cache.outputs.cache-hit != 'true'
+        id: media-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ matrix.media }}
+          key: platform-v1-media-${{ matrix.platform }}-${{ matrix.version }}-${{ steps.keys.outputs.recipe }}
+          restore-keys: |
+            platform-v1-media-${{ matrix.platform }}-${{ matrix.version }}-
+            platform-v1-media-${{ matrix.platform }}-
+
+      - name: Restore compiler
+        if: steps.package-cache.outputs.cache-hit != 'true'
+        id: compiler-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/sccache
+          key: platform-v1-compiler-${{ matrix.platform }}-${{ steps.keys.outputs.toolchain }}-${{ steps.keys.outputs.source }}
+          restore-keys: |
+            platform-v1-compiler-${{ matrix.platform }}-${{ steps.keys.outputs.toolchain }}-
+            platform-v1-compiler-${{ matrix.platform }}-
+
+      - name: Compiler cache
+        if: steps.package-cache.outputs.cache-hit != 'true'
+        uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          version: v0.17.0
+          disable_annotations: true
+
+      # Linux system dependencies, Qt, linuxdeploy/appimagetool and both FFmpeg
+      # profiles (LGPL preview SDK + GPL export binary) are provisioned by
+      # package-linux-appimage-ubuntu.sh itself; the media cache above only
+      # short-circuits the FFmpeg source builds.
+      - name: Build Linux AppImage
+        if: steps.package-cache.outputs.cache-hit != 'true'
+        id: build-linux
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          DEBIAN_FRONTEND: noninteractive
+          BUILD_DIR: ${{ matrix.build }}
+        run: |
+          chmod +x scripts/build/package-linux-appimage-ubuntu.sh
+          bash scripts/build/package-linux-appimage-ubuntu.sh
+
+      # The Linux step provisions both the preview SDK and the export binary;
+      # cache them so subsequent commits reuse the build.
+      - name: Save Linux FFmpeg
+        if: steps.build-linux.outcome == 'success' && steps.media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ matrix.media }}
+          key: ${{ steps.media-cache.outputs.cache-primary-key }}
+
+      - name: Flush compiler
+        if: steps.build-linux.outcome == 'success'
+        run: sccache --stop-server || true
+
+      - name: Artifact name
+        id: artifact
+        run: |
+          if [ "${{ steps.package-cache.outputs.cache-hit }}" != "true" ]; then
+            # The AppImage lands in dist/<package>/; the archive belongs at dist/
+            # so restore, save, upload and report all use the same dist/*.7z path.
+            APPIMAGE="$(find dist -name '*.AppImage' -type f -print -quit 2>/dev/null)"
+            if [ -z "$APPIMAGE" ]; then
+              echo "No AppImage found under dist/" >&2
+              exit 1
+            fi
+            APPIMAGE_NAME="$(basename "$APPIMAGE")"
+            ARCHIVE="dist/${APPIMAGE_NAME%.AppImage}.7z"
+            ARCHIVE_ABS="$(pwd)/$ARCHIVE"
+            rm -f "$ARCHIVE"
+            if ! command -v 7z >/dev/null 2>&1; then
+              sudo apt-get update -y >/dev/null 2>&1
+              sudo apt-get install -y -qq p7zip-full >/dev/null 2>&1
+            fi
+            (
+              cd "$(dirname "$APPIMAGE")"
+              7z a -mx=9 "$ARCHIVE_ABS" "$APPIMAGE_NAME" >/dev/null
+            )
+            ENTRIES="$(7z l -slt "$ARCHIVE" | awk '/^-{3,}$/ { entries = 1; next } entries && /^Path = / { sub(/^Path = /, ""); print }')"
+            if [ "$ENTRIES" != "$APPIMAGE_NAME" ]; then
+              echo "Archive $ARCHIVE does not contain only $APPIMAGE_NAME:" >&2
+              echo "$ENTRIES" >&2
+              exit 1
+            fi
+            echo "Archive $ARCHIVE contains $ENTRIES"
+          fi
+          python scripts/build/package.py artifact
+
+      - name: Save package
+        if: steps.package-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: dist/*.7z
+          key: ${{ steps.package-cache.outputs.cache-primary-key }}
+
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: dist/*.7z
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summary
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_TRIGGERED_AT: ${{ github.event.head_commit.timestamp }}
+        run: python scripts/build/package.py report
+
+      # Reproducible answer to the review request for a "clean Ubuntu startup
+      # result": unpack the uploaded archive and start the AppImage with no Qt
+      # SDK, QML import or LD_LIBRARY_PATH inherited from the build tree.
+      - name: Smoke test Linux AppImage
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y >/dev/null
+          ASOUND_PKG=libasound2
+          if apt-cache show libasound2t64 >/dev/null 2>&1; then
+            ASOUND_PKG=libasound2t64
+          fi
+          sudo apt-get install -y -qq \
+            xvfb xauth p7zip-full \
+            libxcb-cursor0 libxkbcommon-x11-0 libgl1 libegl1 libpulse0 "$ASOUND_PKG" >/dev/null
+
+          ARCHIVE="$(find dist -maxdepth 1 -name '*.7z' -type f -print -quit)"
+          if [ -z "$ARCHIVE" ]; then
+            echo "No dist/*.7z archive to smoke test" >&2
+            exit 1
+          fi
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          7z x -y -o"$SMOKE_DIR" "$ARCHIVE" >/dev/null
+          APPIMAGE="$(find "$SMOKE_DIR" -maxdepth 1 -name '*.AppImage' -type f -print -quit)"
+          if [ -z "$APPIMAGE" ]; then
+            echo "No AppImage in $ARCHIVE" >&2
+            exit 1
+          fi
+          bash scripts/build/smoke-linux-appimage.sh "$APPIMAGE"

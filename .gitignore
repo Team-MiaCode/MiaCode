@@ -50,6 +50,9 @@ docs/_private/
 # Local ffmpeg binaries should not be versioned.
 third_party/ffmpeg/**/ffmpeg
 third_party/ffmpeg/**/ffmpeg.exe
+third_party/ffmpeg/**/ffmpeg.part
+third_party/ffmpeg/**/.miacode-ffmpeg-stamp
+third_party/ffmpeg/**/.miacode-ffmpeg-dev-stamp
 third_party/ffmpeg/**/ffprobe
 third_party/ffmpeg/**/ffprobe.exe
 
@@ -64,6 +67,7 @@ third_party/ffmpeg/windows/**/*.lib
 third_party/ffmpeg/windows/ffmpeg-dev.zip
 third_party/ffmpeg/macos/dev/
 third_party/ffmpeg/linux/dev/
+third_party/ffmpeg/linux-arm64/dev/
 
 # libmpv vendoring — keep headers + import lib + .def under VC, ignore
 # the downloaded archive and any regenerated .exp file.
@@ -127,10 +131,12 @@ scripts/*
 scripts/build/*
 !scripts/build/build-macos-local.sh
 !scripts/build/build-win.ps1
+!scripts/build/linux-appimage-common.sh
 !scripts/build/package.py
 !scripts/build/package-mac.sh
 !scripts/build/package-win.ps1
 !scripts/build/provision-qt.ps1
+!scripts/build/smoke-linux-appimage.sh
 !scripts/build/windows-toolchain.psd1
 !scripts/debug/
 scripts/debug/*
@@ -146,6 +152,8 @@ scripts/debug/*
 scripts/ffmpeg/*
 !scripts/ffmpeg/ensure-macos-ffmpeg.sh
 !scripts/ffmpeg/ensure-linux-ffmpeg.sh
+!scripts/ffmpeg/ensure-linux-ffmpeg-dev.sh
+!scripts/ffmpeg/linux-ffmpeg-config.sh
 !scripts/ffmpeg/ensure-macos-ffmpeg-dev.sh
 !scripts/ffmpeg/ensure-windows-ffmpeg-dev.ps1
 !scripts/ffmpeg/ensure-windows-ffmpeg.ps1
