@@ -605,53 +605,6 @@ bool prependTrackSilence(
     return replaceFileWithTemp(tempPath, trackPath, error);
 }
 
-bool probeVideoDimensions(const QString& ffmpegPath, const QString& mediaPath, QSize* dimensions, miacode::LocalizedText* error)
-{
-    QProcess process;
-    process.setProcessChannelMode(QProcess::MergedChannels);
-    process.start(
-        ffmpegPath,
-        {QStringLiteral("-hide_banner"), QStringLiteral("-i"), mediaPath},
-        QIODevice::ReadOnly);
-    if (!process.waitForStarted(5000)) {
-        if (error != nullptr) {
-            *error = process.errorString();
-        }
-        return false;
-    }
-    if (!process.waitForFinished(30000)) {
-        process.kill();
-        process.waitForFinished(3000);
-        if (error != nullptr) {
-            *error = QStringLiteral("Timed out while probing video dimensions.");
-        }
-        return false;
-    }
-
-    const QString output = QString::fromLocal8Bit(process.readAll());
-    static const QRegularExpression dimensionsPattern(
-        QStringLiteral(R"(Video:.*?\s(\d{2,})x(\d{2,})(?:[\s,]))"));
-    const QRegularExpressionMatch match = dimensionsPattern.match(output);
-    if (!match.hasMatch()) {
-        if (error != nullptr) {
-            *error = miacode::localizedText("media_tools.pv_geometry_probe_failed");
-        }
-        return false;
-    }
-    const QSize size(match.captured(1).toInt(), match.captured(2).toInt());
-    if (!size.isValid()) {
-        if (error != nullptr) {
-            *error = miacode::localizedText("media_tools.pv_geometry_probe_failed");
-        }
-        return false;
-    }
-    if (dimensions != nullptr) {
-        *dimensions = size;
-    }
-    return true;
-}
-
-
 bool prependPvBlack(
     const QString& ffmpegPath,
     const QString& pvPath,
@@ -672,16 +625,11 @@ bool prependPvBlack(
 
     // Keep the source geometry/timing and size the encode against the original
     // average bitrate instead of upscaling every PV to a fixed 1080p CRF encode.
-    double inputDurationSeconds = 0.0;
-    if (!probeMediaDurationSeconds(ffmpegPath, backupPath, &inputDurationSeconds, error)) {
+    const auto inputVideo = miacode::media::probePvPrependVideo(backupPath, error);
+    if (!inputVideo) {
         return false;
     }
-    QSize inputDimensions;
-    if (!probeVideoDimensions(ffmpegPath, backupPath, &inputDimensions, error)) {
-        return false;
-    }
-    const double totalDurationSeconds =
-        inputDurationSeconds + silenceSeconds;
+    const double totalDurationSeconds = inputVideo->durationSeconds + silenceSeconds;
 
     QTemporaryDir passLogDirectory;
     if (!passLogDirectory.isValid()) {
@@ -693,7 +641,7 @@ bool prependPvBlack(
 
     miacode::media::PvCompressionPlan plan = miacode::media::makePvPrependCompressionPlan(
         pvInfo.size(),
-        inputDurationSeconds,
+        inputVideo->durationSeconds,
         silenceSeconds);
     qint64 outputBytes = 0;
     bool encoded = false;
@@ -727,15 +675,13 @@ bool prependPvBlack(
             return false;
         }
 
-        double outputDurationSeconds = 0.0;
-        QSize outputDimensions;
-        if (!probeMediaDurationSeconds(ffmpegPath, tempPath, &outputDurationSeconds, error)
-            || !probeVideoDimensions(ffmpegPath, tempPath, &outputDimensions, error)) {
+        const auto outputVideo = miacode::media::probePvPrependVideo(tempPath, error);
+        if (!outputVideo) {
             QFile::remove(tempPath);
             return false;
         }
-        if (outputDimensions != inputDimensions
-            || std::abs(outputDurationSeconds - totalDurationSeconds) > 0.25) {
+        if (outputVideo->dimensions != inputVideo->dimensions
+            || std::abs(outputVideo->durationSeconds - totalDurationSeconds) > 0.25) {
             QFile::remove(tempPath);
             if (error != nullptr) {
                 *error = miacode::localizedText("media_tools.prepend_pv_geometry_mismatch");

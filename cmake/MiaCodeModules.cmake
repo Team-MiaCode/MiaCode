@@ -681,6 +681,11 @@ miacode_add_module(miacode_media_tools
         src/media_tools/zip_export/ChartZipPackager.cpp
         src/media_tools/zip_export/ChartZipPackager.h
     PUBLIC miacode_chart
-    PRIVATE Qt6::Network Qt6::Concurrent miniz
+    PRIVATE Qt6::Network Qt6::Concurrent miniz ${AVFORMAT_LIBRARY}
 )
+if (WIN32 OR APPLE)
+    target_include_directories(miacode_media_tools PRIVATE "${MIACODE_FFMPEG_DEV_DIR}/include")
+else()
+    target_include_directories(miacode_media_tools PRIVATE ${MIACODE_FFMPEG_INCLUDE_DIRS})
+endif()
 endif()

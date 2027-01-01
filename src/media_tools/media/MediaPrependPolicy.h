@@ -1,10 +1,14 @@
 #pragma once
 
+#include "common/LocalizedText.h"
 #include "media_tools/media/PvCompressionPolicy.h"
 
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
+
+#include <optional>
 
 namespace miacode::media {
 
@@ -18,6 +22,14 @@ QStringList makeAudioPrependArguments(
     const QString& outputPath,
     const QString& outputSuffix,
     double silenceSeconds);
+
+struct PvPrependVideoInfo {
+    QSize dimensions;
+    double durationSeconds;
+};
+
+std::optional<PvPrependVideoInfo> probePvPrependVideo(
+    const QString& path, LocalizedText* error);
 
 PvCompressionPlan makePvPrependCompressionPlan(
     qint64 originalBytes,
