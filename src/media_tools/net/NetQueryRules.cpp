@@ -1,9 +1,8 @@
 #include "media_tools/net/NetQueryRules.h"
+#include "core/chart/ChartLevel.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QLocale>
-#include <QRegularExpression>
 #include <QSet>
 
 #include <algorithm>
@@ -102,13 +101,8 @@ QString netCandidateCacheKey(const NetQueryRequest& request)
 double highestNetLevel(const NetChartSummary& chart)
 {
     double highest = -1.0;
-    static const QRegularExpression pattern(QStringLiteral("^([0-9]+(?:\\.[0-9]+)?)(\\+)?$"));
     for (const QString& level : chart.levels) {
-        const auto match = pattern.match(level.trimmed());
-        if (!match.hasMatch()) continue;
-        bool valid = false;
-        const double value = QLocale::c().toDouble(match.captured(1), &valid);
-        if (valid) highest = qMax(highest, value + (match.captured(2).isEmpty() ? 0.0 : 0.5));
+        highest = qMax(highest, miacode::chart::levelSortValue(level));
     }
     return highest;
 }

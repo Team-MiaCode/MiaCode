@@ -17,8 +17,10 @@ Item {
     property bool efficientMode: false
     property bool nativeMaterialActive: false
     readonly property alias cornerSourceItem: heading
-    readonly property bool hasDirectory: library.directory.toString().length > 0
-    readonly property bool popupActive: directoryPicker.visible || difficultyMenu.active || songMenu.active
+    readonly property bool hasDirectory: library.currentLibrary >= 0
+    readonly property bool narrow: width < 180
+    readonly property bool popupActive: directoryPicker.visible || libraryPicker.popup.visible
+        || libraryMenu.active || aliasDialog.visible || sortMenu.active || difficultyMenu.active || songMenu.active
     readonly property real contentMargin: 10
     readonly property int toolbarButtonWidth: root.efficientMode ? Theme.chromeMinSize : Theme.controlHighlightHeight
     readonly property int toolbarIconSize: root.efficientMode ? 15 : 16
@@ -34,26 +36,15 @@ Item {
     }) : root.compact ? Theme.colors.popupState : Theme.colors.buttonState
     readonly property string activeChartKey: library.chartPathKey(activeChartPath)
     property bool loaded: false
-    property list<int> selectedDifficulties: []
-    readonly property var difficultyOptions: [qsTrId("library.difficulty.1"), qsTrId("library.difficulty.2"),
-        qsTrId("library.difficulty.3"), qsTrId("library.difficulty.4"),
-        qsTrId("library.difficulty.5"), qsTrId("library.difficulty.6"),
-        qsTrId("library.difficulty.7")]
+    readonly property var sortOptions: [qsTrId("library.sort.title"), qsTrId("library.sort.id"),
+        qsTrId("library.sort.modified"), qsTrId("library.sort.level"), qsTrId("library.sort.folder")]
+    readonly property var sortDirections: [qsTrId("library.sort.ascending"), qsTrId("library.sort.descending")]
     readonly property var filteredSongs: {
         const query = search.text.trim().toLocaleLowerCase()
-        const difficulties = root.selectedDifficulties
-        return library.songs.filter(song =>
-            (difficulties.length === 0 || song.difficulties.some(entry => difficulties.includes(entry.id)))
-            && (query.length === 0 || [song.title, song.artist, song.variant, song.songId]
-                .some(value => value?.toLocaleLowerCase().includes(query))))
-    }
-
-    onSelectedDifficultiesChanged: resetSongPosition()
-
-    function setDifficultySelected(difficultyId: int, selected: bool) {
-        selectedDifficulties = selected
-            ? [...selectedDifficulties, difficultyId]
-            : selectedDifficulties.filter(id => id !== difficultyId)
+        if (!query.length)
+            return library.songs
+        return library.songs.filter(song => [song.title, song.artist, song.relativeFolder, song.songId]
+            .some(value => value.toLocaleLowerCase().includes(query)))
     }
 
     function resetSongPosition() {
@@ -76,8 +67,7 @@ Item {
         if (!song)
             return
         viewport.songIndex = index
-        const matchingDifficulty = song.difficulties.find(entry => selectedDifficulties.includes(entry.id))
-        root.chartRequested(song.chart, preferredDifficultyId ?? matchingDifficulty?.id ?? 0)
+        root.chartRequested(song.chart, preferredDifficultyId ?? song.preferredId)
     }
 
     function openCurrentResult() {
@@ -88,6 +78,8 @@ Item {
     function showSongMenu(row, x, y) {
         const point = row.mapToItem(root, x, y)
         songMenu.chart = row.modelData.chart
+        songMenu.pathKey = row.modelData.pathKey
+        songMenu.pinned = row.modelData.pinned
         songMenu.popup(root, point.x, point.y)
     }
 
@@ -98,23 +90,43 @@ Item {
         directoryPicker.open()
     }
 
-    onVisibleChanged: {
-        if (visible && !loaded && library.directory.toString().length > 0) {
+    function loadWhenVisible() {
+        if (visible && !loaded && hasDirectory) {
             loaded = true
             library.refresh()
         }
     }
 
+    Component.onCompleted: loadWhenVisible()
+    onVisibleChanged: loadWhenVisible()
+
     ChartLibraryModel {
         id: library
+        objectName: "chartLibraryModel"
+        onDirectoryChanged: {
+            search.clear()
+            root.resetSongPosition()
+        }
+        onFiltersChanged: root.resetSongPosition()
+        onSortChanged: root.resetSongPosition()
     }
 
     AppMenu {
         id: songMenu
         objectName: "chartLibrarySongMenu"
         property url chart
+        property string pathKey
+        property bool pinned
         hugContent: true
 
+        AppMenuItem {
+            objectName: "chartLibraryPin"
+            text: songMenu.pinned ? qsTrId("library.unpin") : qsTrId("library.pin")
+            onTriggered: {
+                library.togglePinned(songMenu.pathKey)
+                root.resetSongPosition()
+            }
+        }
         AppMenuItem {
             text: qsTrId("action.open_folder")
             onTriggered: root.chartFolderRequested(songMenu.chart)
@@ -126,8 +138,45 @@ Item {
         title: qsTrId("library.choose_folder")
         onAccepted: {
             root.loaded = true
-            root.selectedDifficulties = []
             library.setDirectory(selectedFolder)
+        }
+    }
+
+    AppDialog {
+        id: aliasDialog
+        title: qsTrId("library.alias")
+        preferredHeight: implicitHeight
+        onOpened: {
+            aliasInput.forceActiveFocus()
+            aliasInput.selectAll()
+        }
+        onAccepted: library.renameLibrary(aliasInput.text)
+        body: ColumnLayout {
+            spacing: Theme.panelPadding
+            Label {
+                Layout.fillWidth: true
+                text: library.directoryPath
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+                color: Theme.colors.text.secondary
+                font.family: Theme.uiFont
+                font.pixelSize: Theme.secondaryFontSize
+            }
+            AppTextField {
+                id: aliasInput
+                objectName: "chartLibraryAlias"
+                Layout.fillWidth: true
+                outlined: true
+                Accessible.name: aliasDialog.title
+                placeholderText: qsTrId("library.alias_placeholder")
+                onAccepted: aliasDialog.accept()
+            }
+        }
+        footer: DialogFooter {
+            acceptText: qsTrId("action.save")
+            cancelText: qsTrId("action.cancel")
+            onAccepted: aliasDialog.accept()
+            onRejected: aliasDialog.reject()
         }
     }
 
@@ -145,6 +194,16 @@ Item {
         stateColors: root.buttonStateColors
     }
 
+    component SortChoice: AppMenuItem {
+        required property int index
+        required property string modelData
+        width: parent.width
+        text: modelData
+        focusPolicy: Qt.StrongFocus
+        checkable: true
+        autoExclusive: true
+    }
+
     PanelHeader {
         id: heading
         objectName: "chartLibraryHeader"
@@ -158,14 +217,14 @@ Item {
 
         LibraryIconButton {
             objectName: "chartLibraryFolderButton"
-            visible: !root.efficientMode && root.hasDirectory
+            visible: !root.efficientMode && root.hasDirectory && !root.narrow
             iconSource: Qt.resolvedUrl("icons/folder-open.svg")
-            tooltip: qsTrId("library.choose_folder")
+            tooltip: qsTrId("library.add")
             onClicked: root.openDirectoryPicker()
         }
         LibraryIconButton {
             objectName: "chartLibraryRefreshButton"
-            visible: !root.efficientMode && root.hasDirectory
+            visible: !root.efficientMode && root.hasDirectory && !root.narrow
             iconSource: Qt.resolvedUrl("icons/refresh.svg")
             tooltip: qsTrId("library.refresh")
             enabled: !library.scanning && root.hasDirectory
@@ -184,12 +243,100 @@ Item {
         spacing: 8
 
         RowLayout {
+            objectName: "chartLibraryDirectoryRow"
+            Layout.fillWidth: true
+            Layout.leftMargin: root.contentMargin
+            Layout.rightMargin: root.contentMargin
+            visible: root.hasDirectory
+            spacing: 2
+
+            AppComboBox {
+                id: libraryPicker
+                objectName: "chartLibraryPicker"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                outlined: true
+                backgroundColor: search.backgroundColor
+                Accessible.name: qsTrId("library.title")
+                Accessible.description: library.directoryPath
+                model: library.libraryNames
+                // Reapply the selection when a renamed library replaces the combo model.
+                currentIndex: model.length > 0 ? library.currentLibrary : -1
+                onActivated: index => library.selectLibrary(index)
+
+                Tooltip {
+                    visible: libraryPicker.hovered && !libraryPicker.popup.visible
+                    text: library.directoryPath
+                }
+            }
+            LibraryIconButton {
+                id: libraryButton
+                objectName: "chartLibraryOptions"
+                iconSource: Qt.resolvedUrl("icons/more.svg")
+                filledIconSource: Qt.resolvedUrl("icons/more-fill.svg")
+                active: libraryMenu.active
+                tooltip: qsTrId("library.options")
+                onClicked: {
+                    if (libraryMenu.active)
+                        libraryMenu.close()
+                    else
+                        libraryMenu.popup(libraryButton, width - libraryMenu.width, height)
+                }
+
+                AppMenu {
+                    id: libraryMenu
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                    AppMenuItem {
+                        text: qsTrId("library.add")
+                        onTriggered: root.openDirectoryPicker()
+                    }
+                    AppMenuItem {
+                        objectName: "chartLibraryEditAlias"
+                        text: qsTrId("library.alias")
+                        onTriggered: {
+                            aliasInput.text = library.libraryAlias
+                            aliasDialog.open()
+                        }
+                    }
+                    AppMenuItem {
+                        objectName: "chartLibraryRecursive"
+                        text: qsTrId("library.recursive")
+                        checkable: true
+                        checked: library.recursive
+                        onToggled: library.recursive = checked
+                    }
+                    AppMenuItem {
+                        text: qsTrId("library.refresh")
+                        enabled: !library.scanning
+                        onTriggered: library.refresh()
+                    }
+                    AppMenuSeparator {}
+                    AppMenuItem {
+                        text: qsTrId("library.remove")
+                        tooltip: library.directoryPath
+                        onTriggered: library.removeLibrary()
+                    }
+                }
+            }
+            LibraryIconButton {
+                objectName: "chartLibraryEfficientRefreshButton"
+                visible: root.efficientMode && !root.narrow
+                iconSource: Qt.resolvedUrl("icons/refresh.svg")
+                tooltip: qsTrId("library.refresh")
+                enabled: !library.scanning
+                onClicked: library.refresh()
+            }
+        }
+
+        GridLayout {
             objectName: "chartLibrarySearchRow"
             Layout.fillWidth: true
             Layout.leftMargin: root.contentMargin
             Layout.rightMargin: root.contentMargin
             visible: root.hasDirectory
-            spacing: 6
+            columns: root.narrow ? 1 : 2
+            columnSpacing: 6
+            rowSpacing: 2
 
             AppTextField {
                 id: search
@@ -213,14 +360,56 @@ Item {
 
             RowLayout {
                 objectName: "chartLibraryActionGroup"
-                visible: root.efficientMode || library.songs.length > 0
+                visible: library.totalCount > 0
+                Layout.alignment: Qt.AlignRight
                 spacing: 2
+
+                LibraryIconButton {
+                    id: sortButton
+                    objectName: "chartLibrarySort"
+                    active: sortMenu.active
+                    iconSource: library.descending ? Qt.resolvedUrl("icons/arrow-down.svg")
+                                                   : Qt.resolvedUrl("icons/arrow-up.svg")
+                    tooltip: qsTrId("library.sort").arg(root.sortOptions[library.sortField])
+                        .arg(root.sortDirections[Number(library.descending)])
+                    onClicked: sortMenu.active ? sortMenu.close() : sortMenu.openAt(sortButton)
+
+                    AppStickyPopup {
+                        id: sortMenu
+                        minimumWidth: 166
+                        contentItem: Column {
+                            id: sortColumn
+                            Column {
+                                width: sortColumn.width
+                                Repeater {
+                                    model: root.sortOptions
+                                    delegate: SortChoice {
+                                        objectName: "chartLibrarySortField"
+                                        checked: library.sortField === index
+                                        onTriggered: library.setSort(index, library.descending)
+                                    }
+                                }
+                            }
+                            AppMenuSeparator { width: sortColumn.width }
+                            Column {
+                                width: sortColumn.width
+                                Repeater {
+                                    model: root.sortDirections
+                                    delegate: SortChoice {
+                                        objectName: "chartLibrarySortDirection"
+                                        checked: library.descending === (index === 1)
+                                        onTriggered: library.setSort(library.sortField, index === 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 LibraryIconButton {
                     id: difficultyButton
                     objectName: "chartLibraryDifficultyFilter"
-                    visible: library.songs.length > 0
-                    active: difficultyMenu.active || root.selectedDifficulties.length > 0
+                    active: difficultyMenu.active || difficultyMenu.filtering
                     iconSource: Qt.resolvedUrl("icons/filter.svg")
                     filledIconSource: Qt.resolvedUrl("icons/filter-fill.svg")
                     tooltip: qsTrId("action.filter")
@@ -231,47 +420,10 @@ Item {
                             difficultyMenu.openAt(difficultyButton)
                     }
 
-                    AppStickyPopup {
+                    ChartLibraryFilterPopup {
                         id: difficultyMenu
-                        minimumWidth: 180
-
-                        contentItem: Column {
-                            id: difficultyOptionsColumn
-
-                            Repeater {
-                                model: root.difficultyOptions
-                                delegate: AppMenuItem {
-                                    objectName: "chartLibraryDifficultyOption"
-                                    required property int index
-                                    required property string modelData
-                                    width: difficultyOptionsColumn.width
-                                    focusPolicy: Qt.StrongFocus
-                                    text: modelData
-                                    difficultyId: index + 1
-                                    checkable: true
-                                    checked: root.selectedDifficulties.includes(difficultyId)
-                                    onToggled: root.setDifficultySelected(difficultyId, checked)
-                                }
-                            }
-                        }
+                        sourceModel: library
                     }
-                }
-
-                LibraryIconButton {
-                    objectName: "chartLibraryEfficientFolderButton"
-                    visible: root.efficientMode
-                    iconSource: Qt.resolvedUrl("icons/folder-open.svg")
-                    tooltip: qsTrId("library.choose_folder")
-                    onClicked: root.openDirectoryPicker()
-                }
-
-                LibraryIconButton {
-                    objectName: "chartLibraryEfficientRefreshButton"
-                    visible: root.efficientMode
-                    iconSource: Qt.resolvedUrl("icons/refresh.svg")
-                    tooltip: qsTrId("library.refresh")
-                    enabled: !library.scanning && root.hasDirectory
-                    onClicked: library.refresh()
                 }
             }
         }
@@ -354,7 +506,8 @@ Item {
                     highlightFillsBounds: true
                     emphasizedText: true
                     text: modelData.title
-                    Accessible.name: [modelData.title, artistName.text, modelData.variant,
+                    Accessible.name: [modelData.title, artistName.text, variantName.text,
+                        modelData.pinned ? qsTrId("library.pinned") : "",
                         currentChart ? qsTrId("library.current_editing") : ""]
                         .filter(value => value).join(", ")
                     selected: currentChart
@@ -368,7 +521,7 @@ Item {
                     }
                     Tooltip {
                         visible: songRow.hovered && (songName.truncated || artistName.truncated || variantName.truncated)
-                        text: [songRow.modelData.title, artistName.text, songRow.modelData.variant]
+                        text: [songRow.modelData.title, artistName.text, variantName.text]
                             .filter(value => value).join("\n")
                     }
                     contentItem: RowLayout {
@@ -419,6 +572,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Theme.uiFontSize + 2
                                 text: songRow.modelData.title
+                                leftPadding: songRow.modelData.pinned ? Theme.uiFontSize + 4 : 0
                                 textFormat: Text.PlainText
                                 color: songRow.contentColor
                                 font.family: Theme.uiHeadingFont
@@ -435,6 +589,15 @@ Item {
                                 FontMetrics {
                                     id: titleMetrics
                                     font: songName.font
+                                }
+                                ControlsImpl.IconImage {
+                                    visible: songRow.modelData.pinned
+                                    width: Theme.uiFontSize
+                                    height: width
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: Qt.resolvedUrl("icons/pin-filled.svg")
+                                    sourceSize: Theme.iconSourceSize(width, height)
+                                    color: Theme.colors.accent.primary
                                 }
                             }
                             Label {
@@ -469,14 +632,22 @@ Item {
                                 objectName: "chartLibraryVariant"
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Theme.uiFontSize
-                                text: songRow.modelData.variant ?? ""
+                                text: {
+                                    const song = songRow.modelData
+                                    if (library.sortField === ChartLibraryModel.Folder)
+                                        return song.relativeFolder
+                                    const detail = library.sortField === ChartLibraryModel.SongId ? song.songId
+                                        : library.sortField === ChartLibraryModel.Modified
+                                            ? Qt.formatDateTime(new Date(song.modified), "yyyy-MM-dd hh:mm") : ""
+                                    return [detail, song.variant].filter(value => value).join(" · ")
+                                }
                                 textFormat: Text.PlainText
                                 visible: text.length > 0
                                 color: songRow.secondaryTextColor
                                 font.family: Theme.uiFont
                                 font.pixelSize: Theme.uiFontSize - 1
                                 verticalAlignment: Text.AlignVCenter
-                                elide: Text.ElideRight
+                                elide: Text.ElideMiddle
                             }
                             Flow {
                                 id: badgeFlow
@@ -566,6 +737,7 @@ Item {
                     text: library.scanning ? qsTrId("library.scanning")
                         : library.directoryMissing ? qsTrId("library.missing_folder")
                         : !root.hasDirectory ? qsTrId("library.no_directory")
+                        : library.totalCount > 0 ? qsTrId("library.no_matches")
                         : qsTrId("library.empty")
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
@@ -587,8 +759,14 @@ Item {
             Layout.fillWidth: true
             Layout.leftMargin: root.contentMargin
             Layout.rightMargin: root.contentMargin
-            visible: library.songs.length > 0
-            text: qsTrId("library.result_count").arg(viewport.count).arg(library.songs.length)
+            visible: library.totalCount > 0 || library.recursive
+            text: {
+                const count = qsTrId("library.result_count").arg(viewport.count).arg(library.totalCount)
+                if (library.scanning && library.totalCount > 0)
+                    return qsTrId("library.scanning")
+                return library.recursive ? count + " · " + qsTrId("library.recursive") : count
+            }
+            elide: Text.ElideRight
             color: Theme.colors.text.secondary
             font.family: Theme.uiFont
             font.pixelSize: Theme.uiFontSize - 1

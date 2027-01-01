@@ -5323,6 +5323,86 @@ Error: %1</source>
         <source>Choose folder</source>
         <translation>フォルダーを選択</translation>
     </message>
+    <message id="library.add">
+        <source>Add library…</source>
+        <translation>ライブラリを追加…</translation>
+    </message>
+    <message id="library.options">
+        <source>Library options</source>
+        <translation>ライブラリの設定</translation>
+    </message>
+    <message id="library.alias">
+        <source>Edit library alias</source>
+        <translation>ライブラリの別名を編集</translation>
+    </message>
+    <message id="library.alias_placeholder">
+        <source>Leave blank to use the folder name</source>
+        <translation>空欄の場合はフォルダー名を使用</translation>
+    </message>
+    <message id="library.remove">
+        <source>Remove from list</source>
+        <translation>一覧から削除</translation>
+    </message>
+    <message id="library.recursive">
+        <source>Include all subfolders</source>
+        <translation>すべてのサブフォルダーを含める</translation>
+    </message>
+    <message id="library.pin">
+        <source>Pin chart</source>
+        <translation>譜面をピン留め</translation>
+    </message>
+    <message id="library.unpin">
+        <source>Unpin chart</source>
+        <translation>ピン留めを解除</translation>
+    </message>
+    <message id="library.pinned">
+        <source>Pinned</source>
+        <translation>ピン留め済み</translation>
+    </message>
+    <message id="library.sort">
+        <source>Sort by %1 · %2</source>
+        <translation>%1で並べ替え · %2</translation>
+    </message>
+    <message id="library.sort.title">
+        <source>Title</source>
+        <translation>曲名</translation>
+    </message>
+    <message id="library.sort.id">
+        <source>Song ID</source>
+        <translation>楽曲 ID</translation>
+    </message>
+    <message id="library.sort.modified">
+        <source>Last modified</source>
+        <translation>最終更新日時</translation>
+    </message>
+    <message id="library.sort.level">
+        <source>Chart level</source>
+        <translation>譜面レベル</translation>
+    </message>
+    <message id="library.sort.folder">
+        <source>Chart folder name</source>
+        <translation>譜面フォルダー名</translation>
+    </message>
+    <message id="library.sort.ascending">
+        <source>Ascending</source>
+        <translation>昇順</translation>
+    </message>
+    <message id="library.sort.descending">
+        <source>Descending</source>
+        <translation>降順</translation>
+    </message>
+    <message id="library.difficulty">
+        <source>Difficulty</source>
+        <translation>難易度</translation>
+    </message>
+    <message id="library.clear_filters">
+        <source>Clear filters</source>
+        <translation>絞り込みを解除</translation>
+    </message>
+    <message id="library.no_matches">
+        <source>No matching charts</source>
+        <translation>条件に一致する譜面はありません</translation>
+    </message>
     <message id="library.no_directory">
         <source>No library folder selected</source>
         <translation>譜面ライブラリのフォルダーが未選択です</translation>

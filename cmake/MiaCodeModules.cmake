@@ -66,6 +66,7 @@ endif()
 miacode_add_module(miacode_chart
     SOURCES
         src/core/chart/ChartAssetPaths.h
+        src/core/chart/ChartLevel.h
         src/core/chart/IntroConfig.h
         src/core/chart/SlideReferenceData.cpp
         src/core/chart/SlideReferenceData.h
