@@ -1833,6 +1833,38 @@ Restore the backup from %1?</translation>
         <source>Save Changes</source>
         <translation>Save Changes</translation>
     </message>
+    <message id="dialog.update.install">
+        <source>Update and restart</source>
+        <translation>Update and restart</translation>
+    </message>
+    <message id="dialog.update.preparing">
+        <source>Preparing update…</source>
+        <translation>Preparing update…</translation>
+    </message>
+    <message id="dialog.update.downloading">
+        <source>Downloading update…</source>
+        <translation>Downloading update…</translation>
+    </message>
+    <message id="dialog.update.patch">
+        <source>Downloading the patch…</source>
+        <translation>Downloading the patch…</translation>
+    </message>
+    <message id="dialog.update.fallback">
+        <source>Patch unavailable. Downloading the full update…</source>
+        <translation>Patch unavailable. Downloading the full update…</translation>
+    </message>
+    <message id="dialog.update.updated">
+        <source>Updated to MiaCode %1</source>
+        <translation>Updated to MiaCode %1</translation>
+    </message>
+    <message id="dialog.update.recovered">
+        <source>Could not start the update. Restored MiaCode %1.</source>
+        <translation>Could not start the update. Restored MiaCode %1.</translation>
+    </message>
+    <message id="dialog.update.install_failed">
+        <source>The update could not be prepared. You can retry or download it in your browser.</source>
+        <translation>The update could not be prepared. You can retry or download it in your browser.</translation>
+    </message>
     <message id="dialog.update.download">
         <source>Open download page</source>
         <translation>Open download page</translation>
@@ -1846,8 +1878,8 @@ Restore the backup from %1?</translation>
         <translation>Released: %1</translation>
     </message>
     <message id="dialog.update.size">
-        <source>Download size: %1</source>
-        <translation>Download size: %1</translation>
+        <source>Portable archive size: %1</source>
+        <translation>Portable archive size: %1</translation>
     </message>
     <message id="dialog.update.skip">
         <source>Skip this version</source>

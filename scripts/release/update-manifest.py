@@ -9,6 +9,7 @@ packages are never published as updates.
 `generate` writes a directory that mirrors the bucket root:
 
     <out>/release/<version>/MiaCode_<version>_<os>_<arch>.7z
+    <out>/release/<version>/updates/windows-<arch>/{manifest.txt,files.txt,files/*.zip,*.update.zip}
     <out>/update/<major>/latest.json
 
 Upload its contents to the bucket root as they are. Size and hash come from
@@ -19,14 +20,19 @@ to it.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
+import zipfile
 
 
 SCHEMA = 1
@@ -52,6 +58,11 @@ PLATFORM_SUFFIXES = {
     "_win_arm64.7z": "windows-arm64",
 }
 PLATFORM_KEYS = ("windows-x64", "windows-arm64", "macos-arm64")
+WINDOWS_COMPONENTS = ("app", "assets", "licenses", "LICENSE", "THIRD_PARTY_NOTICES.md")
+WINDOWS_VERSION_PATH = "app/.miacode-release-version"
+WINDOWS_INVENTORY_PATH = "app/.miacode-release-files"
+WINDOWS_KEY_PATH = "app/.miacode-release-key"
+WINDOWS_MAX_PACKAGE_BYTES = 2 * 1024**3
 
 IDENTIFIER = re.compile(r"[0-9A-Za-z-]+")
 NUMERIC = re.compile(r"0|[1-9][0-9]*")
@@ -228,6 +239,148 @@ def platform_entry(archive: pathlib.Path, version_text: str, base_url: str) -> d
     }
 
 
+def command_prepare_windows(args) -> int:
+    root = pathlib.Path(args.directory)
+    key = pathlib.Path(args.public_key).read_text(encoding="ascii").strip()
+    (root / WINDOWS_VERSION_PATH).write_bytes((args.version + "\n").encode("ascii"))
+    (root / WINDOWS_KEY_PATH).write_bytes(key.encode("ascii"))
+    files = set()
+    for component in WINDOWS_COMPONENTS:
+        path = root / component
+        candidates = path.rglob("*") if path.is_dir() else [path]
+        files.update(item.relative_to(root).as_posix() for item in candidates if item.is_file())
+    files.discard(WINDOWS_INVENTORY_PATH)
+    contents = sorted(files)
+    index = "".join(f"{sha256_of(root / name)}  {name}\n" for name in contents)
+    (root / WINDOWS_INVENTORY_PATH).write_bytes(index.encode("utf-8"))
+    contents.append(WINDOWS_INVENTORY_PATH)
+    if args.zip and key and re.fullmatch(r"\d+\.\d+\.\d+", args.version):
+        target = root.with_name(root.name + ".update.zip")
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temp:
+            staged = pathlib.Path(temp.name)
+        try:
+            with zipfile.ZipFile(staged, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for name in contents:
+                    archive.write(root / name, name)
+            staged.replace(target)
+        finally:
+            staged.unlink(missing_ok=True)
+    return 0
+
+
+def windows_index(archive, public_key, version):
+    if (archive.read(WINDOWS_KEY_PATH) != public_key
+            or archive.read(WINDOWS_VERSION_PATH) != (version + "\n").encode("ascii")):
+        raise SystemExit(f"{archive.filename} was built for a different update key or version")
+    index = archive.read(WINDOWS_INVENTORY_PATH)
+    if len(index) > 8 * 1024**2:
+        raise SystemExit("Windows file index is too large")
+    files = {}
+    for line in index.decode("utf-8").splitlines():
+        digest, sep, name = line.partition("  ")
+        if not sep or not re.fullmatch("[a-f0-9]{64}", digest) or not name or name in files:
+            raise SystemExit(f"Invalid Windows file index in {archive.filename}")
+        files[name] = digest
+    if ("app/MiaCode.exe" not in files or len(files) + 1 != len(archive.namelist())
+            or set(archive.namelist()) != set(files) | {WINDOWS_INVENTORY_PATH}):
+        raise SystemExit(f"Incomplete Windows archive: {archive.filename}")
+    for name, expected in files.items():
+        with archive.open(name) as stream:
+            digest = hashlib.sha256()
+            for block in iter(lambda: stream.read(1024**2), b""):
+                digest.update(block)
+        if digest.hexdigest() != expected:
+            raise SystemExit(f"Windows file changed since packaging: {name}")
+    return hashlib.sha256(index).hexdigest(), files
+
+
+def write_windows_files(archive, files, directory):
+    """One deterministic compressed object per distinct file, independent of the installed version."""
+    objects = directory / "files"
+    objects.mkdir(exist_ok=True)
+    compressed = {}
+    lines = []
+    total = 0
+    for name, digest in files.items():
+        size = archive.getinfo(name).file_size
+        total += size
+        if digest not in compressed:
+            # Fixed member name and timestamp let identical content share an object.
+            info = zipfile.ZipInfo("payload")
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with tempfile.NamedTemporaryFile(dir=objects, delete=False) as temp:
+                staged = pathlib.Path(temp.name)
+            try:
+                with zipfile.ZipFile(staged, "w") as block, archive.open(name) as source:
+                    with block.open(info, "w") as output:
+                        shutil.copyfileobj(source, output, 1024**2)
+                packed = sha256_of(staged)
+                compressed[digest] = (staged.stat().st_size, packed)
+                staged.replace(objects / f"{packed}.zip")
+            finally:
+                staged.unlink(missing_ok=True)
+        length, packed = compressed[digest]
+        lines.append(f"{length} {packed} {size} {digest}  {name}\n")
+    index = "".join(lines).encode("utf-8")
+    if len(index) > 16 * 1024**2 or len(lines) >= 25000 or total > 4 * 1024**3:
+        raise SystemExit("Windows file list exceeds updater limits")
+    path = directory / "files.txt"
+    path.write_bytes(index)
+    return path
+
+
+def add_windows_updates(args, version_text, base_url, archives, entries, output_dir):
+    if not args.windows_signing_key:
+        if args.windows_full_only:
+            raise SystemExit("--windows-full-only requires --windows-signing-key")
+        return []
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version_text):
+        raise SystemExit("Windows one-click packages require a stable release version")
+    base = urllib.parse.urlsplit(base_url)
+    if base.scheme != "https" or not base.hostname or base.username or base.password or base.query or base.fragment:
+        raise SystemExit("Windows one-click packages require a public HTTPS base URL")
+    key = args.windows_signing_key
+    public_key = base64.b64encode(subprocess.check_output(
+        ["openssl", "rsa", "-in", key, "-pubout", "-outform", "DER"]))
+    written = []
+    for platform, archive in archives.items():
+        if not platform.startswith("windows-"):
+            continue
+        package = archive.with_suffix(".update.zip")
+        if not package.is_file():
+            raise SystemExit(f"missing Windows full update package {package}")
+        size = package.stat().st_size
+        if not 0 < size <= WINDOWS_MAX_PACKAGE_BYTES:
+            raise SystemExit(f"{package} exceeds the Windows update package size limit")
+        folder = f"release/{version_text}/updates/{platform}"
+        package_key = f"{folder}/{package.name}"
+        manifest_key = f"{folder}/manifest.txt"
+        package_output = output_dir / package_key
+        package_output.parent.mkdir(parents=True, exist_ok=True)
+        # v2 helpers without file support see "-" as a full-only release.
+        file_fields = ["-", "0", "-", "-"]
+        with zipfile.ZipFile(package) as update_zip:
+            index_hash, files = windows_index(update_zip, public_key, version_text)
+            if not args.windows_full_only:
+                listing = write_windows_files(update_zip, files, package_output.parent)
+                file_fields = ["-", str(listing.stat().st_size), sha256_of(listing),
+                               f"{base_url}/{folder}/files.txt"]
+                written.extend([str(listing), str(listing.parent / "files")])
+        fields = ["MiaCode Windows revision v2", platform, version_text, str(size),
+                  sha256_of(package), f"{base_url}/{package_key}", index_hash, *file_fields]
+        payload = ("\n".join(fields) + "\n").encode("ascii")
+        signature = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", key], input=payload)
+        shutil.copyfile(package, package_output)
+        manifest_output = output_dir / manifest_key
+        signed = payload + base64.b64encode(signature) + b"\n"
+        if len(signed) > 8192:
+            raise SystemExit("Windows revision manifest is too large")
+        manifest_output.write_bytes(signed)
+        entries[platform]["revisionManifest"] = f"{base_url}/{manifest_key}"
+        written.extend([str(package_output), str(manifest_output)])
+    return written
+
+
 def changelog_notes(path: pathlib.Path, version_text: str) -> dict:
     """Lift the `## <version>` section out of CHANGELOG.md.
 
@@ -364,6 +517,8 @@ def command_generate(args) -> int:
         notes = {}
 
     entries = {key: platform_entry(archive, version_text, base_url) for key, archive in archives.items()}
+    output_dir = pathlib.Path(args.out)
+    written = add_windows_updates(args, version_text, base_url, archives, entries, output_dir)
     manifest = build_manifest(version_text, entries, notes, args.released_at)
     encoded = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if len(encoded) > MAX_MANIFEST_BYTES:
@@ -371,8 +526,6 @@ def command_generate(args) -> int:
             f"the manifest is {len(encoded)} bytes, past the {MAX_MANIFEST_BYTES} "
             "the client accepts -- shorten the release notes")
 
-    output_dir = pathlib.Path(args.out)
-    written = []
     for archive in archives.values():
         target = output_dir / release_path(version_text, archive.name)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -500,7 +653,16 @@ def main():
     generate.add_argument("--changelog", help="CHANGELOG.md to lift the zh_CN notes from")
     generate.add_argument("--allow-partial", action="store_true",
                           help="publish even though some platform has no package")
+    generate.add_argument("--windows-signing-key", help="RSA private PEM key for Windows updates")
+    generate.add_argument("--windows-full-only", action="store_true", help="omit per-file Windows downloads")
     generate.set_defaults(func=command_generate)
+
+    prepare = sub.add_parser("prepare-windows", help="write the file inventory and optional full update ZIP")
+    prepare.add_argument("--directory", required=True, help="staged Windows portable package")
+    prepare.add_argument("--version", required=True)
+    prepare.add_argument("--public-key", required=True, help="path to the public key generated by CMake")
+    prepare.add_argument("--zip", action="store_true")
+    prepare.set_defaults(func=command_prepare_windows)
 
     version = sub.add_parser("version", help="print the version CMakeLists.txt builds")
     version.add_argument("--cmakelists", default="CMakeLists.txt", help="path to CMakeLists.txt")

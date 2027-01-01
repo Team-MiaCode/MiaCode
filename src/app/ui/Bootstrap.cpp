@@ -8,6 +8,9 @@
 #include "app/services/update/PreferenceUpdateStateStore.h"
 #include "app/services/update/UpdateManifest.h"
 #include "app/services/update/UpdateService.h"
+#ifdef MIACODE_WINDOWS_UPDATES
+#include "app/services/update/WindowsUpdate.h"
+#endif
 #include "app/services/PreferenceDocument.h"
 #include "app/ui/preview/NoteImageProvider.h"
 #include "app/ui/export/CoverExportWindow.h"
@@ -83,6 +86,9 @@ Bootstrap::~Bootstrap()
     netProvider_.reset();
     netTransport_.reset();
     jobRegistry_.reset();
+#ifdef MIACODE_WINDOWS_UPDATES
+    windowsUpdate_.reset();
+#endif
     // Last: the services outlive everything that borrows them.
     applicationServices_.reset();
 }
@@ -121,6 +127,20 @@ bool Bootstrap::start(const QString& startupOpenTarget)
             updateService_.get(), &miacode::update::UpdateService::setLanguageToken);
     applicationServices_->setUpdateFetcher(updateFetcher_.get());
     applicationServices_->setUpdateService(updateService_.get());
+#ifdef MIACODE_WINDOWS_UPDATES
+    windowsUpdate_ = std::make_unique<miacode::update::WindowsUpdate>(
+        *updateFetcher_, applicationServices_->jobProgress(), applicationServices_->uiRequests());
+    updateService_->setOneClickUpdateSupported(windowsUpdate_->available());
+    connect(updateService_.get(), &miacode::update::UpdateService::oneClickUpdateRequested,
+            windowsUpdate_.get(), &miacode::update::WindowsUpdate::start, Qt::QueuedConnection);
+    connect(windowsUpdate_.get(), &miacode::update::WindowsUpdate::restartRequested, this, [this]() {
+        if (rootWindow_) {
+            rootWindow_->close();
+        } else {
+            windowsUpdate_->closeCancelled();
+        }
+    });
+#endif
     jobRegistry_ = std::make_unique<miacode::JobRegistry>();
     netTransport_ = std::make_unique<miacode::net::NetHttpTransport>();
     netProvider_ = std::make_unique<miacode::net::NetProvider>(*netTransport_);
@@ -182,6 +202,14 @@ bool Bootstrap::start(const QString& startupOpenTarget)
         [this](const QString& source) {
             beginAcceptedRootWindowShutdown(source);
         });
+#ifdef MIACODE_WINDOWS_UPDATES
+    connect(static_cast<ShellLifecycle*>(applicationContext_->shell()), &ShellLifecycle::closeDecided,
+            windowsUpdate_.get(), [this](bool accepted) {
+        if (!accepted) {
+            windowsUpdate_->closeCancelled();
+        }
+    });
+#endif
     engine_ = std::make_unique<QQmlApplicationEngine>(this);
     miacode::LocaleService::instance().setQmlEngine(engine_.get());
     engine_->addImportPath(QCoreApplication::applicationDirPath() + QStringLiteral("/qml"));
@@ -333,6 +361,11 @@ bool Bootstrap::start(const QString& startupOpenTarget)
             releaseRootWindowResources();
             return false;
         }
+#ifdef MIACODE_WINDOWS_UPDATES
+        connect(window, &QQuickWindow::frameSwapped, windowsUpdate_.get(),
+                &miacode::update::WindowsUpdate::confirmStartup,
+                Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
+#endif
         windowChrome_->showRestored();
         window->raise();
         window->requestActivate();
@@ -389,6 +422,9 @@ void Bootstrap::beginAcceptedRootWindowShutdown(const QString& source)
         return;
     }
     acceptedRootWindowShutdownStarted_ = true;
+#ifdef MIACODE_WINDOWS_UPDATES
+    windowsUpdate_->startInstaller();
+#endif
     if (applicationServices_) applicationServices_->analysis().shutdown();
     appendUiRuntimeLog(QStringLiteral("shutdown_begin"), source);
 
@@ -435,6 +471,9 @@ void Bootstrap::destroyAcceptedRootWindowResourcesAndQuit(const QString& source)
     windowChrome_.reset();
     applicationContext_.reset();
     backend_.reset();
+#ifdef MIACODE_WINDOWS_UPDATES
+    windowsUpdate_.reset();
+#endif
     // Last: the services outlive everything that borrows them.
     applicationServices_.reset();
 

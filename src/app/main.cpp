@@ -148,6 +148,15 @@ int main(int argc, char* argv[])
     // leaves the breadcrumb behind.
     miacode::oplog::writeStartupBeacon(MIACODE_DISPLAY_VERSION_STRING);
 
+#if defined(Q_OS_WIN) && !defined(MIACODE_WINDOWS_UPDATES)
+    // A nightly started from a release must keep its own overrides, logs and extensions.
+    qunsetenv("MIACODE_UPDATE_STATE");
+    qunsetenv("MIACODE_UPDATE_ORIGIN");
+    qunsetenv("MIACODE_UPDATE_READY");
+    qunsetenv("MIACODE_UPDATE_VERSION");
+    qunsetenv("MIACODE_UPDATE_RECOVERED");
+#endif
+
 #ifdef Q_OS_WIN
     // Vectored exception handler — installed as early as possible because
     // it cannot be displaced by later SetUnhandledExceptionFilter calls

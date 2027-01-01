@@ -359,6 +359,12 @@ QStringList defaultExtensionSearchPaths()
 
 QString userExtensionDirectoryPath()
 {
+#ifdef Q_OS_WIN
+    const auto origin = qEnvironmentVariable("MIACODE_UPDATE_ORIGIN");
+    if (!origin.isEmpty()) {
+        return QDir(origin).filePath(QStringLiteral("extensions"));
+    }
+#endif
     const QString appPath = QCoreApplication::applicationDirPath();
     if (appPath.isEmpty()) {
         return QString();

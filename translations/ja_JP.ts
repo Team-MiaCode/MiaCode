@@ -1833,6 +1833,38 @@ Restore the backup from %1?</source>
         <source>Save Changes</source>
         <translation>変更の保存</translation>
     </message>
+    <message id="dialog.update.install">
+        <source>Update and restart</source>
+        <translation>更新して再起動</translation>
+    </message>
+    <message id="dialog.update.preparing">
+        <source>Preparing update…</source>
+        <translation>更新を準備中…</translation>
+    </message>
+    <message id="dialog.update.downloading">
+        <source>Downloading update…</source>
+        <translation>更新をダウンロード中…</translation>
+    </message>
+    <message id="dialog.update.patch">
+        <source>Downloading the patch…</source>
+        <translation>差分パッチをダウンロードしています…</translation>
+    </message>
+    <message id="dialog.update.fallback">
+        <source>Patch unavailable. Downloading the full update…</source>
+        <translation>パッチを利用できないため、全体をダウンロードしています…</translation>
+    </message>
+    <message id="dialog.update.updated">
+        <source>Updated to MiaCode %1</source>
+        <translation>MiaCode %1 に更新しました</translation>
+    </message>
+    <message id="dialog.update.recovered">
+        <source>Could not start the update. Restored MiaCode %1.</source>
+        <translation>更新版を起動できなかったため、MiaCode %1 に戻しました。</translation>
+    </message>
+    <message id="dialog.update.install_failed">
+        <source>The update could not be prepared. You can retry or download it in your browser.</source>
+        <translation>更新を準備できませんでした。再試行するか、ブラウザーからダウンロードしてください。</translation>
+    </message>
     <message id="dialog.update.download">
         <source>Open download page</source>
         <translation>ダウンロードページを開く</translation>
@@ -1846,8 +1878,8 @@ Restore the backup from %1?</source>
         <translation>リリース日: %1</translation>
     </message>
     <message id="dialog.update.size">
-        <source>Download size: %1</source>
-        <translation>ダウンロードサイズ: %1</translation>
+        <source>Portable archive size: %1</source>
+        <translation>ポータブル版のサイズ: %1</translation>
     </message>
     <message id="dialog.update.skip">
         <source>Skip this version</source>

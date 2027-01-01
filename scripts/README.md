@@ -53,6 +53,11 @@ Qt 定位顺序：`-QtRoot` → `C:\Qt\<版本>\<架构目录>` → `.qt\<版本
 FFmpeg 运行库放入 `app/`，按内容契约断言必需项，产出 7z 归档；
 单配置生成器下还会校验 `CMAKE_BUILD_TYPE` 与 `-Config` 一致。
 
+Windows 热更新由 CMake 的 `MIACODE_RELEASE_CHANNEL` 控制。默认的 `nightly` 只检查版本并提供浏览器下载，
+始终运行包内编辑器。设为 `release` 时才构建和打包更新器，配置公钥后生成全量更新 ZIP。
+`-Config Release` 只选择编译配置，`MIACODE_PACKAGE_CHANNEL` 只影响包名。
+签名与上传步骤见[发布检查表](../docs/ops/RELEASE_CHECKLIST.md#windows-one-click-updates)。
+
 预览用 FFmpeg SDK 可由 `ffmpeg/trim/build-trimmed-ffmpeg.ps1` 产出裁切版，替代
 `ffmpeg/ensure-windows-ffmpeg-dev.ps1` 下载的全量 SDK。
 

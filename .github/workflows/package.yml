@@ -61,6 +61,10 @@ jobs:
     env:
       CI_CHANNEL: ${{ inputs.channel || 'nightly' }}
       MIACODE_RELEASE_CHANNEL: ${{ inputs.channel || 'nightly' }}
+      MIACODE_WINDOWS_UPDATE_PUBLIC_KEY: ${{ inputs.channel == 'release' && startsWith(matrix.platform, 'windows-') && vars.MIACODE_WINDOWS_UPDATE_PUBLIC_KEY || '' }}
+      CI_PACKAGE_FILES: |
+        dist/*.7z
+        ${{ inputs.channel == 'release' && startsWith(matrix.platform, 'windows-') && 'dist/*.update.zip' || '' }}
       GIT_LFS_SKIP_SMUDGE: "1"
       SCCACHE_DIR: ${{ github.workspace }}/.cache/sccache
       CMAKE_C_COMPILER_LAUNCHER: sccache
@@ -112,7 +116,7 @@ jobs:
         id: package-cache
         uses: actions/cache/restore@v6
         with:
-          path: dist/*.7z
+          path: ${{ env.CI_PACKAGE_FILES }}
           key: platform-v1-package-${{ matrix.platform }}-${{ env.CI_CHANNEL }}-${{ steps.keys.outputs.source }}
 
       - name: Fetch assets
@@ -158,10 +162,10 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ matrix.build }}
-          key: platform-v1-build-${{ matrix.platform }}-${{ steps.keys.outputs.toolchain }}-${{ steps.keys.outputs.source }}
+          key: platform-v2-build-${{ matrix.platform }}-${{ env.CI_CHANNEL }}-${{ steps.keys.outputs.toolchain }}-${{ steps.keys.outputs.source }}
           restore-keys: |
-            platform-v1-build-${{ matrix.platform }}-${{ steps.keys.outputs.toolchain }}-
-            platform-v1-build-${{ matrix.platform }}-
+            platform-v2-build-${{ matrix.platform }}-${{ env.CI_CHANNEL }}-${{ steps.keys.outputs.toolchain }}-
+            platform-v2-build-${{ matrix.platform }}-${{ env.CI_CHANNEL }}-
 
       - name: Compiler cache
         if: steps.package-cache.outputs.cache-hit != 'true'
@@ -210,7 +214,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ matrix.build }}
-          key: platform-v1-build-${{ matrix.platform }}-${{ steps.keys.outputs.toolchain }}-${{ steps.keys.outputs.source }}
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
       - name: Artifact name
         id: artifact
@@ -220,14 +224,14 @@ jobs:
         if: steps.package-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: dist/*.7z
+          path: ${{ env.CI_PACKAGE_FILES }}
           key: ${{ steps.package-cache.outputs.cache-primary-key }}
 
       - name: Upload
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.artifact.outputs.name }}
-          path: dist/*.7z
+          path: ${{ env.CI_PACKAGE_FILES }}
           compression-level: 0
           if-no-files-found: error
           retention-days: 14

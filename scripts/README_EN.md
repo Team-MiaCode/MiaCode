@@ -57,6 +57,14 @@ and the trimmed FFmpeg runtimes into `app/`, asserts the package contents
 contract, and writes a 7z archive. With a single-config generator it also checks that
 `CMAKE_BUILD_TYPE` matches `-Config`.
 
+CMake's `MIACODE_RELEASE_CHANNEL` controls Windows one-click updates. The default
+`nightly` channel checks for updates, offers browser downloads and always runs the
+bundled editor. Only `release` builds and packages the updater. With a public key
+configured, stable releases also produce a full update ZIP. `-Config Release` sets
+the compiler configuration and `MIACODE_PACKAGE_CHANNEL` affects the filename only.
+See the [release checklist](../docs/ops/RELEASE_CHECKLIST.md#windows-one-click-updates)
+for signing and upload instructions.
+
 The preview FFmpeg SDK can come from `ffmpeg/trim/build-trimmed-ffmpeg.ps1` instead of the full SDK
 that `ffmpeg/ensure-windows-ffmpeg-dev.ps1` downloads.
 
