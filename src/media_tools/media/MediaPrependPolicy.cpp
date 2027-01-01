@@ -1,7 +1,11 @@
 #include "media_tools/media/MediaPrependPolicy.h"
 
-
 #include <QProcess>
+#include <QScopeGuard>
+
+extern "C" {
+#include <libavformat/avformat.h>
+}
 
 #include <algorithm>
 #include <cmath>
@@ -72,6 +76,43 @@ QStringList makeAudioPrependArguments(
     args << audioEncoderArguments(outputSuffix);
     args << outputPath;
     return args;
+}
+
+std::optional<PvPrependVideoInfo> probePvPrependVideo(const QString& path, LocalizedText* error)
+{
+    const auto fail = [error](const LocalizedText& message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return std::nullopt;
+    };
+
+    AVFormatContext* format = nullptr;
+    if (avformat_open_input(&format, path.toUtf8().constData(), nullptr, nullptr) < 0) {
+        return fail(localizedText("media_tools.duration_read_failed"));
+    }
+    const auto closeInput = qScopeGuard([&] { avformat_close_input(&format); });
+    if (avformat_find_stream_info(format, nullptr) < 0) {
+        return fail(localizedText("media_tools.duration_read_failed"));
+    }
+
+    // Match -map 0:v:0. A longer audio track can extend the container duration.
+    for (unsigned int i = 0; i < format->nb_streams; ++i) {
+        const AVStream* stream = format->streams[i];
+        const AVCodecParameters* codec = stream->codecpar;
+        if (codec->codec_type != AVMEDIA_TYPE_VIDEO) {
+            continue;
+        }
+        const QSize dimensions(codec->width, codec->height);
+        if (dimensions.isEmpty()) {
+            return fail(localizedText("media_tools.pv_geometry_probe_failed"));
+        }
+        if (stream->duration <= 0 || stream->time_base.num <= 0 || stream->time_base.den <= 0) {
+            return fail(localizedText("media_tools.duration_invalid"));
+        }
+        return PvPrependVideoInfo{dimensions, stream->duration * av_q2d(stream->time_base)};
+    }
+    return fail(localizedText("media_tools.pv_geometry_probe_failed"));
 }
 
 PvCompressionPlan makePvPrependCompressionPlan(
