@@ -70,6 +70,25 @@ void CommandService::openLibraryChart(const QUrl& fileUrl, int preferredDifficul
     });
 }
 
+QString CommandService::libraryChartNameError(const QUrl& directory, const QString& name) const
+{
+    return DocumentModel::libraryChartNameError(directory, name.trimmed()).text();
+}
+
+void CommandService::createLibraryChart(const QUrl& directory, const QString& name)
+{
+    const QString folder = name.trimmed();
+    const auto error = DocumentModel::libraryChartNameError(directory, folder);
+    if (!error.isEmpty()) {
+        uiRequests_.postNotice(NoticeSeverity::Error, localizedText("document.new_failed"), error);
+        return;
+    }
+    whenDocumentMayBeLeft([this, directory, folder] {
+        if (document_->createLibraryChart(directory, folder))
+            emit libraryChartOpened(document_->currentDifficultyId());
+    });
+}
+
 void CommandService::openRecentDocument(const QString& path)
 {
     if (path.trimmed().isEmpty()) {

@@ -5395,9 +5395,41 @@ Error: %1</source>
         <source>Difficulty</source>
         <translation>難易度</translation>
     </message>
+    <message id="library.new_chart">
+        <source>New chart…</source>
+        <translation>譜面を新規作成…</translation>
+    </message>
+    <message id="library.name_placeholder">
+        <source>Song and folder name</source>
+        <translation>曲名（フォルダー名としても使用）</translation>
+    </message>
+    <message id="library.new_hint">
+        <source>Creates a folder with a maidata.txt file and an empty Master chart.</source>
+        <translation>新しいフォルダーに空の Master 譜面を含む maidata.txt を作成します。</translation>
+    </message>
+    <message id="library.invalid_name">
+        <source>Enter a valid folder name without a leading or trailing period.</source>
+        <translation>先頭と末尾にピリオドを使わず、有効なフォルダー名を入力してください。</translation>
+    </message>
+    <message id="library.folder_exists">
+        <source>A file or folder with this name already exists.</source>
+        <translation>同じ名前のファイルまたはフォルダーが既に存在します。</translation>
+    </message>
+    <message id="library.random">
+        <source>Open random chart</source>
+        <translation>譜面をランダムに開く</translation>
+    </message>
+    <message id="library.file_path">
+        <source>File path</source>
+        <translation>ファイルパス</translation>
+    </message>
+    <message id="library.drop_directory">
+        <source>Drop to open this folder as a library</source>
+        <translation>ドロップしてこのフォルダーをライブラリとして開く</translation>
+    </message>
     <message id="library.clear_filters">
-        <source>Clear filters</source>
-        <translation>絞り込みを解除</translation>
+        <source>Clear search and filters</source>
+        <translation>検索と絞り込みを解除</translation>
     </message>
     <message id="library.no_matches">
         <source>No matching charts</source>

@@ -57,6 +57,7 @@ Item {
             preferences.sidebarVisible = true
         }
         viewState.activeSidebarView = "library"
+        viewState.librarySearchRequested()
     }
 
     // Activity Bar 只负责功能域导航，与右侧编辑器标签解耦。再次选择当前功能时，

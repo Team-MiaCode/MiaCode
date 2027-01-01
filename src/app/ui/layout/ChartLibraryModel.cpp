@@ -5,11 +5,13 @@
 #include "core/chart/ChartAssetPaths.h"
 #include "core/chart/ChartLevel.h"
 
+#include <QClipboard>
 #include <QCollator>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFutureWatcher>
+#include <QGuiApplication>
 #include <QHash>
 #include <QImageReader>
 #include <QJsonArray>
@@ -114,6 +116,12 @@ void scanLibrary(QPromise<ScanResult>& promise, const QString& path, bool recurs
         if (!decoded || chart.error() != QFileDevice::NoError) continue;
         const SimaiDocument document = SimaiDocument::fromText(*decoded);
         const QString chartPath = chart.fileName();
+        QStringList designers;
+        if (!document.designer.trimmed().isEmpty()) designers.append(document.designer.trimmed());
+        for (const auto& [id, name] : document.perDifficultyDesigners()) {
+            const QString designer = name.trimmed();
+            if (!designer.isEmpty() && !designers.contains(designer)) designers.append(designer);
+        }
         QVariantList difficulties;
         for (int id : document.difficultyIds()) {
             const QString level = document.difficulty(id)->level.trimmed();
@@ -135,11 +143,13 @@ void scanLibrary(QPromise<ScanResult>& promise, const QString& path, bool recurs
         result.songs.append(QVariantMap{
             {QStringLiteral("title"), document.title.trimmed().isEmpty() ? folder.dirName() : document.title.trimmed()},
             {QStringLiteral("artist"), document.artist.trimmed()},
+            {QStringLiteral("designer"), designers.join(QStringLiteral(" / "))},
             {QStringLiteral("folder"), folder.dirName()},
             {QStringLiteral("relativeFolder"), folderPath == path ? folder.dirName() : root.relativeFilePath(folderPath)},
             {QStringLiteral("modified"), chart.fileTime(QFileDevice::FileModificationTime).toMSecsSinceEpoch()},
             {QStringLiteral("songId"), songId},
             {QStringLiteral("chart"), QUrl::fromLocalFile(chartPath)},
+            {QStringLiteral("filePath"), QDir::toNativeSeparators(chartPath)},
             {QStringLiteral("pathKey"), ChartLibraryModel::chartPathKey(chartPath)},
             {QStringLiteral("coverKey"), QString::fromLatin1(cover.toUtf8().toBase64(
                 QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))},
@@ -287,6 +297,16 @@ QUrl ChartLibraryModel::pickerDirectory(const QString& chartPath) const
     return QUrl::fromLocalFile(parent.absolutePath());
 }
 
+bool ChartLibraryModel::isLocalDirectory(const QUrl& url)
+{
+    return url.isLocalFile() && QFileInfo(url.toLocalFile()).isDir();
+}
+
+void ChartLibraryModel::copyText(const QString& text)
+{
+    if (!text.isEmpty()) QGuiApplication::clipboard()->setText(text);
+}
+
 void ChartLibraryModel::setDirectory(const QUrl& directory)
 {
     if (!directory.isLocalFile()) return;
@@ -320,7 +340,9 @@ void ChartLibraryModel::activateLibrary(int index)
     refreshTimer_.stop();
     updateWatchedPaths({});
     allSongs_.clear();
+    sortedSongs_.clear();
     songs_.clear();
+    searchTerms_.clear();
     levels_.clear();
     selectedDifficulties_.clear();
     selectedLevels_.clear();
@@ -363,6 +385,7 @@ void ChartLibraryModel::setSort(SortField field, bool descending)
 
 void ChartLibraryModel::setFilters(const QList<int>& difficulties, const QStringList& levels)
 {
+    if (selectedDifficulties_ == difficulties && selectedLevels_ == levels) return;
     selectedDifficulties_ = difficulties;
     selectedLevels_ = levels;
     emit filtersChanged();
@@ -448,14 +471,61 @@ void ChartLibraryModel::rebuildSongs()
         return a.song->value(QStringLiteral("pathKey")).toString() < b.song->value(QStringLiteral("pathKey")).toString();
     });
 
-    songs_.clear();
-    songs_.reserve(rows.size());
+    sortedSongs_.clear();
+    sortedSongs_.reserve(rows.size());
     for (const auto& row : std::as_const(rows)) {
         auto song = *row.song;
         song.insert(QStringLiteral("pinned"), row.pinned);
         song.insert(QStringLiteral("preferredId"), row.preferredId);
-        songs_.append(std::move(song));
+        sortedSongs_.append(std::move(song));
     }
+    applySearch();
+}
+
+void ChartLibraryModel::setSearchText(const QString& text)
+{
+    const auto terms = QDir::fromNativeSeparators(text).simplified().split(u' ', Qt::SkipEmptyParts);
+    if (searchTerms_ == terms) return;
+    searchTerms_ = terms;
+    applySearch();
+}
+
+void ChartLibraryModel::applySearch()
+{
+    if (searchTerms_.isEmpty()) {
+        songs_ = sortedSongs_;
+        emit songsChanged();
+        return;
+    }
+
+    // Preserve the current ordering within exact ID matches and other hits.
+    QVariantList exact, partial;
+    for (const auto& entry : std::as_const(sortedSongs_)) {
+        const auto song = entry.toMap();
+        const auto id = song.value(QStringLiteral("songId")).toString();
+        bool validId = false;
+        const auto number = id.toULongLong(&validId);
+        bool exactId = false;
+        bool matches = true;
+        for (const QString& term : std::as_const(searchTerms_)) {
+            bool numeric = false;
+            if (validId && term.toULongLong(&numeric) == number && numeric) {
+                exactId = true;
+                continue;
+            }
+            if (!id.contains(term, Qt::CaseInsensitive)
+                && !song.value(QStringLiteral("title")).toString().contains(term, Qt::CaseInsensitive)
+                && !song.value(QStringLiteral("artist")).toString().contains(term, Qt::CaseInsensitive)
+                && !song.value(QStringLiteral("designer")).toString().contains(term, Qt::CaseInsensitive)
+                && !song.value(QStringLiteral("relativeFolder")).toString().contains(term, Qt::CaseInsensitive)) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) (exactId ? exact : partial).append(entry);
+    }
+    songs_ = std::move(exact);
+    songs_.append(std::move(partial));
     emit songsChanged();
 }
 
@@ -484,6 +554,7 @@ void ChartLibraryModel::refresh()
         const bool changed = allSongs_ != result.songs || directoryMissing_ != result.directoryMissing;
         scanning_ = false;
         if (changed) {
+            emit scanResultsAboutToChange();
             allSongs_ = std::move(result.songs);
             if (levels_ != result.levels) {
                 levels_ = std::move(result.levels);

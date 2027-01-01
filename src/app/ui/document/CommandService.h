@@ -31,6 +31,8 @@ public:
     // there is none to return yet. The action happens later, or not at all.
     Q_INVOKABLE void openDocument(const QUrl& fileUrl);
     Q_INVOKABLE void openLibraryChart(const QUrl& fileUrl, int preferredDifficultyId);
+    Q_INVOKABLE QString libraryChartNameError(const QUrl& directory, const QString& name) const;
+    Q_INVOKABLE void createLibraryChart(const QUrl& directory, const QString& name);
     Q_INVOKABLE void openRecentDocument(const QString& path);
     Q_INVOKABLE void closeDocument();
     // 新建: guarded like every other way of leaving the open document, then a

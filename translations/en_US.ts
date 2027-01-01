@@ -5395,9 +5395,41 @@ Error: %1</translation>
         <source>Difficulty</source>
         <translation>Difficulty</translation>
     </message>
+    <message id="library.new_chart">
+        <source>New chart…</source>
+        <translation>New chart…</translation>
+    </message>
+    <message id="library.name_placeholder">
+        <source>Song and folder name</source>
+        <translation>Song and folder name</translation>
+    </message>
+    <message id="library.new_hint">
+        <source>Creates a folder with a maidata.txt file and an empty Master chart.</source>
+        <translation>Creates a folder with a maidata.txt file and an empty Master chart.</translation>
+    </message>
+    <message id="library.invalid_name">
+        <source>Enter a valid folder name without a leading or trailing period.</source>
+        <translation>Enter a valid folder name without a leading or trailing period.</translation>
+    </message>
+    <message id="library.folder_exists">
+        <source>A file or folder with this name already exists.</source>
+        <translation>A file or folder with this name already exists.</translation>
+    </message>
+    <message id="library.random">
+        <source>Open random chart</source>
+        <translation>Open random chart</translation>
+    </message>
+    <message id="library.file_path">
+        <source>File path</source>
+        <translation>File path</translation>
+    </message>
+    <message id="library.drop_directory">
+        <source>Drop to open this folder as a library</source>
+        <translation>Drop to open this folder as a library</translation>
+    </message>
     <message id="library.clear_filters">
-        <source>Clear filters</source>
-        <translation>Clear filters</translation>
+        <source>Clear search and filters</source>
+        <translation>Clear search and filters</translation>
     </message>
     <message id="library.no_matches">
         <source>No matching charts</source>

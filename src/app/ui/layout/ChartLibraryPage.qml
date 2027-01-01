@@ -13,6 +13,7 @@ Item {
     signal chartRequested(url chart, int preferredDifficultyId)
     signal chartFolderRequested(url chart)
     required property string activeChartPath
+    required property var commands
     property bool compact: false
     property bool efficientMode: false
     property bool nativeMaterialActive: false
@@ -20,7 +21,8 @@ Item {
     readonly property bool hasDirectory: library.currentLibrary >= 0
     readonly property bool narrow: width < 180
     readonly property bool popupActive: directoryPicker.visible || libraryPicker.popup.visible
-        || libraryMenu.active || aliasDialog.visible || sortMenu.active || difficultyMenu.active || songMenu.active
+        || libraryMenu.active || nameDialog.visible || sortMenu.active || difficultyMenu.active
+        || songMenu.active || copyMenu.active || directoryDrop.containsDrag
     readonly property real contentMargin: 10
     readonly property int toolbarButtonWidth: root.efficientMode ? Theme.chromeMinSize : Theme.controlHighlightHeight
     readonly property int toolbarIconSize: root.efficientMode ? 15 : 16
@@ -39,17 +41,19 @@ Item {
     readonly property var sortOptions: [qsTrId("library.sort.title"), qsTrId("library.sort.id"),
         qsTrId("library.sort.modified"), qsTrId("library.sort.level"), qsTrId("library.sort.folder")]
     readonly property var sortDirections: [qsTrId("library.sort.ascending"), qsTrId("library.sort.descending")]
-    readonly property var filteredSongs: {
-        const query = search.text.trim().toLocaleLowerCase()
-        if (!query.length)
-            return library.songs
-        return library.songs.filter(song => [song.title, song.artist, song.relativeFolder, song.songId]
-            .some(value => value.toLocaleLowerCase().includes(query)))
-    }
+    readonly property var filteredSongs: library.songs
 
     function resetSongPosition() {
+        viewport.savedPosition = null
         viewport.songIndex = -1
         viewport.positionViewAtBeginning()
+    }
+
+    function focusSearch() {
+        if (visible && hasDirectory && !popupActive) {
+            search.forceActiveFocus()
+            search.selectAll()
+        }
     }
 
     function focusSong(index) {
@@ -75,11 +79,14 @@ Item {
         openSongAt(index)
     }
 
+    function openRandomResult() {
+        if (filteredSongs.length > 0)
+            openSongAt(Math.floor(Math.random() * filteredSongs.length))
+    }
+
     function showSongMenu(row, x, y) {
         const point = row.mapToItem(root, x, y)
-        songMenu.chart = row.modelData.chart
-        songMenu.pathKey = row.modelData.pathKey
-        songMenu.pinned = row.modelData.pinned
+        songMenu.song = row.modelData
         songMenu.popup(root, point.x, point.y)
     }
 
@@ -90,11 +97,26 @@ Item {
         directoryPicker.open()
     }
 
+    function openDirectory(folder) {
+        root.loaded = true
+        library.setDirectory(folder)
+        Qt.callLater(root.focusSearch)
+    }
+
     function loadWhenVisible() {
-        if (visible && !loaded && hasDirectory) {
+        if (!visible) {
+            if (loaded)
+                viewport.savePosition()
+            return
+        }
+        if (!loaded && hasDirectory) {
             loaded = true
             library.refresh()
         }
+        Qt.callLater(viewport.restorePosition)
+        // A drawer can appear on hover alone. Only explicit navigation should take focus there.
+        if (!compact)
+            Qt.callLater(root.focusSearch)
     }
 
     Component.onCompleted: loadWhenVisible()
@@ -109,48 +131,90 @@ Item {
         }
         onFiltersChanged: root.resetSongPosition()
         onSortChanged: root.resetSongPosition()
+        onScanResultsAboutToChange: viewport.savePosition()
+        onSongsChanged: {
+            if (viewport.savedPosition)
+                Qt.callLater(viewport.restorePosition)
+        }
     }
 
     AppMenu {
         id: songMenu
         objectName: "chartLibrarySongMenu"
-        property url chart
-        property string pathKey
-        property bool pinned
+        property var song: null
         hugContent: true
 
         AppMenuItem {
             objectName: "chartLibraryPin"
-            text: songMenu.pinned ? qsTrId("library.unpin") : qsTrId("library.pin")
+            text: songMenu.song?.pinned ? qsTrId("library.unpin") : qsTrId("library.pin")
             onTriggered: {
-                library.togglePinned(songMenu.pathKey)
+                library.togglePinned(songMenu.song.pathKey)
                 root.resetSongPosition()
             }
         }
         AppMenuItem {
             text: qsTrId("action.open_folder")
-            onTriggered: root.chartFolderRequested(songMenu.chart)
+            onTriggered: root.chartFolderRequested(songMenu.song.chart)
+        }
+        AppMenu {
+            id: copyMenu
+            objectName: "chartLibraryCopyMenu"
+            title: qsTrId("action.copy")
+            hugContent: true
+            retainBackdrop: true
+
+            Repeater {
+                model: [
+                    { label: qsTrId("library.sort.title"), field: "title" },
+                    { label: qsTrId("library.sort.id"), field: "songId" },
+                    { label: qsTrId("metadata.field.artist"), field: "artist" },
+                    { label: qsTrId("net.designer"), field: "designer" },
+                    { label: qsTrId("library.file_path"), field: "filePath" }
+                ]
+                delegate: AppMenuItem {
+                    required property var modelData
+                    readonly property string value: songMenu.song?.[modelData.field] ?? ""
+                    objectName: "chartLibraryCopy_" + modelData.field
+                    text: modelData.label
+                    enabled: value.length > 0
+                    tooltip: value
+                    onTriggered: library.copyText(value)
+                }
+            }
         }
     }
 
     FolderDialog {
         id: directoryPicker
         title: qsTrId("library.choose_folder")
-        onAccepted: {
-            root.loaded = true
-            library.setDirectory(selectedFolder)
-        }
+        onAccepted: root.openDirectory(selectedFolder)
     }
 
     AppDialog {
-        id: aliasDialog
-        title: qsTrId("library.alias")
+        id: nameDialog
+        property bool creating: false
+        readonly property string validationError: creating && nameInput.text.trim().length > 0
+            ? root.commands.libraryChartNameError(library.directory, nameInput.text) : ""
+        readonly property bool canAccept: !creating || (nameInput.text.trim().length > 0 && !validationError)
+        title: creating ? qsTrId("library.new_chart") : qsTrId("library.alias")
         preferredHeight: implicitHeight
-        onOpened: {
-            aliasInput.forceActiveFocus()
-            aliasInput.selectAll()
+
+        function showForCreation(create) {
+            creating = create
+            nameInput.text = create ? "" : library.libraryAlias
+            open()
         }
-        onAccepted: library.renameLibrary(aliasInput.text)
+
+        onOpened: {
+            nameInput.forceActiveFocus()
+            nameInput.selectAll()
+        }
+        onAccepted: {
+            if (creating)
+                root.commands.createLibraryChart(library.directory, nameInput.text)
+            else
+                library.renameLibrary(nameInput.text)
+        }
         body: ColumnLayout {
             spacing: Theme.panelPadding
             Label {
@@ -163,20 +227,31 @@ Item {
                 font.pixelSize: Theme.secondaryFontSize
             }
             AppTextField {
-                id: aliasInput
-                objectName: "chartLibraryAlias"
+                id: nameInput
+                objectName: nameDialog.creating ? "chartLibraryNewName" : "chartLibraryAlias"
                 Layout.fillWidth: true
                 outlined: true
-                Accessible.name: aliasDialog.title
-                placeholderText: qsTrId("library.alias_placeholder")
-                onAccepted: aliasDialog.accept()
+                Accessible.name: nameDialog.title
+                placeholderText: nameDialog.creating ? qsTrId("library.name_placeholder")
+                                                     : qsTrId("library.alias_placeholder")
+                onAccepted: if (nameDialog.canAccept) nameDialog.accept()
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: nameDialog.creating
+                text: nameDialog.validationError || qsTrId("library.new_hint")
+                wrapMode: Text.Wrap
+                color: nameDialog.validationError ? Theme.colors.danger.primary : Theme.colors.text.secondary
+                font.family: Theme.uiFont
+                font.pixelSize: Theme.secondaryFontSize
             }
         }
         footer: DialogFooter {
-            acceptText: qsTrId("action.save")
+            acceptText: nameDialog.creating ? qsTrId("action.new") : qsTrId("action.save")
+            acceptEnabled: nameDialog.canAccept
             cancelText: qsTrId("action.cancel")
-            onAccepted: aliasDialog.accept()
-            onRejected: aliasDialog.reject()
+            onAccepted: nameDialog.accept()
+            onRejected: nameDialog.reject()
         }
     }
 
@@ -262,7 +337,10 @@ Item {
                 model: library.libraryNames
                 // Reapply the selection when a renamed library replaces the combo model.
                 currentIndex: model.length > 0 ? library.currentLibrary : -1
-                onActivated: index => library.selectLibrary(index)
+                onActivated: index => {
+                    library.selectLibrary(index)
+                    Qt.callLater(root.focusSearch)
+                }
 
                 Tooltip {
                     visible: libraryPicker.hovered && !libraryPicker.popup.visible
@@ -287,16 +365,26 @@ Item {
                     id: libraryMenu
                     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                     AppMenuItem {
+                        objectName: "chartLibraryNewChart"
+                        text: qsTrId("library.new_chart")
+                        enabled: root.hasDirectory && !library.directoryMissing
+                        onTriggered: nameDialog.showForCreation(true)
+                    }
+                    AppMenuItem {
+                        objectName: "chartLibraryRandom"
+                        text: qsTrId("library.random")
+                        enabled: root.filteredSongs.length > 0
+                        onTriggered: root.openRandomResult()
+                    }
+                    AppMenuSeparator {}
+                    AppMenuItem {
                         text: qsTrId("library.add")
                         onTriggered: root.openDirectoryPicker()
                     }
                     AppMenuItem {
                         objectName: "chartLibraryEditAlias"
                         text: qsTrId("library.alias")
-                        onTriggered: {
-                            aliasInput.text = library.libraryAlias
-                            aliasDialog.open()
-                        }
+                        onTriggered: nameDialog.showForCreation(false)
                     }
                     AppMenuItem {
                         objectName: "chartLibraryRecursive"
@@ -350,9 +438,19 @@ Item {
                     : Theme.colors.background.control
                 Accessible.name: qsTrId("library.search")
                 placeholderText: Accessible.name
-                onTextChanged: root.resetSongPosition()
+                onTextChanged: {
+                    root.resetSongPosition()
+                    library.setSearchText(text)
+                }
                 onAccepted: root.openCurrentResult()
-                Keys.onEscapePressed: search.focus = false
+                Keys.onEscapePressed: event => {
+                    if (inputMethodComposing)
+                        event.accepted = false
+                    else if (text.length > 0)
+                        clear()
+                    else
+                        focus = false
+                }
                 Keys.onDownPressed: event => {
                     event.accepted = root.focusSong(Math.max(0, viewport.songIndex))
                 }
@@ -360,7 +458,7 @@ Item {
 
             RowLayout {
                 objectName: "chartLibraryActionGroup"
-                visible: library.totalCount > 0
+                visible: library.totalCount > 0 || difficultyMenu.filtering || search.text.length > 0
                 Layout.alignment: Qt.AlignRight
                 spacing: 2
 
@@ -423,6 +521,11 @@ Item {
                     ChartLibraryFilterPopup {
                         id: difficultyMenu
                         sourceModel: library
+                        hasSearch: search.text.length > 0
+                        onClearRequested: {
+                            search.clear()
+                            library.setFilters([], [])
+                        }
                     }
                 }
             }
@@ -453,6 +556,41 @@ Item {
                 }
 
                 property int songIndex: -1
+                property var savedPosition: null
+
+                // A rescan can move the row even while the library is hidden.
+                function savePosition() {
+                    if (savedPosition || !count)
+                        return
+                    let index = indexAt(1, contentY + 1)
+                    if (index < 0)
+                        index = indexAt(1, contentY + spacing + 1)
+                    const row = index >= 0 ? itemAtIndex(index) : null
+                    if (row && root.filteredSongs[index]) {
+                        savedPosition = {
+                            key: root.filteredSongs[index].pathKey, index: index,
+                            offset: contentY - row.y,
+                            selectedKey: songIndex >= 0 ? root.filteredSongs[songIndex]?.pathKey : ""
+                        }
+                    }
+                }
+
+                function restorePosition() {
+                    if (!savedPosition || !root.visible || !count)
+                        return
+                    const saved = savedPosition
+                    savedPosition = null
+                    const songs = root.filteredSongs
+                    songIndex = saved.selectedKey ? songs.findIndex(song => song.pathKey === saved.selectedKey) : -1
+                    const found = songs.findIndex(song => song.pathKey === saved.key)
+                    const index = found >= 0 ? found : Math.min(saved.index, count - 1)
+                    forceLayout()
+                    positionViewAtIndex(index, ListView.Beginning)
+                    const row = itemAtIndex(index)
+                    if (row) {
+                        contentY = Math.max(originY, Math.min(row.y + saved.offset, originY + contentHeight - height))
+                    }
+                }
 
                 Keys.onUpPressed: event => {
                     event.accepted = root.focusSong(songIndex - 1)
@@ -468,6 +606,14 @@ Item {
                     const row = contextMenuKey ? itemAtIndex(songIndex) : null
                     if (row) {
                         root.showSongMenu(row, 0, row.height)
+                        event.accepted = true
+                    } else if (!(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                            && (event.key === Qt.Key_Backspace || (event.text.length && event.text >= " "))) {
+                        search.forceActiveFocus()
+                        if (event.key === Qt.Key_Backspace)
+                            search.remove(Math.max(0, search.length - 1), search.length)
+                        else
+                            search.insert(search.length, event.text)
                         event.accepted = true
                     }
                 }
@@ -770,6 +916,42 @@ Item {
             color: Theme.colors.text.secondary
             font.family: Theme.uiFont
             font.pixelSize: Theme.uiFontSize - 1
+        }
+    }
+
+    DropArea {
+        id: directoryDrop
+        objectName: "chartLibraryDirectoryDrop"
+        anchors.fill: parent
+        onEntered: drag => {
+            drag.accepted = drag.hasUrls && drag.urls.length === 1 && library.isLocalDirectory(drag.urls[0])
+        }
+        onDropped: drop => {
+            if (drop.urls.length !== 1 || !library.isLocalDirectory(drop.urls[0])) {
+                drop.accepted = false
+                return
+            }
+            root.openDirectory(drop.urls[0])
+            drop.acceptProposedAction()
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: root.contentMargin
+            visible: directoryDrop.containsDrag
+            radius: Theme.controlRadius
+            border.color: Theme.colors.accent.primary
+            color: Qt.alpha(Theme.colors.background.elevated, 0.94)
+            Label {
+                anchors.centerIn: parent
+                width: Math.max(0, parent.width - 2 * root.contentMargin)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                font.family: Theme.uiFont
+                font.pixelSize: Theme.uiFontSize
+                color: Theme.colors.text.primary
+                text: qsTrId("library.drop_directory")
+            }
         }
     }
 }

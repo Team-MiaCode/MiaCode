@@ -87,8 +87,11 @@ Item {
             return
         if (root.peekOpen)
             root.dismissPeek(false)
-        else
+        else {
             root.openPeek(true)
+            if (root.viewState.activeSidebarView === "library")
+                root.viewState.librarySearchRequested()
+        }
     }
 
     function dockFromPeek() {

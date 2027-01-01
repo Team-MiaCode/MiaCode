@@ -5395,9 +5395,41 @@ Error: %1</source>
         <source>Difficulty</source>
         <translation>难度</translation>
     </message>
+    <message id="library.new_chart">
+        <source>New chart…</source>
+        <translation>新建谱面…</translation>
+    </message>
+    <message id="library.name_placeholder">
+        <source>Song and folder name</source>
+        <translation>曲名（同时用作文件夹名）</translation>
+    </message>
+    <message id="library.new_hint">
+        <source>Creates a folder with a maidata.txt file and an empty Master chart.</source>
+        <translation>将在新文件夹中创建 maidata.txt，包含空白 Master 谱面。</translation>
+    </message>
+    <message id="library.invalid_name">
+        <source>Enter a valid folder name without a leading or trailing period.</source>
+        <translation>请输入有效的文件夹名，开头和结尾不能用句点。</translation>
+    </message>
+    <message id="library.folder_exists">
+        <source>A file or folder with this name already exists.</source>
+        <translation>同名文件或文件夹已存在。</translation>
+    </message>
+    <message id="library.random">
+        <source>Open random chart</source>
+        <translation>随机打开谱面</translation>
+    </message>
+    <message id="library.file_path">
+        <source>File path</source>
+        <translation>文件路径</translation>
+    </message>
+    <message id="library.drop_directory">
+        <source>Drop to open this folder as a library</source>
+        <translation>松开以将此文件夹作为谱库打开</translation>
+    </message>
     <message id="library.clear_filters">
-        <source>Clear filters</source>
-        <translation>清除筛选</translation>
+        <source>Clear search and filters</source>
+        <translation>清除搜索和筛选</translation>
     </message>
     <message id="library.no_matches">
         <source>No matching charts</source>

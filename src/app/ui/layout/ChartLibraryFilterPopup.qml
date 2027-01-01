@@ -9,6 +9,8 @@ AppStickyPopup {
     id: root
 
     required property ChartLibraryModel sourceModel
+    required property bool hasSearch
+    signal clearRequested()
     readonly property bool filtering: sourceModel.selectedDifficulties.length > 0 || sourceModel.selectedLevels.length > 0
     readonly property var difficulties: [qsTrId("library.difficulty.1"), qsTrId("library.difficulty.2"),
         qsTrId("library.difficulty.3"), qsTrId("library.difficulty.4"), qsTrId("library.difficulty.5"),
@@ -102,8 +104,8 @@ AppStickyPopup {
             Layout.fillWidth: true
             focusPolicy: Qt.StrongFocus
             text: qsTrId("library.clear_filters")
-            enabled: root.filtering
-            onTriggered: root.sourceModel.setFilters([], [])
+            enabled: root.filtering || root.hasSearch
+            onTriggered: root.clearRequested()
         }
     }
 }

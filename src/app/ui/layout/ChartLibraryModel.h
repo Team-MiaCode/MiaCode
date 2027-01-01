@@ -64,6 +64,9 @@ public:
     void setRecursive(bool recursive);
     Q_INVOKABLE void setSort(SortField field, bool descending);
     Q_INVOKABLE void setFilters(const QList<int>& difficulties, const QStringList& levels);
+    Q_INVOKABLE void setSearchText(const QString& text);
+    Q_INVOKABLE static bool isLocalDirectory(const QUrl& url);
+    Q_INVOKABLE static void copyText(const QString& text);
     Q_INVOKABLE void togglePinned(const QString& pathKey);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE static QString chartPathKey(const QString& path);
@@ -75,6 +78,7 @@ signals:
     void sortChanged();
     void filtersChanged();
     void levelsChanged();
+    void scanResultsAboutToChange();
     void songsChanged();
     void scanningChanged();
 
@@ -89,6 +93,7 @@ private:
     void activateLibrary(int index);
     void savePreferences() const;
     void rebuildSongs();
+    void applySearch();
     void updateWatchedPaths(const QStringList& paths);
 
     QList<Library> libraries_;
@@ -99,7 +104,9 @@ private:
     QStringList levels_;
     QList<int> selectedDifficulties_;
     QStringList selectedLevels_;
+    QStringList searchTerms_;
     QList<QVariantMap> allSongs_;
+    QVariantList sortedSongs_;
     QVariantList songs_;
     QFileSystemWatcher fileWatcher_;
     QTimer refreshTimer_;
