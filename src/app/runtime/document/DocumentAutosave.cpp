@@ -91,7 +91,10 @@ void miacode::runtime::DocumentSessionHost::resetAutosaveState(const QString& re
     autosaveReferenceText_ = dirty ? workspace.savedSourceText() : referenceText;
     state_.autosaveReferenceContentSignature_ = autosaveContentSignature(autosaveReferenceText_);
     if (!state_.autosaveLastLatestContentSignature_.isEmpty() && !workspace.isNetPreview()) {
-        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_);
+        const bool pendingAutosave = state_.pendingAbnormalExitBackupRestoreChartPath_ == state_.currentFilePath_
+            && !state_.pendingAbnormalExitBackupRestorePath_.isEmpty()
+            && state_.pendingAbnormalExitBackupRestorePath_ == latestAutosavePathForChart(state_.currentFilePath_);
+        miacode::crash_recovery::updateSessionMarker(state_.currentFilePath_, pendingAutosave);
     }
     state_.autosaveLastLatestContentSignature_.clear();
     state_.autosaveLastHistoryContentSignature_.clear();
@@ -99,7 +102,7 @@ void miacode::runtime::DocumentSessionHost::resetAutosaveState(const QString& re
     state_.autosaveDirtySinceMs_ = kAutosaveUnsetTimestampMs;
 
     // A partial save must not discard the remaining unsaved difficulties.
-    if (!dirty || restoredCrash_.chart != state_.currentFilePath_) restoredCrash_ = {};
+    if (!dirty || handledCrash_.chart != state_.currentFilePath_) handledCrash_ = {};
     if (!dirty) cleanupCrashRecoveryForCleanExit();
 }
 
@@ -198,7 +201,8 @@ void miacode::runtime::DocumentSessionHost::restoreBackupFilePath(const QString&
     restorePromptGeneration_ = current.documentOpenGeneration;
     const QPointer<Session> guard(&session_);
     requests->requestConfirmation(title, message, title,
-        [guard, backup = *backup, current, crash, crashBytes = crash ? *bytes : QByteArray{}](bool accepted) {
+        [guard, backup = *backup, current, crash, mentionAbnormalExit,
+         crashBytes = crash ? *bytes : QByteArray{}](bool accepted) {
             if (!guard || !guard->documents_) return;
             auto& host = *guard->documents_;
             if (host.restorePromptGeneration_ != current.documentOpenGeneration) return;
@@ -206,8 +210,15 @@ void miacode::runtime::DocumentSessionHost::restoreBackupFilePath(const QString&
             if (guard->state_.currentFilePath_ != current.filePath
                 || !restoreRequestIsCurrent(current, guard->applicationServices_.workspace().state())) return;
             if (accepted && !host.applyBackupFile(backup)) return;
-            if (accepted && crash) host.restoredCrash_ = {current.filePath, crashBytes};
-            if (crash) host.unreadableRecoveryPath_.clear();
+            if (crash) {
+                host.handledCrash_ = {current.filePath, crashBytes};
+                host.unreadableRecoveryPath_.clear();
+            } else if (mentionAbnormalExit) {
+                if (accepted && guard->applicationServices_.workspace().state().sourceDirty)
+                    host.runAutosaveCheck(false);
+                else
+                    miacode::crash_recovery::updateSessionMarker(current.filePath);
+            }
         });
 }
 
@@ -408,7 +419,7 @@ void miacode::runtime::DocumentSessionHost::runAutosaveCheck(bool allowHistory)
             return;
         }
         state_.autosaveLastLatestContentSignature_ = snapshotSignature;
-        restoredCrash_.autosaveCommitted(state_.currentFilePath_);
+        handledCrash_.autosaveCommitted(state_.currentFilePath_);
     }
 
     const qint64 historyReferenceMs = state_.autosaveLastHistorySnapshotMs_ >= 0

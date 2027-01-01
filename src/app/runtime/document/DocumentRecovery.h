@@ -67,12 +67,12 @@ inline std::optional<QString> decodeDraft(const QByteArray& bytes)
     return text;
 }
 
-struct RestoredCrash {
+struct HandledCrash {
     QString chart;
     QByteArray bytes;
 
-    // Until both the rolling backup and its marker exist, an immediate second
-    // interruption must still offer the original snapshot. A newer crash wins.
+    // Accepted and declined snapshots both expire when a newer draft is durable.
+    // Never delete a different snapshot written in the meantime.
     void autosaveCommitted(const QString& path)
     {
         if (!crash_recovery::updateSessionMarker(path, true) || chart != path) return;
@@ -132,13 +132,19 @@ inline QString takeInterruptedDraft(const QString& chartPath, const QString& lat
     const QString crash = crash_recovery::crashRecoveryFilePath(chartPath);
     const bool hasCrash = !crash.isEmpty() && QFileInfo(crash).isFile();
     const bool hasAutosave = pending && !latest.isEmpty() && QFileInfo(latest).isFile();
-    if (!hasCrash) return hasAutosave ? latest : QString();
+    const auto offerAutosave = [&] {
+        // The previous process's marker has been consumed. Carry it forward
+        // across a second interruption while the confirmation is pending.
+        crash_recovery::updateSessionMarker(chartPath, true);
+        return latest;
+    };
+    if (!hasCrash) return hasAutosave ? offerAutosave() : QString();
     if (hasAutosave) {
         const auto snapshot = readSnapshotBytes(crash);
         if (!snapshot || !decodeDraft(*snapshot)) {
             if (unreadableCrash) *unreadableCrash = crash;
             const auto rolling = readSnapshotBytes(latest);
-            if (rolling && decodeDraft(*rolling)) return latest;
+            if (rolling && decodeDraft(*rolling)) return offerAutosave();
         }
     }
     // If neither file is usable, keep the original error and recovery file.

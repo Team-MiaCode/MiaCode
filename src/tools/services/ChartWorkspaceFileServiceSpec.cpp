@@ -693,7 +693,7 @@ int writeInterruptedSession(const QString& config, const QString& saved, const Q
     const QByteArray a = "&inote_5=(120){4}6,1,";
     const QByteArray b = "&inote_5=(120){4}8,3,";
     if (!prepareForChart(recovered) || !writeBytes(crash, a)) return 11;
-    RestoredCrash snapshot{recovered, a};
+    HandledCrash snapshot{recovered, a};
     setSessionMarkerEnabled(false);
     snapshot.autosaveCommitted(recovered);
     if (readBytes(crash) != a) return 12;
@@ -769,12 +769,19 @@ bool verifyInterruptedSession(QTextStream& out)
     const auto next = takeInterruptedDraft(recovered, recovered + ".bak");
     recoveryOk &= expect(next == recovered + ".bak" && readBytes(next) == "&inote_5=(120){4}8,3,",
                          QStringLiteral("a new interrupted session offers B after restoring A"), out);
+    const QDir profile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
+    const auto marker = profile.filePath(QStringLiteral("sessions/session-%1.marker")
+                                         .arg(QCoreApplication::applicationPid()));
+    updateSessionMarker(draft);
     const bool ok = takeInterruptedDraft(saved, latest).isEmpty()
         && takeInterruptedDraft(draft, latest) == latest
+        && expect(readBytes(marker).contains("autosave=1"),
+                  QStringLiteral("another interruption during confirmation still offers the rolling backup"), out)
         && takeInterruptedDraft(draft, latest).isEmpty()
         && prepareForChart(saved) && writeBytes(crashRecoveryFilePath(saved), "(120){4}2,")
         && takeInterruptedDraft(saved, latest) == crashRecoveryFilePath(saved)
         && QFileInfo::exists(latest);
+    clearSessionMarker();
     setSessionMarkerEnabled(false);
     const bool cliPreserved = !deleteRecoveryFile(saved)
         && readBytes(crashRecoveryFilePath(saved)) == "(120){4}2,";
@@ -783,7 +790,6 @@ bool verifyInterruptedSession(QTextStream& out)
     setSessionMarkerEnabled(false);
     if (!expect(cliPreserved && guiRemoved, QStringLiteral("only the interactive editor may discard recovery"), out))
         return false;
-    QDir profile(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
     profile.rmdir(QStringLiteral("sessions"));
     QDir().rmdir(profile.path());
     return recoveryOk && expect(ok, QStringLiteral("only the pending autosave can be recovered, once"), out);

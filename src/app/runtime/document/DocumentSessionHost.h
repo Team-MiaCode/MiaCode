@@ -186,7 +186,7 @@ private:
     quint64 restorePromptGeneration_ = 0;
     QString autosaveReferenceText_;
     QString unreadableRecoveryPath_;
-    document_detail::RestoredCrash restoredCrash_;
+    document_detail::HandledCrash handledCrash_;
 };
 
 }  // namespace miacode::runtime
