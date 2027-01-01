@@ -32,13 +32,16 @@ EffectiveSourceSpans effectiveSourceSpans(const QString& source)
     EffectiveSourceSpans spans;
     const QRegularExpression header(QStringLiteral(R"((?m)^[^\S\r\n]*&(inote|lv)_(\d+)=)"));
     QRegularExpressionMatchIterator fields = header.globalMatch(source);
+    qsizetype counted = 0;
+    int line = 1;
     while (fields.hasNext()) {
         const QRegularExpressionMatch match = fields.next();
         bool idOk = false;
         const int id = match.captured(2).toInt(&idOk);
         if (!idOk) continue;
         const int valueStart = match.capturedEnd(0);
-        const int line = source.left(valueStart).count(QLatin1Char('\n')) + 1;
+        line += QStringView(source).sliced(counted, valueStart - counted).count(QLatin1Char('\n'));
+        counted = valueStart;
         const int lastNewline = source.lastIndexOf(QLatin1Char('\n'), valueStart - 1);
         const SourceFieldSpan span{line, valueStart - lastNewline};
         if (match.captured(1) == QLatin1String("inote")) {
@@ -119,7 +122,17 @@ ChartWorkspaceResult ChartWorkspace::openSource(
     // inote, unmatched brackets, unknown tokens) stay on the result for the
     // validation panel; they must not refuse the file. v1 loadDocument uses
     // SimaiDocument::fromText the same way.
-    document_ = preflight.candidate;
+    ChartWorkspaceResult result = openParsedDocument(
+        preflight.candidate, filePath, preferredDifficultyId, origin);
+    result.issues = preflight.issues;
+    return result;
+}
+
+ChartWorkspaceResult ChartWorkspace::openParsedDocument(
+    const SimaiDocument& document, const QString& filePath, int preferredDifficultyId,
+    ChartDocumentOrigin origin)
+{
+    document_ = document;
     const int requestedDifficulty = preferredDifficultyId > 0
         ? preferredDifficultyId : activeDifficultyId_;
     activeDifficultyId_ = resolveOpenDifficultyId(document_, requestedDifficulty);
@@ -135,9 +148,7 @@ ChartWorkspaceResult ChartWorkspace::openSource(
     savedSourceText_ = sourceText_;
     savedDocument_ = document_;
     dirty_ = false;
-    ChartWorkspaceResult result = commit();
-    result.issues = preflight.issues;
-    return result;
+    return commit();
 }
 
 ChartWorkspaceResult ChartWorkspace::replaceSource(const QString& source)

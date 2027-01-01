@@ -1,5 +1,6 @@
 #include "media_tools/net/NetProvider.h"
 #include "media_tools/net/NetClient.h"
+#include "media_tools/net/NetDirectoryChecks.h"
 #include "common/DebugLog.h"
 #include "common/DebugOptions.h"
 
@@ -47,7 +48,7 @@ struct Publication { QJsonObject manifest; QString directory; QString zip; QJson
 bool pathOccupied(const QString& path)
 {
     const QFileInfo entry(path);
-    return entry.exists() || entry.isSymLink();
+    return entry.exists() || entry.isSymLink() || entry.isJunction();
 }
 }
 
@@ -411,7 +412,10 @@ private:
                 }
             } else {
                 if (pathOccupied(destination)) {
-                    if (conflictPolicy != QLatin1String("replace")) { result.failure = error("file.conflict"); return result; }
+                    if (conflictPolicy != QLatin1String("replace") || !canReplaceDownloadDirectory(destination)) {
+                        result.failure = error("file.conflict");
+                        return result;
+                    }
                     previous = destination + '.' + ref("previous_");
                     if (!QDir().rename(destination, previous)) { result.failure = error("file.write_failed"); return result; }
                 }
@@ -421,7 +425,7 @@ private:
                 }
             }
             staging->setAutoRemove(false);
-            if (!previous.isEmpty()) QDir(previous).removeRecursively();
+            if (!previous.isEmpty() && canReplaceDownloadDirectory(previous)) QDir(previous).removeRecursively();
             result.directory = publishedPath;
             result.manifest = manifest;
             if (zip) result.zip = QDir(publishedPath).filePath("download.zip");

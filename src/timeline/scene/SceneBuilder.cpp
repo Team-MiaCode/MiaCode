@@ -5,8 +5,12 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <tuple>
+#include <utility>
 
+#include "core/chart/document/SimaiTimingMetadata.h"
 #include "core/video/PreviewSkinConfig.h"
 #include "timeline/scene/Theme.h"
 #include "timeline/scene/NoteAssets.h"
@@ -45,6 +49,7 @@ constexpr qreal kTimelineHeaderAnchorMarkerLegacyHeightFactor = 0.7;
 constexpr int kTimelineHeaderAnchorMarkerTextGapPx = 0;
 constexpr int kNoteSize = 14;
 constexpr int kTimelineMaxRenderedSubdivisionBeats = 32;
+constexpr int kMaxTrackStepsPerPage = 65536;
 constexpr double kTimelineDisplayLeadInSeconds = 0.5;
 constexpr double kTimelineHeaderLineAnchorToleranceSeconds = 1e-6;
 constexpr double kTimelineGridLineMergeToleranceSeconds = 1e-6;
@@ -79,16 +84,14 @@ const QHash<QString, miacode::timeline::NoteMetrics>& fallbackSceneNoteMetrics()
     return metrics;
 }
 
-const QHash<QString, miacode::timeline::NoteMetrics>& sceneNoteMetrics(const BuildRequest& request)
+const QHash<QString, miacode::timeline::NoteMetrics>& sceneNoteMetrics(const QString& normalized)
 {
-    if (request.skinDirectory.trimmed().isEmpty()) {
+    if (normalized.isEmpty()) {
         return fallbackSceneNoteMetrics();
     }
 
     thread_local QString cachedSkinDirectory;
     thread_local QHash<QString, miacode::timeline::NoteMetrics> cachedMetrics;
-    const QString trimmed = request.skinDirectory.trimmed();
-    const QString normalized = trimmed.isEmpty() ? QString() : QDir::cleanPath(trimmed);
     if (cachedSkinDirectory != normalized) {
         cachedSkinDirectory = normalized;
         cachedMetrics = miacode::timeline::loadTimelineNoteMetrics(normalized);
@@ -170,7 +173,9 @@ double pixelsPerSecondForZoom(double zoomScale)
 
 int rawSecondToX(double second, double displayStartSeconds, double pixelsPerSecond, int timelineLeft)
 {
-    return timelineLeft + qRound((second - displayStartSeconds) * pixelsPerSecond);
+    const double x = (second - displayStartSeconds) * pixelsPerSecond;
+    return timelineLeft + qRound(qBound<double>(
+        std::numeric_limits<int>::min(), x, std::numeric_limits<int>::max() - timelineLeft));
 }
 
 qreal rawSecondToXExact(double second, double displayStartSeconds, double pixelsPerSecond, int timelineLeft)
@@ -181,13 +186,15 @@ qreal rawSecondToXExact(double second, double displayStartSeconds, double pixels
 int rawContentWidth(double displayStartSeconds, double displayEndSeconds, double pixelsPerSecond, int timelineLeft)
 {
     const double timelineSeconds = qMax(0.0, displayEndSeconds - displayStartSeconds);
-    return timelineLeft + static_cast<int>(timelineSeconds * pixelsPerSecond) + kTimelineRightPadding;
+    const int padding = timelineLeft + kTimelineRightPadding;
+    return padding + static_cast<int>(qMin<double>(
+        timelineSeconds * pixelsPerSecond, std::numeric_limits<int>::max() - padding));
 }
 
 int secondToX(const Layout& metrics, double second)
 {
-    return rawSecondToX(second, metrics.displayStartSeconds, metrics.pixelsPerSecond, metrics.timelineLeft)
-        + metrics.leadingCenteringPadding;
+    return rawSecondToX(second, metrics.displayStartSeconds, metrics.pixelsPerSecond,
+        metrics.timelineLeft + metrics.leadingCenteringPadding);
 }
 
 qreal secondToXExact(const Layout& metrics, double second)
@@ -198,8 +205,8 @@ qreal secondToXExact(const Layout& metrics, double second)
 
 int secondToX(const Scene& state, double second)
 {
-    return rawSecondToX(second, state.displayStartSeconds, state.pixelsPerSecond, state.timelineLeft)
-        + state.leadingCenteringPadding;
+    return rawSecondToX(second, state.displayStartSeconds, state.pixelsPerSecond,
+        state.timelineLeft + state.leadingCenteringPadding);
 }
 
 qreal secondToXExact(const Scene& state, double second)
@@ -345,7 +352,7 @@ void appendSprite(
     sprite.scale = scale;
     sprite.rotationDegrees = rotationDegrees;
     sprite.mirrorX = mirrorX;
-    sprites->append(sprite);
+    sprites->append(std::move(sprite));
 }
 
 Layout buildLayoutMetrics(const BuildRequest& request)
@@ -382,6 +389,10 @@ Layout buildLayoutMetrics(const BuildRequest& request)
         0,
         (request.viewportSize.width() / 2)
             - rawSecondToX(0.0, metrics.displayStartSeconds, metrics.pixelsPerSecond, metrics.timelineLeft));
+    // A very slow tempo and a large time signature can put the trailing
+    // measure outside the int scroll range, even for a one-note chart.
+    const int width = rawContentWidth(metrics.displayStartSeconds, metrics.displayEndSeconds,
+        metrics.pixelsPerSecond, metrics.timelineLeft);
     metrics.trailingCenteringPadding = qMax(
         0,
         rawSecondToX(
@@ -389,19 +400,9 @@ Layout buildLayoutMetrics(const BuildRequest& request)
             metrics.displayStartSeconds,
             metrics.pixelsPerSecond,
             metrics.timelineLeft)
-                + (request.viewportSize.width() / 2)
-            - rawContentWidth(
-                metrics.displayStartSeconds,
-                metrics.displayEndSeconds,
-                metrics.pixelsPerSecond,
-                metrics.timelineLeft));
-    metrics.contentWidth =
-        rawContentWidth(
-            metrics.displayStartSeconds,
-            metrics.displayEndSeconds,
-            metrics.pixelsPerSecond,
-            metrics.timelineLeft)
-        + metrics.leadingCenteringPadding + metrics.trailingCenteringPadding;
+            - width + (request.viewportSize.width() / 2));
+    metrics.contentWidth = width + qMin(std::numeric_limits<int>::max() - width,
+        metrics.leadingCenteringPadding + metrics.trailingCenteringPadding);
     return metrics;
 }
 
@@ -443,7 +444,7 @@ Layout SceneBuilder::layoutMetrics(const BuildRequest& request)
 
 int SceneBuilder::maxHorizontalScrollValue(const Layout& metrics)
 {
-    return qMax(0, metrics.contentWidth - metrics.viewportSize.width());
+    return qMax(0, metrics.contentWidth - qMax(0, metrics.viewportSize.width()));
 }
 
 int SceneBuilder::secondToSceneX(const Layout& metrics, double second)
@@ -671,19 +672,62 @@ Scene SceneBuilder::build(const BuildRequest& request)
         request.measureLineBrightness,
         theme.base);
 
-    miacode::timeline::model::VisibleLineRange beatRange;
-    beatRange.begin = 0;
-    beatRange.end = static_cast<int>(request.snapshot.lines.size());
+    // Search in the same unrounded content coordinates as addGridLine. Converting
+    // through xToSecond would clamp negative chart offsets to zero.
+    const bool searchGrid = request.horizontalCullPaddingPx > 0
+        && state.pixelsPerSecond > 0.0 && qIsFinite(state.pixelsPerSecond)
+        && qIsFinite(state.displayStartSeconds)
+        && qIsFinite(gridCullMinX) && qIsFinite(gridCullMaxX) && gridCullMinX <= gridCullMaxX
+        && request.snapshot.hasOrderedGrid();
+    const auto gridRange = [&](const auto& entries, auto entrySecond) {
+        model::VisibleLineRange range{0, static_cast<int>(entries.size())};
+        if (!searchGrid || entries.isEmpty()) {
+            return range;
+        }
+        const auto first = std::lower_bound(
+            entries.cbegin(), entries.cend(), gridCullMinX, [&](const auto& entry, qreal x) {
+                return secondToXExact(state, entrySecond(entry)) < x;
+            });
+        const auto last = std::upper_bound(
+            first, entries.cend(), gridCullMaxX, [&](qreal x, const auto& entry) {
+                return x < secondToXExact(state, entrySecond(entry));
+            });
+        // The preceding line/measure can span the left edge. Keep one successor
+        // so coincident header labels still collapse to their last line.
+        range.begin = qMax(0, static_cast<int>(first - entries.cbegin()) - 1);
+        range.end = static_cast<int>((last != entries.cend() ? last + 1 : last) - entries.cbegin());
+        return range;
+    };
+    const auto beatRange = gridRange(request.snapshot.lines, [](const model::Line& line) {
+        return line.startSecond;
+    });
 
     for (int lineIndex = beatRange.begin; lineIndex < beatRange.end; ++lineIndex) {
         const miacode::timeline::model::Line& line = request.snapshot.lines.at(lineIndex);
-        for (const miacode::timeline::model::Beat& marker : line.beats) {
+        const auto markers = gridRange(line.beats, [&line](const model::Beat& beat) {
+            return model::absoluteSecond(line, beat.secondOffset);
+        });
+        for (int i = markers.begin; i < markers.end; ++i) {
+            const auto& marker = line.beats.at(i);
             if (shouldPaintTimelineBeatMarker(marker)) {
                 addGridLine(miacode::timeline::model::absoluteSecond(line, marker.secondOffset), commaLineColor, 1.0,
                             timelineGridLineHeightFraction(kTimelineGridHeightFractionComma));
             }
         }
     }
+
+    // Extremely dense meters can expand even a short audio tail into millions
+    // of subpixel lines. Keep their original phase and sample real grid points.
+    const qreal pageLeft = request.horizontalCullPaddingPx > 0
+        ? gridCullMinX : state.horizontalScrollValue + state.timelineLeft - 2.0;
+    const qreal pageRight = request.horizontalCullPaddingPx > 0
+        ? gridCullMaxX : state.horizontalScrollValue + state.viewportSize.width() + 2.0;
+    const auto gridStride = [&](double stepPixels) {
+        if (stepPixels > 0.0 && pageRight - pageLeft > stepPixels * miacode::simai::kMaxMeasureLinesPerStep) {
+            return std::ceil(1.0 / stepPixels);
+        }
+        return 1.0;
+    };
 
     // Emit timeline (within-measure) subdivision lines.
     //   x/4 -> a line at every quarter note (numerator-1 lines per measure)
@@ -714,16 +758,40 @@ Scene SceneBuilder::build(const BuildRequest& request)
         if (!(step > 1e-6)) {
             return;
         }
-        for (int beatIndex = 1;; ++beatIndex) {
-            const double beatSecond = startSecond + step * static_cast<double>(beatIndex);
+        // Skip directly to a long measure's visible beats. Keep a guard beat
+        // at the left edge and let addGridLine apply the exact pixel test.
+        // Legacy/unvalidated snapshots can exceed the parser's meter limit.
+        constexpr int limit = miacode::simai::kMaxTimeSignatureComponent + 2;
+        double firstBeat = 1.0;
+        double stride = 1.0;
+        qreal rightX = gridCullMaxX;
+        if (endSecond - startSecond > step * kTimelineMaxRenderedSubdivisionBeats) {
+            qreal leftX = gridCullMinX;
+            if (request.horizontalCullPaddingPx <= 0 && endSecond - startSecond > step * limit) {
+                leftX = pageLeft;
+                rightX = pageRight;
+            }
+            const qreal startX = secondToXExact(state, startSecond);
+            const double stepPixels = step * state.pixelsPerSecond;
+            stride = gridStride(stepPixels);
+            firstBeat += stride * qMax(0.0, std::floor((leftX - startX) / (stepPixels * stride)) - 1.0);
+        }
+        for (int i = 0; i < limit; ++i) {
+            const double beatSecond = startSecond + step * (firstBeat + i * stride);
             if (!(beatSecond < endSecond - 1e-6)) {
+                break;
+            }
+            if (secondToXExact(state, beatSecond) > rightX) {
                 break;
             }
             addGridLine(beatSecond, beatLineColor, kTimelineSubdivisionLineWidth,
                         timelineGridLineHeightFraction(kTimelineGridHeightFractionSubdivision));
         }
     };
-    for (int measureIndex = 0; measureIndex < request.snapshot.measureLineSeconds.size(); ++measureIndex) {
+    const auto measureRange = gridRange(request.snapshot.measureLineSeconds, [](double second) {
+        return second;
+    });
+    for (int measureIndex = measureRange.begin; measureIndex < measureRange.end; ++measureIndex) {
         const double measureSecond = request.snapshot.measureLineSeconds.at(measureIndex);
         addGridLine(measureSecond, measureLineColor, kTimelineBeatLineWidth,
                     timelineGridLineHeightFraction(kTimelineGridHeightFractionMeasure));
@@ -749,30 +817,41 @@ Scene SceneBuilder::build(const BuildRequest& request)
     }
 
     if (request.snapshot.trailingMeasureLineStepSeconds > 1e-6) {
+        const double step = request.snapshot.trailingMeasureLineStepSeconds;
         double extensionSecond = request.snapshot.trailingMeasureLineStartSecond;
         if (!request.snapshot.measureLineSeconds.isEmpty()
             && extensionSecond <= request.snapshot.measureLineSeconds.constLast() + 1e-6) {
             const double delta = request.snapshot.measureLineSeconds.constLast() - extensionSecond;
-            extensionSecond += request.snapshot.trailingMeasureLineStepSeconds
-                * static_cast<double>(qMax<qint64>(1, static_cast<qint64>(qFloor(delta / request.snapshot.trailingMeasureLineStepSeconds)) + 1));
+            extensionSecond += step * qMax(1.0, std::floor(delta / step) + 1.0);
         }
         if (extensionSecond <= state.displayStartSeconds - 1.0 + 1e-6) {
             const double delta = (state.displayStartSeconds - 1.0) - extensionSecond;
-            extensionSecond += request.snapshot.trailingMeasureLineStepSeconds
-                * static_cast<double>(qMax<qint64>(1, static_cast<qint64>(qFloor(delta / request.snapshot.trailingMeasureLineStepSeconds)) + 1));
+            extensionSecond += step * qMax(1.0, std::floor(delta / step) + 1.0);
         }
         const int trailingNumerator = qMax(1, request.snapshot.trailingMeasureLineMeterNumerator);
         const int trailingDenominator = qMax(1, request.snapshot.trailingMeasureLineMeterDenominator);
-        for (; extensionSecond <= state.displayEndSeconds + 1.0 + 1e-6;
-             extensionSecond += request.snapshot.trailingMeasureLineStepSeconds) {
+        double increment = step;
+        qreal rightX = gridCullMaxX;
+        const double end = state.displayEndSeconds + 1.0 + 1e-6;
+        if (end - extensionSecond > step * miacode::simai::kMaxMeasureLinesPerStep) {
+            increment *= gridStride(step * state.pixelsPerSecond);
+            const double skip = (pageLeft - secondToXExact(state, extensionSecond))
+                / (increment * state.pixelsPerSecond);
+            extensionSecond += increment * qMax(0.0, std::floor(skip) - 1.0);
+            rightX = pageRight;
+        }
+        for (; extensionSecond <= end; extensionSecond += increment) {
+            if (secondToXExact(state, extensionSecond) > rightX || !(extensionSecond + increment > extensionSecond)) {
+                break;
+            }
             addGridLine(extensionSecond, measureLineColor, kTimelineBeatLineWidth,
                         timelineGridLineHeightFraction(kTimelineGridHeightFractionMeasure));
             emitSubdivisionsForSpan(
                 extensionSecond,
-                extensionSecond + request.snapshot.trailingMeasureLineStepSeconds,
+                extensionSecond + step,
                 trailingNumerator,
                 trailingDenominator,
-                request.snapshot.trailingMeasureLineStepSeconds / static_cast<double>(trailingNumerator));
+                step / static_cast<double>(trailingNumerator));
         }
     }
 
@@ -808,21 +887,19 @@ Scene SceneBuilder::build(const BuildRequest& request)
     });
 
     QVector<HeaderLineLabel> collapsedHeaderLabels;
-    if (!request.snapshot.lines.isEmpty()) {
-        for (auto it = request.snapshot.lines.cbegin(); it != request.snapshot.lines.cend(); ++it) {
-            const miacode::timeline::model::Line& line = *it;
-            const int screenX = secondToSceneX(state, line.startSecond);
-            HeaderLineLabel label{qMax(1, line.lineNumber), line.startSecond, screenX};
-            if (!collapsedHeaderLabels.isEmpty()) {
-                HeaderLineLabel& previous = collapsedHeaderLabels.last();
-                if (previous.screenX == label.screenX
-                    || qAbs(previous.second - label.second) <= kTimelineHeaderLineAnchorToleranceSeconds) {
-                    previous = label;
-                    continue;
-                }
+    for (int index = beatRange.begin; index < beatRange.end; ++index) {
+        const model::Line& line = request.snapshot.lines.at(index);
+        const int screenX = secondToSceneX(state, line.startSecond);
+        HeaderLineLabel label{qMax(1, line.lineNumber), line.startSecond, screenX};
+        if (!collapsedHeaderLabels.isEmpty()) {
+            HeaderLineLabel& previous = collapsedHeaderLabels.last();
+            if (previous.screenX == label.screenX
+                || qAbs(previous.second - label.second) <= kTimelineHeaderLineAnchorToleranceSeconds) {
+                previous = label;
+                continue;
             }
-            collapsedHeaderLabels.append(label);
         }
+        collapsedHeaderLabels.append(label);
     }
 
     const QFont headerFont = timelineHeaderLabelFont(request.headerLineNumberFont);
@@ -858,6 +935,10 @@ Scene SceneBuilder::build(const BuildRequest& request)
     // on each side so intra-bucket paging only moves the transform; the
     // node trees rebuild at bucket boundaries, not on every scroll tick.
     for (const HeaderLineLabel& label : collapsedHeaderLabels) {
+        if (!headerLabelEmitSpanFits(label.screenX, 0.0)
+            && !headerMarkerEmitSpanFits(label.screenX, 0.0)) {
+            continue;
+        }
         const QString labelText = QString::number(label.lineNumber);
         const qreal labelHalfWidth =
             (headerMetrics.horizontalAdvance(labelText) * 0.5) + kTimelineTextHorizontalPadding;
@@ -871,7 +952,7 @@ Scene SceneBuilder::build(const BuildRequest& request)
             state.headerLabels.append(TextLabel{
                 labelText,
                 QPointF(
-                    label.screenX - (headerMetrics.horizontalAdvance(labelText) * 0.5) - kTimelineTextHorizontalPadding,
+                    label.screenX - labelHalfWidth,
                     headerTextBottom - headerMetrics.height() - kTimelineTextVerticalPadding),
                 headerFont,
                 theme.textSecondary,
@@ -990,12 +1071,22 @@ Scene SceneBuilder::build(const BuildRequest& request)
         return QStringLiteral("slide");
     };
 
+    // The skin is the same for the entire page. In particular, do not clean
+    // its path or look up the fallback icon for every individual note.
+    const QHash<QString, NoteMetrics> emptyMetrics;
+    const auto& noteMetrics = visibleNoteRefs.isEmpty() ? emptyMetrics : sceneNoteMetrics(state.skinDirectory);
+    const auto tapMetrics = noteMetrics.value(QStringLiteral("tap"));
+    state.noteSprites.reserve(visibleNoteRefs.size());
+
     const auto appendNoteForRef = [&](const miacode::timeline::model::VisibleNoteRef& visibleRef, bool trackLayer) {
         const miacode::timeline::model::Line& line = request.snapshot.lines.at(visibleRef.lineIndex);
         const miacode::timeline::model::Note& note = line.notes.at(visibleRef.noteIndex);
         if (note.lane < 1 || note.lane > state.laneCount) {
             return;
         }
+
+        const bool isSlideLike = note.kind == miacode::timeline::model::NoteKind::Slide || note.kind == miacode::timeline::model::NoteKind::Wifi;
+        if (trackLayer && (!request.showSlideTracks || !isSlideLike)) return;
 
         const double startSecond = noteSecond(line, note);
         const double endSecond = noteEndSecond(line, note);
@@ -1008,8 +1099,8 @@ Scene SceneBuilder::build(const BuildRequest& request)
         }
         const bool isHold = note.kind == miacode::timeline::model::NoteKind::Hold && endSecond >= startSecond;
         const bool isTouchHold = note.kind == miacode::timeline::model::NoteKind::TouchHold && endSecond > startSecond;
-        const bool isSlideLike = note.kind == miacode::timeline::model::NoteKind::Slide || note.kind == miacode::timeline::model::NoteKind::Wifi;
         const bool isSlideTrack = isSlideLike && traceSecond > startSecond && endSecond > traceSecond;
+        if (trackLayer && !isSlideTrack) return;
 
         const int x = secondToSceneX(state, startSecond);
         const int holdEndX = isHold ? secondToSceneX(state, endSecond) : x;
@@ -1037,8 +1128,85 @@ Scene SceneBuilder::build(const BuildRequest& request)
             }
         }
         const int noteCullPadding = scaledMetric(kNoteSize, state.contentScale);
-        if (extentRight < state.timelineLeft - noteCullPadding
-            || extentLeft > state.contentWidth + noteCullPadding) {
+        const qint64 rightLimit = qint64(state.contentWidth) + noteCullPadding;
+        if (extentRight < state.timelineLeft - noteCullPadding || extentLeft > rightLimit
+            || (extentLeft == std::numeric_limits<int>::max() && secondToXExact(state, startSecond) > rightLimit)) {
+            return;
+        }
+
+        if (trackLayer) {
+            const int startLane = qBound(1, note.lane, kPlayableLaneCount);
+            const int endLane = qBound(1, note.endLane, kPlayableLaneCount);
+            const int startY =
+                state.timelineTop + (startLane - 1) * state.laneHeight + state.laneHeight / 2;
+            const int endY =
+                state.timelineTop + (endLane - 1) * state.laneHeight + state.laneHeight / 2;
+            // A saturated scroll range must not compress the rest of a slide
+            // into the final pixel or move its true halfway point.
+            const qreal trackStart = slideStartX == std::numeric_limits<int>::max()
+                ? std::round(secondToXExact(state, traceSecond)) : slideStartX;
+            const qreal trackEnd = slideEndX == std::numeric_limits<int>::max()
+                ? std::round(secondToXExact(state, endSecond)) : slideEndX;
+            const qreal dx = trackEnd - trackStart;
+            const qreal dy = static_cast<qreal>(endY - startY);
+            const qreal length = slideEndX == std::numeric_limits<int>::max()
+                ? std::hypot(dx, dy) : qSqrt(dx * dx + dy * dy);
+            if (!qIsFinite(length)) return;
+            const bool forward = dx >= 0.0;
+            QString baseTrackType = QStringLiteral("slide_track");
+            if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackMine)) {
+                baseTrackType = QStringLiteral("slide_track_mine");
+            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackBreak)) {
+                baseTrackType = QStringLiteral("slide_track_break");
+            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::SlideEach)) {
+                baseTrackType = QStringLiteral("slide_track_each");
+            }
+            const qreal zoomTrackScale = qBound<qreal>(0.25, request.zoomScale, 1.0);
+            const qreal zoomAdjustedTrackScale = request.zoomScale <= 0.25
+                ? 0.5
+                : qBound<qreal>(
+                    0.5,
+                    zoomTrackScale * static_cast<qreal>(state.contentScale),
+                    1.0);
+            const qreal trackScale = qMin<qreal>(state.contentScale, zoomAdjustedTrackScale);
+            const QSize trackTargetSize =
+                noteMetrics.value(baseTrackType, tapMetrics).targetSize(trackScale);
+            if (!trackTargetSize.isValid()) {
+                return;
+            }
+            const qreal angleDegrees = (!qFuzzyIsNull(dx) || !qFuzzyIsNull(dy))
+                ? qRadiansToDegrees(qAtan2(dy, dx))
+                : 0.0;
+            const qreal minSpacing = trackScale <= 0.5 ? 1.0 : 4.0;
+            const qreal spacing =
+                qMax<qreal>(minSpacing, static_cast<qreal>(trackTargetSize.width()) * 0.72 + 1.0);
+            const qreal estimatedSteps = length / spacing;
+            const qreal steps = estimatedSteps > kMaxTrackStepsPerPage
+                ? std::floor(estimatedSteps) : qMax(1, static_cast<int>(estimatedSteps));
+            qreal firstStep = 0.0;
+            qreal lastStep = steps;
+            if (steps > kMaxTrackStepsPerPage && dx > 0.0) {
+                // Keep the full track's arrow spacing and phase. Only emit
+                // arrows touching the padded page, including rotated ends.
+                const qreal guard = qMax(trackTargetSize.width(), trackTargetSize.height()) + 1.0;
+                const qreal stepX = dx / steps;
+                firstStep = qMax<qreal>(0.0, std::floor((pageLeft - guard - trackStart) / stepX));
+                lastStep = qMin(steps, std::ceil((pageRight + guard - trackStart) / stepX));
+                if (lastStep < firstStep) return;
+            }
+            const int visibleSteps = static_cast<int>(qMin<qreal>(kMaxTrackStepsPerPage, lastStep - firstStep));
+            for (int step = 0; step <= visibleSteps; ++step) {
+                const qreal t = (firstStep + step) / steps;
+                const qreal cx = trackStart + dx * t;
+                const qreal cy = static_cast<qreal>(startY) + dy * t;
+                appendSprite(
+                    &state.trackSprites,
+                    QPointF(cx, cy),
+                    baseTrackType,
+                    trackScale,
+                    angleDegrees,
+                    forward);
+            }
             return;
         }
 
@@ -1128,64 +1296,6 @@ Scene SceneBuilder::build(const BuildRequest& request)
             }
         }
 
-        if (trackLayer) {
-            if (!request.showSlideTracks || !isSlideTrack) {
-                return;
-            }
-            const auto& noteMetrics = sceneNoteMetrics(request);
-            const int startLane = qBound(1, note.lane, kPlayableLaneCount);
-            const int endLane = qBound(1, note.endLane, kPlayableLaneCount);
-            const int startY =
-                state.timelineTop + (startLane - 1) * state.laneHeight + state.laneHeight / 2;
-            const int endY =
-                state.timelineTop + (endLane - 1) * state.laneHeight + state.laneHeight / 2;
-            const qreal dx = static_cast<qreal>(slideEndX - slideStartX);
-            const qreal dy = static_cast<qreal>(endY - startY);
-            const qreal length = qSqrt(dx * dx + dy * dy);
-            const bool forward = slideEndX >= slideStartX;
-            QString baseTrackType = QStringLiteral("slide_track");
-            if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackMine)) {
-                baseTrackType = QStringLiteral("slide_track_mine");
-            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::TrackBreak)) {
-                baseTrackType = QStringLiteral("slide_track_break");
-            } else if (miacode::timeline::model::flagSet(note, miacode::timeline::model::SlideEach)) {
-                baseTrackType = QStringLiteral("slide_track_each");
-            }
-            const qreal zoomTrackScale = qBound<qreal>(0.25, request.zoomScale, 1.0);
-            const qreal zoomAdjustedTrackScale = request.zoomScale <= 0.25
-                ? 0.5
-                : qBound<qreal>(
-                    0.5,
-                    zoomTrackScale * static_cast<qreal>(state.contentScale),
-                    1.0);
-            const qreal trackScale = qMin<qreal>(state.contentScale, zoomAdjustedTrackScale);
-            const QSize trackTargetSize =
-                noteMetrics.value(baseTrackType, noteMetrics.value(QStringLiteral("tap"))).targetSize(trackScale);
-            if (!trackTargetSize.isValid()) {
-                return;
-            }
-            const qreal angleDegrees = (!qFuzzyIsNull(dx) || !qFuzzyIsNull(dy))
-                ? qRadiansToDegrees(qAtan2(dy, dx))
-                : 0.0;
-            const qreal minSpacing = trackScale <= 0.5 ? 1.0 : 4.0;
-            const qreal spacing =
-                qMax<qreal>(minSpacing, static_cast<qreal>(trackTargetSize.width()) * 0.72 + 1.0);
-            const int steps = qMax(1, static_cast<int>(length / spacing));
-            for (int step = 0; step <= steps; ++step) {
-                const qreal t = static_cast<qreal>(step) / static_cast<qreal>(steps);
-                const qreal cx = static_cast<qreal>(slideStartX) + dx * t;
-                const qreal cy = static_cast<qreal>(startY) + dy * t;
-                appendSprite(
-                    &state.trackSprites,
-                    QPointF(cx, cy),
-                    baseTrackType,
-                    trackScale,
-                    angleDegrees,
-                    forward);
-            }
-            return;
-        }
-
         if (isHold) {
             state.holdSpans.append(HoldSpan{
                 extentLeft,
@@ -1227,7 +1337,7 @@ Scene SceneBuilder::build(const BuildRequest& request)
                     QRectF(
                         fireLeft,
                         bandTop,
-                        qMax(1, fireRight - fireLeft),
+                        qMax<qreal>(1.0, static_cast<qreal>(fireRight) - fireLeft),
                         bandIndex + 1 == static_cast<int>(theme.fireworkBands.size())
                             ? ((rowTop + scaledMetric(2.0, state.contentScale) + rowHeight) - bandTop)
                             : bandHeight),
@@ -1238,9 +1348,8 @@ Scene SceneBuilder::build(const BuildRequest& request)
 
         const bool shouldDrawHead = !isSlideLike || miacode::timeline::model::flagSet(note, miacode::timeline::model::HasHeadStar);
         if (!isHold && shouldDrawHead) {
-            const auto& noteMetrics = sceneNoteMetrics(request);
             const QSize iconTargetSize = noteMetrics.value(
-                iconType, noteMetrics.value(QStringLiteral("tap"))).targetSize(baseIconScale);
+                iconType, tapMetrics).targetSize(baseIconScale);
             if (!iconTargetSize.isValid()) {
                 return;
             }
@@ -1279,8 +1388,10 @@ Scene SceneBuilder::build(const BuildRequest& request)
         }
     };
 
-    for (int refIndex = visibleNoteRefs.size() - 1; refIndex >= 0; --refIndex) {
-        appendNoteForRef(visibleNoteRefs.at(refIndex), true);
+    if (request.showSlideTracks) {
+        for (int refIndex = visibleNoteRefs.size() - 1; refIndex >= 0; --refIndex) {
+            appendNoteForRef(visibleNoteRefs.at(refIndex), true);
+        }
     }
     for (const TimelineHeadLayerNoteRef& ref : holdTapHeadRefs) {
         appendNoteForRef(ref.ref, false);

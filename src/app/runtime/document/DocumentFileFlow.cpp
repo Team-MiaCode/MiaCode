@@ -335,12 +335,11 @@ void miacode::runtime::DocumentSessionHost::applyOpenedDocumentState(
         }
     }
     miacode::ChartWorkspace& workspace = session_.applicationServices_.workspace();
-    const QString source = document.toText();
-    const miacode::ChartWorkspaceSnapshot snapshot = workspace.snapshot();
+    const auto snapshot = workspace.snapshot();
     if (!snapshot.hasDocument
         || snapshot.filePath != normalizedPath
-        || workspace.document().toText() != source) {
-        workspace.openSource(source, normalizedPath);
+        || snapshot.sourceText != document.toText()) {
+        workspace.openParsedDocument(document, normalizedPath);
     }
     // Reads the project preference and reconciles it with what was just
     // loaded. Never writes a document field: the chart stays byte for byte

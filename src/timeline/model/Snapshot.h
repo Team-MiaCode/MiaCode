@@ -47,6 +47,8 @@ struct Beat {
     int subdivisionBeats = 4;
     int subdivisionIndex = 0;
     bool major = false;
+
+    bool operator==(const Beat&) const = default;
 };
 
 struct Note {
@@ -67,6 +69,8 @@ struct CursorAnchor {
     int sourceCol = 1;
     int lane = -1;
     double secondOffset = 0.0;
+
+    bool operator==(const CursorAnchor&) const = default;
 };
 
 struct VisibleLineRange {
@@ -114,6 +118,25 @@ struct Snapshot {
     double durationSeconds = 0.0;
     double minimumSecond = -0.5;
     double maximumSecond = 1.0;
+
+    bool hasOrderedGrid() const
+    {
+        return lines.size() == orderedGrid_.lines.size()
+            && lines.constData() == orderedGrid_.lines.constData()
+            && measureLineSeconds.size() == orderedGrid_.measures.size()
+            && measureLineSeconds.constData() == orderedGrid_.measures.constData();
+    }
+
+private:
+    friend class Model;
+    void replaceLineNotes(int index, const Line& parsed);
+
+    // These are implicitly shared references to the validated buffers. A
+    // detached or manually constructed snapshot falls back to a linear scan.
+    struct {
+        QVector<Line> lines;
+        QVector<double> measures;
+    } orderedGrid_;
 };
 
 inline constexpr double kFireworkDuration =

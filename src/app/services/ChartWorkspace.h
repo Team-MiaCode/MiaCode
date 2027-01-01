@@ -85,6 +85,11 @@ public:
     ChartWorkspaceResult openSource(
         const QString& source, const QString& filePath = QString(),
         int preferredDifficultyId = 0, ChartDocumentOrigin origin = ChartDocumentOrigin::Local);
+    // The interactive editor diagnoses the active difficulty via AnalysisService.
+    // Callers needing synchronous issues for every difficulty use openSource().
+    ChartWorkspaceResult openParsedDocument(
+        const SimaiDocument& document, const QString& filePath,
+        int preferredDifficultyId = 0, ChartDocumentOrigin origin = ChartDocumentOrigin::Local);
     bool isNetPreview() const { return origin_ == ChartDocumentOrigin::NetPreview; }
     ChartWorkspaceResult replaceSource(const QString& source);
     ChartWorkspaceResult replaceActiveDifficultyChart(const QString& chartText);

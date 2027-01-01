@@ -1,5 +1,6 @@
 #include "app/services/ChartWorkspaceFileService.h"
 #include "core/chart/ChartAssetPaths.h"
+#include "core/chart/document/ChartTextFile.h"
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -17,6 +18,45 @@ bool writeBytes(const QString& path, const QByteArray& bytes)
 {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+}
+
+bool verifyInteractiveOpenAndDecoding(QTextStream& out)
+{
+    using namespace miacode;
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("maidata.txt"));
+    const QByteArray bom("\xEF\xBB\xBF");
+    const QByteArray content = QStringLiteral("&title=测试⭐\r\n&lv_5=12\r\n&inote_5=1,\r\n&inote_6=").toUtf8();
+    const QByteArray localSample = QByteArray("&title=") + QByteArray::fromHex("d6d0cec4")
+        + "\n&inote_5=1,";
+    for (const auto& bytes : {content, bom + content, bom + content + "\xC3", localSample}) {
+        if (!dir.isValid() || !writeBytes(path, bytes)) return false;
+        ChartWorkspace normal, ui;
+        const auto full = ChartWorkspaceFileService(normal).open(path, ChartDocumentOrigin::Local, 5);
+        const auto fast = ChartWorkspaceFileService(ui).open(
+            path, ChartDocumentOrigin::Local, 5, ChartWorkspaceFileService::OpenDiagnostics::AnalyzeOnSelection);
+        bool system = false;
+        const auto decoded = chart_text::read(path, &system);
+        if (!expect(full.accepted == decoded.has_value() && full.accepted == fast.accepted
+                    && full.usedSystemEncoding == system && fast.usedSystemEncoding == system
+                    && normal.snapshot().sourceText == ui.snapshot().sourceText
+                    && normal.snapshot().activeDifficultyId == ui.snapshot().activeDifficultyId
+                    && normal.snapshot().dirty == ui.snapshot().dirty,
+                    QStringLiteral("interactive, diagnostic and batch paths decode identical bytes"), out))
+            return false;
+        if (bytes == bom + content + "\xC3") {
+            if (!expect(!decoded && !system && !ui.snapshot().hasDocument,
+                        QStringLiteral("incomplete UTF-8 after BOM cannot replace a document"), out)) return false;
+        } else if (bytes != localSample) {
+            if (!expect(full.accepted && !full.issues.isEmpty() && fast.issues.isEmpty()
+                            && ui.document().title == QStringLiteral("测试⭐") && !system,
+                        QStringLiteral("ordinary UI open retains all difficulties without eager diagnostics"), out))
+                return false;
+        } else if (decoded && !system) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool verifyOpenSaveAndSaveAs(QTextStream& out)
@@ -382,6 +422,7 @@ int main()
         || !verifySavedLineEndings(out)
         || !verifySavedFieldsAndDifficultyStructure(out)
         || !verifyOpenAcceptsEmptyInoteFile(out)
+        || !verifyInteractiveOpenAndDecoding(out)
         || !verifyOpenFileTypes(out)
         || !verifyProjectSaveAs(out, miacode::ChartDocumentOrigin::Local)
         || !verifyProjectSaveAs(out, miacode::ChartDocumentOrigin::NetPreview)

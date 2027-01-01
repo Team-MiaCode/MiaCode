@@ -321,7 +321,6 @@ private:
     void applyOwnerLiveFields(VideoExportTask* task) const;
     void applyIntroSoundImport(const QString& selectedPath);
     void applyFontImport(const QString& selectedPath);
-    void addChartDirectory(const QString& path);
 
     miacode::UiRequestService* uiRequests_ = nullptr;
     miacode::JobProgressService* jobProgress_ = nullptr;

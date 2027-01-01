@@ -52,6 +52,54 @@ int main(int argc, char** argv)
     };
 
     {
+        const QString chart = QStringLiteral("(120){4}1,\nE");
+        for (const auto& meter : {QStringLiteral("65537/4"), QStringLiteral("1/65537"),
+                                  QStringLiteral("9999999999999/4")}) {
+            const auto timing = miacode::simai::buildTimingMetadataFromRawText(
+                QStringLiteral("&whole_time_signature=") + meter);
+            const auto comment = SimaiParser::validateSyntax(QStringLiteral("|| ") + meter + '\n' + chart);
+            for (const auto& parsed : {SimaiParser::validateSyntax(chart, timing),
+                                       SimaiParser::parseForTimeline(chart, timing)}) {
+                expect(!parsed.ok && parsed.errors.size() == 1 && comment.errors.size() == 1
+                           && parsed.errors.first().message == comment.errors.first().message
+                           && parsed.noteMarkers.size() == 1 && parsed.measureLineSeconds.size() < 10,
+                       meter + QStringLiteral(" reports the same global and inline meter error without dropping notes"));
+            }
+        }
+        const auto limit = miacode::simai::buildTimingMetadataFromRawText(
+            QStringLiteral("&whole_time_signature=65536/4"));
+        expect(SimaiParser::validateSyntax(chart, limit).ok && SimaiParser::validateSyntax(chart).ok,
+               QStringLiteral("a meter at the supported limit and the default meter remain valid"));
+    }
+
+    {
+        const QString text = QStringLiteral("(120){4}<HS*2>\n1,27/4,3b,8x,\nE");
+        for (const auto& parsed : {SimaiParser::parseForTimeline(text), SimaiParser::validateSyntax(text)}) {
+            const auto& notes = parsed.noteMarkers;
+            expect(parsed.ok && notes.size() == 6, QStringLiteral("plain, shorthand and modified taps parse together"));
+            if (notes.size() != 6) continue;
+            // Chords are published in lane order, independent of source order.
+            const int keys[] = {1, 2, 4, 7, 3, 8};
+            const int cols[] = {1, 3, 6, 4, 8, 11};
+            const int orders[] = {0, 1, 3, 2, 4, 5};
+            bool intact = true;
+            for (int i = 0; i < 6; ++i) {
+                const auto& n = notes.at(i);
+                intact &= n.lane == keys[i] && n.endLane == keys[i] && n.type == QLatin1String("tap")
+                    && n.sourceLine == 2 && n.sourceCol == cols[i] && n.parseOrder == orders[i]
+                    && n.hsMultiplier == 2 && n.isBreak == (i == 4) && n.isEx == (i == 5)
+                    && n.isEach == (i >= 1 && i <= 3);
+            }
+            expect(intact && notes[1].eachGroupId == notes[2].eachGroupId
+                && notes[2].eachGroupId == notes[3].eachGroupId
+                && nearlyEqual(notes[1].second, 0.5) && nearlyEqual(notes[3].second, 0.5),
+                QStringLiteral("plain tap path preserves source, HS, order and chord membership"));
+        }
+        expect(!SimaiParser::validateSyntax(QStringLiteral("(120){4}１,9,\nE")).ok,
+               QStringLiteral("fullwidth and out-of-range digits still report syntax errors"));
+    }
+
+    {
         const miacode::simai::SimaiTimingMetadata timingMetadata =
             miacode::simai::buildTimingMetadataFromRawText(QStringLiteral("&whole_time_signature=3/4"), true);
         const SimaiParseResult parsed = SimaiParser::parseForTimeline(

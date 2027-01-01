@@ -1,7 +1,6 @@
 #include "preview/stage_media/PreviewStageMediaHost.h"
 
-#include <QMutex>
-#include <QMutexLocker>
+#include "preview/stage_media/PreviewVideoFrameQueue.h"
 
 #include "core/chart/ChartAssetPaths.h"
 #include "common/DebugLog.h"
@@ -49,29 +48,19 @@
 
 using namespace miacode::preview::psmh_detail;
 
-struct PreviewVideoFrameDeliveryState {
-    struct Delivery { QAVVideoFrame frame; };
-    QMutex mutex;
-    std::shared_ptr<Delivery> pending;
-    bool coalesce = false;
-    bool active = true;
-};
+struct PreviewVideoFrameDeliveryState : miacode::preview::PreviewVideoFrameQueue<QAVVideoFrame> {};
 
 void PreviewStageMediaHost::sealPendingVideoFrameDelivery()
 {
-    if (!videoFrameDelivery_) return;
-    QMutexLocker lock(&videoFrameDelivery_->mutex);
-    videoFrameDelivery_->coalesce = false;
-    videoFrameDelivery_->pending.reset();
+    if (videoFrameDelivery_) videoFrameDelivery_->seal();
 }
 
 void PreviewStageMediaHost::updateVideoFrameCoalescing()
 {
     if (!videoFrameDelivery_) return;
-    QMutexLocker lock(&videoFrameDelivery_->mutex);
-    videoFrameDelivery_->coalesce = videoPlaybackActive_
+    videoFrameDelivery_->setCoalescing(videoPlaybackActive_
         && !preparedPlaybackPending_ && !pausedSeekCompletionPending_
-        && !staleEndOfMediaResumePending_;
+        && !staleEndOfMediaResumePending_);
 }
 
 
@@ -318,10 +307,7 @@ void PreviewStageMediaHost::clearMedia()
         videoFrameBoundaryConnection_ = {};
     }
     if (videoFrameDelivery_) {
-        QMutexLocker lock(&videoFrameDelivery_->mutex);
-        videoFrameDelivery_->active = false;
-        if (videoFrameDelivery_->pending) videoFrameDelivery_->pending->frame = QAVVideoFrame();
-        videoFrameDelivery_->pending.reset();
+        videoFrameDelivery_->retire();
     }
     videoFrameDelivery_.reset();
     if (videoFrameConnection_) {
@@ -539,33 +525,13 @@ void PreviewStageMediaHost::loadVideoMedia(const QString& path)
     videoFrameDelivery_ = deliveryState;
     // Seal the frame preceding a seek notification so delivery preserves event order.
     videoFrameBoundaryConnection_ = connect(player_, &QAVPlayer::seeked, this,
-        [deliveryState](qint64) {
-            QMutexLocker lock(&deliveryState->mutex);
-            deliveryState->coalesce = false;
-            deliveryState->pending.reset();
-        }, Qt::DirectConnection);
+        [deliveryState](qint64) { deliveryState->seal(); }, Qt::DirectConnection);
     videoFrameConnection_ = connect(player_, &QAVPlayer::videoFrame, this,
         [this, deliveryState, sourceGeneration](const QAVVideoFrame& avFrame) {
-            QMutexLocker lock(&deliveryState->mutex);
-            if (!deliveryState->active) return;
-            if (deliveryState->coalesce && deliveryState->pending
-                && avFrame.pts() >= deliveryState->pending->frame.pts()) {
-                deliveryState->pending->frame = avFrame;
-                return;
-            }
-            const auto delivery = std::make_shared<PreviewVideoFrameDeliveryState::Delivery>();
-            delivery->frame = avFrame;
-            if (deliveryState->coalesce) deliveryState->pending = delivery;
-            QMetaObject::invokeMethod(this, [this, deliveryState, delivery, sourceGeneration]() {
-                {
-                    QMutexLocker lock(&deliveryState->mutex);
-                    if (!deliveryState->active) return;
-                    if (deliveryState->pending == delivery) deliveryState->pending.reset();
-                }
+            deliveryState->post(this, avFrame, [this, sourceGeneration](const QAVVideoFrame& frame) {
                 // Convert on the GUI thread, retaining the hardware texture handle.
-                const QAVVideoFrame& frame = delivery->frame;
                 handleDecodedVideoFrame(QVideoFrame(frame), frame.pts(), frame.duration(), sourceGeneration);
-            }, Qt::QueuedConnection);
+            });
         }, Qt::DirectConnection);
 
     player_->setSource(path);

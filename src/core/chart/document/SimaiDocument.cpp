@@ -10,19 +10,38 @@ namespace {
 constexpr QLatin1StringView kBookmarksFieldKey{"miacode_bookmarks"};
 const QRegularExpression kFieldHeaderRe(QStringLiteral(R"((?m)^[^\S\r\n]*&([^\r\n=]+)=)"));
 
-// Trim every trailing whitespace character (spaces, tabs, CR/LF — i.e. any
-// trailing blank lines too) from a field value. A &key= header is now allowed
-// to sit behind leading horizontal whitespace, and that indentation is ignored
-// rather than soaked into the preceding field's value; this right-trim is the
-// matching half of that contract for the value's own tail.
-QString trimTrailingWhitespace(QString value)
+// Headers are rare in a large chart. Search for '&' in bulk and run the
+// original grammar only at a possible line start. Validate UTF-16 once, as
+// globalMatch did, so a match never rescans the entire remaining document.
+QVector<SimaiRawField> scanFields(QStringView text, qsizetype* preambleLength = nullptr)
 {
-    int end = value.size();
-    while (end > 0 && value.at(end - 1).isSpace()) {
-        --end;
+    QVector<SimaiRawField> fields;
+    if (!text.isValidUtf16()) return fields;
+
+    qsizetype valueStart = 0;
+    const auto finishValue = [&](qsizetype end) {
+        // Preserve whitespace at the start of each value, trim only the tail.
+        while (end > valueStart && text.at(end - 1).isSpace()) --end;
+        fields.last().value = text.mid(valueStart, end - valueStart).toString();
+    };
+    qsizetype pos = 0;
+    while ((pos = text.indexOf(QLatin1Char('&'), pos)) >= 0) {
+        qsizetype start = pos++;
+        while (start > 0 && text.at(start - 1) != QLatin1Char('\n')
+               && text.at(start - 1).isSpace()) --start;
+        if (start > 0 && text.at(start - 1) != QLatin1Char('\n')) continue;
+        const auto match = kFieldHeaderRe.matchView(
+            text, start, QRegularExpression::NormalMatch,
+            QRegularExpression::AnchorAtOffsetMatchOption
+                | QRegularExpression::DontCheckSubjectStringMatchOption);
+        if (!match.hasMatch()) continue;
+        if (!fields.isEmpty()) finishValue(start);
+        else if (preambleLength) *preambleLength = start;
+        fields.append(SimaiRawField{match.captured(1), {}});
+        pos = valueStart = match.capturedEnd();
     }
-    value.truncate(end);
-    return value;
+    if (!fields.isEmpty()) finishValue(text.size());
+    return fields;
 }
 
 bool parseDifficultySuffix(const QString& key, QString* prefix, int* id)
@@ -106,9 +125,10 @@ SimaiDocument SimaiDocument::fromText(const QString& text)
     // load/save round-trip). The single ensureDefaultClockCount() below
     // materializes the default exactly once, after the file's own fields land.
     SimaiDocument doc;
-    const QVector<SimaiRawField> fields = parseRawFields(text);
+    qsizetype preambleLength = 0;
+    const QVector<SimaiRawField> fields = scanFields(text, &preambleLength);
     if (fields.isEmpty()) {
-        if (!text.trimmed().isEmpty()) {
+        if (!QStringView(text).trimmed().isEmpty()) {
             SimaiDifficultyData& master = doc.ensureDifficulty(5);
             master.chart = text;
         }
@@ -116,7 +136,7 @@ SimaiDocument SimaiDocument::fromText(const QString& text)
         return doc;
     }
 
-    doc.preamble_ = text.left(kFieldHeaderRe.match(text).capturedStart());
+    doc.preamble_ = text.left(preambleLength);
     for (const SimaiRawField& field : fields) {
         if (field.key == "title") {
             doc.title = field.value;
@@ -174,44 +194,13 @@ SimaiDocument SimaiDocument::fromText(const QString& text)
 
 QVector<SimaiRawField> SimaiDocument::parseRawFields(const QString& text, bool prefixDummyIfNeeded)
 {
-    QVector<SimaiRawField> fields;
-    QString source = text;
-    if (source.trimmed().isEmpty()) {
-        return fields;
-    }
-    if (prefixDummyIfNeeded) {
-        const QRegularExpression startsWithField(R"(\A\s*&[^\r\n=]+=)");
-        if (!startsWithField.match(source).hasMatch()) {
-            source.prepend("&dummy=");
+    if (prefixDummyIfNeeded && !QStringView(text).trimmed().isEmpty()) {
+        static const QRegularExpression startsWithField(QStringLiteral(R"(\A\s*&[^\r\n=]+=)"));
+        if (!startsWithField.match(text).hasMatch()) {
+            return scanFields(QStringLiteral("&dummy=") + text);
         }
     }
-
-    // `&key=` may now sit behind leading horizontal whitespace (spaces/tabs and
-    // other non-newline blanks) instead of strictly at the line start. The
-    // indentation is matched but not captured, so it lands in neither the key
-    // nor the previous field's value. `[^\S\r\n]` = whitespace minus CR/LF, so
-    // the `^` line anchor still only fires at true line starts.
-    QVector<QRegularExpressionMatch> matches;
-    QRegularExpressionMatchIterator it = kFieldHeaderRe.globalMatch(source);
-    while (it.hasNext()) {
-        matches.append(it.next());
-    }
-    if (matches.isEmpty()) {
-        return fields;
-    }
-
-    fields.reserve(matches.size());
-    for (int i = 0; i < matches.size(); ++i) {
-        const QRegularExpressionMatch& match = matches.at(i);
-        const int valueStart = match.capturedEnd(0);
-        const int valueEnd = (i + 1 < matches.size()) ? matches.at(i + 1).capturedStart(0) : source.size();
-        SimaiRawField field;
-        field.key = match.captured(1);
-        field.value = trimTrailingWhitespace(source.mid(valueStart, valueEnd - valueStart));
-        fields.append(field);
-    }
-
-    return fields;
+    return scanFields(text);
 }
 
 QVector<SimaiPropertyIssue> SimaiDocument::invalidPropertyLineNumbers(const QString& text)
@@ -223,7 +212,8 @@ QVector<SimaiPropertyIssue> SimaiDocument::invalidPropertyLineNumbers(const QStr
         if (line.endsWith(QLatin1Char('\r'))) {
             line.chop(1);
         }
-        const int firstNonSpace = line.indexOf(QRegularExpression(QStringLiteral("\\S")));
+        static const QRegularExpression nonSpace(QStringLiteral("\\S"));
+        const int firstNonSpace = line.indexOf(nonSpace);
         if (firstNonSpace < 0) {
             continue;
         }
@@ -352,22 +342,36 @@ QString SimaiDocument::difficultyShortName(int id)
 
 QString SimaiDocument::toText() const
 {
-    QStringList blocks;
-    blocks.reserve(3 + extraFields.size() + difficulties_.size() * 3);
-    blocks.append(serializeField("title", title));
-    blocks.append(serializeField("artist", artist));
+    // A live recovery snapshot is taken on each edit. Append chart bodies
+    // directly to the final string instead of copying them via a field list.
+    qsizetype capacity = preamble_.size() + title.size() + artist.size() + first.size()
+        + designer.size() + videoPath.size() + 96;
+    for (const auto& field : extraFields) capacity += field.key.size() + field.value.size() + 3;
+    for (const auto& difficulty : difficulties_) {
+        capacity += difficulty.chart.size() + difficulty.level.size() + difficulty.designer.size() + 32;
+    }
+    for (const auto& name : standaloneDesigners_) capacity += name.size() + 10;
+    QString text;
+    text.reserve(capacity);
+    text.append(preamble_);
+    auto appendField = [&](const QString& key, const QString& value) {
+        if (text.size() > preamble_.size()) text.append(QLatin1Char('\n'));
+        text.append(QLatin1Char('&')).append(key).append(QLatin1Char('=')).append(value);
+    };
+    appendField("title", title);
+    appendField("artist", artist);
     // `&first` must always carry a value strict third-party players can parse
     // as a number — a bare `&first=` crashes MajdataPlay's `double.Parse`. An
     // unset offset means "no offset", whose canonical, lossless encoding is 0.
-    blocks.append(serializeField("first", first.trimmed().isEmpty() ? QStringLiteral("0") : first));
+    appendField("first", first.trimmed().isEmpty() ? QStringLiteral("0") : first);
     if (!designer.isEmpty()) {
-        blocks.append(serializeField("des", designer));
+        appendField("des", designer);
     }
     if (!videoPath.isEmpty()) {
         // Phase 4 — round-trip the video-background path so saving a
         // chart preserves the &video= field. Mirrors the placement of
         // the parser's `video` handler before the difficulty fields.
-        blocks.append(serializeField("video", videoPath));
+        appendField("video", videoPath);
     }
 
     QVector<SimaiRawField> serializedExtraFields = extraFields;
@@ -382,7 +386,7 @@ QString SimaiDocument::toText() const
         if (field.value.trimmed().isEmpty() && isDroppableWhenEmptyNumericField(field.key)) {
             continue;
         }
-        blocks.append(serializeField(field.key, field.value));
+        appendField(field.key, field.value);
     }
 
     // Emit real difficulties (full lv/des/inote triple) and chart-less
@@ -403,15 +407,15 @@ QString SimaiDocument::toText() const
         auto difficultyIt = difficulties_.constFind(id);
         if (difficultyIt != difficulties_.cend()) {
             const SimaiDifficultyData& difficultyData = difficultyIt.value();
-            blocks.append(serializeField("lv_" + suffix, difficultyData.level));
-            blocks.append(serializeField("des_" + suffix, difficultyData.designer));
-            blocks.append(serializeField("inote_" + suffix, difficultyData.chart));
+            appendField("lv_" + suffix, difficultyData.level);
+            appendField("des_" + suffix, difficultyData.designer);
+            appendField("inote_" + suffix, difficultyData.chart);
             continue;
         }
-        blocks.append(serializeField("des_" + suffix, standaloneDesigners_.value(id)));
+        appendField("des_" + suffix, standaloneDesigners_.value(id));
     }
 
-    return preamble_ + blocks.join('\n');
+    return text;
 }
 
 QVector<int> SimaiDocument::difficultyIds() const
