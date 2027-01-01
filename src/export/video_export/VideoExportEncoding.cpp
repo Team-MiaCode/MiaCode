@@ -136,10 +136,24 @@ namespace {
 struct QualitySizeProfile {
     double chartKbps = 0.0;
     double videoKbps = 0.0;
+    double noteKbps = chartKbps;
 };
+
+bool isH264Nvenc(const QString& encoder)
+{
+    return encoder == QLatin1String("h264_nvenc");
+}
 
 QualitySizeProfile qualitySizeProfile(VideoQualityLevel quality, const QString& encoder)
 {
+    // H.264 NVENC CQ spends much more on moving notes than on still artwork.
+    // Separate 1080-square @ 60 fps references for the field, PV and notes
+    // (high, standard, small). Size estimates only, never the ABR fallback.
+    if (isH264Nvenc(encoder)) {
+        constexpr QualitySizeProfile profiles[] = {
+            {560.0, 4000.0, 3000.0}, {450.0, 2000.0, 1850.0}, {330.0, 1100.0, 1200.0}};
+        return profiles[static_cast<int>(quality)];
+    }
     // 1080-square @ 60 fps, two taps/second, still background. VideoToolbox's
     // q:v scale differs from CRF. Calibrated with actual exports, 2026-12-02.
     // videoKbps is the additional moving-background cost at the same settings.
@@ -153,14 +167,21 @@ QualitySizeProfile qualitySizeProfile(VideoQualityLevel quality, const QString& 
     return {chartKbps, chartKbps * 0.75};
 }
 
-double noteActivity(const VideoExportTask& task, double bodySeconds)
+struct NoteActivity {
+    double density = 0.0;
+    double fireworkShare = 0.0;
+};
+
+NoteActivity noteActivity(const VideoExportTask& task, double bodySeconds)
 {
     if (bodySeconds <= 0.0) {
-        return 0.0;
+        return {};
     }
     const double start = task.exportStartSeconds;
     const double end = start + bodySeconds;
     double events = 0.0;
+    double fireworkSeconds = 0.0;
+    double lastFirework = start - 1.0;
     for (const auto& marker : task.noteMarkers) {
         const bool slide = marker.type == QLatin1String("slide");
         const bool wifi = marker.type == QLatin1String("wifi");
@@ -179,13 +200,23 @@ double noteActivity(const VideoExportTask& task, double bodySeconds)
                 weight = 1.25;
             }
             events += weight + (marker.isFirework ? 0.5 : 0.0);
+            if (marker.isFirework) {
+                // Touch holds fire at release. The shared effect layer can show
+                // only one burst at a time, with about one second of high motion.
+                const double trigger = touchHold ? marker.endSecond : marker.second;
+                if (trigger >= start && trigger < end) {
+                    const double gap = std::abs(trigger - lastFirework);
+                    fireworkSeconds += qMin(1.0, qMin(end - trigger, gap));
+                    lastFirework = trigger;
+                }
+            }
         }
         if ((slide || wifi || hold || touchHold) && marker.endSecond > marker.second) {
             const double visibleSeconds = qMax(0.0, qMin(end, marker.endSecond) - qMax(start, marker.second));
             events += visibleSeconds * 0.5;
         }
     }
-    return events / bodySeconds;
+    return {events / bodySeconds, qMin(1.0, fireworkSeconds / bodySeconds)};
 }
 
 qint64 estimatedQualityVideoKbps(const VideoExportTask& task, const VideoExportTiming& timing,
@@ -195,12 +226,19 @@ qint64 estimatedQualityVideoKbps(const VideoExportTask& task, const VideoExportT
     const int leadFrames = qMin(timing.outputFrameCount - introFrames, qRound(timing.leadInSeconds * task.fps));
     const int bodyFrames = timing.outputFrameCount - introFrames - leadFrames;
     const double bodySeconds = static_cast<double>(bodyFrames) / task.fps;
-    const double activity = noteActivity(task, bodySeconds);
+    auto [activity, fireworkShare] = noteActivity(task, bodySeconds);
     const double fieldScale = static_cast<double>(qMin(task.outputWidth, task.outputHeight)) / 1080.0;
     const double mediaScale = std::sqrt(static_cast<double>(task.outputWidth) * task.outputHeight) / 1080.0;
-    // Temporal prediction reuses most pixels: neither pixel area nor FPS scales
-    // bitrate linearly. Keep the static image floor separate from moving notes.
-    const double frameRateScale = std::pow(static_cast<double>(task.fps) / 60.0, 0.6);
+    const bool nvenc = isH264Nvenc(encoder);
+    if (nvenc) {
+        // Overlapping notes change fewer new pixels. The measured rate bends
+        // near eight weighted events/s at 1080p, earlier on smaller fields.
+        const double knee = 8.0 * std::sqrt(qMin(1.0, fieldScale));
+        if (activity > knee) {
+            activity = knee * (2.0 - knee / activity);
+        }
+    }
+    const double frameRateScale = std::pow(static_cast<double>(task.fps) / 60.0, nvenc ? 0.7 : 0.6);
     const double codecScale = encoder.startsWith(QLatin1String("hevc_")) ? 0.75 : 1.0;
     const auto profile = qualitySizeProfile(task.encoding.quality, encoder);
     const double reference = profile.chartKbps * frameRateScale * codecScale;
@@ -209,12 +247,18 @@ qint64 estimatedQualityVideoKbps(const VideoExportTask& task, const VideoExportT
     // Still artwork adds keyframe detail even when none of its pixels move.
     const double staticRate = reference * mediaScale * (hasImage ? 0.36 : 0.16);
     constexpr double kReferenceNotesPerSecond = 2.0;
-    const double notesRate = reference * fieldScale * 0.84 * activity / kReferenceNotesPerSecond;
-    const double mediaRate = hasVideo ? profile.videoKbps * frameRateScale * codecScale * mediaScale : 0.0;
+    const double noteReference = profile.noteKbps * frameRateScale * codecScale;
+    const double notesRate = noteReference * fieldScale * 0.84 * activity / kReferenceNotesPerSecond;
+    // Moving backgrounds and bursts scale with pixel area on H.264 NVENC.
+    const double videoScale = nvenc ? mediaScale * mediaScale : mediaScale;
+    // Measured separately with and without the full-field particle effect.
+    const double fireworkScale = task.fireworkStyle == PreviewFireworkStyle::Modern ? 4.0 : 5.0;
+    const double fireworkRate = nvenc ? noteReference * videoScale * fireworkShare * fireworkScale : 0.0;
+    const double mediaRate = hasVideo ? profile.videoKbps * frameRateScale * codecScale * videoScale : 0.0;
     const double introRate = reference * mediaScale * 0.75
         + (task.intro.pvPreview ? mediaRate : 0.0);
     const double averageRate = (introFrames * introRate + leadFrames * staticRate
-        + bodyFrames * (staticRate + notesRate + mediaRate)) / timing.outputFrameCount;
+        + bodyFrames * (staticRate + notesRate + mediaRate + fireworkRate)) / timing.outputFrameCount;
     return qMax<qint64>(1, qRound64(averageRate));
 }
 
