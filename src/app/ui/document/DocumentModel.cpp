@@ -33,7 +33,6 @@
 #include <QJsonValue>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QSet>
 #include <QVariantMap>
 #include <QCoreApplication>
 #include <QUuid>
@@ -80,20 +79,24 @@ miacode::LocalizedText dropOpenOrCreateTitle()
     return miacode::localizedText("drop_chart.preview.title");
 }
 
+const QRegularExpression invalidFolderCharacters(QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1f]"));
+
+bool reservedDeviceName(const QString& name)
+{
+    static const QRegularExpression reserved(QStringLiteral(
+        R"(^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return reserved.match(name.section(QLatin1Char('.'), 0, 0).trimmed()).hasMatch();
+}
+
 QString cleanChartFolderName(QString name)
 {
     name = name.trimmed();
-    name.replace(QRegularExpression(QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1f]")), QStringLiteral("_"));
+    name.replace(invalidFolderCharacters, QStringLiteral("_"));
     while (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '))) {
         name.chop(1);
     }
-    const QString device = name.section(QLatin1Char('.'), 0, 0).toUpper();
-    const bool reservedDevice = QSet<QString>{QStringLiteral("CON"), QStringLiteral("PRN"),
-                                              QStringLiteral("AUX"), QStringLiteral("NUL")}.contains(device);
-    const bool numberedDevice = (device.startsWith(QStringLiteral("COM"))
-                                 || device.startsWith(QStringLiteral("LPT")))
-        && device.size() == 4 && device.at(3) >= QLatin1Char('1') && device.at(3) <= QLatin1Char('9');
-    if (reservedDevice || numberedDevice) {
+    if (reservedDeviceName(name)) {
         name.prepend(QLatin1Char('_'));
     }
     name = name.left(80).trimmed();
@@ -1307,17 +1310,62 @@ bool DocumentModel::ensureTrackCopyThenCreate(
 
 bool DocumentModel::createEmptyDocumentAt(const QString& targetPath, const QString& sourceAudioPath)
 {
+    SimaiDocument document = SimaiDocument::createEmpty();
+    applyId3Metadata(document, sourceAudioPath);
+    return writeAndOpenNewDocument(targetPath, document);
+}
+
+miacode::LocalizedText DocumentModel::libraryChartNameError(const QUrl& directory, const QString& folder)
+{
+    const QString path = directory.toLocalFile();
+    if (!directory.isLocalFile() || !QDir::isAbsolutePath(path) || !QDir(path).exists())
+        return localizedText("library.missing_folder");
+    if (folder.isEmpty() || folder.startsWith(u'.') || folder.endsWith(u'.')
+        || folder.contains(invalidFolderCharacters) || reservedDeviceName(folder))
+        return localizedText("library.invalid_name");
+    const QFileInfo target(QDir(path).filePath(folder));
+    if (target.exists() || target.isSymLink() || target.isJunction())
+        return localizedText("library.folder_exists");
+    return {};
+}
+
+bool DocumentModel::createLibraryChart(const QUrl& directory, const QString& folder)
+{
+    // Recheck the target after the save prompt, then reserve it with a single mkdir.
+    const auto error = libraryChartNameError(directory, folder);
+    if (!error.isEmpty()) {
+        uiRequests_->postNotice(NoticeSeverity::Error, localizedText("document.new_failed"), error);
+        return false;
+    }
+    const QDir root(directory.toLocalFile());
+    const QString path = root.filePath(folder);
+    if (!root.mkdir(folder)) {
+        uiRequests_->postNotice(NoticeSeverity::Error, localizedText("document.new_failed"),
+            localizedText("document.cannot_write").arg(QDir::toNativeSeparators(path)));
+        return false;
+    }
+    SimaiDocument document = SimaiDocument::createEmpty();
+    document.title = folder;
+    constexpr int masterDifficultyId = 5;
+    document.ensureDifficulty(masterDifficultyId);
+    if (writeAndOpenNewDocument(QDir(path).filePath(QStringLiteral("maidata.txt")), document))
+        return true;
+    // rmdir only removes an empty folder. Keep a written chart even if opening it failed.
+    root.rmdir(folder);
+    return false;
+}
+
+bool DocumentModel::writeAndOpenNewDocument(const QString& targetPath, const SimaiDocument& document)
+{
     miacode::UiRequestService* const requests = uiRequests_;
     if (fileService_ == nullptr) {
         return false;
     }
-    SimaiDocument document = SimaiDocument::createEmpty();
-    applyId3Metadata(document, sourceAudioPath);
     if (!fileService_->createEmptyDocument(targetPath, document).accepted) {
         if (requests != nullptr) {
             requests->postNotice(
                 miacode::NoticeSeverity::Error,
-                miacode::localizedText("document.file_already_exists"),
+                miacode::localizedText("document.new_failed"),
                 miacode::localizedText("document.cannot_write_file").arg(QDir::toNativeSeparators(targetPath)));
         }
         return false;

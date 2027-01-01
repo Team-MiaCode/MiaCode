@@ -5323,6 +5323,118 @@ Error: %1</translation>
         <source>Choose folder</source>
         <translation>Choose folder</translation>
     </message>
+    <message id="library.add">
+        <source>Add library…</source>
+        <translation>Add library…</translation>
+    </message>
+    <message id="library.options">
+        <source>Library options</source>
+        <translation>Library options</translation>
+    </message>
+    <message id="library.alias">
+        <source>Edit library alias</source>
+        <translation>Edit library alias</translation>
+    </message>
+    <message id="library.alias_placeholder">
+        <source>Leave blank to use the folder name</source>
+        <translation>Leave blank to use the folder name</translation>
+    </message>
+    <message id="library.remove">
+        <source>Remove from list</source>
+        <translation>Remove from list</translation>
+    </message>
+    <message id="library.recursive">
+        <source>Include all subfolders</source>
+        <translation>Include all subfolders</translation>
+    </message>
+    <message id="library.pin">
+        <source>Pin chart</source>
+        <translation>Pin chart</translation>
+    </message>
+    <message id="library.unpin">
+        <source>Unpin chart</source>
+        <translation>Unpin chart</translation>
+    </message>
+    <message id="library.pinned">
+        <source>Pinned</source>
+        <translation>Pinned</translation>
+    </message>
+    <message id="library.sort">
+        <source>Sort by %1 · %2</source>
+        <translation>Sort by %1 · %2</translation>
+    </message>
+    <message id="library.sort.title">
+        <source>Title</source>
+        <translation>Title</translation>
+    </message>
+    <message id="library.sort.id">
+        <source>Song ID</source>
+        <translation>Song ID</translation>
+    </message>
+    <message id="library.sort.modified">
+        <source>Last modified</source>
+        <translation>Last modified</translation>
+    </message>
+    <message id="library.sort.level">
+        <source>Chart level</source>
+        <translation>Chart level</translation>
+    </message>
+    <message id="library.sort.folder">
+        <source>Chart folder name</source>
+        <translation>Chart folder name</translation>
+    </message>
+    <message id="library.sort.ascending">
+        <source>Ascending</source>
+        <translation>Ascending</translation>
+    </message>
+    <message id="library.sort.descending">
+        <source>Descending</source>
+        <translation>Descending</translation>
+    </message>
+    <message id="library.difficulty">
+        <source>Difficulty</source>
+        <translation>Difficulty</translation>
+    </message>
+    <message id="library.new_chart">
+        <source>New chart…</source>
+        <translation>New chart…</translation>
+    </message>
+    <message id="library.name_placeholder">
+        <source>Song and folder name</source>
+        <translation>Song and folder name</translation>
+    </message>
+    <message id="library.new_hint">
+        <source>Creates a folder with a maidata.txt file and an empty Master chart.</source>
+        <translation>Creates a folder with a maidata.txt file and an empty Master chart.</translation>
+    </message>
+    <message id="library.invalid_name">
+        <source>Enter a valid folder name without a leading or trailing period.</source>
+        <translation>Enter a valid folder name without a leading or trailing period.</translation>
+    </message>
+    <message id="library.folder_exists">
+        <source>A file or folder with this name already exists.</source>
+        <translation>A file or folder with this name already exists.</translation>
+    </message>
+    <message id="library.random">
+        <source>Open random chart</source>
+        <translation>Open random chart</translation>
+    </message>
+    <message id="library.file_path">
+        <source>File path</source>
+        <translation>File path</translation>
+    </message>
+    <message id="library.drop_directory">
+        <source>Drop to open this folder as a library</source>
+        <translation>Drop to open this folder as a library</translation>
+    </message>
+    <message id="library.clear_filters">
+        <source>Clear search and filters</source>
+        <translation>Clear search and filters</translation>
+    </message>
+    <message id="library.no_matches">
+        <source>No matching charts</source>
+        <translation>No matching charts</translation>
+    </message>
     <message id="library.no_directory">
         <source>No library folder selected</source>
         <translation>No library folder selected</translation>

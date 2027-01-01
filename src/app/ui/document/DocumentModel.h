@@ -208,6 +208,8 @@ public:
     // name unless it already has it.
     // The unsaved-changes guard belongs to the caller in CommandService.
     Q_INVOKABLE void createDocumentFromPickedAudio();
+    static miacode::LocalizedText libraryChartNameError(const QUrl& directory, const QString& folder);
+    bool createLibraryChart(const QUrl& directory, const QString& folder);
     void handleDroppedFile(const QString& path, std::function<void()> finished);
     Q_INVOKABLE void selectDifficulty(int id);
     Q_INVOKABLE bool addDifficulty(int id);
@@ -363,6 +365,7 @@ private:
     void createChartBesideAudio(const QString& audioPath, bool overwriteExisting = false);
     bool ensureTrackCopyThenCreate(const QString& audioPath, const QString& targetPath);
     bool createEmptyDocumentAt(const QString& targetPath, const QString& sourceAudioPath);
+    bool writeAndOpenNewDocument(const QString& targetPath, const SimaiDocument& document);
     void handleDroppedAudio(const QString& audioPath, std::function<void()> finished);
     void leaveThenCreateDroppedChart(const QString& audioPath, bool overwriteExisting,
                                      std::function<void()> finished);

@@ -772,6 +772,7 @@ Item {
         ChartLibraryPage {
             id: libraryPage
             objectName: "chartLibraryPage"
+            commands: root.commands
             parent: (root.compact || root.drawerLibraryActive) && root.compactLibraryHost
                 ? root.compactLibraryHost : sidebar.libraryHost
             anchors.fill: parent
@@ -782,6 +783,13 @@ Item {
             activeChartPath: root.documentSession.currentFilePath
             onChartRequested: (chartUrl, preferredDifficultyId) => root.commands.openLibraryChart(chartUrl, preferredDifficultyId)
             onChartFolderRequested: chartUrl => root.commands.openChartFolder(chartUrl)
+        }
+
+        Connections {
+            target: root.viewState
+            function onLibrarySearchRequested() {
+                Qt.callLater(libraryPage.focusSearch)
+            }
         }
 
         Connections {

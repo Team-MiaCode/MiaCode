@@ -5323,6 +5323,118 @@ Error: %1</source>
         <source>Choose folder</source>
         <translation>选择目录</translation>
     </message>
+    <message id="library.add">
+        <source>Add library…</source>
+        <translation>添加谱库…</translation>
+    </message>
+    <message id="library.options">
+        <source>Library options</source>
+        <translation>谱库选项</translation>
+    </message>
+    <message id="library.alias">
+        <source>Edit library alias</source>
+        <translation>编辑谱库别名</translation>
+    </message>
+    <message id="library.alias_placeholder">
+        <source>Leave blank to use the folder name</source>
+        <translation>留空则使用文件夹名</translation>
+    </message>
+    <message id="library.remove">
+        <source>Remove from list</source>
+        <translation>从列表移除</translation>
+    </message>
+    <message id="library.recursive">
+        <source>Include all subfolders</source>
+        <translation>递归扫描子目录</translation>
+    </message>
+    <message id="library.pin">
+        <source>Pin chart</source>
+        <translation>置顶谱面</translation>
+    </message>
+    <message id="library.unpin">
+        <source>Unpin chart</source>
+        <translation>取消置顶</translation>
+    </message>
+    <message id="library.pinned">
+        <source>Pinned</source>
+        <translation>已置顶</translation>
+    </message>
+    <message id="library.sort">
+        <source>Sort by %1 · %2</source>
+        <translation>按%1排序 · %2</translation>
+    </message>
+    <message id="library.sort.title">
+        <source>Title</source>
+        <translation>曲名</translation>
+    </message>
+    <message id="library.sort.id">
+        <source>Song ID</source>
+        <translation>歌曲 ID</translation>
+    </message>
+    <message id="library.sort.modified">
+        <source>Last modified</source>
+        <translation>最近修改</translation>
+    </message>
+    <message id="library.sort.level">
+        <source>Chart level</source>
+        <translation>谱面等级</translation>
+    </message>
+    <message id="library.sort.folder">
+        <source>Chart folder name</source>
+        <translation>谱面文件夹名</translation>
+    </message>
+    <message id="library.sort.ascending">
+        <source>Ascending</source>
+        <translation>升序</translation>
+    </message>
+    <message id="library.sort.descending">
+        <source>Descending</source>
+        <translation>降序</translation>
+    </message>
+    <message id="library.difficulty">
+        <source>Difficulty</source>
+        <translation>难度</translation>
+    </message>
+    <message id="library.new_chart">
+        <source>New chart…</source>
+        <translation>新建谱面…</translation>
+    </message>
+    <message id="library.name_placeholder">
+        <source>Song and folder name</source>
+        <translation>曲名（同时用作文件夹名）</translation>
+    </message>
+    <message id="library.new_hint">
+        <source>Creates a folder with a maidata.txt file and an empty Master chart.</source>
+        <translation>将在新文件夹中创建 maidata.txt，包含空白 Master 谱面。</translation>
+    </message>
+    <message id="library.invalid_name">
+        <source>Enter a valid folder name without a leading or trailing period.</source>
+        <translation>请输入有效的文件夹名，开头和结尾不能用句点。</translation>
+    </message>
+    <message id="library.folder_exists">
+        <source>A file or folder with this name already exists.</source>
+        <translation>同名文件或文件夹已存在。</translation>
+    </message>
+    <message id="library.random">
+        <source>Open random chart</source>
+        <translation>随机打开谱面</translation>
+    </message>
+    <message id="library.file_path">
+        <source>File path</source>
+        <translation>文件路径</translation>
+    </message>
+    <message id="library.drop_directory">
+        <source>Drop to open this folder as a library</source>
+        <translation>松开以将此文件夹作为谱库打开</translation>
+    </message>
+    <message id="library.clear_filters">
+        <source>Clear search and filters</source>
+        <translation>清除搜索和筛选</translation>
+    </message>
+    <message id="library.no_matches">
+        <source>No matching charts</source>
+        <translation>没有符合条件的谱面</translation>
+    </message>
     <message id="library.no_directory">
         <source>No library folder selected</source>
         <translation>尚未选择谱面库目录</translation>

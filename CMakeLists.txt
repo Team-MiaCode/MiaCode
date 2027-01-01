@@ -697,6 +697,7 @@ set(MIACODE_UI_QML_FILES
     src/app/ui/layout/MainView.qml
     src/app/ui/layout/MainSplitView.qml
     src/app/ui/layout/ChartLibraryPage.qml
+    src/app/ui/layout/ChartLibraryFilterPopup.qml
     src/app/ui/layout/WelcomePage.qml
     src/app/ui/layout/BeginnerGuideOverlay.qml
     src/app/ui/layout/SetupWizard.qml
