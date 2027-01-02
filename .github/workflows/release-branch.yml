@@ -1,103 +1,27 @@
-name: Verify MiaCode OSS access
-run-name: Check MiaCode OSS access on ${{ github.ref_name }}
-"on":
-  push:
-    branches: ['release/2.2.0-dry-run']
+# Release-channel packaging triggered from a `release/*` branch.
+#
+# `workflow_dispatch` only shows up in the Actions UI when the workflow exists
+# on the default branch, and `main` intentionally does not track the package
+# workflows. A push trigger has no such restriction, so a release/* branch cut
+# from dev runs the same reusable chain as .github/workflows/release.yml.
+name: Release (branch trigger)
+run-name: Release ${{ github.ref_name }}
 
-permissions: {}
+on:
+  push:
+    branches:
+      - 'release/**'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-branch-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  verify-oss:
-    if: ${{ github.repository_id == '1173773852' && startsWith(github.ref, 'refs/heads/release/') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 6
-    permissions:
-      id-token: write
-    steps:
-      - name: Require a 2.x release branch
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REPOSITORY_ID" == "1173773852" ]]
-          [[ "$GITHUB_REF" == 'refs/heads/release/2.2.0-dry-run' ]]
-
-      - name: Prepare the OSS client
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/oss-check"
-          "$RUNNER_TEMP/oss-check/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: 'alibabacloud-oss-v2==1.4.2'
-
-      - name: Exchange GitHub OIDC token for temporary RAM credentials
-        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
-        with:
-          oidc-provider-arn: 'acs:ram::1675913804116394:oidc-provider/GitHubActions'
-          role-to-assume: 'acs:ram::1675913804116394:role/miacoderelease'
-          audience: sts.aliyuncs.com
-          role-session-name: miacode-check-${{ github.run_id }}
-          role-session-expiration: 900
-
-      - name: Read metadata of the existing feed using the temporary credentials
-        env:
-          BUCKET: 'miacode'
-          REGION: 'cn-beijing'
-        shell: bash
-        run: |
-          "$RUNNER_TEMP/oss-check/bin/python" - <<'PY'
-          import os
-          import alibabacloud_oss_v2 as oss
-
-          def credential(suffix):
-              value = os.environ.get("ALIBABA_CLOUD_" + suffix)
-              if not value:
-                  raise SystemExit("Missing temporary credential field: " + suffix)
-              return value
-
-          cfg = oss.config.load_default()
-          cfg.region = os.environ["REGION"]
-          cfg.credentials_provider = oss.credentials.StaticCredentialsProvider(
-              access_key_id=credential("ACCESS_KEY_ID"),
-              access_key_secret=credential("ACCESS_KEY_SECRET"),
-              security_token=credential("SECURITY_TOKEN"),
-          )
-          try:
-              response = oss.Client(cfg).head_object(oss.HeadObjectRequest(
-                  bucket=os.environ["BUCKET"], key="update/2/latest.json"))
-          except Exception as error:
-              print("OSS HEAD failed:", type(error).__name__, getattr(error, "status_code", ""))
-              raise SystemExit(1) from None
-          if response.status_code != 200:
-              raise SystemExit("Unexpected response to OSS HEAD")
-          print("PASS: STS credentials and signed HEAD update/2/latest.json (HTTP 200)")
-          PY
-
-  verify-signing-key:
-    if: ${{ github.repository_id == '1173773852' && github.ref == 'refs/heads/release/2.2.0-dry-run' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions: {}
-    steps:
-      - name: Check the key pair in memory without printing either key
-        env:
-          SIGNING_KEY: ${{ secrets.MIACODE_WINDOWS_UPDATE_PRIVATE_KEY }}
-          EXPECTED_SPKI: ${{ vars.MIACODE_WINDOWS_UPDATE_PUBLIC_KEY }}
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import base64
-          import os
-          import subprocess
-
-          pem = os.environ.pop("SIGNING_KEY", "")
-          expected = os.environ.pop("EXPECTED_SPKI", "").strip()
-          if not pem or not expected:
-              raise SystemExit("Missing private PEM or public key variable")
-          result = subprocess.run(
-              ["openssl", "rsa", "-passin", "pass:", "-pubout", "-outform", "DER"],
-              input=pem.encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=12)
-          if result.returncode:
-              raise SystemExit("Could not read the RSA private key. Check PEM format and passphrase requirements.")
-          if base64.b64encode(result.stdout).decode("ascii") != expected:
-              raise SystemExit("The signing key does not match the repository public key")
-          print("PASS: RSA private key matches configured public key")
-          PY
+  build:
+    uses: ./.github/workflows/package.yml
+    with:
+      channel: release
