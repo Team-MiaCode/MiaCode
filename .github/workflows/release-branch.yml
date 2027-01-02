@@ -1,16 +1,9 @@
-# Release-channel packaging triggered from a `release/*` branch.
-#
-# `workflow_dispatch` only shows up in the Actions UI when the workflow exists
-# on the default branch, and `main` intentionally does not track the package
-# workflows. A push trigger has no such restriction, so a release/* branch cut
-# from dev runs the same reusable chain as .github/workflows/release.yml.
 name: Release (branch trigger)
 run-name: Release ${{ github.ref_name }}
 
 on:
   push:
-    branches:
-      - 'release/**'
+    branches: ['release/**']
 
 permissions:
   contents: read
@@ -22,6 +15,101 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !github.event.deleted }}
     uses: ./.github/workflows/package.yml
     with:
       channel: release
+
+  publish:
+    name: Verify and stage OSS release
+    needs: build
+    if: ${{ github.repository_id == '1173773852' && startsWith(github.ref, 'refs/heads/release/2.') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: miacode-oss-v2
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      MIACODE_WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.MIACODE_WINDOWS_UPDATE_PUBLIC_KEY }}
+    steps:
+      - name: Check out release scripts from the build commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release
+
+      - name: Check branch and version
+        id: release
+        shell: bash
+        env:
+          ENABLED: ${{ vars.MIACODE_OSS_PUBLISH }}
+        run: |
+          set -euo pipefail
+          version=$(python3 scripts/release/update-manifest.py version)
+          [[ "$version" =~ ^2\.[0-9]+\.[0-9]+$ ]]
+          [[ "$GITHUB_REF" == "refs/heads/release/$version" || "$GITHUB_REF" == "refs/heads/release/$version-dry-run" ]]
+          [[ -n "$MIACODE_WINDOWS_UPDATE_PUBLIC_KEY" ]]
+          mode=dry-run
+          if [[ "$GITHUB_REF" == "refs/heads/release/$version" && "$ENABLED" == true ]]; then
+            mode=publish
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "OSS mode: $mode ($version)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Retrieve the three platform packages from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: 'MiaCode_*.7z'
+          path: dist/packages
+
+      # Keep the private file outside both the workspace and the generated tree.
+      - name: Check the key pair and sign the Windows manifests
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.MIACODE_WINDOWS_UPDATE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/miacode-key.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          unset SIGNING_KEY
+          actual=$(openssl rsa -in "$key" -passin pass: -pubout -outform DER 2>/dev/null | openssl base64 -A)
+          if [[ -z "$actual" || "$actual" != "$MIACODE_WINDOWS_UPDATE_PUBLIC_KEY" ]]; then
+            echo "::error::The Windows signing key does not match the build public key."
+            exit 1
+          fi
+          python3 scripts/release/update-manifest.py generate \
+            --packages dist/packages --out dist/oss \
+            --released-at "$(date -u +%F)" --changelog CHANGELOG.md \
+            --windows-signing-key "$key"
+
+      - name: Prepare the OSS client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/oss"
+          "$RUNNER_TEMP/oss/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: 'alibabacloud-oss-v2==1.4.2'
+
+      - name: Request temporary OSS credentials
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          oidc-provider-arn: acs:ram::1675913804116394:oidc-provider/GitHubActions
+          role-to-assume: acs:ram::1675913804116394:role/miacoderelease
+          role-session-name: miacode-release-${{ github.run_id }}
+          role-session-expiration: 3600
+          audience: sts.aliyuncs.com
+
+      - name: OSS ${{ steps.release.outputs.mode }}
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          MIACODE_OSS_PUBLISH: ${{ steps.release.outputs.mode == 'publish' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          args=(--directory dist/oss --version "$VERSION")
+          if [[ "$MIACODE_OSS_PUBLISH" == true ]]; then args+=(--publish); fi
+          "$RUNNER_TEMP/oss/bin/python" scripts/release/publish-oss.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
