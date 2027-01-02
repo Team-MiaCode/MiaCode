@@ -138,6 +138,41 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
             run(self.root, VERSION)
 
+    def test_failed_version_upload_keeps_feed(self):
+        bad = f"{RELEASE}/updates/windows-x64/manifest.txt"
+        original = self.put
+
+        def interrupted(key, source):
+            if key == bad:
+                raise OSError("simulated connection loss")
+            original(key, source)
+
+        with patch.object(self, "put", interrupted), self.assertRaises(OSError):
+            run(self.root, VERSION, publish=True)
+        self.assertNotIn(LATEST, self.writes)
+        self.assertEqual(json.loads(self.objects[LATEST])["version"], "2.1.0")
+
+    def test_concurrent_feed_change_stops_publication(self):
+        original = self.put
+
+        def concurrent_update(key, source):
+            original(key, source)
+            self.objects[LATEST] = b'{"schema":1,"major":2,"version":"2.1.1"}'
+
+        with patch.object(self, "put", concurrent_update), self.assertRaisesRegex(ValueError, "feed changed"):
+            run(self.root, VERSION, publish=True)
+        self.assertNotIn(LATEST, self.writes)
+        self.assertEqual(json.loads(self.objects[LATEST])["version"], "2.1.1")
+
+    def test_bad_signature_rejected_before_any_upload(self):
+        descriptor = self.root / RELEASE / "updates/windows-arm64/manifest.txt"
+        marker = descriptor.read_bytes().splitlines()
+        marker[-1] = base64.b64encode(b"bad signature")
+        descriptor.write_bytes(b"\n".join(marker) + b"\n")
+        with self.assertRaisesRegex(ValueError, "signature"):
+            run(self.root, VERSION, publish=True)
+        self.assertFalse(self.writes)
+
     def test_invalid_release(self):
         with patch.dict(os.environ, MIACODE_WINDOWS_UPDATE_PUBLIC_KEY="wrong"):
             with self.assertRaisesRegex(ValueError, "update key"):

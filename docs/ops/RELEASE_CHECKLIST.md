@@ -47,6 +47,74 @@ shasum -a 256 dist/*.zip
 - [ ] Confirm BASS files are present only in the intended non-commercial release package.
 - [ ] Confirm FFmpeg build flags and license notes match the packaged binaries.
 
+## OSS publication from a release branch
+
+The [release branch workflow](../../.github/workflows/release-branch.yml) packages
+all three platforms before it stages a signed Windows update. The release commit
+must include the file-based Windows updater and its packaging scripts from
+[PR #185](https://github.com/Team-MiaCode/MiaCode/pull/185). The publisher
+requires both Windows update ZIPs and all three portable archives from the
+same run. The manual Release workflow remains available for packaging only.
+
+| Push | Repository variable `MIACODE_OSS_PUBLISH` | OSS action |
+| --- | --- | --- |
+| `release/2.2.0-dry-run` | Any value | Read-only rehearsal of 2.2.0 |
+| `release/2.2.0` | Missing or different from `true` | Read-only rehearsal |
+| `release/2.2.0` | Exactly `true` | Publish after validation |
+
+Use the stable 2.x version from CMake in place of 2.2.0. A rehearsal branch
+adds the suffix to the branch name only. The build, manifest and embedded
+version must still match. Pushing a new commit triggers the workflow. Changing
+the repository variable alone does not trigger a run. Keep the switch absent
+until the first rehearsal is approved. Disable it before retrying an old run
+that should only verify the packages.
+
+### Configure once
+
+- Restrict creation, changes and deletion of `release/*` and nested
+  `release/**/*` branches to trusted maintainers. The RAM role checks
+  the OIDC subject of the branch, including the repository and owner IDs.
+  No GitHub Environment is used.
+- Set the repository variable `MIACODE_WINDOWS_UPDATE_PUBLIC_KEY` to the
+  single-line Base64 DER SubjectPublicKeyInfo. Store the matching PEM in
+  the repository secret `MIACODE_WINDOWS_UPDATE_PRIVATE_KEY`. This workflow
+  uses a non-interactive key. Keep its backup outside the repository and OSS.
+  Only grant repository write access to people trusted with the signing key.
+  Other workflows committed by writers can also reference repository secrets.
+- Configure the `GitHubActions` RAM OIDC provider for
+  `https://token.actions.githubusercontent.com` and `sts.aliyuncs.com`.
+  The `miacoderelease` role requires an OIDC subject matching
+  `repo:Team-MiaCode@336008653/MiaCode@1173773852:ref:refs/heads/release/*`.
+  Limit HTTPS GetObject and PutObject to the `miacode` bucket in Beijing,
+  paths `release/2.*/*` and `update/2/latest.json`. Clients need public
+  HTTPS reads. The workflow uses short-lived credentials.
+
+### Rehearse and publish
+
+1. Check the version and add its `## <version>` entry to `CHANGELOG.md`.
+   Push the reviewed commit to `release/<version>-dry-run`.
+2. Check the Actions summary for `DRY RUN: no writes`, the expected version,
+   three platforms, two signed manifests and object counts. The signing step
+   compares the key pair and signs on the runner. The publisher validates the
+   complete generated tree and reads the existing feed through signed HEAD
+   and public HTTPS GET. A dry run cannot prove write permission.
+3. For a live rollout, set the repository variable to `true` and push the
+   reviewed commit to `release/<version>`. The workflow serializes 2.x
+   publication. It checks the live version, reuses identical objects from
+   interrupted uploads, stops on conflicts and verifies public downloads.
+   It rechecks the original feed before writing `latest.json` last with
+   `Content-Type: application/json` and `Cache-Control: no-cache`.
+4. If a version upload fails, retry with the same packages. If the final feed
+   verification fails, inspect the live JSON and response headers first.
+   The write may have succeeded. Fix already published versions by increasing
+   the version. Avoid concurrent external writes. The comparison and final
+   PUT are separate requests, and OSS ignores the no-overwrite header on
+   buckets with versioning enabled or suspended.
+
+For an offline test with a disposable RSA key and a simulated bucket, run
+`python scripts/release/test-publish-oss.py` with Python 3.11+ and OpenSSL.
+The manual upload instructions below are also useful for recovery.
+
 ## Distribution Channels
 
 [package.yml](../../.github/workflows/package.yml) is the **Nightly** workflow. Branch
@@ -58,7 +126,8 @@ builds the same three platforms with `channel: release` and stores the `.7z` pac
 Actions artifacts for 14 days. Before packaging, CI checks the version in
 `CMakeLists.txt` against the release branch name, the selected tag, or the
 `expected_version` input when manually building from another branch. Website
-publication uses the OSS procedure below.
+publication follows the [release branch procedure](#oss-publication-from-a-release-branch)
+or the manual OSS procedure below.
 
 Both channels use Release compiler optimization. The About dialog displays the
 embedded distribution channel, independently of the compiler configuration and version
@@ -73,10 +142,10 @@ package, configure with `-DMIACODE_RELEASE_CHANNEL=release` and build with
 
 - [ ] Confirm the selected ref carries the intended version in `CMakeLists.txt`.
 - [ ] Add the `## <version>` section to `CHANGELOG.md` for the manifest's `zh_CN` notes.
-- [ ] Build release packages and download the three platform artifacts.
+- [ ] Choose automated publication above or download all three artifacts for manual publication.
 - [ ] Check out the exact commit that built the release artifacts. Before tagging it,
       run `python scripts/release/update-manifest.py verify --tag <version>`.
-- [ ] Publish the packages and update manifest through the OSS procedure below.
+- [ ] Confirm that the live feed and all package URLs are accessible after publication.
 
 ## Update Manifest
 
