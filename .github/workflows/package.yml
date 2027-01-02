@@ -96,6 +96,9 @@ jobs:
         run: |
           case "$GITHUB_REF" in
             refs/tags/*) version="$GITHUB_REF_NAME" ;;
+            refs/heads/release/2.*-dry-run)
+              version="${GITHUB_REF_NAME#release/}"
+              version="${version%-dry-run}" ;;
             refs/heads/release/*) version="${GITHUB_REF_NAME#release/}" ;;
             *) version="${EXPECTED_VERSION:?Provide the expected release version when dispatching from this branch.}" ;;
           esac
