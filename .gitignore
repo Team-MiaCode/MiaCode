@@ -175,6 +175,7 @@ scripts/api/*
 !scripts/release/
 scripts/release/*
 !scripts/release/update-manifest.py
+!scripts/release/test-windows-update.py
 !scripts/README.md
 !scripts/README_EN.md
 # Ignore local Claude config; track role definitions.
@@ -191,3 +192,5 @@ __pycache__/
 
 # clangd project index cache.
 /.cache/clangd/
+
+local/

@@ -53,9 +53,9 @@ shasum -a 256 dist/*.zip
 pushes and manual runs build Nightly packages. It also exposes the shared build used
 by [release.yml](../../.github/workflows/release.yml).
 
-Pushing a `release/<version>` branch or manually dispatching the **Release** workflow
-builds the same three platforms with `channel: release` and stores the `.7z` packages as
-Actions artifacts for 14 days. Before packaging, CI checks the version in
+Manually dispatch the **Release** workflow to build all three platforms with
+`channel: release`. Actions retains the `.7z` packages and Windows update ZIPs
+for 14 days. Before packaging, CI checks the version in
 `CMakeLists.txt` against the release branch name, the selected tag, or the
 `expected_version` input when manually building from another branch. Website
 publication uses the OSS procedure below.
@@ -86,9 +86,18 @@ The in-app update check reads one fixed URL per major version:
 https://miacode.oss-cn-beijing.aliyuncs.com/update/<major>/latest.json
 ```
 
-The update feed is shared by distribution channels. Every build of the major reads
-the same manifest and prompts when its version is newer than the client version.
-Only Release-channel packages are published to this feed.
+Both channels check the same feed for their major version. The status bar and
+browser download remain available in Nightly. Only Windows Release builds can
+install an update or launch a cached revision. A Nightly launcher always starts
+its bundled editor. The package filename and the compiler optimization level
+do not select the update channel.
+
+- [ ] A Windows Nightly artifact contains only the portable `.7z`. Check that
+      `MiaCodeUpdater.exe` and `app/.miacode-release-*` are absent even when
+      reusing a Release build directory with a public key.
+- [ ] With a newer signed release in the feed, Nightly still offers the browser
+      download. A configured Windows Release also offers one-click installation.
+      Only Release-channel packages are published to this feed.
 
 The client accepts `schema` 1 and ignores anything higher. It requires `schema`, `major`
 and `version` to be whole numbers / a parseable semver, and a `platforms` entry for its
@@ -118,6 +127,10 @@ Platform keys must match `.github/workflows/package.yml`'s matrix exactly
 "no package for this platform".
 
 ### Publishing a version
+
+For Windows one-click updates, use the signed command in
+[Windows one-click updates](#windows-one-click-updates) in place of step 2.
+The unsigned example below offers browser downloads only.
 
 1. Download the **Release** workflow artifacts, or build locally with
    `MIACODE_RELEASE_CHANNEL=release` (see [Distribution Channels](#distribution-channels)).
@@ -168,3 +181,86 @@ accepts. Leave out `--allow-partial` when every platform is expected.
 `python3 scripts/release/update-manifest.py selfcheck` asserts the version rules against
 the same cases as `src/tools/update/UpdateVersionSpec.cpp`; run it after touching either
 side, since the C++ and Python comparisons are separate implementations.
+
+### Windows one-click updates
+
+The Windows Release portable `.7z` carries a stable launcher and updater. Install the new
+portable build once, keep its directory in place and start the top-level
+`MiaCode.exe` as a normal user. An older v2 helper still understands the signed
+full ZIP, but using per-file downloads requires a portable build with the new
+helper. Replacing the pinned key also requires a new portable build.
+
+1. Set the GitHub Actions repository variable `MIACODE_WINDOWS_UPDATE_PUBLIC_KEY`
+   to the single-line Base64 DER SubjectPublicKeyInfo of the RSA release key.
+   Pass the same value locally with `-DMIACODE_WINDOWS_UPDATE_PUBLIC_KEY=<value>`.
+   Keep the private PEM and its backup outside the checkout and OSS. Reuse the key
+   for each release. Authenticode for the helper is independent and optional
+   (`-UpdaterCertificateThumbprint` on `package-win.ps1`).
+2. For **every** stable numeric version, run the **Release** workflow on the
+   matching commit. Download and extract the Actions artifacts into a fresh
+   `dist/packages` directory, keeping each Windows `.7z` and `.update.zip` side by
+   side. Keep the macOS `.7z` if publishing all platforms. Only the new version
+   is needed. There is no baseline archive or patch chain.
+3. On the signing machine, use the checkout that built the packages. This example
+   assumes the signing key is in the local deployment directory.
+
+   ```powershell
+   $version = python scripts/release/update-manifest.py version
+   python scripts/release/update-manifest.py generate `
+     --packages dist/packages --out "dist/oss-$version" `
+     --released-at (Get-Date -Format yyyy-MM-dd) --changelog CHANGELOG.md `
+     --windows-signing-key "$env:LOCALAPPDATA\MiaCode-Deploy\signing\release.pem"
+   ```
+
+   Use a fresh output directory. Add `--allow-partial` only when deliberately
+   omitting platforms. Their entries will be absent from the new feed.
+   Use `--windows-full-only` with the signing key to offer a signed full update
+   without individual objects. Omitting the signing key produces manual links only.
+
+4. Upload the **contents** of the output directory, preserving the paths below.
+   Repeat the update subtree for each Windows architecture. Upload the entire
+   version directory first. Verify public HTTPS GETs and exact bytes, then
+   publish `latest.json` last with the cache settings above. Keep historical
+   version directories immutable. Publish a higher version to correct a release.
+
+   ```text
+   release/<version>/
+     MiaCode_<version>_win_x64.7z
+     updates/windows-x64/
+       manifest.txt
+       MiaCode_<version>_win_x64.update.zip
+       files.txt
+       files/<compressed-sha256>.zip
+   update/<major>/latest.json
+   ```
+
+The signed v2 manifest authenticates the architecture, target version, full ZIP,
+installed inventory hash and file list. The file list gives compressed size and
+SHA-256, original size and SHA-256, and the relative path. Each distinct file
+has one ZIP containing a member named `payload`. Keep the `files/` folder next
+to `files.txt`. Ordinary static HTTPS downloads suffice.
+
+The native helper hashes files in the **running** portable or confirmed version.
+Missing and changed content is downloaded once per digest. Unchanged files are
+copied into a fresh tree. Removed files are left behind. When the missing objects
+and index would cost at least as much as the full ZIP, or the list, download or
+assembly fails, the client uses the full ZIP once. A bad manifest signature stops
+the update. The assembled tree must match the same authenticated inventory on
+either path.
+
+Each installation has a cache under `%LOCALAPPDATA%\MiaCode\updates\v2`, keyed by
+portable path, original version and public key. Budget space for the new tree,
+its download and two confirmed revisions. The editor signals readiness after the
+first main-window frame. Only then is `manifest.trial` promoted to `manifest.ok`.
+An unconfirmed trial never replaces the last good version. The launcher verifies
+confirmed revisions newest first and can always return to the portable copy.
+Elevated launches use the portable copy only.
+
+Run `python scripts/release/test-windows-update.py` on a normal x64 Windows
+account with MSVC and OpenSSL. Add `--nightly-launcher <path-to-nightly-MiaCodeLauncher.exe>`
+to check that Nightly bypasses a confirmed Release revision in the same directory.
+The test signs fixtures with a disposable key and
+exercises independent portable versions, cached revisions, corrupt downloads,
+full recovery and rollback using a small stand-in editor. Before rollout, also
+check the live feed, read-only installation, cancelled unsaved-chart prompt and
+real first-frame confirmation on each architecture.

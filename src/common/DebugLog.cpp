@@ -298,7 +298,7 @@ QString executableDirectoryPath()
 
 QString defaultDebugLogDirectory()
 {
-    const QString executableDir = executableDirectoryPath();
+    const QString executableDir = qEnvironmentVariable("MIACODE_UPDATE_STATE", executableDirectoryPath());
     if (executableDir.isEmpty()) {
         return QString();
     }

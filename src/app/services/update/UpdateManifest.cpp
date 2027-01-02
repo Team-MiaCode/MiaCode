@@ -56,6 +56,11 @@ PlatformPackage readPackage(const QJsonObject& entry)
     package.sha256 = entry.value(QStringLiteral("sha256")).toString();
     package.url = entry.value(QStringLiteral("url")).toString();
     package.minOsVersion = entry.value(QStringLiteral("minOsVersion")).toString();
+    const QUrl oneClickUpdate(entry.value(QStringLiteral("revisionManifest")).toString(), QUrl::StrictMode);
+    if (oneClickUpdate.isValid() && oneClickUpdate.scheme() == QLatin1String("https")
+        && !oneClickUpdate.host().isEmpty() && oneClickUpdate.userInfo().isEmpty()) {
+        package.revisionManifest = oneClickUpdate.toString();
+    }
     return package;
 }
 
@@ -169,8 +174,8 @@ ManifestParseResult parseManifest(const QByteArray& payload,
 QString currentPlatformKey()
 {
     // 取值必须与 .github/workflows/package.yml 矩阵里的 platform 字段一致。
-    const QString architecture = QSysInfo::currentCpuArchitecture();
 #if defined(Q_OS_MACOS)
+    const QString architecture = QSysInfo::currentCpuArchitecture();
     // macOS 发布版只有 Apple Silicon 一种包（CMakeLists 强制 arm64）。
     // Rosetta 下跑出来的 x86_64 会走到空串，调用方按「本平台无包」处理。
     if (architecture == QLatin1String("arm64")) {
@@ -178,6 +183,7 @@ QString currentPlatformKey()
     }
     return QString();
 #elif defined(Q_OS_WIN)
+    const QString architecture = QSysInfo::buildCpuArchitecture();
     if (architecture == QLatin1String("arm64")) {
         return QStringLiteral("windows-arm64");
     }

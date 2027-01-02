@@ -7,6 +7,7 @@
     [string]$BuildDir = "build",
     [string]$DistDir = "",
     [switch]$IncludeDevTools,
+    [string]$UpdaterCertificateThumbprint = "",
     [int]$BuildJobs = [Environment]::ProcessorCount
 )
 
@@ -161,7 +162,8 @@ function Ensure-PackageBuildReady {
         [string]$BuildDir,
         [string]$Config,
         [int]$BuildJobs,
-        [object]$ExpectedVersionInfo
+        [object]$ExpectedVersionInfo,
+        [bool]$IncludeUpdater
     )
 
     $cmakeFilePath = Join-Path $RepoRoot "CMakeLists.txt"
@@ -171,6 +173,7 @@ function Ensure-PackageBuildReady {
     $buildOutputDir = Resolve-BuildOutputDir -BuildDir $BuildDir -Config $Config
     $exePath = Join-Path $buildOutputDir "MiaCode.exe"
     $launcherExePath = Join-Path $buildOutputDir "MiaCodeLauncher.exe"
+    $updaterExePath = Join-Path $buildOutputDir "MiaCodeUpdater.exe"
 
     if (!(Test-Path $cachePath)) {
         throw "Build directory is not configured: $BuildDir. Configure/build it first."
@@ -183,6 +186,13 @@ function Ensure-PackageBuildReady {
     }
     if (!(Test-Path $launcherExePath)) {
         $needsBuildReasons.Add("MiaCodeLauncher executable is missing")
+    } elseif ((Test-Path $generatedHeaderPath) -and
+              ((Get-Item $launcherExePath).LastWriteTimeUtc -lt (Get-Item $generatedHeaderPath).LastWriteTimeUtc)) {
+        # A channel switch may have rebuilt only the editor, leaving the other channel's launcher.
+        $needsBuildReasons.Add("MiaCodeLauncher predates the configured version or channel")
+    }
+    if ($IncludeUpdater -and !(Test-Path $updaterExePath)) {
+        $needsBuildReasons.Add("MiaCodeUpdater executable is missing")
     }
 
     $generatedVersionInfo = Read-VersionInfoFromGeneratedHeader -HeaderPath $generatedHeaderPath
@@ -333,7 +343,9 @@ $releaseChannel = [regex]::Match($headerContent, '#define MIACODE_RELEASE_CHANNE
 if ($releaseChannel -notin @("nightly", "release")) {
     throw "Configure the build with MIACODE_RELEASE_CHANNEL=nightly or release before packaging."
 }
-$packageChannel = if ($releaseChannel -eq "release") { "" } else { $releaseChannel }
+# A package name override must never change the capabilities compiled into the binaries.
+$includeUpdater = $releaseChannel -eq "release"
+$packageChannel = if ($includeUpdater) { "" } else { $releaseChannel }
 if (![string]::IsNullOrWhiteSpace($env:MIACODE_PACKAGE_CHANNEL)) {
     $packageChannel = $env:MIACODE_PACKAGE_CHANNEL
 }
@@ -361,7 +373,8 @@ $exePath = Ensure-PackageBuildReady `
     -BuildDir $BuildDir `
     -Config $Config `
     -BuildJobs $BuildJobs `
-    -ExpectedVersionInfo $versionInfo
+    -ExpectedVersionInfo $versionInfo `
+    -IncludeUpdater $includeUpdater
 
 $deployTool = ""
 if (![string]::IsNullOrWhiteSpace($QtRoot)) {
@@ -421,6 +434,18 @@ if (!(Test-Path $launcherExe)) {
     throw "MiaCodeLauncher.exe not found after build: $launcherExe"
 }
 Copy-Item $launcherExe (Join-Path $DistDir "MiaCode.exe") -Force
+if ($includeUpdater) {
+    $packagedUpdater = Join-Path $DistDir "MiaCodeUpdater.exe"
+    Copy-Item (Join-Path $buildOutputDir "MiaCodeUpdater.exe") $packagedUpdater -ErrorAction Stop
+    if ($UpdaterCertificateThumbprint) {
+        if ($UpdaterCertificateThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+            throw "UpdaterCertificateThumbprint must be a 40-digit certificate thumbprint."
+        }
+        Invoke-NativeCommand -FilePath "signtool.exe" -Arguments @(
+            "sign", "/sha1", $UpdaterCertificateThumbprint, "/fd", "SHA256", $packagedUpdater
+        ) | Out-Host
+    }
+}
 
 $debugLauncherSrc = Join-Path $repoRoot "scripts\\debug\\Start_MiaCode_Debug.bat"
 if (!(Test-Path $debugLauncherSrc)) {
@@ -641,6 +666,14 @@ if (Test-Path $ffmpegSrc) {
     Copy-Item $ffmpegSrc (Join-Path $ffmpegDstDir "ffmpeg.exe") -Force
 } else {
     throw "Missing required ffmpeg binary: $ffmpegSrc"
+}
+
+if ($includeUpdater) {
+    Invoke-NativeCommand -FilePath "python" -Arguments @(
+        (Join-Path $repoRoot "scripts\release\update-manifest.py"),
+        "prepare-windows", "--directory", $DistDir, "--version", $versionInfo.PackageVersion,
+        "--public-key", (Join-Path $BuildDir "generated\WindowsUpdateKey.txt"), "--zip"
+    ) | Out-Host
 }
 
 # Required package contents come from the toolchain data file.

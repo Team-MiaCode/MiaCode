@@ -380,3 +380,13 @@ The established defaults remain compact40 (40/15/8), zero master playback buffer
 - `offline_render_complete`, `offline_source_failed`, `offline_source_skip`, `offline_envelope_failed`: independent file mixing.
 
 There is no GUI SFX drain path or single-sync relay watchdog. Device cutoff is scoped to one service's mixer.
+
+## Windows update process environment
+
+These variables are private to the Windows Release launcher, updater and editor.
+Nightly ignores inherited update state and runs its bundled editor. Leave them unset
+in the shell. The launcher sets `MIACODE_UPDATE_ORIGIN` to the portable directory
+and `MIACODE_UPDATE_STATE` to the installation's persistent user overrides and
+default log directory. `MIACODE_UPDATE_READY` names the trial's one-time Windows
+event and `MIACODE_UPDATE_VERSION` identifies the expected editor build.
+`MIACODE_UPDATE_RECOVERED` asks the first rendered window to report a fallback.
