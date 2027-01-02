@@ -1772,14 +1772,54 @@ Failed: %2</translation>
     <message id="dialog.restore_backup.abnormal_exit_confirm">
         <source>MiaCode did not exit normally last time.
 
-Restore the backup from %1?</source>
+Restore the backup from %1? A copy of the current chart will be kept in the backup history.</source>
         <translation>MiaCode did not exit normally last time.
 
-Restore the backup from %1?</translation>
+Restore the backup from %1? A copy of the current chart will be kept in the backup history.</translation>
+    </message>
+    <message id="dialog.restore_backup.before_disk">
+        <source>Before restore · On disk · %1</source>
+        <translation>Before restore · On disk · %1</translation>
+    </message>
+    <message id="dialog.restore_backup.before_draft">
+        <source>Before restore · Unsaved edits · %1</source>
+        <translation>Before restore · Unsaved edits · %1</translation>
     </message>
     <message id="dialog.restore_backup.confirm">
-        <source>Restore the backup from %1?</source>
-        <translation>Restore the backup from %1?</translation>
+        <source>Restore the backup from %1? The current file and any unsaved edits will be backed up separately first.</source>
+        <translation>Restore the backup from %1? The current file and any unsaved edits will be backed up separately first.</translation>
+    </message>
+    <message id="dialog.restore_backup.invalid">
+        <source>This backup is empty, damaged, or missing chart data. The current chart is unchanged.</source>
+        <translation>This backup is empty, damaged, or missing chart data. The current chart is unchanged.</translation>
+    </message>
+    <message id="dialog.restore_backup.leave">
+        <source>Save the entire restored chart? Discarding returns to the state before recovery.</source>
+        <translation>Save the entire restored chart? Discarding returns to the state before recovery.</translation>
+    </message>
+    <message id="dialog.restore_backup.leave_tab">
+        <source>Saving will write the entire restored chart. Discarding only reverts this difficulty.</source>
+        <translation>Saving will write the entire restored chart. Discarding only reverts this difficulty.</translation>
+    </message>
+    <message id="dialog.restore_backup.removed">
+        <source>This backup does not include %1. Saving will remove these difficulties from the file.</source>
+        <translation>This backup does not include %1. Saving will remove these difficulties from the file.</translation>
+    </message>
+    <message id="dialog.restore_backup.save_all">
+        <source>Save Entire Chart</source>
+        <translation>Save Entire Chart</translation>
+    </message>
+    <message id="dialog.restore_backup.save_all_confirm">
+        <source>Save the entire restored chart, including song details and all difficulties?</source>
+        <translation>Save the entire restored chart, including song details and all difficulties?</translation>
+    </message>
+    <message id="dialog.restore_backup.snapshot_failed">
+        <source>Could not back up the current chart. Recovery was canceled and your edits are intact.</source>
+        <translation>Could not back up the current chart. Recovery was canceled and your edits are intact.</translation>
+    </message>
+    <message id="dialog.restore_backup.source_changed">
+        <source>The original file has changed or cannot be read. Your restored edits are still open. Use Save As to keep both versions.</source>
+        <translation>The original file has changed or cannot be read. Your restored edits are still open. Use Save As to keep both versions.</translation>
     </message>
     <message id="dialog.restore_backup.missing">
         <source>Backup file does not exist:

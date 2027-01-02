@@ -62,7 +62,7 @@ void miacode::runtime::PlaybackCoordinator::dispatchTimelineAnalysisRefresh()
     const TimelineSlowRefreshRequest request = state_.timeline_.pendingTimelineAnalysisRefresh_;
     const miacode::AnalysisSnapshot snapshot = services_.analysis().snapshot();
     const miacode::ParsedChartSnapshot& parsed = services_.analysis().parsedSnapshot();
-    if (!snapshot.available || snapshot.pending || snapshot.revision != services_.workspace().snapshot().revision
+    if (!snapshot.available || snapshot.pending || snapshot.revision != services_.workspace().state().revision
         || snapshot.difficultyId != request.difficultyId || !parsed.available
         || parsed.revision != snapshot.revision || parsed.chartText != request.chartText
         || parsed.timingMetadata != request.timingMetadata || parsed.firstSeconds != request.firstSeconds

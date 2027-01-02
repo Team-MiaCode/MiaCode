@@ -912,7 +912,9 @@ void Session::onPreviewAppearanceIntroSoundChanged()
 void Session::applyPreviewSkinDirectoryToSurfaces()
 {
     const QString skinDir = resolvePreviewSkinDir();
-    if (scene_ != nullptr) {
+    // CLI rendering loads its own skin synchronously. A background preview load
+    // can still be scaling images when an early export error shuts down Qt.
+    if (purpose_ == Purpose::Interactive && scene_ != nullptr) {
         scene_->setSkinDirectory(skinDir);
     }
     if (state_.timeline_.stateBridge_ != nullptr) {

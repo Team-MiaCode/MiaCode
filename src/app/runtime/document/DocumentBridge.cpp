@@ -52,8 +52,7 @@ bool miacode::runtime::DocumentSessionHost::updateDocumentField(
     }
 
     const bool timingChanged = field == Session::DocumentField::First;
-    state_.documentDirty_ = workspace.snapshot().dirty;
-    noteDocumentEditedForAutosave();
+    state_.documentDirty_ = workspace.state().dirty;
     updateDirtyState();
     session_.updateWindowTitle();
     if (timingChanged) {
@@ -75,8 +74,7 @@ bool miacode::runtime::DocumentSessionHost::updateDifficultyField(
         return false;
     }
 
-    state_.documentDirty_ = workspace.snapshot().dirty;
-    noteDocumentEditedForAutosave();
+    state_.documentDirty_ = workspace.state().dirty;
     updateDirtyState();
     return true;
 }
@@ -89,14 +87,13 @@ bool miacode::runtime::DocumentSessionHost::updateActiveChartText(const QString&
     if (difficulty == nullptr || difficulty->chart == value) {
         return false;
     }
-    if (workspace.snapshot().activeDifficultyId != state_.activeDifficultyId_) {
+    if (workspace.state().activeDifficultyId != state_.activeDifficultyId_) {
         workspace.selectDifficulty(state_.activeDifficultyId_);
     }
     if (!workspace.replaceActiveDifficultyChart(value).accepted) {
         return false;
     }
-    state_.documentDirty_ = workspace.snapshot().dirty;
-    noteDocumentEditedForAutosave();
+    state_.documentDirty_ = workspace.state().dirty;
     updateDirtyState();
     session_.scheduleTimelineRefresh();
     emit session_.documentValidationChanged();
@@ -146,7 +143,7 @@ Session::DocumentSourceReplaceResult miacode::runtime::DocumentSessionHost::repl
     reconcileUnifiedDocumentDesigner(
         miacode::DocumentBridge::UnifiedDesignerReconcileReason::SourceReplaced);
     loadDocument();
-    state_.documentDirty_ = session_.applicationServices_.workspace().snapshot().dirty;
+    state_.documentDirty_ = session_.applicationServices_.workspace().state().dirty;
     noteDocumentEditedForAutosave();
     updateDirtyState();
     session_.scheduleTimelineRefresh();
@@ -163,8 +160,7 @@ bool miacode::runtime::DocumentSessionHost::addDocumentDifficulty(int difficulty
     if (!session_.applicationServices_.workspace().addDifficulty(difficultyId)) {
         return false;
     }
-    state_.documentDirty_ = session_.applicationServices_.workspace().snapshot().dirty;
-    noteDocumentEditedForAutosave();
+    state_.documentDirty_ = session_.applicationServices_.workspace().state().dirty;
     const bool selected = switchToDifficultyField(difficultyId);
     updateDirtyState();
     return selected;

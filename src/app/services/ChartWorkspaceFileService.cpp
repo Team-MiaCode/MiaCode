@@ -158,7 +158,7 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
     QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
     if (normalizedPath.isEmpty()) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("path_empty"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("path_empty"), {}};
     }
     const QFileInfo inputInfo(normalizedPath);
     if (inputInfo.isDir()) {
@@ -167,16 +167,16 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::open(
     // A native file dialog's name filter can be bypassed by pasting a path.
     // Reject unsupported types before reading or parsing their contents.
     if (!chart_assets::supportedChartFileExtensions().contains(QFileInfo(normalizedPath).suffix().toLower())) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("unsupported_file_type"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("unsupported_file_type"), {}};
     }
     QFile file(normalizedPath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("open_failed"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("open_failed"), {}};
     }
     bool usedSystemEncoding = false;
     const auto text = decodeDocumentText(file.readAll(), &usedSystemEncoding);
     if (!text || file.error() != QFileDevice::NoError) {
-        return {false, workspace_->snapshot().revision, QStringLiteral("decode_failed"), {}};
+        return {false, workspace_->state().revision, QStringLiteral("decode_failed"), {}};
     }
     const ChartWorkspaceResult result = workspace_->openSource(*text, normalizedPath, preferredDifficultyId, origin);
     return {result.accepted, result.revision,
@@ -214,13 +214,31 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::createEmptyDocument(
 ChartWorkspaceFileResult ChartWorkspaceFileService::save(int difficultyId) const
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
-    if (workspace_->isNetPreview()) return {false, workspace_->snapshot().revision, QStringLiteral("save_as_required"), {}};
-    return writeToPath(workspace_->snapshot().filePath, difficultyId);
+    if (workspace_->isNetPreview()) return {false, workspace_->state().revision, QStringLiteral("save_as_required"), {}};
+    return writeToPath(workspace_->state().filePath, difficultyId);
 }
 
 ChartWorkspaceFileResult ChartWorkspaceFileService::saveAs(const QString& path, int difficultyId) const
 {
     return writeToPath(path, difficultyId);
+}
+
+bool ChartWorkspaceFileService::targetsCurrentFile(const QString& path) const
+{
+    if (!workspace_ || path.isEmpty()) return false;
+    const auto currentPath = workspace_->state().filePath;
+    if (currentPath.isEmpty()) return false;
+    const QFileInfo source(currentPath);
+    const QFileInfo target(path);
+    // Two nonexistent files can compare equal via their empty canonical names.
+    // Still protect the original path if the user moved the file after recovery.
+#ifdef Q_OS_WIN
+    constexpr auto sensitivity = Qt::CaseInsensitive;
+#else
+    constexpr auto sensitivity = Qt::CaseSensitive;
+#endif
+    return source.absoluteFilePath().compare(target.absoluteFilePath(), sensitivity) == 0
+        || (source.exists() && target.exists() && source == target);
 }
 
 std::optional<QString> ChartWorkspaceFileService::decodeDocumentText(
@@ -252,8 +270,11 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
 {
     if (workspace_ == nullptr) return {false, 0, QStringLiteral("workspace_unavailable"), {}};
     const QString normalizedPath = path.isEmpty() ? QString() : QDir::cleanPath(path);
-    const ChartWorkspaceSnapshot before = workspace_->snapshot();
+    const auto before = workspace_->state();
     if (!before.hasDocument) return {false, before.revision, QStringLiteral("document_unavailable"), {}};
+    if (workspace_->restorePending() && difficultyId != 0) {
+        return {false, before.revision, QStringLiteral("restore_requires_full_save"), {}};
+    }
     if (difficultyId != 0 && difficultyId != ChartWorkspace::MetadataSection
         && workspace_->document().difficulty(difficultyId) == nullptr)
         return {false, before.revision, QStringLiteral("difficulty_unavailable"), {}};
@@ -301,11 +322,21 @@ ChartWorkspaceFileResult ChartWorkspaceFileService::writeToPath(
         file.cancelWriting();
         return result;
     }
+    if (workspace_->hasRestoreSource() && targetsCurrentFile(normalizedPath)) {
+        // The pre-restore copy must still describe the file about to be replaced.
+        QFile source(before.filePath);
+        if (!source.open(QIODevice::ReadOnly)
+            || !workspace_->restoreSourceUnchanged(source.readAll())
+            || source.error() != QFileDevice::NoError) {
+            file.cancelWriting();
+            return {false, before.revision, QStringLiteral("restore_source_changed"), {}};
+        }
+    }
     if (!file.commit()) return fileFailure(QStringLiteral("commit_failed"));
 
     if (transaction) transaction->commit();
     workspace_->markSectionSaved(savedDocument, normalizedPath, currentVideoPath);
-    return {true, workspace_->snapshot().revision, QString(), {}};
+    return {true, workspace_->state().revision, QString(), {}};
 }
 
 }  // namespace miacode

@@ -129,7 +129,8 @@ QByteArray readRecoveryFile(const QString& chartFilePath);
 
 // Delete the recovery file. Called after the user accepts/declines
 // recovery, after a successful explicit save, and on clean app close.
-// Returns true if the file was deleted (or didn't exist).
+// Returns true if the file was deleted (or didn't exist). Processes with
+// session markers disabled leave existing recovery files intact and return false.
 bool deleteRecoveryFile(const QString& chartFilePath);
 
 // ---- Session marker (abnormal-exit detection) ----------------------
@@ -147,14 +148,17 @@ void setSessionMarkerEnabled(bool enabled);
 // the abandoned markers other (dead) sessions left behind (see
 // consumeAbandonedSessionChartMatch) before writing. Concurrent live
 // instances are never touched. No-op while the mechanism is disabled.
-void updateSessionMarker(const QString& chartFilePath);
+// Only a successfully committed draft is eligible for automatic recovery.
+// A clean save point leaves old backups available in the manual history.
+// Returns true only when the new marker has been committed to disk.
+bool updateSessionMarker(const QString& chartFilePath, bool hasAutosave = false);
 
 // Delete THIS process's own marker. Called on clean app close, after
 // autosave/crash cleanup. Never touches other instances' markers. No-op
 // while the mechanism is disabled.
 void clearSessionMarker();
 
-// True once per abandoned chart: when chartFilePath matches a chart recorded
+// True once per abandoned chart with a pending autosave: the chart is recorded
 // by a marker that a NON-LIVE previous session left behind (that session
 // ended without a clean close while this chart was open). Markers belonging
 // to still-running instances are excluded. Callers use this to widen the

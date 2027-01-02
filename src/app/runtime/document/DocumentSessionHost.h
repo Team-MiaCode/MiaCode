@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/runtime/Session.h"
+#include "app/runtime/document/DocumentRecovery.h"
 
 #include "app/services/DocumentBridge.h"
 #include "app/services/EditorPageRouter.h"
@@ -48,7 +49,7 @@ public:
     bool openFileAtPath(const QString& path, bool showErrors = true);
     void restoreBackupFilePath(const QString& path, bool mentionAbnormalExit = false);
     // Continuation of restoreBackupFilePath once the confirm is answered.
-    void applyBackupFile(const QString& normalizedPath, const QString& title);
+    bool applyBackupFile(const SimaiDocument& backup);
     bool restoreLastSessionFile();
     void scheduleStartupRestoreLastSessionFile();
     void cancelPendingStartupRestore();
@@ -182,6 +183,10 @@ private:
     Session& session_;
     RuntimeContext::Ui& ui_;
     RuntimeContext::State& state_;
+    quint64 restorePromptGeneration_ = 0;
+    QString autosaveReferenceText_;
+    QString unreadableRecoveryPath_;
+    document_detail::HandledCrash handledCrash_;
 };
 
 }  // namespace miacode::runtime
